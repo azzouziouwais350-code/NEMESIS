@@ -8,7 +8,7 @@
 namespace nemesis::mips {
 
 // CPU-visible PS1 bus foundation. Implemented devices are RAM, scratchpad,
-// and the two 32-bit interrupt-controller registers. Unimplemented regions
+// and the two 16-bit interrupt-controller registers. Unimplemented regions
 // deliberately return MemoryAccess::unmapped instead of fabricated values.
 class PsxBus final {
 public:
@@ -20,7 +20,17 @@ public:
 
     [[nodiscard]] auto read16(std::uint32_t address, std::uint16_t& value) const noexcept
         -> MemoryAccess {
-        if (is_io_address(address)) return MemoryAccess::unmapped;
+        std::uint32_t physical = 0U;
+        if (!to_physical(address, physical)) return MemoryAccess::unmapped;
+        if (physical == InterruptController::status_address) {
+            value = static_cast<std::uint16_t>(interrupt_controller_.status());
+            return MemoryAccess::success;
+        }
+        if (physical == InterruptController::mask_address) {
+            value = static_cast<std::uint16_t>(interrupt_controller_.mask());
+            return MemoryAccess::success;
+        }
+        if (is_io_physical(physical)) return MemoryAccess::unmapped;
         return memory_.read16(address, value);
     }
 
@@ -29,14 +39,7 @@ public:
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
 
-        if (physical == InterruptController::status_address) {
-            value = interrupt_controller_.status();
-            return MemoryAccess::success;
-        }
-        if (physical == InterruptController::mask_address) {
-            value = interrupt_controller_.mask();
-            return MemoryAccess::success;
-        }
+        // I_STAT and I_MASK are 16-bit registers; 32-bit accesses are invalid.
         if (is_io_physical(physical)) return MemoryAccess::unmapped;
         return memory_.read32(address, value);
     }
@@ -49,7 +52,10 @@ public:
 
     [[nodiscard]] auto write16(std::uint32_t address, std::uint16_t value) noexcept
         -> MemoryAccess {
-        if (is_io_address(address)) return MemoryAccess::unmapped;
+        std::uint32_t physical = 0U;
+        if (!to_physical(address, physical)) return MemoryAccess::unmapped;
+        // I_STAT and I_MASK are 16-bit registers; 32-bit accesses are invalid.
+        if (is_io_physical(physical)) return MemoryAccess::unmapped;
         return memory_.write16(address, value);
     }
 

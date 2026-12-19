@@ -33,23 +33,24 @@ auto test_psx_bus() -> bool {
     if (!bus.interrupts().pending()) return false;
 
     // I_STAT is write-zero-to-clear; keep GPU and clear VBlank.
-    if (bus.write32(0x9F801070U, ~vblank) != MemoryAccess::success) return false;
-    if (bus.read32(0xBF801070U, word) != MemoryAccess::success || word != gpu)
+    if (bus.write16(0x9F801070U, static_cast<std::uint16_t>(~vblank)) !=
+        MemoryAccess::success) return false;
+    if (bus.read16(0xBF801070U, half) != MemoryAccess::success || half != gpu)
         return false;
 
     // Device registers require their native 32-bit access width.
     std::uint8_t byte = 0U;
     std::uint16_t half = 0U;
     if (bus.read8(0x1F801070U, byte) != MemoryAccess::unmapped) return false;
-    if (bus.read16(0x1F801070U, half) != MemoryAccess::unmapped) return false;
+    if (bus.read32(0x1F801070U, word) != MemoryAccess::unmapped) return false;
     if (bus.write8(0x1F801070U, 0U) != MemoryAccess::unmapped) return false;
-    if (bus.write16(0x1F801070U, 0U) != MemoryAccess::unmapped) return false;
+    if (bus.write32(0x1F801070U, 0U) != MemoryAccess::unmapped) return false;
 
     // Unknown I/O registers and BIOS are not fabricated.
     if (bus.read32(0x1F801080U, word) != MemoryAccess::unmapped) return false;
     if (bus.read32(0xBFC00000U, word) != MemoryAccess::unmapped) return false;
 
     bus.reset_devices();
-    return bus.read32(0x1F801070U, word) == MemoryAccess::success &&
-        word == 0U && !bus.interrupts().pending();
+    return bus.read16(0x1F801070U, half) == MemoryAccess::success &&
+        half == 0U && !bus.interrupts().pending();
 }
