@@ -412,6 +412,11 @@ auto test_mips_interpreter() -> bool {
     if (!require(nemesis::mips::step_instruction(bcc_cpu, bcc_bus) ==
             StepResult::executed,
             "SW routes to I-cache tag storage while isolated")) return false;
+    std::uint32_t isolated_tag_state = 0U;
+    if (!require(bcc_cpu.instruction_cache().isolated_read(
+            0x00020000U, true, isolated_tag_state) &&
+            (isolated_tag_state & 0x0FU) == 0U,
+            "isolated SW clears instruction-cache valid bits")) return false;
     bcc_cpu.write_cop0(12U, 0U);
     if (!require(bcc_bus.write32(0xFFFE0130U, bcc_value & ~(1U << 2U)) ==
             nemesis::mips::MemoryAccess::success,
