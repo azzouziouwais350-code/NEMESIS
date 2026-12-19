@@ -42,8 +42,8 @@ public:
         std::uint8_t b0 = 0, b1 = 0;
         if (read8(address, b0) != MemoryAccess::success ||
             read8(address + 1U, b1) != MemoryAccess::success) return MemoryAccess::unmapped;
-        value = static_cast<std::uint16_t>(b0) |
-            static_cast<std::uint16_t>(static_cast<std::uint16_t>(b1) << 8U);
+        value = static_cast<std::uint16_t>(static_cast<std::uint16_t>(b0) |
+            static_cast<std::uint16_t>(static_cast<std::uint16_t>(b1) << 8U));
         return MemoryAccess::success;
     }
 
