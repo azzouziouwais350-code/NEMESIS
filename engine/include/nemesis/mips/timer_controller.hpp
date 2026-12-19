@@ -75,7 +75,7 @@ public:
             return MemoryAccess::success;
         }
         if (reg == 4U) {
-            state.mode = value & 0x03FFU;
+            state.mode = static_cast<std::uint16_t>(value & 0x03FFU);
             state.counter = 0U;
             state.reached_target = false;
             state.reached_overflow = false;
@@ -185,7 +185,7 @@ private:
             if ((state.mode & mode_irq_toggle) != 0U) {
                 state.irq_toggle_state = !state.irq_toggle_state;
                 if (!state.irq_toggle_state)
-                    interrupts.request(irq_line_base << timer);
+                    interrupts.request(static_cast<std::uint32_t>(irq_line_base << timer));
             } else {
                 interrupts.request(irq_line_base << timer);
             }
