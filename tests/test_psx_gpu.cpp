@@ -157,6 +157,31 @@ auto test_psx_gpu() -> bool {
         return false;
     }
 
+    // Texture sampling: 4-bit and 8-bit indexed CLUT lookup, 15-bit direct
+    // color, zero-index transparency, and unsupported depth rejection.
+    PsxGpu texture_gpu{};
+    constexpr std::uint16_t clut = static_cast<std::uint16_t>((40U << 6U) | 2U);
+    constexpr std::uint32_t clut_x = 2U * 16U;
+    constexpr std::uint32_t clut_y = 40U;
+    texture_gpu.vram().write_pixel(clut_x + 1U, clut_y, 0x1234U);
+    texture_gpu.vram().write_pixel(clut_x + 2U, clut_y, 0x5678U);
+    texture_gpu.vram().write_pixel(0U, 0U, 0x0021U); // 4bpp: index 1 at U=0.
+    texture_gpu.vram().write_pixel(1U, 0U, 0x0002U); // 4bpp: index 2 at U=4.
+    if (texture_gpu.sample_texture(0x0000U, clut, 0U, 0U) != 0x1234U ||
+        texture_gpu.sample_texture(0x0000U, clut, 4U, 0U) != 0x5678U ||
+        texture_gpu.sample_texture(0x0000U, clut, 1U, 0U) != 0U)
+        return false;
+
+    texture_gpu.vram().write_pixel(4U, 0U, 0x00000201U);
+    if (texture_gpu.sample_texture(0x0080U, clut, 0U, 0U) != 0x1234U ||
+        texture_gpu.sample_texture(0x0080U, clut, 1U, 0U) != 0x5678U)
+        return false;
+
+    texture_gpu.vram().write_pixel(64U + 7U, 256U + 9U, 0x6B4DU);
+    if (texture_gpu.sample_texture(0x0190U, clut, 7U, 9U) != 0x6B4DU ||
+        texture_gpu.sample_texture(0x0180U, clut, 7U, 9U) != 0U)
+        return false;
+
     // Drawing-environment state and GPU IRQ1 command.
     nemesis::mips::InterruptController interrupts{};
     PsxGpu irq_gpu{&interrupts};
