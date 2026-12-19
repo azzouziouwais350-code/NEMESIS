@@ -20,9 +20,7 @@ public:
     static constexpr std::size_t pixel_count =
         static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
 
-    GpuVram() : pixels_(pixel_count, 0U) {}
-
-    [[nodiscard]] auto read_pixel(std::uint32_t x, std::uint32_t y) const noexcept
+    GpuVram() : pixels_(pixel_count, 0U) {}\n\n    [[nodiscard]] auto read_pixel(std::uint32_t x, std::uint32_t y) const noexcept
         -> std::uint16_t {
         x &= width - 1U;
         y &= height - 1U;
