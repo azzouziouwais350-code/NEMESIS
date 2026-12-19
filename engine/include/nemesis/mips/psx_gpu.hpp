@@ -92,7 +92,8 @@ public:
             // GP0(00h) NOP and GP0(01h) cache clear have no modeled side effect.
             return MemoryAccess::success;
         }
-        if (opcode < 0x20U) return MemoryAccess::unmapped;
+        if (opcode >= 0x03U && opcode <= 0x1EU)
+            return MemoryAccess::success;
 
         // Drawing-environment commands E1..E6 are single-word registers.
         if (opcode >= 0xE1U && opcode <= 0xE6U) {
@@ -100,7 +101,7 @@ public:
             return MemoryAccess::success;
         }
         if (opcode == 0xE0U || opcode >= 0xE7U) {
-            return MemoryAccess::unmapped;
+            return MemoryAccess::success;
         }
 
         // GP0(80h..9Fh): VRAM-to-VRAM rectangle copy.
