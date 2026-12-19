@@ -20,7 +20,7 @@ auto test_psx_gpu() -> bool {
         PsxGpu blend_gpu{};
         blend_gpu.vram().write_pixel(0U, 0U, 0x7C00U); // Blue destination.
         if (blend_gpu.write_gp0(0xE1000000U | (mode << 5U)) != MemoryAccess::success ||
-            blend_gpu.write_gp0(0x690000F8U) != MemoryAccess::success || // Semi 1x1 red.
+            blend_gpu.write_gp0(0x6A0000F8U) != MemoryAccess::success || // Semi 1x1 red.
             blend_gpu.write_gp0(0U) != MemoryAccess::success ||
             blend_gpu.vram().read_pixel(0U, 0U) != expected_blends[mode])
             return false;
@@ -31,7 +31,7 @@ auto test_psx_gpu() -> bool {
     semi_line_gpu.vram().write_pixel(0U, 0U, 0x7C00U);
     semi_line_gpu.vram().write_pixel(1U, 0U, 0x7C00U);
     semi_line_gpu.vram().write_pixel(2U, 0U, 0x7C00U);
-    const auto semi_line_command = semi_line_gpu.write_gp0(0x410000F8U);
+    const auto semi_line_command = semi_line_gpu.write_gp0(0x420000F8U);
     const auto semi_line_start = semi_line_gpu.write_gp0(0U);
     const auto semi_line_end = semi_line_gpu.write_gp0(2U);
     const auto semi_line_pixel = semi_line_gpu.vram().read_pixel(1U, 0U);
@@ -51,7 +51,7 @@ auto test_psx_gpu() -> bool {
     semi_polyline_gpu.vram().write_pixel(10U, 10U, 0x7C00U);
     semi_polyline_gpu.vram().write_pixel(11U, 10U, 0x7C00U);
     semi_polyline_gpu.vram().write_pixel(12U, 10U, 0x7C00U);
-    if (semi_polyline_gpu.write_gp0(0x490000F8U) != MemoryAccess::success ||
+    if (semi_polyline_gpu.write_gp0(0x4A0000F8U) != MemoryAccess::success ||
         semi_polyline_gpu.write_gp0((10U << 16U) | 10U) != MemoryAccess::success ||
         semi_polyline_gpu.write_gp0((10U << 16U) | 12U) != MemoryAccess::success ||
         semi_polyline_gpu.write_gp0(0x50005000U) != MemoryAccess::success ||
@@ -64,7 +64,7 @@ auto test_psx_gpu() -> bool {
     semi_gouraud_line_gpu.vram().write_pixel(20U, 20U, 0x7C00U);
     semi_gouraud_line_gpu.vram().write_pixel(21U, 20U, 0x7C00U);
     semi_gouraud_line_gpu.vram().write_pixel(22U, 20U, 0x7C00U);
-    if (semi_gouraud_line_gpu.write_gp0(0x510000F8U) != MemoryAccess::success ||
+    if (semi_gouraud_line_gpu.write_gp0(0x520000F8U) != MemoryAccess::success ||
         semi_gouraud_line_gpu.write_gp0((20U << 16U) | 20U) != MemoryAccess::success ||
         semi_gouraud_line_gpu.write_gp0(0x000000F8U) != MemoryAccess::success ||
         semi_gouraud_line_gpu.write_gp0((20U << 16U) | 22U) != MemoryAccess::success ||
@@ -75,7 +75,7 @@ auto test_psx_gpu() -> bool {
 
     PsxGpu semi_gouraud_triangle_gpu{};
     semi_gouraud_triangle_gpu.vram().write_pixel(31U, 31U, 0x7C00U);
-    if (semi_gouraud_triangle_gpu.write_gp0(0x310000F8U) != MemoryAccess::success ||
+    if (semi_gouraud_triangle_gpu.write_gp0(0x320000F8U) != MemoryAccess::success ||
         semi_gouraud_triangle_gpu.write_gp0((30U << 16U) | 30U) != MemoryAccess::success ||
         semi_gouraud_triangle_gpu.write_gp0(0x000000F8U) != MemoryAccess::success ||
         semi_gouraud_triangle_gpu.write_gp0((30U << 16U) | 34U) != MemoryAccess::success ||
@@ -462,10 +462,10 @@ auto test_psx_gpu() -> bool {
     // Unsupported textured polygons remain rejected until their rasterizer exists.
     if (irq_gpu.write_gp0(0x03000000U) != MemoryAccess::success ||
         irq_gpu.write_gp0(0xE7000000U) != MemoryAccess::unmapped ||
-        irq_gpu.write_gp0(0x25000000U) != MemoryAccess::unmapped ||
-        irq_gpu.write_gp0(0x27000000U) != MemoryAccess::unmapped ||
-        irq_gpu.write_gp0(0x2D000000U) != MemoryAccess::unmapped ||
-        irq_gpu.write_gp0(0x2F000000U) != MemoryAccess::unmapped)
+        irq_gpu.write_gp0(0x35000000U) != MemoryAccess::unmapped ||
+        irq_gpu.write_gp0(0x37000000U) != MemoryAccess::unmapped ||
+        irq_gpu.write_gp0(0x3D000000U) != MemoryAccess::unmapped ||
+        irq_gpu.write_gp0(0x3F000000U) != MemoryAccess::unmapped)
         return false;
 
     // Flat opaque untextured triangle: E3/E4 clip rectangle and E5 offset.
@@ -570,7 +570,7 @@ auto test_psx_gpu() -> bool {
         gouraud_line_gpu.vram().read_pixel(302U, 300U) != 0x01EFU ||
         gouraud_line_gpu.vram().read_pixel(304U, 300U) != 0x03E0U)
         return false;
-    if (gouraud_line_gpu.write_gp0(0x520000FFU) != MemoryAccess::unmapped)
+    if (gouraud_line_gpu.write_gp0(0x540000FFU) != MemoryAccess::unmapped)
         return false;
 
     // GP0(58h): Gouraud polyline alternates vertex colors and coordinates,
@@ -663,7 +663,7 @@ auto test_psx_gpu() -> bool {
         polyline_gpu.vram().read_pixel(34U, 32U) != 0x3E0U ||
         polyline_gpu.vram().read_pixel(30U, 34U) != 0U)
         return false;
-    if (polyline_gpu.write_gp0(0x420000FFU) != MemoryAccess::unmapped)
+    if (polyline_gpu.write_gp0(0x440000FFU) != MemoryAccess::unmapped)
         return false;
 
     // GP0 line vertices use signed 16-bit X/Y coordinate fields.
