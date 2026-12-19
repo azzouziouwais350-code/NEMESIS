@@ -354,6 +354,42 @@ public:
         return MemoryAccess::success;
     }
 
+    // PS1 texture-page sampling primitive. Coordinates are 8-bit U/V values;
+    // indexed texture formats resolve through the supplied CLUT coordinates.
+    // A zero texel/index is transparent and is returned as zero.
+    [[nodiscard]] auto sample_texture(
+        std::uint16_t texture_page, std::uint16_t clut,
+        std::uint8_t u, std::uint8_t v) const noexcept -> std::uint16_t {
+        const auto page_x =
+            static_cast<std::uint32_t>(texture_page & 0x0FU) * 64U;
+        const auto page_y =
+            static_cast<std::uint32_t>((texture_page >> 4U) & 0x1U) * 256U;
+        const auto depth = static_cast<std::uint32_t>(
+            (texture_page >> 7U) & 0x3U);
+        if (depth == 3U) return 0U;
+
+        if (depth == 2U) {
+            return vram_.read_pixel(page_x + u, page_y + v);
+        }
+
+        const auto packed_x = depth == 0U
+            ? page_x + (static_cast<std::uint32_t>(u) >> 2U)
+            : page_x + (static_cast<std::uint32_t>(u) >> 1U);
+        const auto packed = vram_.read_pixel(packed_x, page_y + v);
+        const auto index = depth == 0U
+            ? static_cast<std::uint16_t>(
+                (packed >> ((static_cast<std::uint32_t>(u) & 0x3U) * 4U)) & 0x0FU)
+            : static_cast<std::uint16_t>(
+                (packed >> ((static_cast<std::uint32_t>(u) & 0x1U) * 8U)) & 0xFFU);
+        if (index == 0U) return 0U;
+
+        const auto clut_x =
+            static_cast<std::uint32_t>(clut & 0x3FU) * 16U;
+        const auto clut_y =
+            static_cast<std::uint32_t>((clut >> 6U) & 0x1FFU);
+        return vram_.read_pixel(clut_x + index, clut_y);
+    }
+
     [[nodiscard]] auto vram() noexcept -> GpuVram& { return vram_; }
     [[nodiscard]] auto vram() const noexcept -> const GpuVram& { return vram_; }
 
