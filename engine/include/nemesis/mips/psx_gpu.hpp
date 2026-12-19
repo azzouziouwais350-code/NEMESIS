@@ -169,12 +169,12 @@ public:
             (opcode >= 0x60U && opcode <= 0x7FU) ||
             opcode == 0x40U || opcode == 0x41U || opcode == 0x48U || opcode == 0x49U ||
             opcode == 0x50U || opcode == 0x51U || opcode == 0x58U || opcode == 0x59U) {
-            const bool textured_rectangle = opcode >= 0x64U && opcode <= 0x67U ||
-                opcode >= 0x6CU && opcode <= 0x6FU ||
-                opcode >= 0x74U && opcode <= 0x77U ||
-                opcode >= 0x7CU && opcode <= 0x7FU;
-            const bool textured_polygon = opcode >= 0x24U && opcode <= 0x27U ||
-                opcode >= 0x2CU && opcode <= 0x2FU;
+            const bool textured_rectangle = (opcode >= 0x64U && opcode <= 0x67U) ||
+                (opcode >= 0x6CU && opcode <= 0x6FU) ||
+                (opcode >= 0x74U && opcode <= 0x77U) ||
+                (opcode >= 0x7CU && opcode <= 0x7FU);
+            const bool textured_polygon = (opcode >= 0x24U && opcode <= 0x27U) ||
+                (opcode >= 0x2CU && opcode <= 0x2FU);
             if (((opcode >= 0x20U && opcode <= 0x3FU) ||
                  (opcode >= 0x60U && opcode <= 0x7FU)) &&
                 (opcode & 0x06U) != 0U &&
