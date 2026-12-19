@@ -310,7 +310,7 @@ static auto execute_instruction_impl(
             access = memory->read32(aligned_address, word_value);
             if (access != MemoryAccess::success) return StepResult::unmapped_memory;
             if (offset == 0U) word_value = rt_value;
-            else if (offset == 1U) word_value = (word_value & 0xFF000000U) | (rt_value << 8U);
+            else if (offset == 1U) word_value = (word_value & 0x000000FFU) | (rt_value << 8U);
             else if (offset == 2U) word_value = (word_value & 0x0000FFFFU) | (rt_value << 16U);
             else word_value = (word_value & 0x00FFFFFFU) | (rt_value << 24U);
             access = memory->write32(aligned_address, word_value);
