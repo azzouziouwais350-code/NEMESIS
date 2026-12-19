@@ -93,7 +93,7 @@ auto test_mips_memory() -> bool {
         0x11223344U, 0xAA112233U, 0xAABB1122U, 0xAABBCC11U
     };
     constexpr std::uint32_t swl_expected[4] = {
-        0xAABBCC11U, 0xAABB2211U, 0xAA332211U, 0x11223344U
+        0xAABBCC11U, 0xAABB1122U, 0xAA112233U, 0x11223344U
     };
     constexpr std::uint32_t swr_expected[4] = {
         0x11223344U, 0x223344DDU, 0x3344CCDDU, 0x44BBCCDDU
