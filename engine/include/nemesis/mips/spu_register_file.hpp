@@ -15,7 +15,15 @@ enum class SpuRegisterStatus : std::uint8_t {
     unaligned
 };
 
-struct SpuRegisterRead {\n    SpuRegisterStatus status{SpuRegisterStatus::unmapped};\n    std::uint16_t value{};\n};\n\nstruct SpuRegisterRead32 {\n    SpuRegisterStatus status{SpuRegisterStatus::unmapped};\n    std::uint32_t value{};\n};
+struct SpuRegisterRead {
+    SpuRegisterStatus status{SpuRegisterStatus::unmapped};
+    std::uint16_t value{};
+};
+
+struct SpuRegisterRead32 {
+    SpuRegisterStatus status{SpuRegisterStatus::unmapped};
+    std::uint32_t value{};
+};
 
 class SpuRegisterFile final {
 public:
