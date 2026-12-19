@@ -370,3 +370,10 @@ Synthetic tests cover capacity, initialization, little-endian halfword access, e
 `SpuVoiceRegisterBank` stores eight 16-bit register slots for each of the 24 SPU voices: left/right volume, pitch, start address, ADSR1/ADSR2, current envelope and repeat address. It validates voice indices and aligned offsets, and exposes the 24-bit key-on/key-off masks as raw register state. This storage layer does not trigger playback, decode addresses, advance envelopes, or implement key-on/key-off timing. It is not yet a complete SPU register map or voice synthesizer.
 
 Synthetic tests cover voice-slot access, register read/write bounds, key-mask assembly across low/high halves, mask clearing and reset. Hardware reset values and write side effects still require independent reference verification before claiming register-level fidelity.
+
+
+## Initial SPU voice playback cursor
+
+`SpuVoicePlayback` connects one voice's register snapshot to `SpuRam` and `SpuAdpcmDecoder`. It loads 16-byte ADPCM blocks from the 8-byte-unit SSA address, advances a fixed-point pitch counter at a 44.1 kHz output tick, tracks loop-start addresses, and handles loop-end/repeat flags and ENDX state. The pitch step is capped at 0x4000. This is a deterministic playback cursor only: it uses nearest-sample output and does not implement Gaussian interpolation, ADSR/release envelopes, voice mixing, volume ramps, PMON, noise, IRQ address matching, or hardware clock contention. A non-repeating loop-end stops the cursor; exact envelope release behavior remains deferred.
+
+Synthetic tests cover key-on address conversion, ADPCM sample stepping, pitch increments, key-off, ENDX on non-repeat termination, repeat jumps, loop-start address capture, and zero-pitch behavior. These tests establish internal consistency, not cycle-accurate SPU compatibility.
