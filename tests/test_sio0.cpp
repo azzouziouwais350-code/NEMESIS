@@ -29,6 +29,11 @@ auto test_sio0() -> bool {
         return bus.read8(data, received) == MemoryAccess::success;
     };
 
+    const auto reselect_pad = [&bus]() noexcept {
+        return bus.write16(control, 0x1001U) == MemoryAccess::success &&
+            bus.write16(control, 0x1003U) == MemoryAccess::success;
+    };
+
     std::uint8_t received = 0U;
     if (!transfer(0x01U, received) || received != 0xFFU ||
         !transfer(0x42U, received) || received != 0x41U ||
@@ -66,10 +71,12 @@ auto test_sio0() -> bool {
     if (first_port == nullptr) return false;
     first_port->pad().set_analog_axes(0x12U, 0x34U, 0x56U, 0x78U);
 
-    if (!transfer(0x43U, received) || received != 0x41U ||
+    if (!reselect_pad() ||
+        !transfer(0x43U, received) || received != 0x41U ||
         !transfer(0x00U, received) || received != 0x5AU ||
         !transfer(0x01U, received) || received != 0xEFU ||
         !transfer(0x00U, received) || received != 0xBFU ||
+        !reselect_pad() ||
         !transfer(0x44U, received) || received != 0xF3U ||
         !transfer(0x00U, received) || received != 0x5AU ||
         !transfer(0x01U, received) || received != 0x00U ||
@@ -79,7 +86,8 @@ auto test_sio0() -> bool {
         if (!transfer(0x00U, received) || received != 0x00U) return false;
     }
 
-    if (!transfer(0x45U, received) || received != 0xF3U ||
+    if (!reselect_pad() ||
+        !transfer(0x45U, received) || received != 0xF3U ||
         !transfer(0x00U, received) || received != 0x5AU ||
         !transfer(0x00U, received) || received != 0x03U ||
         !transfer(0x00U, received) || received != 0x02U ||
@@ -97,7 +105,8 @@ auto test_sio0() -> bool {
         if (!transfer(0x00U, received) || received != 0x00U) return false;
     }
 
-    if (!transfer(0x42U, received) || received != 0x73U ||
+    if (!reselect_pad() ||
+        !transfer(0x42U, received) || received != 0x73U ||
         !transfer(0x00U, received) || received != 0x5AU ||
         !transfer(0x00U, received) || received != 0xEFU ||
         !transfer(0x00U, received) || received != 0xBFU ||
