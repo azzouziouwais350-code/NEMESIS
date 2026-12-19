@@ -7,11 +7,10 @@
 
 namespace {
 auto sio0_test_failure(int line) noexcept -> bool {
-    std::cerr << "[SIO0-TEST] failure at line " << line << "\\n";
-    return sio0_test_failure(__LINE__);
+    std::cerr << "[SIO0-TEST] failure at line " << line << "\n";
+    return false;
 }
 } // namespace
-
 auto test_sio0() -> bool {
     using nemesis::mips::MemoryAccess;
     using nemesis::mips::PsxBus;
