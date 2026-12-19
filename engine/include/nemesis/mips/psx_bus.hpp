@@ -305,6 +305,10 @@ public:
         return ((bcc_ >> 8U) & 0x3U) == 0U ? 2U : 4U;
     }
 
+    [[nodiscard]] auto instruction_cache_tag_mode() const noexcept -> bool {
+        return (bcc_ & (1U << 2U)) != 0U;
+    }
+
     [[nodiscard]] auto cpu_load_cycles(std::uint32_t address) const noexcept
         -> std::uint32_t {
         // PS1 measured load costs include the instruction issue cycle:
