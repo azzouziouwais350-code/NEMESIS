@@ -325,8 +325,10 @@ public:
 
     [[nodiscard]] auto cpu_load_cycles(std::uint32_t address) const noexcept
         -> std::uint32_t {
-        // PS1 measured load costs include the instruction issue cycle:
-        // scratchpad 1, on-die I/O 5, and main RAM 7 system clocks.
+        // Provisional CPU-side load costs, including the issue cycle.
+        // Scratchpad is one cycle. The 5-cycle I/O and 7-cycle main-RAM
+        // values are conservative project estimates, not yet reconciled with
+        // the PSX-SPX/psx.wiki R-buffer timing tables or console measurements.
         const auto physical = address & 0x1FFFFFFFU;
         if (physical >= 0x1F800000U && physical < 0x1F800400U) return 1U;
         if (physical >= 0x1F801000U && physical < 0x1F803000U) return 5U;
