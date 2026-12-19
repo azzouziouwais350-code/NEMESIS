@@ -16,6 +16,7 @@ add_executable(nemesis_tests
     test_dma_controller.cpp
     test_psx_gpu.cpp
     test_timer_controller.cpp
+    test_cue_sheet.cpp
 )
 target_link_libraries(nemesis_tests PRIVATE NEMESIS::Core nemesis_build_options)
 add_test(NAME nemesis_tests COMMAND nemesis_tests)

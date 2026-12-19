@@ -1,0 +1,115 @@
+#include <nemesis/disc/cue_sheet.hpp>
+#include <algorithm>
+#include <charconv>
+#include <string_view>
+namespace nemesis::disc {
+namespace {
+auto trim(std::string_view v) noexcept -> std::string_view {
+    const auto a=v.find_first_not_of(" \t\r");
+    if(a==std::string_view::npos)return {};
+    const auto b=v.find_last_not_of(" \t\r");
+    return v.substr(a,b-a+1U);
+}
+auto token(std::string_view& v) noexcept -> std::string_view {
+    v=trim(v); const auto e=v.find_first_of(" \t");
+    if(e==std::string_view::npos){auto r=v;v={};return r;}
+    auto r=v.substr(0U,e);v.remove_prefix(e);return r;
+}
+auto number(std::string_view v,unsigned& n) noexcept -> bool {
+    if(v.empty())return false;
+    const auto r=std::from_chars(v.data(),v.data()+v.size(),n);
+    return r.ec==std::errc{}&&r.ptr==v.data()+v.size();
+}
+auto timestamp(std::string_view v,std::uint64_t& frames) noexcept -> bool {
+    const auto a=v.find(':'); const auto b=a==v.npos?a:v.find(':',a+1U);
+    if(a==v.npos||b==v.npos||v.find(':',b+1U)!=v.npos)return false;
+    unsigned m=0,s=0,f=0;
+    if(!number(v.substr(0,a),m)||!number(v.substr(a+1,b-a-1),s)||
+       !number(v.substr(b+1),f)||s>=60U||f>=75U)return false;
+    frames=static_cast<std::uint64_t>(m)*4500U+static_cast<std::uint64_t>(s)*75U+f;
+    return true;
+}
+auto mode_info(std::string_view m,std::uint16_t& size,bool& audio) noexcept -> bool {
+    audio=m=="AUDIO";
+    if(audio){size=2352;return true;}
+    if(m=="MODE1/2048"){size=2048;return true;}
+    if(m=="MODE1/2352"||m=="MODE2/2352"){size=2352;return true;}
+    if(m=="MODE2/2336"){size=2336;return true;}
+    return false;
+}
+}
+auto parse_cue_sheet(std::string_view text) -> CueParseResult {
+    CueParseResult out{};
+    if(trim(text).empty()){out.error=CueError::empty_input;return out;}
+    CueTrack* track=nullptr; std::size_t file=0,line_no=0; bool have_file=false;
+    while(!text.empty()){
+        ++line_no; const auto nl=text.find('\n');
+        auto line=trim(text.substr(0,nl));
+        text=nl==text.npos?std::string_view{}:text.substr(nl+1);
+        if(line.empty()||line.front()==';')continue;
+        const auto cmd=token(line);
+        if(cmd=="FILE"){
+            track=nullptr; line=trim(line); std::string_view name;
+            if(!line.empty()&&line.front()=='"'){
+                const auto end=line.find('"',1);
+                if(end==line.npos){out.error=CueError::malformed_line;out.line=line_no;return out;}
+                name=line.substr(1,end-1);line.remove_prefix(end+1);
+            }else name=token(line);
+            const auto type=token(line);
+            if(name.empty()||type!="BINARY"||!trim(line).empty()){
+                out.error=CueError::unsupported_file_type;out.line=line_no;return out;
+            }
+            out.sheet.files.push_back({std::string(name)});
+            file=out.sheet.files.size()-1;have_file=true;
+        }else if(cmd=="TRACK"){
+            if(!have_file){out.error=CueError::track_without_file;out.line=line_no;return out;}
+            unsigned n=0;const auto nt=token(line);const auto mt=token(line);
+            std::uint16_t size=0;bool audio=false;
+            if(!number(nt,n)||n==0||n>99)out.error=CueError::invalid_track_number;
+            else if(std::any_of(out.sheet.tracks.begin(),out.sheet.tracks.end(),
+                [n](const CueTrack& t){return t.number==n;}))out.error=CueError::duplicate_track_number;
+            else if(!mode_info(mt,size,audio)||!trim(line).empty())out.error=CueError::unsupported_track_mode;
+            if(out.error!=CueError::none){out.line=line_no;return out;}
+            out.sheet.tracks.push_back({static_cast<std::uint8_t>(n),file,size,audio,{},0});
+            track=&out.sheet.tracks.back();
+        }else if(cmd=="INDEX"){
+            if(!track){out.error=CueError::invalid_index;out.line=line_no;return out;}
+            unsigned n=0;std::uint64_t frame=0;
+            if(!number(token(line),n)||n>99||!timestamp(token(line),frame)||!trim(line).empty()){
+                out.error=CueError::invalid_timestamp;out.line=line_no;return out;
+            }
+            if(std::any_of(track->indices.begin(),track->indices.end(),
+                [n](const CueIndex& i){return i.number==n;})){
+                out.error=CueError::duplicate_index;out.line=line_no;return out;
+            }
+            if(!track->indices.empty()&&n<=track->indices.back().number){
+                out.error=CueError::invalid_index;out.line=line_no;return out;
+            }
+            track->indices.push_back({static_cast<std::uint8_t>(n),frame});
+        }else if(cmd=="PREGAP"){
+            std::uint64_t frame=0;
+            if(!track||track->pregap_frames!=0||!timestamp(token(line),frame)||!trim(line).empty()){
+                out.error=CueError::invalid_timestamp;out.line=line_no;return out;
+            }
+            track->pregap_frames=frame;
+        }else if(cmd=="REM"||cmd=="TITLE"||cmd=="PERFORMER"||cmd=="SONGWRITER"||
+                 cmd=="CATALOG"||cmd=="FLAGS"||cmd=="ISRC"||cmd=="CDTEXTFILE"){
+            continue;
+        }else{out.error=CueError::malformed_line;out.line=line_no;return out;}
+    }
+    if(out.sheet.files.empty()||out.sheet.tracks.empty()){
+        out.error=CueError::malformed_line;out.line=line_no;return out;
+    }
+    for(std::size_t i=0;i<out.sheet.tracks.size();++i){
+        const auto& t=out.sheet.tracks[i];
+        if(std::none_of(t.indices.begin(),t.indices.end(),
+            [](const CueIndex& x){return x.number==1;})){
+            out.error=CueError::missing_index_one;out.line=line_no;return out;
+        }
+        if(i&&t.number<=out.sheet.tracks[i-1].number){
+            out.error=CueError::invalid_track_number;out.line=line_no;return out;
+        }
+    }
+    return out;
+}
+}
