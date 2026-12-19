@@ -283,6 +283,17 @@ public:
         return memory_.write32(address, value);
     }
 
+    [[nodiscard]] auto cpu_load_cycles(std::uint32_t address) const noexcept
+        -> std::uint32_t {
+        // PS1 measured load costs include the instruction issue cycle:
+        // scratchpad 1, on-die I/O 5, and main RAM 7 system clocks.
+        const auto physical = address & 0x1FFFFFFFU;
+        if (physical >= 0x1F800000U && physical < 0x1F800400U) return 1U;
+        if (physical >= 0x1F801000U && physical < 0x1F803000U) return 5U;
+        if (physical < 0x00800000U) return 7U;
+        return 1U; // Other regions remain at the base cost until characterized.
+    }
+
     [[nodiscard]] auto interrupts() noexcept -> InterruptController& {
         return interrupt_controller_;
     }
