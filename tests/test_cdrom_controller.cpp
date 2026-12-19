@@ -172,7 +172,7 @@ auto test_cdrom_controller() -> bool {
     if (toc_bus.write8(base + 2U, 0x02U) != MemoryAccess::success ||
         toc_bus.write8(base + 1U, CdromController::command_gettd) != MemoryAccess::success)
         return false;
-    constexpr std::uint8_t track_two_time[] = {0U, 0x00U, 0x04U, 0x00U};
+    constexpr std::uint8_t track_two_time[] = {0U, 0x00U, 0x04U};
     for (const auto expected_value : track_two_time) {
         if (toc_bus.read8(base + 1U, value) != MemoryAccess::success ||
             value != expected_value) return false;
@@ -180,11 +180,22 @@ auto test_cdrom_controller() -> bool {
     if (toc_bus.write8(base + 2U, 0x00U) != MemoryAccess::success ||
         toc_bus.write8(base + 1U, CdromController::command_gettd) != MemoryAccess::success)
         return false;
-    constexpr std::uint8_t lead_out_time[] = {0U, 0x00U, 0x06U, 0x00U};
+    constexpr std::uint8_t lead_out_time[] = {0U, 0x00U, 0x06U};
     for (const auto expected_value : lead_out_time) {
         if (toc_bus.read8(base + 1U, value) != MemoryAccess::success ||
             value != expected_value) return false;
     }
+
+    // GetlocL reports error 80h when no sector header is available yet.
+    PsxBus empty_location_bus{};
+    if (empty_location_bus.write8(base, 0U) != MemoryAccess::success ||
+        empty_location_bus.write8(base + 1U, CdromController::command_getlocl) !=
+            MemoryAccess::success ||
+        empty_location_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        value != 0x01U ||
+        empty_location_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        value != 0x80U)
+        return false;
 
     // GetlocL returns the eight-byte header/subheader for the most recent sector.
     PsxBus location_bus{};
