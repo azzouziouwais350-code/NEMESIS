@@ -27,7 +27,7 @@ public:
     // later requests recur after FIFO drain plus DMA bus overhead.
     static constexpr std::uint32_t spu_cycles_per_halfword = 32U;
     static constexpr std::uint32_t spu_initial_request_cycles = 220U;
-    static constexpr std::uint32_t spu_request_bus_overhead_cycles = 136U;
+    static constexpr std::uint32_t spu_request_bus_overhead_cycles = 72U;
     static constexpr std::uint32_t max_gpu_linked_list_words = 1U << 20U;
     static constexpr std::uint32_t max_cdrom_dma_words = 1U << 20U;
 
@@ -35,6 +35,10 @@ public:
         : gpu_sink_(gpu_sink) { reset(); }
 
     auto set_gpu_sink(GpuDmaSink* sink) noexcept -> void { gpu_sink_ = sink; }
+
+    auto set_spu_dev4_delay(std::uint32_t value) noexcept -> void {
+        spu_dev4_delay_ = value;
+    }
 
     [[nodiscard]] auto read32(std::uint32_t address, std::uint32_t& value) const noexcept
         -> MemoryAccess {
@@ -155,9 +159,20 @@ public:
             }
             // The SPU reasserts DREQ between blocks. A 32-bit DMA word
             // contains two halfwords; each halfword consumes 32 system clocks.
+            // The SPU consumes its 32-halfword FIFO at about 32 clocks per
+            // halfword. When DEV4_DELAY bit 29 is set, N in bits 24-27 selects
+            // the DMA bus time of 2*(N+2) clocks per word.
+            const auto override_enabled = (spu_dev4_delay_ & (1U << 29U)) != 0U;
+            const auto override_n = (spu_dev4_delay_ >> 24U) & 0x0FU;
+            const auto bus_cycles_per_word = override_enabled
+                ? 2U * (override_n + 2U) : 4U;
+            const auto bus_cycles = spu_dma_block_words_ * bus_cycles_per_word +
+                (spu_dma_ram_to_spu_ ? 3U : 0U);
+            const auto calibrated_overhead = spu_request_bus_overhead_cycles -
+                (spu_dma_ram_to_spu_ ? 3U : 0U);
             spu_dma_cycles_until_block_ =
                 spu_dma_block_words_ * 2U * spu_cycles_per_halfword +
-                spu_request_bus_overhead_cycles;
+                calibrated_overhead + bus_cycles;
         }
         if (spu_dma_active_ && remaining_cycles != 0U)
             spu_dma_cycles_until_block_ -= static_cast<std::uint32_t>(remaining_cycles);
@@ -488,6 +503,7 @@ private:
     std::uint32_t spu_dma_block_words_{};
     std::uint32_t spu_dma_blocks_remaining_{};
     std::uint32_t spu_dma_cycles_until_block_{};
+    std::uint32_t spu_dev4_delay_{0x200931E1U};
     GpuDmaSink* gpu_sink_{};
 };
 
