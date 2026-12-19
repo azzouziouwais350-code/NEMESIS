@@ -15,10 +15,7 @@ enum class SpuRegisterStatus : std::uint8_t {
     unaligned
 };
 
-struct SpuRegisterRead {
-    SpuRegisterStatus status{SpuRegisterStatus::unmapped};
-    std::uint16_t value{};
-};
+struct SpuRegisterRead {\n    SpuRegisterStatus status{SpuRegisterStatus::unmapped};\n    std::uint16_t value{};\n};\n\nstruct SpuRegisterRead32 {\n    SpuRegisterStatus status{SpuRegisterStatus::unmapped};\n    std::uint32_t value{};\n};
 
 class SpuRegisterFile final {
 public:
@@ -80,35 +77,15 @@ public:
     }
 
     [[nodiscard]] auto read32(std::uint32_t address) const noexcept
-        -> SpuRegisterRead {
+        -> SpuRegisterRead32 {
         if ((address & 3U) != 0U) return {SpuRegisterStatus::unaligned, 0U};
         const auto low = read16(address);
         const auto high = read16(address + 2U);
-        if (low.status != SpuRegisterStatus::success) return low;
-        if (high.status != SpuRegisterStatus::success) return high;
+        if (low.status != SpuRegisterStatus::success) return {low.status, 0U};
+        if (high.status != SpuRegisterStatus::success) return {high.status, 0U};
         return {SpuRegisterStatus::success,
-            static_cast<std::uint16_t>(low.value)}; // Use read32_value for full width.
-    }
-
-    [[nodiscard]] auto read32_value(std::uint32_t address, SpuRegisterStatus& status) const noexcept
-        -> std::uint32_t {
-        if ((address & 3U) != 0U) {
-            status = SpuRegisterStatus::unaligned;
-            return 0U;
-        }
-        const auto low = read16(address);
-        const auto high = read16(address + 2U);
-        if (low.status != SpuRegisterStatus::success) {
-            status = low.status;
-            return 0U;
-        }
-        if (high.status != SpuRegisterStatus::success) {
-            status = high.status;
-            return 0U;
-        }
-        status = SpuRegisterStatus::success;
-        return static_cast<std::uint32_t>(low.value) |
-            (static_cast<std::uint32_t>(high.value) << 16U);
+            static_cast<std::uint32_t>(low.value) |
+            (static_cast<std::uint32_t>(high.value) << 16U)};
     }
 
     auto write32(std::uint32_t address, std::uint32_t value) noexcept
