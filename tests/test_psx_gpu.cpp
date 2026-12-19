@@ -172,9 +172,9 @@ auto test_psx_gpu() -> bool {
         texture_gpu.sample_texture(0x0000U, clut, 1U, 0U) != 0U)
         return false;
 
-    texture_gpu.vram().write_pixel(4U, 0U, 0x00000201U);
-    if (texture_gpu.sample_texture(0x0080U, clut, 0U, 0U) != 0x1234U ||
-        texture_gpu.sample_texture(0x0080U, clut, 1U, 0U) != 0x5678U)
+    texture_gpu.vram().write_pixel(68U, 0U, 0x00000201U);
+    if (texture_gpu.sample_texture(0x0081U, clut, 0U, 0U) != 0x1234U ||
+        texture_gpu.sample_texture(0x0081U, clut, 1U, 0U) != 0x5678U)
         return false;
 
     texture_gpu.vram().write_pixel(64U + 7U, 256U + 9U, 0x6B4DU);
