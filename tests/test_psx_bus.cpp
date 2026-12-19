@@ -311,9 +311,21 @@ auto test_psx_bus() -> bool {
     audio_pipeline.cd_input().submit_pcm_sector(123U, 37800U, 2U, cd_pcm);
     if (audio_bus.write16(audio_ram_control, 0x0004U) != MemoryAccess::success)
         return false;
-    (void)audio_bus.render_spu_stereo_sample();
+    constexpr std::uint32_t cd_volume_left = 0x1F801DB0U;
+    constexpr std::uint32_t cd_volume_right = 0x1F801DB2U;
+    if (audio_bus.write16(cd_volume_left, 0x3FFFU) != MemoryAccess::success ||
+        audio_bus.write16(cd_volume_right, 0x3FFFU) != MemoryAccess::success)
+        return false;
+    const auto cd_mixed = audio_bus.render_spu_stereo_sample();
     if (audio_bus.spu_ram().read16(0U) != 12000U ||
-        audio_bus.spu_ram().read16(0x0400U) != static_cast<std::uint16_t>(-12000))
+        audio_bus.spu_ram().read16(0x0400U) != static_cast<std::uint16_t>(-12000) ||
+        cd_mixed.left < 11980 || cd_mixed.left > 12000 ||
+        cd_mixed.right > -11980 || cd_mixed.right < -12000)
+        return false;
+    if (audio_bus.read16(cd_volume_left, half) != MemoryAccess::success ||
+        half != 0x3FFFU ||
+        audio_bus.read16(cd_volume_right, half) != MemoryAccess::success ||
+        half != 0x3FFFU)
         return false;
 
     // Without an attached GPU, GP0 and GPUREAD remain explicitly unmapped.
