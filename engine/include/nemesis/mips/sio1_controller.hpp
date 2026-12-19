@@ -28,7 +28,7 @@ public:
 
     [[nodiscard]] auto status() const noexcept -> std::uint32_t {
         std::uint32_t value = 0U;
-        if (tx_ready_) value |= 1U << 0U;
+        if (!tx_busy_ || (tx_ready_ && !pending_tx_)) value |= 1U << 0U;
         if (rx_count_ != 0U) value |= 1U << 1U;
         if (!tx_busy_ && !pending_tx_) value |= 1U << 2U;
         if (parity_error_) value |= 1U << 3U;
@@ -248,7 +248,8 @@ private:
         const bool rx_condition =
             (control_ & rx_interrupt_enable) != 0U && rx_count_ >= rx_threshold();
         const bool tx_condition =
-            (control_ & tx_interrupt_enable) != 0U && tx_ready_;
+            (control_ & tx_interrupt_enable) != 0U &&
+            (!tx_busy_ || (tx_ready_ && !pending_tx_));
         const bool dsr_condition =
             (control_ & dsr_interrupt_enable) != 0U && dsr_;
         if ((rx_condition || tx_condition || dsr_condition) && !irq_latched_) {
