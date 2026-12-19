@@ -20,7 +20,7 @@ enum class MemoryCardStorageStatus : std::uint8_t {
 class PsxMemoryCardStorage final {
 public:
     [[nodiscard]] static auto load(
-        const std::filesystem::path& path, PsxMemoryCard& card) noexcept
+        const std::filesystem::path& path, PsxMemoryCard& card)
         -> MemoryCardStorageStatus {
         std::error_code error;
         const bool exists = std::filesystem::exists(path, error);
@@ -47,7 +47,7 @@ public:
     }
 
     [[nodiscard]] static auto save(
-        const std::filesystem::path& path, const PsxMemoryCard& card) noexcept
+        const std::filesystem::path& path, const PsxMemoryCard& card)
         -> MemoryCardStorageStatus {
         std::ofstream output(path, std::ios::binary | std::ios::trunc);
         if (!output) return MemoryCardStorageStatus::io_error;
