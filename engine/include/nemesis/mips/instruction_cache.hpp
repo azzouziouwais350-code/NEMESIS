@@ -71,8 +71,12 @@ public:
         // this line. Previously valid words in the same line are retained.
         const auto remaining_words = words_per_line - word_index;
         const auto requested_words = refill_words == 0U ? 1U : refill_words;
-        const auto refill_count = requested_words < remaining_words
+        // IBLKSZ limits only a refill beginning at word zero. A miss at
+        // words 1-3 always fills through the end of the cache line.
+        const auto refill_limit = word_index == 0U
             ? requested_words : remaining_words;
+        const auto refill_count = refill_limit < remaining_words
+            ? refill_limit : remaining_words;
         const auto refill_end = word_index + refill_count;
         for (std::size_t i = word_index; i < refill_end; ++i) {
             const auto word_address =
