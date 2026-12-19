@@ -150,11 +150,14 @@ auto test_disc_image() -> bool {
                "TRACK 01 MODE1/2048\nINDEX 01 00:00:00\n"
                "FILE \"second.bin\" BINARY\n"
                "TRACK 02 MODE1/2352\nINDEX 01 00:00:00\n"
-               "FILE \"tiny.bin\" BINARY\n"
+               "FILE \"./tiny.bin\" BINARY\n"
                "TRACK 03 MODE1/2048\nINDEX 01 00:00:02\n";
     }
     opened = DiscImage::open(cue_path);
-    if (!opened || opened.image.track_info(1U) == nullptr ||
+    if (!opened || opened.image.cue_sheet().files.size() != 2U ||
+        opened.image.cue_sheet().tracks[0].file_index !=
+            opened.image.cue_sheet().tracks[2].file_index ||
+        opened.image.track_info(1U) == nullptr ||
         opened.image.track_info(2U) == nullptr ||
         opened.image.track_info(3U) == nullptr ||
         opened.image.track_info(1U)->end_lba != 152U ||
