@@ -25,7 +25,7 @@ struct DecodedInstruction final {
     std::uint8_t rt{};
     std::uint8_t rd{};
     std::uint8_t shift_amount{};
-    std::int16_t immediate{};
+    std::int32_t immediate{};
     std::uint32_t jump_index{};
     std::uint8_t coprocessor_register{};
     
@@ -42,7 +42,7 @@ struct DecodedInstruction final {
     result.rt = static_cast<std::uint8_t>((word >> 16U) & 0x1FU);
     result.rd = static_cast<std::uint8_t>((word >> 11U) & 0x1FU);
     result.shift_amount = static_cast<std::uint8_t>((word >> 6U) & 0x1FU);
-    result.immediate = static_cast<std::int16_t>(word & 0xFFFFU);
+    const auto raw_immediate = word & 0xFFFFU;\n    result.immediate = static_cast<std::int32_t>(raw_immediate);\n    if ((raw_immediate & 0x8000U) != 0U) result.immediate -= 0x10000;
     result.jump_index = word & 0x03FFFFFFU;
     result.coprocessor_register = result.rd;
 
@@ -103,7 +103,7 @@ struct DecodedInstruction final {
     case 0x0B: result.operation = Operation::sltiu; break;
     case 0x0C:
         result.operation = Operation::andi;
-        result.immediate = static_cast<std::int16_t>(word & 0xFFFFU);
+        result.immediate = static_cast<std::int32_t>(word & 0xFFFFU);
         break;
     case 0x0D:
         result.operation = Operation::ori;
