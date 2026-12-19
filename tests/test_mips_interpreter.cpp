@@ -258,6 +258,8 @@ auto test_mips_interpreter() -> bool {
     if (!require(cached_memory.write32(0x00010000U, 0x24080001U) ==
             nemesis::mips::MemoryAccess::success &&
         cached_memory.write32(0x00010004U, 0x24090002U) ==
+            nemesis::mips::MemoryAccess::success &&
+        cached_memory.write32(0x00010008U, 0x240A0003U) ==
             nemesis::mips::MemoryAccess::success,
         "instruction-cache integration setup")) return false;
     cached_state.set_pc(0x80010000U);
@@ -268,6 +270,11 @@ auto test_mips_interpreter() -> bool {
     if (!require(nemesis::mips::step_instruction(cached_state, cached_memory) ==
             StepResult::executed && cached_state.read_gpr(9U) == 2U,
             "second instruction from filled cache line")) return false;
+    if (!require(cached_memory.write32(0x00010008U, 0x240A0004U) ==
+            nemesis::mips::MemoryAccess::success &&
+        nemesis::mips::step_instruction(cached_state, cached_memory) ==
+            StepResult::executed && cached_state.read_gpr(10U) == 4U,
+            "default IBLKSZ refills two words then fetches next pair")) return false;
 
     if (!require(cached_memory.write32(0x00010000U, 0x24080003U) ==
             nemesis::mips::MemoryAccess::success,
