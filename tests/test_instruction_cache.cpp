@@ -14,8 +14,8 @@ auto test_instruction_cache() -> bool {
     std::uint32_t reads = 0U;
     const auto reader = [&memory, &reads](std::uint32_t address, std::uint32_t& value) {
         ++reads;
-        if (address < 0x80000000U || address >= 0x80000040U) return false;
-        value = memory[(address - 0x80000000U) / 4U];
+        if (address >= 0x40U) return false;
+        value = memory[address / 4U];
         return true;
     };
 
@@ -23,14 +23,13 @@ auto test_instruction_cache() -> bool {
     std::uint32_t cycles = 0U;
     if (!cache.fetch(0x80000008U, reader, value, cycles) ||
         value != memory[2U] || cycles != InstructionCache::miss_cycles ||
-        reads != InstructionCache::words_per_line) {
-        std::cerr << "[FAIL] instruction cache cold line fill\n";
+        reads != 2U) {
+        std::cerr << "[FAIL] instruction cache partial line fill\n";
         return false;
     }
-    if (!cache.fetch(0x8000000CU, reader, value, cycles) ||
-        value != memory[3U] || cycles != 1U ||
-        reads != InstructionCache::words_per_line) {
-        std::cerr << "[FAIL] instruction cache hit\n";
+    if (!cache.fetch(0x0000000CU, reader, value, cycles) ||
+        value != memory[3U] || cycles != 1U || reads != 2U) {
+        std::cerr << "[FAIL] KUSEG/KSEG0 physical alias cache hit\n";
         return false;
     }
 
@@ -40,11 +39,25 @@ auto test_instruction_cache() -> bool {
         std::cerr << "[FAIL] instruction cache retains cached word\n";
         return false;
     }
-    cache.invalidate(0x80000008U);
+    cache.invalidate(0x00000008U);
     if (!cache.fetch(0x80000008U, reader, value, cycles) ||
         value != 0xDEADBEEFU || cycles != InstructionCache::miss_cycles ||
-        reads != 8U) {
-        std::cerr << "[FAIL] instruction cache line invalidation\n";
+        reads != 4U) {
+        std::cerr << "[FAIL] physical-address line invalidation\n";
+        return false;
+    }
+
+    // KSEG1 bypasses the cache and always observes the backing memory.
+    memory[2U] = 0xCAFEBABEU;
+    if (!cache.fetch(0xA0000008U, reader, value, cycles) ||
+        value != 0xCAFEBABEU || cycles != 1U || reads != 5U) {
+        std::cerr << "[FAIL] KSEG1 uncached fetch\n";
+        return false;
+    }
+    memory[2U] = 0x0BADF00DU;
+    if (!cache.fetch(0xA0000008U, reader, value, cycles) ||
+        value != 0x0BADF00DU || reads != 6U) {
+        std::cerr << "[FAIL] KSEG1 repeated fetch remains uncached\n";
         return false;
     }
 
