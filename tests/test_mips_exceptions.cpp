@@ -7,8 +7,8 @@
 
 auto test_mips_exceptions() -> bool {
     const auto fail = [](int line) noexcept {
-        std::cerr << "[MIPS-EXCEPTION-TEST] failure at line " << line << "\\n";
-        return fail(__LINE__);
+        std::cerr << "[MIPS-EXCEPTION-TEST] failure at line " << line << "\n";
+        return false;
     };
     using namespace nemesis::mips;
     constexpr std::uint32_t base = 0x80010000U;
