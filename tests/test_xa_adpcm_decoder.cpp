@@ -1,0 +1,48 @@
+#include <nemesis/mips/xa_adpcm_decoder.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+
+auto test_xa_adpcm_decoder() -> bool {
+    using namespace nemesis::mips;
+    XaAdpcmDecoder decoder;
+    std::array<std::uint8_t, 2304U> payload{};
+    XaAdpcmSectorInfo info{1U, 0U, 0x44U, 0x00U};
+
+    const auto& mono = decoder.decode_sector(info, payload);
+    if (mono.status != XaDecodeStatus::success || mono.channels != 1U ||
+        mono.sample_rate != 37800U || mono.frame_count != 4032U ||
+        mono.sample_count != 4032U ||
+        !std::all_of(mono.samples.begin(), mono.samples.end(),
+                     [](std::int16_t value) { return value == 0; }))
+        return false;
+
+    payload[16U] = 0x01U;
+    const auto& nonzero = decoder.decode_sector(info, payload);
+    if (nonzero.status != XaDecodeStatus::success || nonzero.samples[0] != 4096)
+        return false;
+
+    decoder.reset_predictors();
+    payload.fill(0U);
+    payload[16U] = 0x21U;
+    info.coding = 0x05U; // stereo, 18.9 kHz, 4-bit
+    const auto& stereo = decoder.decode_sector(info, payload);
+    if (stereo.status != XaDecodeStatus::success || stereo.channels != 2U ||
+        stereo.sample_rate != 18900U || stereo.frame_count != 2016U ||
+        stereo.sample_count != 4032U || stereo.samples[0] != 4096 ||
+        stereo.samples[1] != 4096)
+        return false;
+
+    info.coding = 0x10U; // 8-bit coding is not implemented.
+    if (decoder.decode_sector(info, payload).status != XaDecodeStatus::unsupported_coding)
+        return false;
+    info.coding = 0x80U;
+    if (decoder.decode_sector(info, payload).status != XaDecodeStatus::unsupported_coding)
+        return false;
+
+    info.coding = 0x00U;
+    decoder.submit_xa_sector(1234U, info, payload);
+    return decoder.last_lba() == 1234U &&
+        decoder.output().status == XaDecodeStatus::success;
+}
