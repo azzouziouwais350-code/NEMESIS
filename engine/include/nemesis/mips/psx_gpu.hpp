@@ -368,6 +368,19 @@ public:
             (texture_page >> 7U) & 0x3U);
         if (depth == 3U) return 0U;
 
+        // GP0(E2h): texture-window mask/offset fields operate in 8-texel units.
+        const auto texture_window = environment_[1];
+        const auto mask_x = texture_window & 0x1FU;
+        const auto mask_y = (texture_window >> 5U) & 0x1FU;
+        const auto offset_x = (texture_window >> 10U) & 0x1FU;
+        const auto offset_y = (texture_window >> 15U) & 0x1FU;
+        u = static_cast<std::uint8_t>(
+            (static_cast<std::uint32_t>(u) & ~(mask_x << 3U)) |
+            ((offset_x & mask_x) << 3U));
+        v = static_cast<std::uint8_t>(
+            (static_cast<std::uint32_t>(v) & ~(mask_y << 3U)) |
+            ((offset_y & mask_y) << 3U));
+
         if (depth == 2U) {
             return vram_.read_pixel(page_x + u, page_y + v);
         }
