@@ -41,9 +41,7 @@ Every milestone must identify what was built, toolchain, test results, supported
 
 ## CPU state model
 
-The initial `nemesis::mips::CpuState` is a host-side data container for 32 general-purpose registers, the HI/LO pair, the PC/next-PC pair and the 16-entry COP0 register window exposed by this initial interface. Register zero is hard-wired to zero through the accessor API.
-
-This type does not yet implement the R3000A instruction set, branch-delay execution, load delays, exceptions, interrupts, cache behavior, or coprocessor semantics. Those belong to later execution and hardware layers and require independent conformance tests.
+The initial `nemesis::mips::CpuState` models 32 general-purpose registers, the HI/LO pair, PC/next-PC, a 16-entry COP0 register window, branch-delay state and one pending load result. Register zero is hard-wired to zero through the accessor API. The current model does not yet implement the full R3000A pipeline, exception state, interrupts, cache behavior or coprocessor semantics.
 
 ## Initial MIPS-I decoder
 
@@ -67,7 +65,7 @@ Known limitations are explicit: this is a bounded linear-sweep analysis, not a w
 
 The initial interpreter executes a bounded integer subset from an already-decoded instruction: shifts, register/immediate arithmetic and logic, comparisons, HI/LO transfers, conditional branches, direct jumps and register-indirect jumps. It advances PC/next-PC so the instruction after a control transfer is executed as its delay slot.
 
-It deliberately does not yet execute loads/stores, multiply/divide, syscall/break, COP0, or memory-mapped hardware. Load-delay behavior, exception entry/return, interrupt delivery and instruction fetch remain unimplemented. Arithmetic overflow and unsupported/reserved encodings are reported to the caller; this is not yet a complete R3000A CPU.
+It does not yet execute multiply/divide, syscall/break or COP0 instructions, and it does not model memory-mapped hardware. Exception entry/return, interrupt delivery and full pipeline behavior remain unimplemented. Arithmetic overflow and unsupported/reserved encodings are reported to the caller; this is not yet a complete R3000A CPU.
 
 ## Initial guest memory and load-delay behavior
 
@@ -79,7 +77,7 @@ This remains a partial memory subsystem, not a complete PS1 bus. BIOS loading, h
 
 ## PS-X EXE loading and instruction stepping
 
-`load_psx_exe` parses a PS-X EXE, copies its declared payload to the guest load address, clears the declared BSS range, resets CPU state, initializes GP and the stack pointer when supplied, and sets PC/next-PC from the entry point. The loader validates all destination ranges before writing.
+`load_psx_exe` parses a PS-X EXE, copies its declared payload to the guest load address, clears the declared BSS range, resets CPU state, initializes GP and sets PC/next-PC from the entry point. When a stack base is supplied, both SP and FP are initialized to base plus offset; otherwise the caller's SP/FP are preserved. The loader validates destination ranges before writing.
 
 `step_instruction` fetches one aligned 32-bit instruction from guest memory, decodes it and executes it through the memory-aware interpreter. Fetch alignment and unmapped fetches are reported without advancing CPU state.
 
