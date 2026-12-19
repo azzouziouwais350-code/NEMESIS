@@ -86,7 +86,7 @@ auto test_mips_interpreter() -> bool {
             StepResult::executed && state.hi() == 0xFFFFFFFFU &&
             state.lo() == 0xFFFFFFFEU, "DIV signed")) return false;
     if (!require(execute_instruction(state, decode(0x0109001BU)) ==
-            StepResult::executed && state.hi() == 1U &&
+            StepResult::executed && state.hi() == 0U &&
             state.lo() == 0x55555553U, "DIVU unsigned")) return false;
 
     state.write_gpr(9U, 0U);
