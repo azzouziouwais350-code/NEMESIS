@@ -251,8 +251,10 @@ private:
     static constexpr std::uint16_t rx_interrupt_enable = 1U << 11U;
     static constexpr std::uint16_t tx_interrupt_enable = 1U << 10U;
     static constexpr std::uint16_t dsr_interrupt_enable = 1U << 12U;
-    static constexpr std::uint16_t writable_control_mask = 0x1F87U;
-    static constexpr std::uint16_t readable_control_mask = 0x1F87U;
+    // Preserve the documented DTR, BRK and RTS control outputs. ERRRST
+    // remains a write-one pulse and is deliberately not stored.
+    static constexpr std::uint16_t writable_control_mask = 0x1FAFU;
+    static constexpr std::uint16_t readable_control_mask = 0x1FAFU;
 
     [[nodiscard]] auto baud_factor() const noexcept -> std::uint32_t {
         const auto code = static_cast<std::uint32_t>(mode_ & 0x0003U);
