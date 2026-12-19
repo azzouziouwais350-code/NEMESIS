@@ -35,6 +35,7 @@ public:
     static constexpr std::uint8_t command_setmode = 0x0EU;
     static constexpr std::uint8_t command_getparam = 0x0FU;
     static constexpr std::uint8_t command_read_s = 0x1BU;
+    static constexpr std::uint8_t command_getlocl = 0x10U;
     static constexpr std::uint8_t command_gettn = 0x13U;
     static constexpr std::uint8_t command_gettd = 0x14U;
 
@@ -157,6 +158,8 @@ public:
             }
             ++target_lba_;
             enqueue_decoder_sector(incoming);
+            last_sector_header_valid_ = sector_source_->read_sector_header(
+                target_lba_ - 1U, last_sector_header_);
             raise_interrupt(1U, interrupts);
             if (single_sector_read_) {
                 reading_ = false;
@@ -200,6 +203,8 @@ public:
         data_fifo_size_ = 0U;
         data_fifo_ = {};
         clear_decoder_queue();
+        last_sector_header_ = {};
+        last_sector_header_valid_ = false;
         response_head_ = 0U;
         response_size_ = 0U;
         parameter_head_ = 0U;
@@ -363,6 +368,15 @@ private:
             (void)push(response_fifo_, response_head_, response_size_, filter_channel_);
             raise_interrupt(3U, interrupts);
             return;
+        case command_getlocl:
+            if (parameter_size_ != 0U || !last_sector_header_valid_) {
+                command_error(interrupts);
+                return;
+            }
+            for (const auto byte : last_sector_header_)
+                (void)push(response_fifo_, response_head_, response_size_, byte);
+            raise_interrupt(3U, interrupts);
+            return;
         case command_gettn: {
             if (parameter_size_ != 0U || sector_source_ == nullptr) {
                 command_error(interrupts);
@@ -429,6 +443,8 @@ private:
             data_fifo_position_ = 0U;
             data_fifo_size_ = 0U;
             clear_decoder_queue();
+            last_sector_header_ = {};
+            last_sector_header_valid_ = false;
             respond_status(3U, interrupts);
             return;
         case command_pause:
@@ -474,6 +490,8 @@ private:
     std::array<std::uint8_t, fifo_capacity> parameter_fifo_{};
     std::array<std::uint8_t, 3> target_msf_{};
     std::array<std::uint8_t, 2048> data_fifo_{};
+    std::array<std::uint8_t, 8> last_sector_header_{};
+    bool last_sector_header_valid_{};
     std::array<std::array<std::uint8_t, 2048>, decoder_queue_capacity> decoder_queue_{};
     std::size_t decoder_queue_head_{};
     std::size_t decoder_queue_size_{};
