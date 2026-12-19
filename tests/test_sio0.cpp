@@ -294,24 +294,14 @@ auto test_sio0() -> bool {
     // IRQ7 is edge-latched in I_STAT, while the SIO0 ACK source remains
     // active for the rest of the 100-cycle DSR pulse. Acknowledge the system
     // latch first, then SIO_CTRL; the still-active source must reassert IRQ7.
-    const auto clear_istat_access = bus.write32(istat, ~(1U << 7U));
-    const auto ack_control_access = bus.write16(control, 0x1013U);
-    const auto ack_status_access = bus.read32(status, status_value);
-    const auto ack_istat_access = bus.read16(istat, interrupt_status);
-    if (clear_istat_access != MemoryAccess::success ||
-        ack_control_access != MemoryAccess::success ||
-        ack_status_access != MemoryAccess::success ||
+    if (bus.write16(istat, static_cast<std::uint16_t>(~(1U << 7U))) !=
+            MemoryAccess::success ||
+        bus.write16(control, 0x1013U) != MemoryAccess::success ||
+        bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & (1U << 9U)) == 0U ||
-        ack_istat_access != MemoryAccess::success ||
-        (interrupt_status & (1U << 7U)) == 0U) {
-        std::cerr << "[SIO0-TEST] ACK irq clear=" << static_cast<unsigned>(clear_istat_access)
-            << " control=" << static_cast<unsigned>(ack_control_access)
-            << " status_access=" << static_cast<unsigned>(ack_status_access)
-            << " status=0x" << std::hex << status_value
-            << " istat_access=" << static_cast<unsigned>(ack_istat_access)
-            << " istat=0x" << interrupt_status << std::dec << "\\n";
+        bus.read16(istat, interrupt_status) != MemoryAccess::success ||
+        (interrupt_status & (1U << 7U)) == 0U)
         return sio0_test_failure(__LINE__);
-    }
 
     bus.advance_cpu_cycles(99U);
     if (bus.read32(status, status_value) != MemoryAccess::success ||
