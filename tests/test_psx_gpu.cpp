@@ -185,12 +185,19 @@ auto test_psx_gpu() -> bool {
         triangle_gpu.write_gp0(0x200000FFU) != MemoryAccess::success ||
         triangle_gpu.write_gp0(xy(10U, 10U)) != MemoryAccess::success ||
         triangle_gpu.write_gp0(xy(30U, 10U)) != MemoryAccess::success ||
-        triangle_gpu.write_gp0(xy(10U, 30U)) != MemoryAccess::success)
+        triangle_gpu.write_gp0(xy(10U, 30U)) != MemoryAccess::success) {
+        std::cerr << "GPU flat triangle packet failed\\n";
         return false;
+    }
     if (triangle_gpu.vram().read_pixel(16U, 17U) != 31U ||
         triangle_gpu.vram().read_pixel(26U, 20U) != 0U ||
-        triangle_gpu.vram().read_pixel(14U, 20U) != 0U)
+        triangle_gpu.vram().read_pixel(14U, 20U) != 0U) {
+        std::cerr << "GPU flat triangle pixels: "
+                  << triangle_gpu.vram().read_pixel(16U, 17U) << ", "
+                  << triangle_gpu.vram().read_pixel(26U, 20U) << ", "
+                  << triangle_gpu.vram().read_pixel(14U, 20U) << "\\n";
         return false;
+    }
 
     // Flat opaque quad is split into two triangles and honors E6 mask bits.
     PsxGpu quad_gpu{};
@@ -199,12 +206,19 @@ auto test_psx_gpu() -> bool {
         quad_gpu.write_gp0(xy(40U, 40U)) != MemoryAccess::success ||
         quad_gpu.write_gp0(xy(50U, 40U)) != MemoryAccess::success ||
         quad_gpu.write_gp0(xy(50U, 50U)) != MemoryAccess::success ||
-        quad_gpu.write_gp0(xy(40U, 50U)) != MemoryAccess::success)
+        quad_gpu.write_gp0(xy(40U, 50U)) != MemoryAccess::success) {
+        std::cerr << "GPU flat quad packet failed\\n";
         return false;
+    }
     if (quad_gpu.vram().read_pixel(45U, 45U) != 0x801FU ||
         quad_gpu.vram().read_pixel(39U, 45U) != 0U ||
-        quad_gpu.vram().read_pixel(51U, 45U) != 0U)
+        quad_gpu.vram().read_pixel(51U, 45U) != 0U) {
+        std::cerr << "GPU flat quad pixels: "
+                  << quad_gpu.vram().read_pixel(45U, 45U) << ", "
+                  << quad_gpu.vram().read_pixel(39U, 45U) << ", "
+                  << quad_gpu.vram().read_pixel(51U, 45U) << "\\n";
         return false;
+    }
     if (quad_gpu.write_gp0(0xE6000002U) != MemoryAccess::success ||
         quad_gpu.write_gp0(0x20000000U) != MemoryAccess::success ||
         quad_gpu.write_gp0(xy(40U, 40U)) != MemoryAccess::success ||
