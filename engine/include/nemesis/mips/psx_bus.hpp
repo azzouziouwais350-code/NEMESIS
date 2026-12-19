@@ -9,6 +9,7 @@
 #include <nemesis/mips/cdrom_controller.hpp>
 #include <nemesis/mips/spu_register_file.hpp>
 #include <nemesis/mips/psx_audio_pipeline.hpp>
+#include <nemesis/mips/spu_reverb_resampler.hpp>
 
 #include <cstdint>
 
@@ -266,29 +267,18 @@ public:
             &reverb_input, spu_register_file_.reverb_send_mask(),
             spu_register_file_.cd_reverb_enabled());
 
-        // The hardware reverb network runs at 22.05 kHz while the SPU mixer
-        // produces 44.1 kHz samples. This first integration uses a two-sample
-        // box decimator and holds each wet sample for two output frames.
-        // The hardware's 39-tap FIR conversion remains a separate task.
-        if (!reverb_phase_) {
-            reverb_input_accumulator_ = reverb_input;
-            reverb_phase_ = true;
-        } else {
-            const auto averaged_left = static_cast<std::int16_t>(
-                (static_cast<std::int32_t>(reverb_input_accumulator_.left) +
-                 reverb_input.left) / 2);
-            const auto averaged_right = static_cast<std::int16_t>(
-                (static_cast<std::int32_t>(reverb_input_accumulator_.right) +
-                 reverb_input.right) / 2);
-            reverb_output_ = spu_register_file_.process_reverb(
-                averaged_left, averaged_right);
-            reverb_phase_ = false;
-        }
+        // Convert the 44.1 kHz mixer stream to the 22.05 kHz reverb clock
+        // and interpolate the wet return with the documented 39-tap FIR.
+        const auto reverb_output = reverb_resampler_.process(
+            reverb_input.left, reverb_input.right,
+            [this](std::int16_t left, std::int16_t right) noexcept {
+                return spu_register_file_.process_reverb(left, right);
+            });
         output.left = static_cast<std::int16_t>(std::clamp(
-            static_cast<std::int32_t>(output.left) + reverb_output_.left,
+            static_cast<std::int32_t>(output.left) + reverb_output.left,
             -32768, 32767));
         output.right = static_cast<std::int16_t>(std::clamp(
-            static_cast<std::int32_t>(output.right) + reverb_output_.right,
+            static_cast<std::int32_t>(output.right) + reverb_output.right,
             -32768, 32767));
         spu_register_file_.capture_sample(cd_left, cd_right, capture);
         return output;
@@ -305,9 +295,7 @@ public:
         spu_voice_registers_.reset();
         spu_playback_bank_.reset();
         spu_register_file_.reset();
-        reverb_phase_ = false;
-        reverb_input_accumulator_ = {};
-        reverb_output_ = {};
+        reverb_resampler_.reset();
     }
 
 private:
@@ -341,9 +329,7 @@ private:
     SpuVoicePlaybackBank spu_playback_bank_;
     SpuRegisterFile spu_register_file_;
     PsxAudioPipeline* audio_pipeline_{};
-    bool reverb_phase_{};
-    SpuStereoSample reverb_input_accumulator_{};
-    SpuReverbSample reverb_output_{};
+    SpuReverbResampler reverb_resampler_{};
 };
 
 } // namespace nemesis::mips
