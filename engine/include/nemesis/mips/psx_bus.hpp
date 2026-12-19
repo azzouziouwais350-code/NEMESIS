@@ -70,6 +70,7 @@ public:
 
     [[nodiscard]] auto read8(std::uint32_t address, std::uint8_t& value) const noexcept
         -> MemoryAccess {
+        if (address == bcc_address) return MemoryAccess::unmapped;
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
         if (physical >= CdromController::base_address &&
@@ -89,6 +90,7 @@ public:
 
     [[nodiscard]] auto read16(std::uint32_t address, std::uint16_t& value) const noexcept
         -> MemoryAccess {
+        if (address == bcc_address) return MemoryAccess::unmapped;
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
         if (physical == Sio0Controller::base_address)
@@ -128,6 +130,10 @@ public:
 
     [[nodiscard]] auto read32(std::uint32_t address, std::uint32_t& value) const noexcept
         -> MemoryAccess {
+        if (address == bcc_address) {
+            value = bcc_;
+            return MemoryAccess::success;
+        }
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
         if (physical == 0x1F801810U)
@@ -176,6 +182,7 @@ public:
 
     [[nodiscard]] auto write8(std::uint32_t address, std::uint8_t value) noexcept
         -> MemoryAccess {
+        if (address == bcc_address) return MemoryAccess::unmapped;
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
         if (physical >= CdromController::base_address &&
@@ -202,6 +209,7 @@ public:
 
     [[nodiscard]] auto write16(std::uint32_t address, std::uint16_t value) noexcept
         -> MemoryAccess {
+        if (address == bcc_address) return MemoryAccess::unmapped;
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
         if (physical == InterruptController::status_address) {
@@ -241,6 +249,11 @@ public:
 
     [[nodiscard]] auto write32(std::uint32_t address, std::uint32_t value) noexcept
         -> MemoryAccess {
+        if (address == bcc_address) {
+            // BCC bits 6 and 10 are documented read-as-zero.
+            bcc_ = value & ~((1U << 6U) | (1U << 10U));
+            return MemoryAccess::success;
+        }
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
         if (physical == 0x1F801810U)
@@ -281,6 +294,14 @@ public:
         // I_STAT and I_MASK are 16-bit registers; 32-bit accesses are invalid.
         if (is_io_physical(physical)) return MemoryAccess::unmapped;
         return memory_.write32(address, value);
+    }
+
+    [[nodiscard]] auto instruction_cache_enabled() const noexcept -> bool {
+        return (bcc_ & (1U << 11U)) != 0U; // BCC.IS1
+    }
+
+    [[nodiscard]] auto instruction_cache_refill_words() const noexcept -> std::size_t {
+        return ((bcc_ >> 8U) & 0x3U) == 0U ? 2U : 4U;
     }
 
     [[nodiscard]] auto cpu_load_cycles(std::uint32_t address) const noexcept
@@ -406,6 +427,7 @@ public:
         dma_controller_.reset();
         dev4_delay_ = 0x200931E1U;
         com_delay_ = 0x00001325U;
+        bcc_ = bcc_bios_normal;
         dma_controller_.set_spu_dev4_delay(dev4_delay_);
         dma_controller_.set_spu_com_delay(com_delay_);
         spu_voice_registers_.reset();
@@ -415,6 +437,10 @@ public:
     }
 
 private:
+    // BIOS-normal configuration from the documented PS1 cache setup:
+    // RAM | DS | IBLKSZ=1 (four words) | IS1 | RDPRI | NOPAD | BGNT | LDSCH.
+    static constexpr std::uint32_t bcc_address = 0xFFFE0130U;
+    static constexpr std::uint32_t bcc_bios_normal = 0x0001EA88U;
     static constexpr std::uint32_t dev4_delay_address = 0x1F801014U;
     static constexpr std::uint32_t com_delay_address = 0x1F801020U;
 
@@ -438,6 +464,7 @@ private:
 
     GuestMemory memory_{};
     InterruptController interrupt_controller_{};
+    std::uint32_t bcc_{bcc_bios_normal};
     std::uint32_t dev4_delay_{0x200931E1U};
     std::uint32_t com_delay_{0x00001325U};
     mutable TimerController timer_controller_{};
