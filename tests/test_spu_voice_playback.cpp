@@ -1,4 +1,5 @@
 #include <nemesis/mips/spu_voice_playback.hpp>
+#include <nemesis/mips/spu_gaussian_interpolator.hpp>
 
 #include <array>
 #include <cstdint>
@@ -16,6 +17,15 @@ auto make_block(std::uint8_t flags, std::uint8_t first_nibble = 1U) -> std::arra
 
 auto test_spu_voice_playback() -> bool {
     using namespace nemesis::mips;
+    const std::array<std::int16_t, 4U> impulse{0, 0, 0, 4096};
+    if (SpuGaussianInterpolator::coefficient(0U) != -1 ||
+        SpuGaussianInterpolator::coefficient(511U) != 0x59B3 ||
+        SpuGaussianInterpolator::interpolate(impulse, 0U) != -1 ||
+        SpuGaussianInterpolator::interpolate(impulse, 0xFFU) != 608) {
+        std::cerr << "[SPU-PLAYBACK-TEST] Gaussian coefficient/index mapping failed\n";
+        return false;
+    }
+
     SpuRam ram;
     SpuVoicePlayback voice(ram);
     SpuVoiceRegisters registers{};
@@ -30,14 +40,15 @@ auto test_spu_voice_playback() -> bool {
         return false;
     }
     const auto attack_sample = voice.render_sample();
-    if (attack_sample <= 0 || attack_sample >= 4096 ||
-        voice.render_sample() != 0 || voice.sample_index() != 2U) {
-        std::cerr << "[SPU-PLAYBACK-TEST] decoded sample stepping failed\n";
+    const auto delayed_sample = voice.render_sample();
+    if (attack_sample > 0 || delayed_sample <= 0 || delayed_sample >= 4096 ||
+        voice.sample_index() != 2U) {
+        std::cerr << "[SPU-PLAYBACK-TEST] Gaussian startup/ADPCM stepping failed\n";
         return false;
     }
 
     voice.set_pitch(0x2000U);
-    if (voice.render_sample() != 0 || voice.sample_index() != 4U) {
+    if (voice.render_sample() <= 0 || voice.sample_index() != 4U) {
         std::cerr << "[SPU-PLAYBACK-TEST] pitch counter stepping failed\n";
         return false;
     }
