@@ -168,6 +168,26 @@ auto test_cdrom_sector_stream() -> bool {
             return fail();
     }
 
+    // The two-sector synthetic image ends at LBA 151. A third ReadN
+    // interval must report INT5 and terminate the stream.
+    if (bus.write8(base, 1U) != MemoryAccess::success ||
+        bus.write8(base + 3U, 0x01U) != MemoryAccess::success ||
+        bus.write8(base, 0U) != MemoryAccess::success)
+        return fail();
+    bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
+    if (bus.write8(base, 1U) != MemoryAccess::success ||
+        bus.read8(base + 3U, value) != MemoryAccess::success ||
+        value != 0x10U)
+        return fail();
+    if (bus.write8(base + 3U, 0x10U) != MemoryAccess::success ||
+        bus.write8(base, 0U) != MemoryAccess::success)
+        return fail();
+    bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
+    if (bus.write8(base, 1U) != MemoryAccess::success ||
+        bus.read8(base + 3U, value) != MemoryAccess::success ||
+        value != 0U)
+        return fail();
+
     // ReadS is a one-sector transfer, unlike the continuous ReadN stream.
     // Double-speed mode halves the sector period; delivery must not happen
     // one cycle early and must stop after the first sector.

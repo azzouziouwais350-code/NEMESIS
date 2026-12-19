@@ -270,6 +270,10 @@ private:
     }
 
     auto command_error(InterruptController& interrupts) noexcept -> void {
+        reading_ = false;
+        single_sector_read_ = false;
+        sector_cycle_accumulator_ = 0U;
+        status_ &= static_cast<std::uint8_t>(~(1U << 5U));
         status_ |= 0x01U;
         parameter_head_ = 0U;
         parameter_size_ = 0U;
