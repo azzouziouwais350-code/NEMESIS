@@ -141,6 +141,37 @@ auto test_disc_image() -> bool {
                       static_cast<std::streamsize>(raw.size()));
         }
     }
+    // Reusing a BIN after another FILE declaration must not extend the
+    // earlier track to the end of that BIN.
+    {
+        std::ofstream cue(cue_path, std::ios::binary | std::ios::trunc);
+        if (!cue) { cleanup(); return false; }
+        cue << "FILE \"tiny.bin\" BINARY\n"
+               "TRACK 01 MODE1/2048\nINDEX 01 00:00:00\n"
+               "FILE \"second.bin\" BINARY\n"
+               "TRACK 02 MODE1/2352\nINDEX 01 00:00:00\n"
+               "FILE \"tiny.bin\" BINARY\n"
+               "TRACK 03 MODE1/2048\nINDEX 01 00:00:02\n";
+    }
+    opened = DiscImage::open(cue_path);
+    if (!opened || opened.image.track_info(1U) == nullptr ||
+        opened.image.track_info(2U) == nullptr ||
+        opened.image.track_info(3U) == nullptr ||
+        opened.image.track_info(1U)->end_lba != 152U ||
+        opened.image.track_info(2U)->index01_lba != 152U ||
+        opened.image.track_info(2U)->end_lba != 155U ||
+        opened.image.track_info(3U)->index01_lba != 155U ||
+        opened.image.track_info(3U)->end_lba != 157U ||
+        opened.image.track_at_lba(152U)->number != 2U ||
+        opened.image.read_sector(1U, 2, sector) !=
+            DiscImageError::sector_out_of_range ||
+        opened.image.read_disc_sector(155U, sector) != DiscImageError::none ||
+        sector[0] != std::byte{34U})
+    {
+        cleanup();
+        return false;
+    }
+
     {
         std::ofstream cue(cue_path, std::ios::binary | std::ios::trunc);
         if (!cue) { cleanup(); return false; }
