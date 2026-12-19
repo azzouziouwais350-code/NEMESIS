@@ -56,6 +56,30 @@ auto test_spu_register_file() -> bool {
         return false;
     }
 
+    // Main volume is independently programmable per channel. The live
+    // MVOLX readback reflects the current sweep output and is read-only.
+    if (file.write16(SpuRegisterFile::main_volume_left, 0x2000U) !=
+            SpuRegisterStatus::success ||
+        file.write16(SpuRegisterFile::main_volume_right, 0x1000U) !=
+            SpuRegisterStatus::success ||
+        file.read16(SpuRegisterFile::main_volume_left).value != 0x2000U ||
+        file.read16(SpuRegisterFile::main_volume_right).value != 0x1000U) {
+        std::cerr << "[SPU-REGISTER-FILE-TEST] main volume register mapping failed\n";
+        return false;
+    }
+    (void)playback.render_stereo(registers);
+    const auto current_left = file.read16(SpuRegisterFile::current_main_volume_left);
+    const auto current_right = file.read16(SpuRegisterFile::current_main_volume_right);
+    if (current_left.status != SpuRegisterStatus::success ||
+        current_left.value != 0x4000U ||
+        current_right.status != SpuRegisterStatus::success ||
+        current_right.value != 0x2000U ||
+        file.write16(SpuRegisterFile::current_main_volume_left, 0U) !=
+            SpuRegisterStatus::read_only) {
+        std::cerr << "[SPU-REGISTER-FILE-TEST] current main volume readback failed\n";
+        return false;
+    }
+
     if (file.write16(SpuRegisterFile::voice_base + 1U, 0U) != SpuRegisterStatus::unaligned ||
         file.read16(0x1F801DA0U).status != SpuRegisterStatus::unmapped) {
         std::cerr << "[SPU-REGISTER-FILE-TEST] invalid address handling failed\n";
