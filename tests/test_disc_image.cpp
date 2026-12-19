@@ -162,6 +162,7 @@ auto test_disc_image() -> bool {
         opened.image.track_info(2U)->end_lba != 155U ||
         opened.image.track_info(3U)->index01_lba != 155U ||
         opened.image.track_info(3U)->end_lba != 157U ||
+        opened.image.track_at_lba(152U) == nullptr ||
         opened.image.track_at_lba(152U)->number != 2U ||
         opened.image.read_sector(1U, 2, sector) !=
             DiscImageError::sector_out_of_range ||
