@@ -155,6 +155,7 @@ auto test_disc_image() -> bool {
     }
     opened = DiscImage::open(cue_path);
     if (!opened || opened.image.cue_sheet().files.size() != 2U ||
+        opened.image.cue_sheet().files[0].name != "tiny.bin" ||
         opened.image.cue_sheet().tracks[0].file_index !=
             opened.image.cue_sheet().tracks[2].file_index ||
         opened.image.track_info(1U) == nullptr ||
