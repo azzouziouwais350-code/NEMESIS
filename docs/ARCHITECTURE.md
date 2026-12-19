@@ -394,3 +394,10 @@ Synthetic tests cover initialization, attack progression, decay-to-sustain trans
 `SpuRegisterFile` maps the 24 voice-register windows at 0x1F801C00..0x1F801D7F, key-on/key-off halfwords, and the read-only ENDX status into the voice-register bank and playback coordinator. It provides explicit access statuses for unaligned, unmapped, read-only and write-only operations, plus split 32-bit access for adjacent 16-bit ports. This is a partial SPU register window only: global volume, ATTR, RAM transfer, IRQ, DMA4, reverb and the remaining control/status registers are not mapped, and the decoder is not yet attached to `PsxBus`.
 
 Synthetic tests cover voice 23 addressing, 32-bit KON split into low/high masks, key-on dispatch, ENDX aggregation, access permissions and unmapped/unaligned addresses.
+
+
+## SPU bus integration milestone
+
+The partial SPU register file is now owned by `PsxBus`. Aligned 16-bit accesses in the implemented voice/KON/KOFF/ENDX window are dispatched to the SPU register decoder; 32-bit accesses are split into adjacent halfwords. KON/KOFF writes are dispatched to the 24 voice playback cursors. The bus exposes the 512 KiB SPU RAM, voice-register bank, playback bank and a deterministic mono sample pull for tests/host integration. Device reset clears the voice registers, playback cursors and ENDX state.
+
+This remains a deliberately partial SPU: byte accesses, global registers, transfer port, DMA4, IRQ, per-voice volume, ADSR-to-voice wiring, Gaussian interpolation, stereo output and reverb are not implemented. Synthetic bus tests cover voice setup, KON dispatch, ADPCM playback completion, ENDX readback, write protection, byte-access rejection and reset. The sample pull is not connected to a host audio device.
