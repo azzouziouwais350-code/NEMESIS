@@ -30,6 +30,8 @@ class SpuRegisterFile final {
 public:
     static constexpr std::uint32_t voice_base = 0x1F801C00U;
     static constexpr std::uint32_t voice_end = 0x1F801D80U;
+    static constexpr std::uint32_t main_volume_left = 0x1F801D80U;
+    static constexpr std::uint32_t main_volume_right = 0x1F801D82U;
     static constexpr std::uint32_t key_on_low = 0x1F801D88U;
     static constexpr std::uint32_t key_on_high = 0x1F801D8AU;
     static constexpr std::uint32_t key_off_low = 0x1F801D8CU;
@@ -41,13 +43,17 @@ public:
     static constexpr std::uint32_t spu_control = 0x1F801DAAU;
     static constexpr std::uint32_t transfer_control = 0x1F801DACU;
     static constexpr std::uint32_t spu_status = 0x1F801DAEU;
-    static constexpr std::uint32_t implemented_end = 0x1F801DB0U;
+    static constexpr std::uint32_t current_main_volume_left = 0x1F801DB8U;
+    static constexpr std::uint32_t current_main_volume_right = 0x1F801DBAU;
+    static constexpr std::uint32_t implemented_end = 0x1F801DBCU;
 
     SpuRegisterFile(
         SpuRam& ram,
         SpuVoiceRegisterBank& registers,
-        const SpuVoicePlaybackBank& playback) noexcept
-        : transfer_(ram), registers_(registers), playback_(playback) {}
+        SpuVoicePlaybackBank& playback) noexcept
+        : transfer_(ram), registers_(registers), playback_(playback) {
+        playback_.set_main_volume_registers(main_volume_left_, main_volume_right_);
+    }
 
     [[nodiscard]] auto read16(std::uint32_t address) const noexcept -> SpuRegisterRead {
         if ((address & 1U) != 0U) return {SpuRegisterStatus::unaligned, 0U};
@@ -58,6 +64,16 @@ public:
                 ? SpuRegisterRead{SpuRegisterStatus::success, *value}
                 : SpuRegisterRead{SpuRegisterStatus::unmapped, 0U};
         }
+        if (address == main_volume_left)
+            return {SpuRegisterStatus::success, main_volume_left_};
+        if (address == main_volume_right)
+            return {SpuRegisterStatus::success, main_volume_right_};
+        if (address == current_main_volume_left)
+            return {SpuRegisterStatus::success, static_cast<std::uint16_t>(
+                static_cast<std::int16_t>(playback_.main_volume_left_level()))};
+        if (address == current_main_volume_right)
+            return {SpuRegisterStatus::success, static_cast<std::uint16_t>(
+                static_cast<std::int16_t>(playback_.main_volume_right_level()))};
         if (address == transfer_address)
             return {SpuRegisterStatus::success, transfer_.transfer_address()};
         if (address == spu_control)
@@ -93,6 +109,17 @@ public:
                 ? SpuRegisterStatus::success : SpuRegisterStatus::unmapped;
         }
         switch (address) {
+        case main_volume_left:
+            main_volume_left_ = value;
+            playback_.set_main_volume_registers(main_volume_left_, main_volume_right_);
+            return SpuRegisterStatus::success;
+        case main_volume_right:
+            main_volume_right_ = value;
+            playback_.set_main_volume_registers(main_volume_left_, main_volume_right_);
+            return SpuRegisterStatus::success;
+        case current_main_volume_left:
+        case current_main_volume_right:
+            return SpuRegisterStatus::read_only;
         case key_on_low: registers_.write_key_on_low(value); return SpuRegisterStatus::success;
         case key_on_high: registers_.write_key_on_high(value); return SpuRegisterStatus::success;
         case key_off_low: registers_.write_key_off_low(value); return SpuRegisterStatus::success;
@@ -131,7 +158,12 @@ public:
     [[nodiscard]] auto transfer() noexcept -> SpuMemoryTransfer& { return transfer_; }
     [[nodiscard]] auto transfer() const noexcept -> const SpuMemoryTransfer& { return transfer_; }
 
-    auto reset() noexcept -> void { transfer_.reset(); }
+    auto reset() noexcept -> void {
+        transfer_.reset();
+        main_volume_left_ = 0x3FFFU;
+        main_volume_right_ = 0x3FFFU;
+        playback_.set_main_volume_registers(main_volume_left_, main_volume_right_);
+    }
 
     auto write32(std::uint32_t address, std::uint32_t value) noexcept
         -> SpuRegisterStatus {
@@ -144,7 +176,9 @@ public:
 private:
     SpuMemoryTransfer transfer_;
     SpuVoiceRegisterBank& registers_;
-    const SpuVoicePlaybackBank& playback_;
+    SpuVoicePlaybackBank& playback_;
+    std::uint16_t main_volume_left_{0x3FFFU};
+    std::uint16_t main_volume_right_{0x3FFFU};
 };
 
 } // namespace nemesis::mips
