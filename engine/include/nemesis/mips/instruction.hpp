@@ -113,7 +113,7 @@ struct DecodedInstruction final {
         break;
     case 0x0E:
         result.operation = Operation::xori;
-        result.immediate = static_cast<std::int16_t>(word & 0xFFFFU);
+        result.immediate = static_cast<std::int32_t>(word & 0xFFFFU);
         break;
     case 0x0F:
         result.operation = Operation::lui;
