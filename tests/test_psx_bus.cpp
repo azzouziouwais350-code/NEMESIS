@@ -28,7 +28,7 @@ auto test_psx_bus() -> bool {
     // documented BIOS-normal setup (four-word refill, instruction cache on).
     constexpr std::uint32_t bcc = 0xFFFE0130U;
     if (bus.read32(bcc, word) != MemoryAccess::success ||
-        word != 0x0001EA88U || !bus.instruction_cache_enabled() ||
+        word != 0x0001E988U || !bus.instruction_cache_enabled() ||
         bus.instruction_cache_refill_words() != 4U)
         return false;
     if (bus.write32(bcc, 0x0001E888U) != MemoryAccess::success ||
@@ -49,7 +49,7 @@ auto test_psx_bus() -> bool {
         bus.write16(bcc, 0U) != MemoryAccess::unmapped)
         return false;
     bus.reset_devices();
-    if (bus.read32(bcc, word) != MemoryAccess::success || word != 0x0001EA88U)
+    if (bus.read32(bcc, word) != MemoryAccess::success || word != 0x0001E988U)
         return false;
 
     // I_STAT and I_MASK are 16-bit registers reachable through all direct aliases.
