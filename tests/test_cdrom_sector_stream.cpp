@@ -125,6 +125,7 @@ auto test_cdrom_sector_stream() -> bool {
     constexpr std::uint32_t base = CdromController::base_address;
     std::uint8_t value = 0U;
 
+    diagnostic_stage = 21U;
     if (bus.write8(base, 1U) != MemoryAccess::success ||
         bus.write8(base + 2U, 0x01U) != MemoryAccess::success ||
         bus.write8(base, 0U) != MemoryAccess::success ||
@@ -135,13 +136,14 @@ auto test_cdrom_sector_stream() -> bool {
         bus.read8(base + 1U, value) != MemoryAccess::success || value != 0U)
         return fail();
 
+    diagnostic_stage = 22U;
     if (bus.write8(base, 1U) != MemoryAccess::success ||
         bus.write8(base + 3U, 0x1FU) != MemoryAccess::success ||
         bus.write8(base, 0U) != MemoryAccess::success ||
         bus.write8(base + 1U, CdromController::command_read_n) != MemoryAccess::success)
         return fail();
 
-    diagnostic_stage = 3U;
+    diagnostic_stage = 23U;
     bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     if ((bus.interrupts().status() & (1U << 2U)) == 0U ||
         bus.write8(base, 1U) != MemoryAccess::success ||
