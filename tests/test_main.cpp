@@ -11,6 +11,7 @@ auto test_mips_interpreter() -> bool;
 auto test_mips_memory() -> bool;
 auto test_psx_exe_loader() -> bool;
 auto test_mips_exceptions() -> bool;
+auto test_interrupt_controller() -> bool;
 
 int main() {
     const bool version_ok = test_version();
@@ -23,6 +24,7 @@ int main() {
     const bool mips_memory_ok = test_mips_memory();
     const bool psx_exe_loader_ok = test_psx_exe_loader();
     const bool mips_exceptions_ok = test_mips_exceptions();
+    const bool interrupt_controller_ok = test_interrupt_controller();
 
     if (!version_ok) {
         std::cerr << "[FAIL] version test\n";
@@ -84,8 +86,15 @@ int main() {
         std::cout << "[PASS] MIPS exception test\n";
     }
 
+    if (!interrupt_controller_ok) {
+        std::cerr << "[FAIL] PS1 interrupt controller test\\n";
+    } else {
+        std::cout << "[PASS] PS1 interrupt controller test\\n";
+    }
+
     return (version_ok && psx_exe_ok && cpu_state_ok && mips_decoder_ok &&
             mips_control_flow_ok && mips_basic_blocks_ok && mips_interpreter_ok &&
-            mips_memory_ok && psx_exe_loader_ok && mips_exceptions_ok)
+            mips_memory_ok && psx_exe_loader_ok && mips_exceptions_ok &&
+            interrupt_controller_ok)
         ? EXIT_SUCCESS : EXIT_FAILURE;
 }

@@ -93,3 +93,7 @@ The implemented COP0 subset includes MFC0 with delayed GPR writeback, MTC0, RFE,
 ## R3000A multiply and divide
 
 The interpreter implements MULT, MULTU, DIV and DIVU. Multiplication writes the 64-bit product to HI/LO; division writes the remainder to HI and quotient to LO. Signed division handles the INT32_MIN / -1 case without invoking host-language undefined behavior. Division-by-zero results follow the modeled R3000A convention and are covered by unit tests. This instruction coverage is not yet a complete CPU conformance claim.
+
+## PlayStation interrupt controller register model
+
+The initial `InterruptController` models the PS1 I_STAT (0x1F801070) and I_MASK (0x1F801074) registers. It tracks the 11 defined interrupt request bits, applies write-zero-to-clear behavior to I_STAT, replaces I_MASK on writes, and exposes whether any enabled request is pending. This is a register-level component only: no device source wiring, bus decoder, interrupt timing, DMA, timers, or CPU delivery integration is claimed by this milestone.

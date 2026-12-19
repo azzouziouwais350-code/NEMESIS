@@ -10,6 +10,7 @@ add_executable(nemesis_tests
     test_mips_memory.cpp
     test_psx_exe_loader.cpp
     test_mips_exceptions.cpp
+    test_interrupt_controller.cpp
 )
 target_link_libraries(nemesis_tests PRIVATE NEMESIS::Core nemesis_build_options)
 add_test(NAME nemesis_tests COMMAND nemesis_tests)
