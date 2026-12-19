@@ -71,6 +71,18 @@ auto test_sio1() -> bool {
         (status_value & 0x0105U) != 0x0105U)
         return false;
 
+    // The 1.5-stop-bit mode must retain the half-bit timing component.
+    if (bus.write16(mode, 0x008EU) != MemoryAccess::success ||
+        bus.write8(data, 0xB6U) != MemoryAccess::success)
+        return false;
+    bus.advance_cpu_cycles(3023U);
+    if (bus.sio1().pop_transmitted(transmitted))
+        return false;
+    bus.advance_cpu_cycles(1U);
+    if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0xB6U ||
+        bus.write16(mode, 0x004EU) != MemoryAccess::success)
+        return false;
+
     // Queue a second byte while the first frame is still active; neither may be overwritten.
     if (bus.write8(data, 0x5AU) != MemoryAccess::success ||
         bus.write8(data, 0xC3U) != MemoryAccess::success)
@@ -176,8 +188,8 @@ auto test_sio1() -> bool {
             return false;
     }
 
-    // Parity/framing flags are sticky until ERRRST; the RX FIFO holds eight
-    // bytes and reports overrun rather than overwriting unread data.
+    // Parity/framing flags are sticky until ERRRST. On RX overrun, SIO1
+    // replaces the newest FIFO entry while preserving the older unread bytes.
     bus.sio1().receive_byte(0x11U, bus.interrupts(), true, true);
     for (std::uint8_t i = 0U; i < 7U; ++i)
         bus.sio1().receive_byte(static_cast<std::uint8_t>(0x20U + i), bus.interrupts());
