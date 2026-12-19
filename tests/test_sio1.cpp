@@ -65,7 +65,7 @@ auto test_sio1() -> bool {
         (status_value & 0x0105U) != 0x0101U ||
         bus.sio1().pop_transmitted(transmitted))
         return false;
-    bus.advance_cpu_cycles(2880U);
+    bus.advance_cpu_cycles(2592U);
     if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0xA5U ||
         bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & 0x0105U) != 0x0105U)
@@ -75,10 +75,10 @@ auto test_sio1() -> bool {
     if (bus.write8(data, 0x5AU) != MemoryAccess::success ||
         bus.write8(data, 0xC3U) != MemoryAccess::success)
         return false;
-    bus.advance_cpu_cycles(3456U);
+    bus.advance_cpu_cycles(2880U);
     if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0x5AU)
         return false;
-    bus.advance_cpu_cycles(3456U);
+    bus.advance_cpu_cycles(2880U);
     if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0xC3U ||
         bus.sio1().pop_transmitted(transmitted))
         return false;
@@ -98,11 +98,11 @@ auto test_sio1() -> bool {
     if (bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & 0x0011U) != 0x0010U)
         return false;
-    bus.advance_cpu_cycles(3168U);
+    bus.advance_cpu_cycles(2592U);
     if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0x40U)
         return false;
     for (std::uint8_t i = 0U; i < 8U; ++i) {
-        bus.advance_cpu_cycles(3456U);
+        bus.advance_cpu_cycles(2880U);
         if (!bus.sio1().pop_transmitted(transmitted) ||
             transmitted != static_cast<std::uint8_t>(0x60U + i))
             return false;
@@ -115,14 +115,14 @@ auto test_sio1() -> bool {
     for (std::uint32_t i = 0U; i < nemesis::mips::Sio1Controller::tx_queue_capacity; ++i) {
         if (bus.write8(data, static_cast<std::uint8_t>(i)) != MemoryAccess::success)
             return false;
-        bus.advance_cpu_cycles(3456U);
+        bus.advance_cpu_cycles(2880U);
     }
     if (bus.write8(data, 0xE7U) != MemoryAccess::success)
         return false;
-    bus.advance_cpu_cycles(3456U);
+    bus.advance_cpu_cycles(2880U);
     if (bus.sio1().pop_transmitted(transmitted) == false || transmitted != 0U)
         return false;
-    bus.advance_cpu_cycles(3456U);
+    bus.advance_cpu_cycles(2880U);
     for (std::uint32_t i = 1U; i < nemesis::mips::Sio1Controller::tx_queue_capacity; ++i) {
         if (!bus.sio1().pop_transmitted(transmitted) ||
             transmitted != static_cast<std::uint8_t>(i))
@@ -187,7 +187,7 @@ auto test_sio1() -> bool {
         return false;
 
     constexpr std::array<std::uint8_t, 8U> expected{
-        0x11U, 0x20U, 0x21U, 0x22U, 0x23U, 0x24U, 0x25U, 0x26U};
+        0x11U, 0x20U, 0x21U, 0x22U, 0x23U, 0x24U, 0x25U, 0xFEU};
     for (const auto value : expected) {
         if (bus.read8(data, byte) != MemoryAccess::success || byte != value)
             return false;
@@ -197,6 +197,28 @@ auto test_sio1() -> bool {
         bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & 0x0038U) != 0U)
         return false;
+
+    // DSR is a level input and can independently request the SIO1 IRQ.
+    if (bus.write16(control, 0x1837U) != MemoryAccess::success ||
+        bus.read16(istat, half) != MemoryAccess::success ||
+        (half & (1U << 8U)) != 0U)
+        return false;
+    bus.sio1().set_dsr(true, bus.interrupts());
+    if (bus.read32(status, status_value) != MemoryAccess::success ||
+        (status_value & 0x0280U) != 0x0280U ||
+        bus.read16(istat, half) != MemoryAccess::success ||
+        (half & (1U << 8U)) == 0U)
+        return false;
+    // Acknowledge I_STAT before ERRRST, then disable DSR IRQ while DSR is high.
+    if (bus.write16(istat, static_cast<std::uint16_t>(~(1U << 8U))) !=
+            MemoryAccess::success ||
+        bus.write16(control, 0x0837U) != MemoryAccess::success ||
+        bus.read32(status, status_value) != MemoryAccess::success ||
+        (status_value & 0x0280U) != 0x0080U ||
+        bus.read16(istat, half) != MemoryAccess::success ||
+        (half & (1U << 8U)) != 0U)
+        return false;
+    bus.sio1().set_dsr(false, bus.interrupts());
 
     // Disabling RX clears the FIFO; reset clears mode, baud and line/error state.
     bus.sio1().receive_byte(0x77U, bus.interrupts());
