@@ -63,7 +63,8 @@ auto test_spu_reverb() -> bool {
     (void)reverb.process(0, 0, false);
     (void)reverb.process(0, 0, false);
     if (reverb.current_address() != 0x7FFF8U) {
-        std::cerr << "[SPU-REVERB-TEST] work-area wrap failed\\n";
+        std::cerr << "[SPU-REVERB-TEST] work-area wrap failed address="
+            << reverb.current_address() << " base=" << reverb.work_area_start() << "\\n";
         return false;
     }
 
