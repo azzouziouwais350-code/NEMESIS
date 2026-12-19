@@ -164,7 +164,7 @@ private:
     static constexpr std::uint16_t rx_interrupt_enable = 1U << 11U;
     static constexpr std::uint16_t tx_interrupt_enable = 1U << 10U;
     static constexpr std::uint16_t dsr_interrupt_enable = 1U << 12U;
-    static constexpr std::uint16_t writable_control_mask = 0x3F87U;
+    static constexpr std::uint16_t writable_control_mask = 0x1F87U;
     static constexpr std::uint16_t readable_control_mask = 0x3F87U;
 
     [[nodiscard]] auto rx_threshold() const noexcept -> std::size_t {
