@@ -23,6 +23,7 @@ auto test_cdrom_sector_stream() -> bool;
 auto test_disc_image_track_source() -> bool;
 auto test_xa_adpcm_decoder() -> bool;
 auto test_spu_cd_audio_input() -> bool;
+auto test_spu_adpcm_decoder() -> bool;
 int main() {
     const bool version_ok = test_version();
     const bool psx_exe_ok = test_psx_exe();
@@ -47,6 +48,7 @@ int main() {
     const bool disc_image_track_source_ok = test_disc_image_track_source();
     const bool xa_adpcm_decoder_ok = test_xa_adpcm_decoder();
     const bool spu_cd_audio_input_ok = test_spu_cd_audio_input();
+    const bool spu_adpcm_decoder_ok = test_spu_adpcm_decoder();
     if (!version_ok) std::cerr << "[FAIL] version test\n"; else std::cout << "[PASS] version test\n";
     if (!psx_exe_ok) std::cerr << "[FAIL] PS-X EXE parser test\n"; else std::cout << "[PASS] PS-X EXE parser test\n";
     if (!cpu_state_ok) std::cerr << "[FAIL] MIPS CPU state test\n"; else std::cout << "[PASS] MIPS CPU state test\n";
@@ -70,10 +72,11 @@ int main() {
     if (!disc_image_track_source_ok) std::cerr << "[FAIL] CD-ROM raw-sector decoder test\n"; else std::cout << "[PASS] CD-ROM raw-sector decoder test\n";
     if (!xa_adpcm_decoder_ok) std::cerr << "[FAIL] XA ADPCM decoder test\n"; else std::cout << "[PASS] XA ADPCM decoder test\n";
     if (!spu_cd_audio_input_ok) std::cerr << "[FAIL] SPU CD audio input test\n"; else std::cout << "[PASS] SPU CD audio input test\n";
+    if (!spu_adpcm_decoder_ok) std::cerr << "[FAIL] SPU ADPCM block decoder test\n"; else std::cout << "[PASS] SPU ADPCM block decoder test\n";
     return (version_ok && psx_exe_ok && cpu_state_ok && mips_decoder_ok &&
         mips_control_flow_ok && mips_basic_blocks_ok && mips_interpreter_ok &&
         mips_memory_ok && psx_exe_loader_ok && mips_exceptions_ok &&
         interrupt_controller_ok && psx_bus_ok && mips_bus_execution_ok &&
         dma_controller_ok && psx_gpu_ok && timer_controller_ok && cue_sheet_ok &&
-        disc_image_ok && cdrom_controller_ok && cdrom_sector_stream_ok && disc_image_track_source_ok && xa_adpcm_decoder_ok && spu_cd_audio_input_ok) ? EXIT_SUCCESS : EXIT_FAILURE;
+        disc_image_ok && cdrom_controller_ok && cdrom_sector_stream_ok && disc_image_track_source_ok && xa_adpcm_decoder_ok && spu_cd_audio_input_ok && spu_adpcm_decoder_ok) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
