@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include <nemesis/mips/spu_memory_transfer.hpp>
 #include <nemesis/mips/spu_voice_playback_bank.hpp>
 #include <nemesis/mips/spu_voice_registers.hpp>
 
@@ -35,11 +36,18 @@ public:
     static constexpr std::uint32_t key_off_high = 0x1F801D8EU;
     static constexpr std::uint32_t endx_low = 0x1F801D9CU;
     static constexpr std::uint32_t endx_high = 0x1F801D9EU;
+    static constexpr std::uint32_t transfer_address = 0x1F801DA6U;
+    static constexpr std::uint32_t transfer_fifo = 0x1F801DA8U;
+    static constexpr std::uint32_t spu_control = 0x1F801DAAU;
+    static constexpr std::uint32_t transfer_control = 0x1F801DACU;
+    static constexpr std::uint32_t spu_status = 0x1F801DAEU;
+    static constexpr std::uint32_t implemented_end = 0x1F801DB0U;
 
     SpuRegisterFile(
+        SpuRam& ram,
         SpuVoiceRegisterBank& registers,
         const SpuVoicePlaybackBank& playback) noexcept
-        : registers_(registers), playback_(playback) {}
+        : transfer_(ram), registers_(registers), playback_(playback) {}
 
     [[nodiscard]] auto read16(std::uint32_t address) const noexcept -> SpuRegisterRead {
         if ((address & 1U) != 0U) return {SpuRegisterStatus::unaligned, 0U};
@@ -50,6 +58,16 @@ public:
                 ? SpuRegisterRead{SpuRegisterStatus::success, *value}
                 : SpuRegisterRead{SpuRegisterStatus::unmapped, 0U};
         }
+        if (address == transfer_address)
+            return {SpuRegisterStatus::success, transfer_.transfer_address()};
+        if (address == spu_control)
+            return {SpuRegisterStatus::success, transfer_.spu_control()};
+        if (address == transfer_control)
+            return {SpuRegisterStatus::success, transfer_.transfer_control()};
+        if (address == spu_status)
+            return {SpuRegisterStatus::success, transfer_.status()};
+        if (address == transfer_fifo)
+            return {SpuRegisterStatus::write_only, 0U};
         if (address == endx_low) {
             return {SpuRegisterStatus::success,
                 static_cast<std::uint16_t>(playback_.endx_mask() & 0xFFFFU)};
@@ -78,8 +96,21 @@ public:
         case key_on_high: registers_.write_key_on_high(value); return SpuRegisterStatus::success;
         case key_off_low: registers_.write_key_off_low(value); return SpuRegisterStatus::success;
         case key_off_high: registers_.write_key_off_high(value); return SpuRegisterStatus::success;
+        case transfer_address:
+            transfer_.set_transfer_address(value);
+            return SpuRegisterStatus::success;
+        case transfer_fifo:
+            return transfer_.write_fifo(value)
+                ? SpuRegisterStatus::success : SpuRegisterStatus::unmapped;
+        case spu_control:
+            transfer_.write_spu_control(value);
+            return SpuRegisterStatus::success;
+        case transfer_control:
+            return transfer_.write_transfer_control(value)
+                ? SpuRegisterStatus::success : SpuRegisterStatus::unmapped;
         case endx_low:
-        case endx_high: return SpuRegisterStatus::read_only;
+        case endx_high:
+        case spu_status: return SpuRegisterStatus::read_only;
         default: return SpuRegisterStatus::unmapped;
         }
     }
@@ -105,6 +136,7 @@ public:
     }
 
 private:
+    SpuMemoryTransfer transfer_;
     SpuVoiceRegisterBank& registers_;
     const SpuVoicePlaybackBank& playback_;
 };
