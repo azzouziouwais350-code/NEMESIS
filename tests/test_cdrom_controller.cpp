@@ -14,6 +14,23 @@ public:
         for (auto& byte : destination) byte = marker;
         return true;
     }
+    auto get_track_range(std::uint8_t& first, std::uint8_t& last) const noexcept
+        -> bool override {
+        first = 1U;
+        last = 2U;
+        return true;
+    }
+    auto get_track_start_lba(std::uint8_t track, std::uint32_t& lba) const noexcept
+        -> bool override {
+        if (track == 1U) lba = 150U;
+        else if (track == 2U) lba = 300U;
+        else return false;
+        return true;
+    }
+    auto get_lead_out_lba(std::uint32_t& lba) const noexcept -> bool override {
+        lba = 450U;
+        return true;
+    }
     std::uint32_t sectors_read{};
 };
 
@@ -129,6 +146,35 @@ auto test_cdrom_controller() -> bool {
         buffered_bus.read8(base + 2U, value) != MemoryAccess::success ||
         value != 153U)
         return false;
+
+    // GetTN/GetTD read the optional TOC metadata from the configured source.
+    PsxBus toc_bus{};
+    TestCdromSectorSource toc_source{};
+    toc_bus.set_cdrom_sector_source(&toc_source);
+    if (toc_bus.write8(base, 0U) != MemoryAccess::success ||
+        toc_bus.write8(base + 1U, CdromController::command_gettn) != MemoryAccess::success)
+        return false;
+    constexpr std::uint8_t track_numbers[] = {0U, 0x01U, 0x02U};
+    for (const auto expected_value : track_numbers) {
+        if (toc_bus.read8(base + 1U, value) != MemoryAccess::success ||
+            value != expected_value) return false;
+    }
+    if (toc_bus.write8(base + 2U, 0x02U) != MemoryAccess::success ||
+        toc_bus.write8(base + 1U, CdromController::command_gettd) != MemoryAccess::success)
+        return false;
+    constexpr std::uint8_t track_two_time[] = {0U, 0x00U, 0x04U, 0x00U};
+    for (const auto expected_value : track_two_time) {
+        if (toc_bus.read8(base + 1U, value) != MemoryAccess::success ||
+            value != expected_value) return false;
+    }
+    if (toc_bus.write8(base + 2U, 0x00U) != MemoryAccess::success ||
+        toc_bus.write8(base + 1U, CdromController::command_gettd) != MemoryAccess::success)
+        return false;
+    constexpr std::uint8_t lead_out_time[] = {0U, 0x00U, 0x06U, 0x00U};
+    for (const auto expected_value : lead_out_time) {
+        if (toc_bus.read8(base + 1U, value) != MemoryAccess::success ||
+            value != expected_value) return false;
+    }
 
     if (bus.write8(base + 4U, 0U) != MemoryAccess::unmapped ||
         bus.read8(base + 4U, value) != MemoryAccess::unmapped)
