@@ -6,6 +6,7 @@ auto test_psx_exe() -> bool;
 auto test_cpu_state() -> bool;
 auto test_mips_decoder() -> bool;
 auto test_mips_control_flow() -> bool;
+auto test_mips_basic_blocks() -> bool;
 
 int main() {
     const bool version_ok = test_version();
@@ -13,6 +14,7 @@ int main() {
     const bool cpu_state_ok = test_cpu_state();
     const bool mips_decoder_ok = test_mips_decoder();
     const bool mips_control_flow_ok = test_mips_control_flow();
+    const bool mips_basic_blocks_ok = test_mips_basic_blocks();
 
     if (!version_ok) {
         std::cerr << "[FAIL] version test\n";
@@ -44,6 +46,12 @@ int main() {
         std::cout << "[PASS] MIPS control-flow test\n";
     }
 
+    if (!mips_basic_blocks_ok) {
+        std::cerr << "[FAIL] MIPS basic-block test\n";
+    } else {
+        std::cout << "[PASS] MIPS basic-block test\n";
+    }
+
     return (version_ok && psx_exe_ok && cpu_state_ok && mips_decoder_ok &&
-            mips_control_flow_ok) ? EXIT_SUCCESS : EXIT_FAILURE;
+            mips_control_flow_ok && mips_basic_blocks_ok) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
