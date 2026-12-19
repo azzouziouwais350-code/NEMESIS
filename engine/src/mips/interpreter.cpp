@@ -481,6 +481,11 @@ auto step_instruction(CpuState& state, GuestMemory& memory) noexcept -> StepResu
         return StepResult::exception_taken;
     }
 
+    if (interrupt_pending(state)) {
+        raise_exception(state, ExceptionCode::interrupt);
+        return StepResult::exception_taken;
+    }
+
     const auto instruction = decode(word);
     auto result = execute_instruction(state, instruction, memory);
     if (result == StepResult::unsupported_instruction) {
