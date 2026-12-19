@@ -170,6 +170,10 @@ public:
             value = dev4_delay_;
             return MemoryAccess::success;
         }
+        if (physical == dev5_delay_address) {
+            value = dev5_delay_;
+            return MemoryAccess::success;
+        }
         if (physical == com_delay_address) {
             value = com_delay_;
             return MemoryAccess::success;
@@ -280,6 +284,11 @@ public:
         if (physical == dev4_delay_address) {
             dev4_delay_ = value;
             dma_controller_.set_spu_dev4_delay(value);
+            return MemoryAccess::success;
+        }
+        if (physical == dev5_delay_address) {
+            dev5_delay_ = value;
+            dma_controller_.set_cdrom_dev5_delay(value);
             return MemoryAccess::success;
         }
         if (physical == com_delay_address) {
@@ -431,9 +440,11 @@ public:
         sio1_controller_.reset();
         dma_controller_.reset();
         dev4_delay_ = 0x200931E1U;
+        dev5_delay_ = DmaController::cdrom_dev5_bios;
         com_delay_ = 0x00001325U;
         bcc_ = bcc_bios_normal;
         dma_controller_.set_spu_dev4_delay(dev4_delay_);
+        dma_controller_.set_cdrom_dev5_delay(dev5_delay_);
         dma_controller_.set_spu_com_delay(com_delay_);
         spu_voice_registers_.reset();
         spu_playback_bank_.reset();
@@ -447,6 +458,7 @@ private:
     static constexpr std::uint32_t bcc_address = 0xFFFE0130U;
     static constexpr std::uint32_t bcc_bios_normal = 0x0001E988U;
     static constexpr std::uint32_t dev4_delay_address = 0x1F801014U;
+    static constexpr std::uint32_t dev5_delay_address = 0x1F801018U;
     static constexpr std::uint32_t com_delay_address = 0x1F801020U;
 
     [[nodiscard]] static auto to_physical(
@@ -471,6 +483,7 @@ private:
     InterruptController interrupt_controller_{};
     std::uint32_t bcc_{bcc_bios_normal};
     std::uint32_t dev4_delay_{0x200931E1U};
+    std::uint32_t dev5_delay_{DmaController::cdrom_dev5_bios};
     std::uint32_t com_delay_{0x00001325U};
     mutable TimerController timer_controller_{};
     mutable CdromController cdrom_controller_{};
