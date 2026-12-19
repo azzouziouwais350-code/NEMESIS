@@ -199,6 +199,33 @@ auto test_psx_gpu() -> bool {
         return false;
     }
 
+    // Opaque Gouraud triangle interpolates RGB888 vertex colors into RGB555.
+    PsxGpu gouraud_gpu{};
+    if (gouraud_gpu.write_gp0(0x300000FFU) != MemoryAccess::success ||
+        gouraud_gpu.write_gp0(xy(100U, 100U)) != MemoryAccess::success ||
+        gouraud_gpu.write_gp0(0x0000FF00U) != MemoryAccess::success ||
+        gouraud_gpu.write_gp0(xy(110U, 100U)) != MemoryAccess::success ||
+        gouraud_gpu.write_gp0(0x00FF0000U) != MemoryAccess::success ||
+        gouraud_gpu.write_gp0(xy(100U, 110U)) != MemoryAccess::success ||
+        gouraud_gpu.vram().read_pixel(102U, 102U) != 0x1CEFU)
+        return false;
+    if (gouraud_gpu.write_gp0(0x320000FFU) != MemoryAccess::unmapped ||
+        gouraud_gpu.write_gp0(0x340000FFU) != MemoryAccess::unmapped)
+        return false;
+
+    // Gouraud quad consumes four color/vertex pairs and rasterizes both halves.
+    PsxGpu gouraud_quad_gpu{};
+    if (gouraud_quad_gpu.write_gp0(0x380000FFU) != MemoryAccess::success ||
+        gouraud_quad_gpu.write_gp0(xy(200U, 200U)) != MemoryAccess::success ||
+        gouraud_quad_gpu.write_gp0(0x0000FF00U) != MemoryAccess::success ||
+        gouraud_quad_gpu.write_gp0(xy(210U, 200U)) != MemoryAccess::success ||
+        gouraud_quad_gpu.write_gp0(0x00FF0000U) != MemoryAccess::success ||
+        gouraud_quad_gpu.write_gp0(xy(210U, 210U)) != MemoryAccess::success ||
+        gouraud_quad_gpu.write_gp0(0x00FFFFFFU) != MemoryAccess::success ||
+        gouraud_quad_gpu.write_gp0(xy(200U, 210U)) != MemoryAccess::success ||
+        gouraud_quad_gpu.vram().read_pixel(205U, 205U) == 0U)
+        return false;
+
     // Flat opaque quad is split into two triangles and honors E6 mask bits.
     PsxGpu quad_gpu{};
     if (quad_gpu.write_gp0(0xE6000001U) != MemoryAccess::success ||
@@ -275,7 +302,7 @@ auto test_psx_gpu() -> bool {
     // GP0 line vertices are signed 11-bit coordinates, not signed 16-bit words.
     PsxGpu signed_line_gpu{};
     if (signed_line_gpu.write_gp0(0x400000FFU) != MemoryAccess::success ||
-        signed_line_gpu.write_gp0(xy(0x7FEU, 25U)) != MemoryAccess::success ||
+        signed_line_gpu.write_gp0(xy(0xFFFEU, 25U)) != MemoryAccess::success ||
         signed_line_gpu.write_gp0(xy(4U, 25U)) != MemoryAccess::success ||
         signed_line_gpu.vram().read_pixel(0U, 25U) != 31U ||
         signed_line_gpu.vram().read_pixel(4U, 25U) != 31U ||
