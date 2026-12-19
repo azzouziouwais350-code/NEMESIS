@@ -647,10 +647,11 @@ private:
 
     auto build_multitap_packet() noexcept -> void {
         multitap_packet_.fill(0xFFU);
+        multitap_packet_[0] = 0x5AU;
         for (std::size_t slot = 0U; slot < pads_.size(); ++slot) {
             if (!slot_present_[slot]) continue;
             const auto& current = pads_[slot];
-            const auto offset = slot * 8U;
+            const auto offset = 1U + slot * 8U;
             const auto buttons = static_cast<std::uint16_t>(~current.pressed_buttons());
             multitap_packet_[offset] = static_cast<std::uint8_t>(
                 current.analog_mode() ? 0x73U : 0x41U);
