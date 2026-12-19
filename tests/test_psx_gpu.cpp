@@ -9,6 +9,23 @@ auto test_psx_gpu() -> bool {
     using nemesis::mips::PsxBus;
     using nemesis::mips::PsxGpu;
 
+    // GP0 semitransparency: all four E1 blend modes, RGB555 channel arithmetic.
+    constexpr std::array<std::uint16_t, 4U> expected_blends{
+        0x3C0FU, // Average: (blue + red) / 2.
+        0x7C1FU, // Add: saturate each channel at 31.
+        0x7C00U, // Subtract: background minus foreground, clamp at zero.
+        0x7C07U  // Add quarter: background plus foreground / 4.
+    };
+    for (std::uint32_t mode = 0U; mode < expected_blends.size(); ++mode) {
+        PsxGpu blend_gpu{};
+        blend_gpu.vram().write_pixel(0U, 0U, 0x7C00U); // Blue destination.
+        if (blend_gpu.write_gp0(0xE1000000U | (mode << 5U)) != MemoryAccess::success ||
+            blend_gpu.write_gp0(0x690000F8U) != MemoryAccess::success || // Semi 1x1 red.
+            blend_gpu.write_gp0(0U) != MemoryAccess::success ||
+            blend_gpu.vram().read_pixel(0U, 0U) != expected_blends[mode])
+            return false;
+    }
+
     PsxGpu gpu{};
     // GP0(02h): red=0x33, green=0x22, blue=0x11.
     // X=31 rounds down to 16; width=17 rounds up to 32 pixels.
