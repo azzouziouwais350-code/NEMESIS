@@ -361,6 +361,33 @@ auto test_dma_controller() -> bool {
     normal_timing_bus.advance_cpu_cycles(1U);
     if (normal_timing_bus.spu_ram().read16(80U) != 16U) return false;
 
+    // Normal DEV4 read timing uses the read-delay nibble rather than the
+    // write-delay nibble. With 000931E1/00001325, 16 words take ~640 bus clocks.
+    constexpr std::uint32_t normal_read_destination = 0x00007000U;
+    for (std::uint32_t i = 0U; i < 32U; ++i) {
+        if (normal_timing_bus.write32(normal_read_destination + i * 4U, 0xDEADBEEFU) !=
+            MemoryAccess::success) return false;
+    }
+    if (normal_timing_bus.write16(spu_tsa, 2U) != MemoryAccess::success ||
+        normal_timing_bus.write16(spu_cnt, 0x0030U) != MemoryAccess::success ||
+        normal_timing_bus.write32(spu_dma_madr, normal_read_destination) !=
+            MemoryAccess::success ||
+        normal_timing_bus.write32(spu_dma_bcr, 0x00020010U) != MemoryAccess::success ||
+        normal_timing_bus.write32(spu_dma_chcr, 0x01000200U) != MemoryAccess::success)
+        return false;
+    normal_timing_bus.advance_cpu_cycles(220U);
+    if (normal_timing_bus.read32(normal_read_destination + 64U, word) !=
+            MemoryAccess::success || word != 0xDEADBEEFU) return false;
+    normal_timing_bus.advance_cpu_cycles(1735U);
+    if (normal_timing_bus.read32(normal_read_destination + 64U, word) !=
+            MemoryAccess::success || word != 0xDEADBEEFU) return false;
+    normal_timing_bus.advance_cpu_cycles(1U);
+    for (std::uint32_t i = 0U; i < 32U; ++i) {
+        if (normal_timing_bus.read32(normal_read_destination + i * 4U, word) !=
+                MemoryAccess::success ||
+            word != (0x6B000000U + i)) return false;
+    }
+
     bus.reset_devices();
     if (bus.read32(dpcr, word) != MemoryAccess::success ||
         word != 0x07654321U) return false;
