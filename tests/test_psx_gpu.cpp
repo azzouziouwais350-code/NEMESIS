@@ -19,11 +19,19 @@ auto test_psx_gpu() -> bool {
     for (std::uint32_t mode = 0U; mode < expected_blends.size(); ++mode) {
         PsxGpu blend_gpu{};
         blend_gpu.vram().write_pixel(0U, 0U, 0x7C00U); // Blue destination.
-        if (blend_gpu.write_gp0(0xE1000000U | (mode << 5U)) != MemoryAccess::success ||
-            blend_gpu.write_gp0(0x6A0000F8U) != MemoryAccess::success || // Semi 1x1 red.
-            blend_gpu.write_gp0(0U) != MemoryAccess::success ||
-            blend_gpu.vram().read_pixel(0U, 0U) != expected_blends[mode])
+        const auto blend_env = blend_gpu.write_gp0(0xE1000000U | (mode << 5U));
+        const auto blend_command = blend_gpu.write_gp0(0x6A0000F8U);
+        const auto blend_position = blend_gpu.write_gp0(0U);
+        const auto blend_pixel = blend_gpu.vram().read_pixel(0U, 0U);
+        if (blend_env != MemoryAccess::success ||
+            blend_command != MemoryAccess::success ||
+            blend_position != MemoryAccess::success ||
+            blend_pixel != expected_blends[mode]) {
+            std::cerr << "PS1 blend mode " << mode << " failed: pixel="
+                      << blend_pixel << " expected=" << expected_blends[mode]
+                      << "\\n";
             return false;
+        }
     }
 
     // Semitransparent flat and Gouraud line/triangle command variants.
@@ -146,9 +154,13 @@ auto test_psx_gpu() -> bool {
         (10U << 16U) | 16U, (0x100U << 16U) | (5U << 8U) | 5U,
         (16U << 16U) | 10U, (5U << 8U) | 5U
     };
-    for (const auto word : stp_polygon_packet)
-        if (stp_polygon_gpu.write_gp0(word) != MemoryAccess::success)
+    for (const auto word : stp_polygon_packet) {
+        if (stp_polygon_gpu.write_gp0(word) != MemoryAccess::success) {
+            std::cerr << "Textured polygon STP packet rejected at word "
+                      << word << "\\n";
             return false;
+        }
+    }
     if (stp_polygon_gpu.vram().read_pixel(12U, 12U) != 0xBC0FU) {
         std::cerr << "Textured polygon STP blend failed: "
                   << stp_polygon_gpu.vram().read_pixel(12U, 12U) << "\\n";
