@@ -71,9 +71,9 @@ int main() {
     }
 
     if (!psx_exe_loader_ok) {
-        std::cerr << "[FAIL] PS-X EXE loader test\\n";
+        std::cerr << "[FAIL] PS-X EXE loader test\n";
     } else {
-        std::cout << "[PASS] PS-X EXE loader test\\n";
+        std::cout << "[PASS] PS-X EXE loader test\n";
     }
 
     return (version_ok && psx_exe_ok && cpu_state_ok && mips_decoder_ok &&
