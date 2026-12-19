@@ -240,7 +240,8 @@ auto test_sio0() -> bool {
         bus.write16(control, 0x1003U) != MemoryAccess::success ||
         bus.write8(data, 0x01U) != MemoryAccess::success)
         return false;
-    bus.advance_cpu_cycles(1360U);
+    // 8 synchronous data bits at 0x88 reload: 8 * 136 CPU cycles.
+    bus.advance_cpu_cycles(1088U);
     if (bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & (1U << 7U)) == 0U) {
         std::cerr << "[SIO0-TEST] DSR not active at transfer completion: " << status_value << "\\n";
