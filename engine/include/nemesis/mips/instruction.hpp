@@ -115,7 +115,10 @@ struct DecodedInstruction final {
         result.operation = Operation::xori;
         result.immediate = static_cast<std::int16_t>(word & 0xFFFFU);
         break;
-    case 0x0F:\n        result.operation = Operation::lui;\n        result.immediate = static_cast<std::int32_t>(word & 0xFFFFU);\n        break;
+    case 0x0F:
+        result.operation = Operation::lui;
+        result.immediate = static_cast<std::int32_t>(word & 0xFFFFU);
+        break;
     case 0x10:
         if (result.rs == 0x00) result.operation = Operation::mfc0;
         else if (result.rs == 0x04) result.operation = Operation::mtc0;
