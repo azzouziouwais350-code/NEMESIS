@@ -372,6 +372,10 @@ static auto execute_instruction_impl(
     case Operation::swr: {
         if (memory == nullptr) return StepResult::unsupported_instruction;
         const auto address = rs_value + immediate_bits;
+        if ((state.read_cop0(cop0_status) & cop0_status_ku_current) != 0U &&
+            address > 0x7FFFFFFFU) {
+            return StepResult::address_error;
+        }
         const auto aligned_address = address & ~3U;
         const auto offset = address & 3U;
         auto access = MemoryAccess::success;
@@ -578,6 +582,13 @@ static auto step_instruction_impl(
     std::uint32_t* elapsed_cycles = nullptr) noexcept -> StepResult {
     if (elapsed_cycles != nullptr) *elapsed_cycles = 1U;
     const auto instruction_address = state.pc();
+    // KUSEG is the only address segment accessible in user mode on PS1.
+    if ((state.read_cop0(cop0_status) & cop0_status_ku_current) != 0U &&
+        instruction_address > 0x7FFFFFFFU) {
+        raise_exception(state, ExceptionCode::address_error_load,
+            instruction_address, true);
+        return StepResult::exception_taken;
+    }
     if ((instruction_address & 3U) != 0U) {
         raise_exception(state, ExceptionCode::address_error_load,
             instruction_address, true);
@@ -681,8 +692,9 @@ static auto step_instruction_impl(
         return StepResult::exception_taken;
     case StepResult::address_error: {
         const auto operation = instruction.operation;
-        const bool store = operation == Operation::sh ||
-            operation == Operation::sw;
+        const bool store = operation == Operation::sb ||
+            operation == Operation::sh || operation == Operation::sw ||
+            operation == Operation::swl || operation == Operation::swr;
         raise_exception(state, store ? ExceptionCode::address_error_store
                                      : ExceptionCode::address_error_load,
             instruction.rs == 0U
