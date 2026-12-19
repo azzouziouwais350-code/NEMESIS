@@ -7,6 +7,7 @@
 #include <nemesis/mips/psx_gpu.hpp>
 #include <nemesis/mips/timer_controller.hpp>
 #include <nemesis/mips/cdrom_controller.hpp>
+#include <nemesis/mips/spu_register_file.hpp>
 
 #include <cstdint>
 
@@ -18,10 +19,14 @@ namespace nemesis::mips {
 class PsxBus final {
 public:
     explicit PsxBus(GpuDmaSink* gpu_sink = nullptr) noexcept
-        : dma_controller_(gpu_sink), gpu_sink_(gpu_sink) {}
+        : dma_controller_(gpu_sink), gpu_sink_(gpu_sink),
+          spu_playback_bank_(spu_ram_),
+          spu_register_file_(spu_voice_registers_, spu_playback_bank_) {}
 
     explicit PsxBus(PsxGpu* gpu) noexcept
-        : dma_controller_(gpu), gpu_sink_(gpu), gpu_device_(gpu) {
+        : dma_controller_(gpu), gpu_sink_(gpu), gpu_device_(gpu),
+          spu_playback_bank_(spu_ram_),
+          spu_register_file_(spu_voice_registers_, spu_playback_bank_) {
         if (gpu_device_ != nullptr)
             gpu_device_->set_interrupt_controller(&interrupt_controller_);
     }
@@ -73,6 +78,13 @@ public:
             value = static_cast<std::uint16_t>(interrupt_controller_.mask());
             return MemoryAccess::success;
         }
+        if (physical >= SpuRegisterFile::voice_base &&
+            physical < SpuRegisterFile::endx_high + 2U) {
+            const auto result = spu_register_file_.read16(physical);
+            value = result.value;
+            return result.status == SpuRegisterStatus::success
+                ? MemoryAccess::success : MemoryAccess::unmapped;
+        }
         if (physical >= TimerController::base_address &&
             physical < TimerController::base_address + 3U * TimerController::timer_stride)
             return timer_controller_.read16(physical, value);
@@ -91,6 +103,13 @@ public:
             if (gpu_device_ == nullptr) return MemoryAccess::unmapped;
             value = gpu_device_->read_gp1_status();
             return MemoryAccess::success;
+        }
+        if (physical >= SpuRegisterFile::voice_base &&
+            physical < SpuRegisterFile::endx_high + 2U) {
+            const auto result = spu_register_file_.read32(physical);
+            value = result.value;
+            return result.status == SpuRegisterStatus::success
+                ? MemoryAccess::success : MemoryAccess::unmapped;
         }
         if (physical >= DmaController::channel_base &&
             physical <= DmaController::dicr_address)
@@ -132,6 +151,13 @@ public:
         if (physical >= TimerController::base_address &&
             physical < TimerController::base_address + 3U * TimerController::timer_stride)
             return timer_controller_.write16(physical, value);
+        if (physical >= SpuRegisterFile::voice_base &&
+            physical < SpuRegisterFile::endx_high + 2U) {
+            const auto result = spu_register_file_.write16(physical, value);
+            if (result != SpuRegisterStatus::success) return MemoryAccess::unmapped;
+            spu_playback_bank_.apply_key_commands(spu_voice_registers_);
+            return MemoryAccess::success;
+        }
         if (is_io_physical(physical)) return MemoryAccess::unmapped;
         return memory_.write16(address, value);
     }
@@ -146,6 +172,13 @@ public:
         if (physical == 0x1F801814U)
             return gpu_device_ != nullptr
                 ? gpu_device_->write_gp1(value) : MemoryAccess::unmapped;
+        if (physical >= SpuRegisterFile::voice_base &&
+            physical < SpuRegisterFile::endx_high + 2U) {
+            const auto result = spu_register_file_.write32(physical, value);
+            if (result != SpuRegisterStatus::success) return MemoryAccess::unmapped;
+            spu_playback_bank_.apply_key_commands(spu_voice_registers_);
+            return MemoryAccess::success;
+        }
         if (physical >= DmaController::channel_base &&
             physical <= DmaController::dicr_address)
             return dma_controller_.write32(
@@ -182,6 +215,17 @@ public:
         return cdrom_controller_;
     }
 
+    [[nodiscard]] auto spu_ram() noexcept -> SpuRam& { return spu_ram_; }
+    [[nodiscard]] auto spu_registers() noexcept -> SpuVoiceRegisterBank& {
+        return spu_voice_registers_;
+    }
+    [[nodiscard]] auto spu_playback() noexcept -> SpuVoicePlaybackBank& {
+        return spu_playback_bank_;
+    }
+    [[nodiscard]] auto render_spu_sample() noexcept -> std::int16_t {
+        return spu_playback_bank_.render_mono();
+    }
+
     [[nodiscard]] auto memory() noexcept -> GuestMemory& { return memory_; }
     [[nodiscard]] auto memory() const noexcept -> const GuestMemory& { return memory_; }
 
@@ -190,6 +234,8 @@ public:
         timer_controller_.reset();
         cdrom_controller_.reset(interrupt_controller_);
         dma_controller_.reset();
+        spu_voice_registers_.reset();
+        spu_playback_bank_.reset();
     }
 
 private:
@@ -218,6 +264,10 @@ private:
     DmaController dma_controller_{};
     GpuDmaSink* gpu_sink_{};
     PsxGpu* gpu_device_{};
+    SpuRam spu_ram_{};
+    SpuVoiceRegisterBank spu_voice_registers_{};
+    SpuVoicePlaybackBank spu_playback_bank_;
+    SpuRegisterFile spu_register_file_;
 };
 
 } // namespace nemesis::mips
