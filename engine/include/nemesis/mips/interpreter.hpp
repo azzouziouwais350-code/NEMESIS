@@ -22,6 +22,8 @@ enum class StepResult : unsigned char {
     const DecodedInstruction& instruction) noexcept -> StepResult;
 
 class GuestMemory;
+[[nodiscard]] auto step_instruction(CpuState& state, GuestMemory& memory) noexcept
+    -> StepResult;
 [[nodiscard]] auto execute_instruction(
     CpuState& state,
     const DecodedInstruction& instruction,
