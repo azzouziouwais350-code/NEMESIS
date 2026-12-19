@@ -58,18 +58,29 @@ public:
     [[nodiscard]] auto write_gp0(std::uint32_t value) noexcept
         -> MemoryAccess override {
         if (packet_size_ != 0U) {
-            packet_[packet_size_++] = value;
-            if (packet_size_ == 3U) {
-                execute_fill();
+            if (packet_size_ >= packet_.size()) {
                 packet_size_ = 0U;
+                packet_expected_ = 0U;
+                return MemoryAccess::unmapped;
+            }
+            packet_[packet_size_++] = value;
+            if (packet_size_ == packet_expected_) {
+                const auto opcode = static_cast<std::uint8_t>(packet_[0] >> 24U);
+                const auto result = opcode == 0x02U
+                    ? (execute_fill(), MemoryAccess::success)
+                    : execute_vram_copy();
+                packet_size_ = 0U;
+                packet_expected_ = 0U;
+                return result;
             }
             return MemoryAccess::success;
         }
 
         const auto opcode = static_cast<std::uint8_t>(value >> 24U);
-        if (opcode == 0x02U) {
+        if (opcode == 0x02U || (opcode & 0xE0U) == 0x80U) {
             packet_[0] = value;
             packet_size_ = 1U;
+            packet_expected_ = opcode == 0x02U ? 3U : 4U;
             return MemoryAccess::success;
         }
 
@@ -92,7 +103,8 @@ public:
             return MemoryAccess::unmapped;
         }
 
-        // Polygon, line, rectangle and transfer groups are not implemented yet.
+        // GP0(80h..9Fh): VRAM-to-VRAM rectangle copy.
+        // Other polygon, line, rectangle and transfer groups are not implemented.
         return MemoryAccess::unmapped;
     }
 
@@ -108,6 +120,7 @@ public:
     auto reset() noexcept -> void {
         packet_.fill(0U);
         packet_size_ = 0U;
+        packet_expected_ = 0U;
         environment_.fill(0U);
         vram_.clear();
     }
@@ -139,11 +152,58 @@ private:
         }
     }
 
+    [[nodiscard]] auto execute_vram_copy() noexcept -> MemoryAccess {
+        const auto source = packet_[1];
+        const auto destination = packet_[2];
+        const auto dimensions = packet_[3];
+        const auto source_x = source & 0x3FFU;
+        const auto source_y = (source >> 16U) & 0x1FFU;
+        const auto destination_x = destination & 0x3FFU;
+        const auto destination_y = (destination >> 16U) & 0x1FFU;
+        const auto raw_width = dimensions & 0x3FFU;
+        const auto raw_height = (dimensions >> 16U) & 0x1FFU;
+        const auto copy_width = raw_width == 0U ? 1024U : raw_width;
+        const auto copy_height = raw_height == 0U ? 512U : raw_height;
+
+        // Snapshot the source rectangle before writing so overlapping blits
+        // have deterministic copy semantics. The maximum allocation is 1 MiB.
+        std::vector<std::uint16_t> pixels;
+        try {
+            pixels.resize(static_cast<std::size_t>(copy_width) * copy_height);
+        } catch (...) {
+            return MemoryAccess::unmapped;
+        }
+
+        for (std::uint32_t row = 0U; row < copy_height; ++row) {
+            for (std::uint32_t column = 0U; column < copy_width; ++column) {
+                pixels[static_cast<std::size_t>(row) * copy_width + column] =
+                    vram_.read_pixel(source_x + column, source_y + row);
+            }
+        }
+
+        const auto mask = environment_[5] & 0x3U;
+        const bool set_mask = (mask & 0x1U) != 0U;
+        const bool check_mask = (mask & 0x2U) != 0U;
+        for (std::uint32_t row = 0U; row < copy_height; ++row) {
+            for (std::uint32_t column = 0U; column < copy_width; ++column) {
+                const auto x = (destination_x + column) & 0x3FFU;
+                const auto y = (destination_y + row) & 0x1FFU;
+                if (check_mask && (vram_.read_pixel(x, y) & 0x8000U) != 0U)
+                    continue;
+                auto pixel = pixels[static_cast<std::size_t>(row) * copy_width + column];
+                if (set_mask) pixel = static_cast<std::uint16_t>(pixel | 0x8000U);
+                vram_.write_pixel(x, y, pixel);
+            }
+        }
+        return MemoryAccess::success;
+    }
+
     GpuVram vram_{};
     InterruptController* interrupts_{};
-    std::array<std::uint32_t, 3U> packet_{};
+    std::array<std::uint32_t, 4U> packet_{};
     std::array<std::uint32_t, 6U> environment_{};
     std::uint8_t packet_size_{};
+    std::uint8_t packet_expected_{};
 };
 
 } // namespace nemesis::mips
