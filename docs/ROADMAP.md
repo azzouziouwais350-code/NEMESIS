@@ -27,6 +27,7 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [ ] Complete GPU command processing and VRAM behavior.
 - [x] Initial PS1 GPU VRAM/GP0 subset: fill, VRAM copy, CPU↔VRAM transfer, IRQ1 and GP1(00h-08h).
 - [x] First flat opaque untextured triangle/quad rasterizer with E3/E4 clipping, E5 offsets and E6 mask handling (coverage convention still approximate).
+- [x] Flat opaque untextured variable-size and fixed 1x1/8x8/16x16 rectangles with clipping and E6 mask handling.
 - [ ] SPU, XA and CD-audio behavior.
 - [ ] Controller and memory-card interfaces.
 
