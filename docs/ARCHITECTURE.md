@@ -119,7 +119,7 @@ Both implemented paths update their DICR channel completion state and DMA IRQ re
 
 ## Initial PS1 GPU VRAM and GP0 foundation
 
-The first GPU component provides a 1024x512 array of 16-bit VRAM pixels and a GP0 command sink. The implemented command subset is GP0(02h) FillVRAM, GP0(80h..9Fh) VRAM-to-VRAM copy, single-word drawing-environment register writes E1h-E6h, selected miscellaneous commands, and GP0(1Fh) GPU IRQ1. FillVRAM applies the documented coordinate/size masks, 16-pixel horizontal rounding, RGB888-to-RGB555 conversion, and VRAM edge wrapping. DMA2 linked-list commands can target this sink through the existing GpuDmaSink interface.
+The first GPU component provides a 1024x512 array of 16-bit VRAM pixels and a GP0 command sink. The implemented command subset is GP0(02h) FillVRAM, GP0(80h..9Fh) VRAM-to-VRAM copy, single-word drawing-environment register writes E1h-E6h, documented miscellaneous no-op commands, and GP0(1Fh) GPU IRQ1. FillVRAM applies the documented coordinate/size masks, 16-pixel horizontal rounding, RGB888-to-RGB555 conversion, and VRAM edge wrapping. DMA2 linked-list commands can target this sink through the existing GpuDmaSink interface.
 
 This is not a complete GPU: polygon, line, rectangle, texture, CPU-to-VRAM and VRAM-to-CPU commands, GP1 status/control, display timing, rasterization rules beyond FillVRAM, texture cache behavior and host presentation are not implemented. Unsupported command groups return an explicit failure rather than being silently ignored. The model is functional, not cycle-accurate.
 
@@ -127,7 +127,7 @@ This is not a complete GPU: polygon, line, rectangle, texture, CPU-to-VRAM and V
 The current FillVRAM implementation uses the console 1 MiB layout (1024x512 RGB555 pixels). GP0(02h) converts the command's RGB888 color to RGB555 with bit 15 clear, masks X/Y to the documented VRAM ranges, rounds horizontal position down and width up to 16-pixel units, masks height to 9 bits, treats zero dimensions as no-op, and wraps writes at the VRAM edges. This behavior is limited to the quick-fill command and is not evidence that other primitive or transfer commands are implemented.
 
 
-GPU interrupt mapping: GP0(1Fh) requests the GPU interrupt on I_STAT bit 1 (IRQ1). Bit 0 remains VBlank (IRQ0). Only GP0(00h), GP0(01h), GP0(1Fh), GP0(02h) FillVRAM, GP0(80h..9Fh) VRAM copy, and E1h-E6h drawing-environment writes are accepted by the current command subset; unsupported/reserved command groups fail explicitly.
+GPU interrupt mapping: GP0(1Fh) requests the GPU interrupt on I_STAT bit 1 (IRQ1). Bit 0 remains VBlank (IRQ0). GP0(00h..01h), GP0(03h..1Eh), GP0(1Fh), GP0(02h) FillVRAM, GP0(80h..9Fh) VRAM copy, and E0h-E6h/E7h-FFh environment no-op/register commands are accepted by the current command subset; unsupported/reserved command groups fail explicitly.
 
 
 GP0(80h..9Fh) VRAM-to-VRAM copy is implemented as a four-word packet. Source/destination coordinates wrap independently across the 1024x512 VRAM bounds; zero width/height encode the maximum dimensions. The source rectangle is snapshotted before writing, making overlapping copies deterministic. GP0(E6h) mask bits are honored: bit 0 sets the destination mask bit and bit 1 skips destination pixels whose mask bit is already set. CPU↔VRAM transfers and GP1 remain unsupported.
