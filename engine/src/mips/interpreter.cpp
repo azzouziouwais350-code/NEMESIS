@@ -382,10 +382,59 @@ static auto execute_instruction_impl(
         std::uint8_t byte_value = 0U;
         std::uint16_t half_value = 0U;
         std::uint32_t word_value = 0U;
+        bool isolated_instruction_cache = false;
+        bool instruction_cache_tag_mode = false;
+        if ((state.read_cop0(cop0_status) & (1U << 16U)) != 0U) {
+            if constexpr (requires(const Memory& candidate) {
+                candidate.instruction_cache_enabled();
+                candidate.instruction_cache_tag_mode();
+            }) {
+                isolated_instruction_cache = memory->instruction_cache_enabled();
+                instruction_cache_tag_mode = memory->instruction_cache_tag_mode();
+            }
+        }
+        const auto read_word = [&](std::uint32_t target, std::uint32_t& result) noexcept {
+            if (isolated_instruction_cache)
+                return state.instruction_cache().isolated_read(
+                    target, instruction_cache_tag_mode, result)
+                    ? MemoryAccess::success : MemoryAccess::unmapped;
+            return memory->read32(target, result);
+        };
+        const auto write_word = [&](std::uint32_t target, std::uint32_t value) noexcept {
+            if (isolated_instruction_cache)
+                return state.instruction_cache().isolated_write(
+                    target, instruction_cache_tag_mode, value)
+                    ? MemoryAccess::success : MemoryAccess::unmapped;
+            return memory->write32(target, value);
+        };
+        const auto read_byte = [&](std::uint32_t target, std::uint8_t& result) noexcept {
+            if (!isolated_instruction_cache) return memory->read8(target, result);
+            std::uint32_t data = 0U;
+            if (read_word(target & ~3U, data) != MemoryAccess::success)
+                return MemoryAccess::unmapped;
+            result = static_cast<std::uint8_t>(data >> ((target & 3U) * 8U));
+            return MemoryAccess::success;
+        };
+        const auto read_half = [&](std::uint32_t target, std::uint16_t& result) noexcept {
+            if (!isolated_instruction_cache) return memory->read16(target, result);
+            std::uint32_t data = 0U;
+            if (read_word(target & ~3U, data) != MemoryAccess::success)
+                return MemoryAccess::unmapped;
+            result = static_cast<std::uint16_t>(data >> ((target & 2U) * 8U));
+            return MemoryAccess::success;
+        };
+        const auto write_byte = [&](std::uint32_t target, std::uint8_t value) noexcept {
+            if (!isolated_instruction_cache) return memory->write8(target, value);
+            return write_word(target & ~3U, static_cast<std::uint32_t>(value));
+        };
+        const auto write_half = [&](std::uint32_t target, std::uint16_t value) noexcept {
+            if (!isolated_instruction_cache) return memory->write16(target, value);
+            return write_word(target & ~3U, static_cast<std::uint32_t>(value));
+        };
         switch (operation) {
         case Operation::lb:
         case Operation::lbu:
-            access = memory->read8(address, byte_value);
+            access = read_byte(address, byte_value);
             if (access != MemoryAccess::success) return StepResult::unmapped_memory;
             load_value = operation == Operation::lb
                 ? std::bit_cast<std::uint32_t>(
@@ -396,7 +445,7 @@ static auto execute_instruction_impl(
         case Operation::lh:
         case Operation::lhu:
             if ((address & 1U) != 0U) return StepResult::address_error;
-            access = memory->read16(address, half_value);
+            access = read_half(address, half_value);
             if (access != MemoryAccess::success) return StepResult::unmapped_memory;
             load_value = operation == Operation::lh
                 ? std::bit_cast<std::uint32_t>(
@@ -406,14 +455,14 @@ static auto execute_instruction_impl(
             break;
         case Operation::lw:
             if ((address & 3U) != 0U) return StepResult::address_error;
-            access = memory->read32(address, word_value);
+            access = read_word(address, word_value);
             if (access != MemoryAccess::success) return StepResult::unmapped_memory;
             load_value = word_value;
             schedule_load = true;
             break;
         case Operation::lwl:
         case Operation::lwr:
-            access = memory->read32(aligned_address, word_value);
+            access = read_word(aligned_address, word_value);
             if (access != MemoryAccess::success) return StepResult::unmapped_memory;
             if (operation == Operation::lwl) {
                 const auto shift = (3U - offset) * 8U;
@@ -427,15 +476,15 @@ static auto execute_instruction_impl(
             schedule_load = true;
             break;
         case Operation::sb:
-            access = memory->write8(address, static_cast<std::uint8_t>(rt_value));
+            access = write_byte(address, static_cast<std::uint8_t>(rt_value));
             break;
         case Operation::sh:
             if ((address & 1U) != 0U) return StepResult::address_error;
-            access = memory->write16(address, static_cast<std::uint16_t>(rt_value));
+            access = write_half(address, static_cast<std::uint16_t>(rt_value));
             break;
         case Operation::sw:
             if ((address & 3U) != 0U) return StepResult::address_error;
-            access = memory->write32(address, rt_value);
+            access = write_word(address, rt_value);
             break;
         case Operation::swl:
             access = memory->read32(aligned_address, word_value);
@@ -444,7 +493,7 @@ static auto execute_instruction_impl(
             else if (offset == 1U) word_value = (word_value & 0xFFFF0000U) | (rt_value >> 16U);
             else if (offset == 2U) word_value = (word_value & 0xFF000000U) | (rt_value >> 8U);
             else word_value = rt_value;
-            access = memory->write32(aligned_address, word_value);
+            access = write_word(aligned_address, word_value);
             break;
         case Operation::swr:
             access = memory->read32(aligned_address, word_value);
