@@ -48,6 +48,24 @@ public:
     [[nodiscard]] auto in_delay_slot() const noexcept -> bool { return in_delay_slot_; }
     auto set_in_delay_slot(bool value) noexcept -> void { in_delay_slot_ = value; }
 
+    [[nodiscard]] auto has_pending_load() const noexcept -> bool { return pending_load_valid_; }
+    [[nodiscard]] auto pending_load_register() const noexcept -> std::uint8_t {
+        return pending_load_register_;
+    }
+    [[nodiscard]] auto pending_load_value() const noexcept -> std::uint32_t {
+        return pending_load_value_;
+    }
+    auto schedule_load(std::uint8_t index, std::uint32_t value) noexcept -> void {
+        pending_load_valid_ = index != 0U;
+        pending_load_register_ = index;
+        pending_load_value_ = value;
+    }
+    auto clear_pending_load() noexcept -> void {
+        pending_load_valid_ = false;
+        pending_load_register_ = 0U;
+        pending_load_value_ = 0U;
+    }
+
 private:
     std::array<std::uint32_t, gpr_count> gpr_{};
     std::array<std::uint32_t, cop0_register_count> cop0_{};
@@ -56,6 +74,9 @@ private:
     std::uint32_t pc_{};
     std::uint32_t next_pc_{};
     bool in_delay_slot_{};
+    bool pending_load_valid_{};
+    std::uint8_t pending_load_register_{};
+    std::uint32_t pending_load_value_{};
 };
 
 } // namespace nemesis::mips
