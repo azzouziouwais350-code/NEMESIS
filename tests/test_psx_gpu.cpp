@@ -238,6 +238,43 @@ auto test_psx_gpu() -> bool {
         return false;
     }
 
+    // Fixed 8x8 and 16x16 textured rectangle variants advance UVs per pixel.
+    textured_rect_gpu.vram().write_pixel(17U, 27U, 0x03E0U);
+    textured_rect_gpu.vram().write_pixel(25U, 35U, 0x7C00U);
+    if (textured_rect_gpu.write_gp0(0x74808080U) != MemoryAccess::success ||
+        textured_rect_gpu.write_gp0(rect_xy(120U, 120U)) != MemoryAccess::success ||
+        textured_rect_gpu.write_gp0((20U << 8U) | 10U) != MemoryAccess::success ||
+        textured_rect_gpu.vram().read_pixel(127U, 127U) != 0x03E0U ||
+        textured_rect_gpu.write_gp0(0x7C808080U) != MemoryAccess::success ||
+        textured_rect_gpu.write_gp0(rect_xy(140U, 140U)) != MemoryAccess::success ||
+        textured_rect_gpu.write_gp0((20U << 8U) | 10U) != MemoryAccess::success ||
+        textured_rect_gpu.vram().read_pixel(155U, 155U) != 0x7C00U)
+        return false;
+
+    // E6 mask-check prevents a textured rectangle from overwriting a masked pixel.
+    textured_rect_gpu.vram().write_pixel(300U, 300U, 0x83E0U);
+    if (textured_rect_gpu.write_gp0(0xE6000002U) != MemoryAccess::success ||
+        textured_rect_gpu.write_gp0(0x6C808080U) != MemoryAccess::success ||
+        textured_rect_gpu.write_gp0(rect_xy(300U, 300U)) != MemoryAccess::success ||
+        textured_rect_gpu.write_gp0((20U << 8U) | 10U) != MemoryAccess::success ||
+        textured_rect_gpu.vram().read_pixel(300U, 300U) != 0x83E0U)
+        return false;
+
+    // Indexed 4-bit texture rectangle resolves through its packet CLUT.
+    PsxGpu indexed_rect_gpu{};
+    constexpr std::uint16_t indexed_clut =
+        static_cast<std::uint16_t>((40U << 6U) | 2U);
+    indexed_rect_gpu.vram().write_pixel(0U, 0U, 0x0001U);
+    indexed_rect_gpu.vram().write_pixel(33U, 40U, 0x03E0U);
+    if (indexed_rect_gpu.write_gp0(0xE1000000U) != MemoryAccess::success ||
+        indexed_rect_gpu.write_gp0(0x64808080U) != MemoryAccess::success ||
+        indexed_rect_gpu.write_gp0(rect_xy(200U, 200U)) != MemoryAccess::success ||
+        indexed_rect_gpu.write_gp0(
+            (static_cast<std::uint32_t>(indexed_clut) << 16U)) != MemoryAccess::success ||
+        indexed_rect_gpu.write_gp0((1U << 16U) | 1U) != MemoryAccess::success ||
+        indexed_rect_gpu.vram().read_pixel(200U, 200U) != 0x03E0U)
+        return false;
+
     // Drawing-environment state and GPU IRQ1 command.
     nemesis::mips::InterruptController interrupts{};
     PsxGpu irq_gpu{&interrupts};
