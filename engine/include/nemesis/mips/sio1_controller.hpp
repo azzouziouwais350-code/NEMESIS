@@ -85,6 +85,8 @@ public:
         switch (offset) {
         case mode_offset:
             mode_ = value & 0x00FFU;
+            service_tx();
+            update_irq(interrupts);
             return true;
         case control_offset:
             if ((value & (1U << 6U)) != 0U) {
@@ -110,6 +112,8 @@ public:
             return true;
         case baud_offset:
             baud_ = value;
+            service_tx();
+            update_irq(interrupts);
             return true;
         default:
             return false;
@@ -233,15 +237,17 @@ private:
     static constexpr std::uint16_t tx_interrupt_enable = 1U << 10U;
     static constexpr std::uint16_t dsr_interrupt_enable = 1U << 12U;
     static constexpr std::uint16_t writable_control_mask = 0x1F87U;
-    static constexpr std::uint16_t readable_control_mask = 0x3F87U;
+    static constexpr std::uint16_t readable_control_mask = 0x1F87U;
 
     [[nodiscard]] auto baud_factor() const noexcept -> std::uint32_t {
         const auto code = static_cast<std::uint32_t>(mode_ & 0x0003U);
+        if (code == 0U) return 0U; // SIO1 baud clock is stopped in mode 00.
         return code == 2U ? 16U : (code == 3U ? 64U : 1U);
     }
 
     [[nodiscard]] auto bit_period_cycles() const noexcept -> std::uint32_t {
         const auto factor = baud_factor();
+        if (factor == 0U) return 0U;
         const auto scaled = static_cast<std::uint32_t>(baud_) * factor;
         return std::max<std::uint32_t>(scaled & ~1U, factor);
     }
@@ -262,7 +268,8 @@ private:
     auto service_tx() noexcept -> void {
         if (!tx_pending_valid_ || tx_busy_ ||
             tx_count_ == tx_output_.size() ||
-            ((control_ & tx_enable) == 0U && !tx_pending_enable_latched_) || !cts_)
+            ((control_ & tx_enable) == 0U && !tx_pending_enable_latched_) || !cts_ ||
+            bit_period_cycles() == 0U)
             return;
         active_tx_data_ = tx_pending_data_;
         tx_pending_valid_ = false;
