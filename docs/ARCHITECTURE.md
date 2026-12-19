@@ -380,3 +380,10 @@ Synthetic tests cover key-on address conversion, ADPCM sample stepping, pitch in
 
 
 The 24-voice playback coordinator is currently a deterministic orchestration layer over 24 independent block cursors. It sums decoded samples with final int16 saturation, dispatches raw key-on/key-off masks, and aggregates ENDX bits. It does not apply the per-voice volume registers or ADSR envelope; therefore its output is not yet a hardware-equivalent SPU mix.
+
+
+## Initial SPU ADSR envelope generator
+
+`SpuAdsrEnvelope` models Attack, Decay, Sustain, Release and Off phases, with register-field decoding for ADSR1/ADSR2, a 15-bit envelope level and the documented shift/step accumulator. Key-on initializes the envelope to zero and begins Attack; key-off switches an active envelope to Release. This is a standalone envelope primitive and is not yet wired into the voice playback mixer or ENVX MMIO. Sweep-volume mode, cycle-level quirks and exact hardware edge cases remain unverified.
+
+Synthetic tests cover initialization, attack progression, decay-to-sustain transition, release progression, key-off during attack, manual envelope assignment and reset. The algorithm follows the public PSX-SPX description and still requires independent hardware/reference-vector validation.
