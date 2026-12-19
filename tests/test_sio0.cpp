@@ -258,6 +258,10 @@ auto test_sio0() -> bool {
         std::cerr << "[SIO0-TEST] DSR remained active after 100 cycles: " << status_value << "\\n";
         return false;
     }
+    std::uint8_t dsr_received = 0U;
+    if (bus.read8(data, dsr_received) != MemoryAccess::success ||
+        dsr_received != 0xFFU)
+        return false;
 
     // Arm the multitap with TAP=01, then read the next transaction's
     // 5A80 header and four fixed eight-byte controller slots.
