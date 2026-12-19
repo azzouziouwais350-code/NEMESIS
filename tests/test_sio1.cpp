@@ -289,6 +289,14 @@ auto test_sio1() -> bool {
         status_value != 0U)
         return fail(__LINE__);
 
+    // Documented SIO1 DTR, BRK and RTS bits survive control-register
+    // writes; SIO0-only/reserved upper bits are masked off.
+    PsxBus control_bus{};
+    if (control_bus.write16(control, 0xE8AFU) != MemoryAccess::success ||
+        control_bus.read16(control, half) != MemoryAccess::success ||
+        half != 0x08AFU)
+        return fail(__LINE__);
+
     // The 32-bit DR view previews four FIFO bytes but consumes only one.
     PsxBus preview_bus{};
     if (preview_bus.write16(control, 0x0004U) != MemoryAccess::success)
