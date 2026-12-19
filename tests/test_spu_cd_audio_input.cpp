@@ -35,6 +35,10 @@ auto test_spu_cd_audio_input() -> bool {
     input.set_enabled(false);
     if (!input.render_frame(output) || output.left != 0 || output.right != 0)
         return false;
+    input.set_enabled(true);
+    input.set_muted(true);
+    if (!input.render_frame(output) || output.left != 0 || output.right != 0)
+        return false;
 
     // Invalid source rates and malformed interleaving are rejected.
     const std::array<std::int16_t, 3U> malformed{{1, 2, 3}};
