@@ -36,4 +36,9 @@ class PsxBus;
 [[nodiscard]] auto step_instruction(CpuState& state, PsxBus& bus) noexcept
     -> StepResult;
 
+[[nodiscard]] auto execute_instruction(
+    CpuState& state,
+    const DecodedInstruction& instruction,
+    PsxBus& bus) noexcept -> StepResult;
+
 } // namespace nemesis::mips

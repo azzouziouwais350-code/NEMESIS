@@ -99,7 +99,7 @@ int main() {
     if (!psx_bus_ok) {
         std::cerr << "[FAIL] PS1 bus test\n";
     } else {
-        std::cout << "[PASS] PS1 bus test\\n";
+        std::cout << "[PASS] PS1 bus test\n";
     }
 
     if (!mips_bus_execution_ok) {
