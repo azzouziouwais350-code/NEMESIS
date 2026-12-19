@@ -21,12 +21,12 @@ struct PsxExeHeader {
     std::uint32_t global_pointer{};
     std::uint32_t load_address{};
     std::uint32_t load_size{};
-    std::uint32_t data_address{};
-    std::uint32_t data_size{};
+    std::uint32_t reserved_address{};
+    std::uint32_t reserved_size{};
     std::uint32_t bss_address{};
     std::uint32_t bss_size{};
     std::uint32_t stack_address{};
-    std::uint32_t stack_size{};
+    std::uint32_t stack_offset{};
 };
 
 struct PsxExeView {
