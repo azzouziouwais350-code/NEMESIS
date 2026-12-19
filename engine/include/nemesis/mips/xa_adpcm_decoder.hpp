@@ -22,9 +22,19 @@ struct XaPcmSector {
     XaDecodeStatus status{XaDecodeStatus::invalid_payload};
 };
 
+class XaPcmSink {
+public:
+    virtual ~XaPcmSink() = default;
+    virtual auto submit_pcm_sector(std::uint32_t absolute_lba,
+        std::uint32_t sample_rate, std::uint8_t channels,
+        std::span<const std::int16_t> interleaved_samples) noexcept -> void = 0;
+};
+
 // Stateful 4-bit XA decoder. Predictor history is kept per channel across groups/sectors.
 class XaAdpcmDecoder final : public XaAdpcmSectorSink {
 public:
+    auto set_pcm_sink(XaPcmSink* sink) noexcept -> void { pcm_sink_ = sink; }
+
     static constexpr std::size_t sound_group_count = 18U;
     static constexpr std::size_t sound_group_size = 128U;
     static constexpr std::size_t samples_per_unit = 28U;
@@ -98,7 +108,12 @@ public:
     auto submit_xa_sector(std::uint32_t absolute_lba, const XaAdpcmSectorInfo& info,
         std::span<const std::uint8_t, 2304U> payload) noexcept -> void override {
         last_lba_ = absolute_lba;
-        (void)decode_sector(info, payload);
+        const auto& decoded = decode_sector(info, payload);
+        if (decoded.status == XaDecodeStatus::success && pcm_sink_ != nullptr) {
+            pcm_sink_->submit_pcm_sector(absolute_lba, decoded.sample_rate,
+                decoded.channels, std::span<const std::int16_t>(
+                    decoded.samples.data(), decoded.sample_count));
+        }
     }
 
     auto reset_predictors() noexcept -> void { history_ = {}; }
@@ -118,6 +133,7 @@ private:
     }
 
     std::array<PredictorHistory, 2U> history_{};
+    XaPcmSink* pcm_sink_{};
     XaPcmSector output_{};
     std::uint32_t last_lba_{};
 };
