@@ -163,13 +163,14 @@ auto test_psx_bus() -> bool {
     // SPU IRQA is connected to system IRQ9 through the CPU-visible bus.
     constexpr std::uint32_t spu_irqa = 0x1F801DA4U;
     constexpr std::uint32_t spu_status = 0x1F801DAEU;
+    constexpr std::uint32_t spu_irq_control = 0x1F801DAAU;
     if (spu_bus.write16(spu_irqa, 0U) != MemoryAccess::success ||
-        spu_bus.write16(spu_cnt, 0x0040U) != MemoryAccess::success ||
+        spu_bus.write16(spu_irq_control, 0x0040U) != MemoryAccess::success ||
         spu_bus.write16(spu_kon, 1U) != MemoryAccess::success ||
         (spu_bus.interrupts().status() & (1U << 9U)) == 0U ||
         spu_bus.read16(spu_status, half) != MemoryAccess::success ||
         (half & 0x0040U) == 0U) return false;
-    if (spu_bus.write16(spu_cnt, 0U) != MemoryAccess::success ||
+    if (spu_bus.write16(spu_irq_control, 0U) != MemoryAccess::success ||
         spu_bus.read16(spu_status, half) != MemoryAccess::success ||
         (half & 0x0040U) != 0U) return false;
     if (spu_bus.write16(0x1F801070U,
