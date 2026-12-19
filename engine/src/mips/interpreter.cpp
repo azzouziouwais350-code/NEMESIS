@@ -21,6 +21,19 @@ namespace {
     return instruction_pc + 4U + offset;
 }
 
+[[nodiscard]] constexpr auto is_scratchpad_instruction_address(
+    std::uint32_t address) noexcept -> bool {
+    std::uint32_t physical = 0U;
+    if (address <= 0x7FFFFFFFU) {
+        physical = address;
+    } else if (address >= 0x80000000U && address <= 0xBFFFFFFFU) {
+        physical = address & 0x1FFFFFFFU;
+    } else {
+        return false;
+    }
+    return physical >= 0x1F800000U && physical < 0x1F800400U;
+}
+
 [[nodiscard]] constexpr auto multiply_cycles(
     Operation operation, std::uint32_t rs) noexcept -> std::uint32_t {
     if (operation == Operation::multu) {
@@ -568,6 +581,14 @@ static auto step_instruction_impl(
     if ((instruction_address & 3U) != 0U) {
         raise_exception(state, ExceptionCode::address_error_load,
             instruction_address, true);
+        return StepResult::exception_taken;
+    }
+
+    // The PS1 maps the CPU's 1 KiB data cache as scratchpad RAM.
+    // It is data-only: instruction fetches from any cached/uncached mirror
+    // of this physical range raise an instruction bus error.
+    if (is_scratchpad_instruction_address(instruction_address)) {
+        raise_exception(state, ExceptionCode::instruction_bus_error);
         return StepResult::exception_taken;
     }
 
