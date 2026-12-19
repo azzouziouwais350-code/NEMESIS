@@ -52,8 +52,8 @@ public:
         return true;
     }
 
-    // A 32-bit DR read returns the oldest byte plus previews of the next
-    // three FIFO entries, while consuming only the oldest byte.
+    // A 32-bit DR read returns up to four FIFO entries and consumes
+    // up to four bytes, matching the hardware's wide-read FIFO behavior.
     [[nodiscard]] auto read_data32(std::uint32_t& value) noexcept -> bool {
         if (rx_count_ == 0U) return false;
         value = 0U;
