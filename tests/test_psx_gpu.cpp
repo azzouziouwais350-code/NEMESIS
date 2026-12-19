@@ -34,8 +34,10 @@ auto test_psx_gpu() -> bool {
     if (semi_line_gpu.write_gp0(0x410000F8U) != MemoryAccess::success ||
         semi_line_gpu.write_gp0(0U) != MemoryAccess::success ||
         semi_line_gpu.write_gp0(2U) != MemoryAccess::success ||
-        semi_line_gpu.vram().read_pixel(1U, 0U) != 0x3C0FU)
+        semi_line_gpu.vram().read_pixel(1U, 0U) != 0x3C0FU) {
+        std::cerr << "Semitransparent flat line failed\\n";
         return false;
+    }
 
     PsxGpu semi_polyline_gpu{};
     semi_polyline_gpu.vram().write_pixel(10U, 10U, 0x7C00U);
@@ -45,8 +47,10 @@ auto test_psx_gpu() -> bool {
         semi_polyline_gpu.write_gp0((10U << 16U) | 10U) != MemoryAccess::success ||
         semi_polyline_gpu.write_gp0((10U << 16U) | 12U) != MemoryAccess::success ||
         semi_polyline_gpu.write_gp0(0x50005000U) != MemoryAccess::success ||
-        semi_polyline_gpu.vram().read_pixel(11U, 10U) != 0x3C0FU)
+        semi_polyline_gpu.vram().read_pixel(11U, 10U) != 0x3C0FU) {
+        std::cerr << "Semitransparent flat polyline failed\\n";
         return false;
+    }
 
     PsxGpu semi_gouraud_line_gpu{};
     semi_gouraud_line_gpu.vram().write_pixel(20U, 20U, 0x7C00U);
@@ -56,8 +60,10 @@ auto test_psx_gpu() -> bool {
         semi_gouraud_line_gpu.write_gp0((20U << 16U) | 20U) != MemoryAccess::success ||
         semi_gouraud_line_gpu.write_gp0(0x000000F8U) != MemoryAccess::success ||
         semi_gouraud_line_gpu.write_gp0((20U << 16U) | 22U) != MemoryAccess::success ||
-        semi_gouraud_line_gpu.vram().read_pixel(21U, 20U) != 0x3C0FU)
+        semi_gouraud_line_gpu.vram().read_pixel(21U, 20U) != 0x3C0FU) {
+        std::cerr << "Semitransparent Gouraud line failed\\n";
         return false;
+    }
 
     PsxGpu semi_gouraud_triangle_gpu{};
     semi_gouraud_triangle_gpu.vram().write_pixel(31U, 31U, 0x7C00U);
@@ -67,8 +73,10 @@ auto test_psx_gpu() -> bool {
         semi_gouraud_triangle_gpu.write_gp0((30U << 16U) | 34U) != MemoryAccess::success ||
         semi_gouraud_triangle_gpu.write_gp0(0x000000F8U) != MemoryAccess::success ||
         semi_gouraud_triangle_gpu.write_gp0((34U << 16U) | 30U) != MemoryAccess::success ||
-        semi_gouraud_triangle_gpu.vram().read_pixel(31U, 31U) != 0x3C0FU)
+        semi_gouraud_triangle_gpu.vram().read_pixel(31U, 31U) != 0x3C0FU) {
+        std::cerr << "Semitransparent Gouraud triangle failed\\n";
         return false;
+    }
 
     // Textured semi-transparency is gated by the source texel STP bit.
     PsxGpu stp_rectangle_gpu{};
@@ -78,8 +86,11 @@ auto test_psx_gpu() -> bool {
         stp_rectangle_gpu.write_gp0(0x6F000000U) != MemoryAccess::success ||
         stp_rectangle_gpu.write_gp0(0U) != MemoryAccess::success ||
         stp_rectangle_gpu.write_gp0((5U << 8U) | 5U) != MemoryAccess::success ||
-        stp_rectangle_gpu.vram().read_pixel(0U, 0U) != 0xBC0FU)
+        stp_rectangle_gpu.vram().read_pixel(0U, 0U) != 0xBC0FU) {
+        std::cerr << "Textured rectangle STP blend failed: "
+                  << stp_rectangle_gpu.vram().read_pixel(0U, 0U) << "\\n";
         return false;
+    }
 
     PsxGpu no_stp_rectangle_gpu{};
     no_stp_rectangle_gpu.vram().write_pixel(5U, 5U, 0x001FU); // Red, STP clear.
@@ -88,8 +99,11 @@ auto test_psx_gpu() -> bool {
         no_stp_rectangle_gpu.write_gp0(0x6F000000U) != MemoryAccess::success ||
         no_stp_rectangle_gpu.write_gp0(0U) != MemoryAccess::success ||
         no_stp_rectangle_gpu.write_gp0((5U << 8U) | 5U) != MemoryAccess::success ||
-        no_stp_rectangle_gpu.vram().read_pixel(0U, 0U) != 0x001FU)
+        no_stp_rectangle_gpu.vram().read_pixel(0U, 0U) != 0x001FU) {
+        std::cerr << "Textured rectangle STP-clear opaque path failed: "
+                  << no_stp_rectangle_gpu.vram().read_pixel(0U, 0U) << "\\n";
         return false;
+    }
 
     PsxGpu stp_polygon_gpu{};
     stp_polygon_gpu.vram().write_pixel(5U, 5U, 0x801FU);
@@ -102,8 +116,11 @@ auto test_psx_gpu() -> bool {
     for (const auto word : stp_polygon_packet)
         if (stp_polygon_gpu.write_gp0(word) != MemoryAccess::success)
             return false;
-    if (stp_polygon_gpu.vram().read_pixel(12U, 12U) != 0xBC0FU)
+    if (stp_polygon_gpu.vram().read_pixel(12U, 12U) != 0xBC0FU) {
+        std::cerr << "Textured polygon STP blend failed: "
+                  << stp_polygon_gpu.vram().read_pixel(12U, 12U) << "\\n";
         return false;
+    }
 
     PsxGpu gpu{};
     // GP0(02h): red=0x33, green=0x22, blue=0x11.
