@@ -236,6 +236,7 @@ public:
         dma_controller_.reset();
         spu_voice_registers_.reset();
         spu_playback_bank_.reset();
+        spu_register_file_.reset();
     }
 
 private:
