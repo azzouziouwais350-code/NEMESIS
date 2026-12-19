@@ -232,6 +232,7 @@ public:
     PsxMemoryCard() : image_(image_size) { format_blank(); }
 
     auto format_blank() noexcept -> void {
+        ++generation_;
         std::fill(image_.begin(), image_.end(), 0xFFU);
         image_[0] = 0x4DU;
         image_[1] = 0x43U;
@@ -251,7 +252,12 @@ public:
     [[nodiscard]] auto load_image(std::span<const std::uint8_t> image) noexcept -> bool {
         if (image.size() != image_size) return false;
         std::copy(image.begin(), image.end(), image_.begin());
+        ++generation_;
         return true;
+    }
+
+    [[nodiscard]] auto generation() const noexcept -> std::uint64_t {
+        return generation_;
     }
 
     [[nodiscard]] auto copy_image(std::span<std::uint8_t> destination) const noexcept -> bool {
@@ -275,6 +281,7 @@ public:
         if (sector >= sector_count) return false;
         std::copy(input.begin(), input.end(),
             image_.begin() + static_cast<std::size_t>(sector) * sector_size);
+        ++generation_;
         return true;
     }
 
@@ -531,6 +538,7 @@ private:
 
     std::vector<std::uint8_t> image_{};
     std::array<std::uint8_t, sector_size> write_buffer_{};
+    std::uint64_t generation_{};
     std::uint8_t flag_{0x08U};
     std::uint8_t previous_tx_{};
     std::uint8_t address_high_{};
