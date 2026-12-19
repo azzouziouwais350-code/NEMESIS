@@ -30,7 +30,10 @@ auto test_mips_decoder() -> bool {
     if (mfc0.operation != Operation::mfc0 || mfc0.rt != 8U ||
         mfc0.coprocessor_register != 12U) return false;
 
-    const auto lui = decode(0x3C08FFFFU);\n    if (lui.operation != Operation::lui || lui.immediate != 65535) return false;\n\n    const auto rfe = decode(0x42000010U);
+    const auto lui = decode(0x3C08FFFFU);
+    if (lui.operation != Operation::lui || lui.immediate != 65535) return false;
+
+    const auto rfe = decode(0x42000010U);
     if (rfe.operation != Operation::rfe) return false;
 
     return !decode(0xFC000000U).supported();
