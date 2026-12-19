@@ -3,58 +3,45 @@
 This roadmap is a sequence of validation gates, not a claim that work is complete.
 
 ## Gate 0 — Repository and build foundation
-- [x] Establish repository documentation and licensing baseline.
-- [x] Add a minimal CMake/C++20 build and smoke test.
-- [ ] Run builds on Linux, Windows and macOS CI.
-- [ ] Record compiler versions and test results.
+- [x] CMake/C++20 build and smoke-test foundation.
+- [ ] Record verified compiler versions and complete platform matrix for this milestone.
 
 ## Gate 1 — Executable and disc inspection
-- [ ] Verify the PS-X EXE header parser against known samples.
-- [ ] Implement safe executable loading and bounds validation.
-- [x] Parse CUE sheet file declarations, track modes, INDEX timestamps and explicit pregaps.
-- [ ] Open referenced BIN files and validate their lengths against track layouts.
-- [ ] Implement sector reads, track transitions, pregaps and multi-session behavior.
-- [ ] Add regression fixtures that contain no copyrighted game data.
+- [ ] Verify PS-X EXE parsing/loading against known, legally obtained samples.
+- [x] Parse CUE FILE declarations, track modes, INDEX timestamps and explicit PREGAP metadata.
+- [x] Resolve CUE FILE paths relative to the CUE file and validate referenced BIN file sizes.
+- [x] Read raw BIN sectors by track-relative LBA, including stored INDEX 00 pregap sectors.
+- [ ] Add robust mixed-sector-size file layout mapping and full track-boundary validation.
+- [ ] Implement CD-ROM sector decoding, error detection/correction and subchannel handling.
+- [ ] Implement disc TOC, lead-in/lead-out, multi-session and virtual pregap behavior.
+- [ ] Add CHD/ECM/PBP and other image-container backends.
 
 ## Gate 2 — MIPS analysis and translation
-- [ ] Specify the exact guest CPU model and instruction semantics.
-- [ ] Validate decoder coverage against R3000A/MIPS-I behavior.
-- [ ] Implement control-flow and delay-slot analysis.
-- [ ] Define runtime helpers for exceptions and memory-mapped I/O.
-- [ ] Compare translated execution against a trusted reference.
+- [ ] Validate R3000A/MIPS-I decode and execution semantics against reference test vectors.
+- [ ] Complete CPU instruction coverage and exception behavior.
+- [ ] Build static/dynamic recompilation with precise guest-state and exception handling.
+- [ ] Compare interpreter and recompiler output over deterministic test programs.
 
 ## Gate 3 — Runtime and hardware systems
-- [ ] Guest memory map and bus behavior.
-- [ ] Interrupt controller, timers and DMA.
-- [ ] Complete GPU command processing and VRAM behavior.
-- [x] Initial PS1 GPU VRAM/GP0 subset: fill, VRAM copy, CPU↔VRAM transfer, IRQ1 and GP1(00h-08h).
-- [x] First flat opaque untextured triangle/quad rasterizer with E3/E4 clipping, E5 offsets and E6 mask handling (coverage convention still approximate).
-- [x] Flat opaque untextured variable-size and fixed 1x1/8x8/16x16 rectangles with clipping and E6 mask handling.
-- [x] Opaque flat line and polyline primitives with signed 16-bit coordinates, clipping, offsets and E6 mask handling (coverage approximation).
-- [x] Opaque untextured Gouraud triangles and quadrilaterals with integer RGB interpolation (precision/coverage approximation).
-- [x] GP0(E1h) ordered 4x4 dithering for Gouraud polygons and opaque lines.
-- [x] Opaque single Gouraud line with RGB888 endpoint interpolation.
-- [x] Opaque Gouraud polylines with per-vertex RGB888 interpolation, shared-vertex continuity and bounded packet state (coverage approximation).
-- [x] PS1 texture sampling for 4-bit/8-bit CLUT-indexed and 15-bit direct-color texels, including GP0(E2h) texture-window U/V masking.
-- [x] Opaque textured rectangles GP0(64h/6Ch/74h/7Ch) with E1 texture-page selection, UV/CLUT lookup, RGB modulation, clipping and E6 mask handling (nearest-neighbor approximation).
-- [x] Opaque flat-textured triangles GP0(24h/26h) and quads GP0(2Ch/2Eh), with affine UV interpolation, CLUT/TPAGE decoding, raw/modulated texture modes and E6 mask handling (raster coverage and interpolation remain approximate).
-- [x] Four RGB555 semitransparency blend equations integrated into supported untextured and textured primitives; hardware conformance remains unverified.
-- [x] Gouraud-textured triangles and quads with per-vertex RGB modulation, UV/CLUT/TPAGE interpolation, raw-texture bypass and STP-gated semitransparency (affine interpolation and raster coverage remain approximate).
-- [x] GP1 internal-register queries through a persistent GPUREAD latch.
-- [x] Initial three-channel PS1 timer register model. Synchronization modes and video-derived clock generation remain deferred.
-- [ ] SPU, XA and CD-audio behavior.
+- [x] Initial guest RAM/scratchpad, bus, interrupt controller and DMA foundations.
+- [x] Initial GPU VRAM, GP0/GP1, textured/untextured primitives and blend paths.
+- [x] Initial three-channel timer register model.
+- [ ] GPU timing, FIFO behavior, scanout and host presentation.
+- [ ] SPU, XA and CD-audio.
 - [ ] Controller and memory-card interfaces.
+- [ ] Complete MMIO map, BIOS services and device timing integration.
 
 ## Gate 4 — Game boot and compatibility
-- [ ] Boot to a reproducible milestone.
-- [ ] Validate scenes, video, audio and input independently.
-- [ ] Add regression tests for every fixed issue.
-- [ ] Publish a compatibility report with known limitations.
+- [ ] CD-ROM controller command protocol, sector streaming and IRQ behavior.
+- [ ] BIOS boot path and executable handoff.
+- [ ] Boot Resident Evil 3 to a reproducible milestone using user-supplied game data.
+- [ ] Validate video, audio, input, saves and transitions independently.
+- [ ] Publish compatibility report and reproducible regression tests.
 
-## Gate 5 — Platform expansion
-- [ ] Desktop renderer and input backends.
-- [ ] Android feasibility and ABI validation.
-- [ ] iOS feasibility, signing and execution-model validation.
+## Gate 5 — Platform targets
+- [ ] Desktop renderer/audio/input backends.
+- [ ] Android ABI, storage access, lifecycle and performance validation.
+- [ ] iOS signing, sandbox and execution-model feasibility.
 - [ ] Performance profiling and optimization.
 
 ## Release rule

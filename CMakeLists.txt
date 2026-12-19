@@ -18,6 +18,7 @@ add_library(nemesis_core STATIC
     engine/src/mips/interpreter.cpp
     engine/src/mips/psx_exe_loader.cpp
     disc/src/cue_sheet.cpp
+    disc/src/disc_image.cpp
 )
 add_library(NEMESIS::Core ALIAS nemesis_core)
 target_include_directories(nemesis_core PUBLIC
