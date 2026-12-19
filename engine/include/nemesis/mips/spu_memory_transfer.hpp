@@ -25,8 +25,9 @@ public:
     }
 
     auto write_transfer_control(std::uint16_t value) noexcept -> bool {
+        if (value != normal_transfer_type) return false;
         transfer_control_ = value;
-        return transfer_control_ == normal_transfer_type;
+        return true;
     }
 
     auto write_spu_control(std::uint16_t value) noexcept -> void {
