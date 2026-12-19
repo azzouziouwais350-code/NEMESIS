@@ -1,4 +1,5 @@
 #include <nemesis/mips/interpreter.hpp>
+#include <nemesis/mips/guest_memory.hpp>
 
 #include <bit>
 #include <cstdint>
@@ -40,9 +41,10 @@ namespace {
 
 } // namespace
 
-auto execute_instruction(
+static auto execute_instruction_impl(
     CpuState& state,
-    const DecodedInstruction& instruction) noexcept -> StepResult {
+    const DecodedInstruction& instruction,
+    GuestMemory* memory) noexcept -> StepResult {
     const auto operation = instruction.operation;
     if (!instruction.supported()) {
         return StepResult::unsupported_instruction;
@@ -69,6 +71,8 @@ auto execute_instruction(
     bool schedule_branch = false;
     bool branch_taken = false;
     std::uint32_t branch_destination = 0U;
+    bool schedule_load = false;
+    std::uint32_t load_value = 0U;
     bool write_hi = false;
     bool write_lo = false;
     std::uint32_t hi_value = 0U;
@@ -218,6 +222,105 @@ auto execute_instruction(
         write_register = true;
         result_value = static_cast<std::uint32_t>(instruction.raw & 0xFFFFU) << 16U;
         break;
+    case Operation::lb:
+    case Operation::lbu:
+    case Operation::lh:
+    case Operation::lhu:
+    case Operation::lw:
+    case Operation::lwl:
+    case Operation::lwr:
+    case Operation::sb:
+    case Operation::sh:
+    case Operation::sw:
+    case Operation::swl:
+    case Operation::swr: {
+        if (memory == nullptr) return StepResult::unsupported_instruction;
+        const auto address = rs_value + immediate_bits;
+        const auto aligned_address = address & ~3U;
+        const auto offset = address & 3U;
+        auto access = MemoryAccess::success;
+        std::uint8_t byte_value = 0U;
+        std::uint16_t half_value = 0U;
+        std::uint32_t word_value = 0U;
+        switch (operation) {
+        case Operation::lb:
+        case Operation::lbu:
+            access = memory->read8(address, byte_value);
+            if (access != MemoryAccess::success) return StepResult::unmapped_memory;
+            load_value = operation == Operation::lb
+                ? std::bit_cast<std::uint32_t>(
+                    static_cast<std::int32_t>(std::bit_cast<std::int8_t>(byte_value)))
+                : static_cast<std::uint32_t>(byte_value);
+            schedule_load = true;
+            break;
+        case Operation::lh:
+        case Operation::lhu:
+            if ((address & 1U) != 0U) return StepResult::address_error;
+            access = memory->read16(address, half_value);
+            if (access != MemoryAccess::success) return StepResult::unmapped_memory;
+            load_value = operation == Operation::lh
+                ? std::bit_cast<std::uint32_t>(
+                    static_cast<std::int32_t>(std::bit_cast<std::int16_t>(half_value)))
+                : static_cast<std::uint32_t>(half_value);
+            schedule_load = true;
+            break;
+        case Operation::lw:
+            if ((address & 3U) != 0U) return StepResult::address_error;
+            access = memory->read32(address, word_value);
+            if (access != MemoryAccess::success) return StepResult::unmapped_memory;
+            load_value = word_value;
+            schedule_load = true;
+            break;
+        case Operation::lwl:
+        case Operation::lwr:
+            access = memory->read32(aligned_address, word_value);
+            if (access != MemoryAccess::success) return StepResult::unmapped_memory;
+            if (operation == Operation::lwl) {
+                const auto shift = (3U - offset) * 8U;
+                const auto mask = 0xFFFFFFFFU << shift;
+                load_value = (rt_value & ~mask) | (word_value << shift);
+            } else {
+                const auto shift = offset * 8U;
+                const auto mask = 0xFFFFFFFFU >> shift;
+                load_value = (rt_value & ~mask) | (word_value >> shift);
+            }
+            schedule_load = true;
+            break;
+        case Operation::sb:
+            access = memory->write8(address, static_cast<std::uint8_t>(rt_value));
+            break;
+        case Operation::sh:
+            if ((address & 1U) != 0U) return StepResult::address_error;
+            access = memory->write16(address, static_cast<std::uint16_t>(rt_value));
+            break;
+        case Operation::sw:
+            if ((address & 3U) != 0U) return StepResult::address_error;
+            access = memory->write32(address, rt_value);
+            break;
+        case Operation::swl:
+            access = memory->read32(aligned_address, word_value);
+            if (access != MemoryAccess::success) return StepResult::unmapped_memory;
+            if (offset == 0U) word_value = (word_value & 0x00FFFFFFU) | (rt_value >> 24U);
+            else if (offset == 1U) word_value = (word_value & 0x0000FFFFU) | (rt_value >> 16U);
+            else if (offset == 2U) word_value = (word_value & 0x000000FFU) | (rt_value >> 8U);
+            else word_value = rt_value;
+            access = memory->write32(aligned_address, word_value);
+            break;
+        case Operation::swr:
+            access = memory->read32(aligned_address, word_value);
+            if (access != MemoryAccess::success) return StepResult::unmapped_memory;
+            if (offset == 0U) word_value = rt_value;
+            else if (offset == 1U) word_value = (word_value & 0xFF000000U) | (rt_value << 8U);
+            else if (offset == 2U) word_value = (word_value & 0xFFFF0000U) | (rt_value << 16U);
+            else word_value = (word_value & 0xFFFFFF00U) | (rt_value << 24U);
+            access = memory->write32(aligned_address, word_value);
+            break;
+        default:
+            break;
+        }
+        if (access != MemoryAccess::success) return StepResult::unmapped_memory;
+        break;
+    }
     case Operation::beq:
     case Operation::bne:
     case Operation::blez:
@@ -290,8 +393,15 @@ auto execute_instruction(
     if (was_delay_slot) {
         state.set_in_delay_slot(false);
     }
+    if (state.has_pending_load()) {
+        state.write_gpr(state.pending_load_register(), state.pending_load_value());
+    }
+    state.clear_pending_load();
     if (write_register) {
         state.write_gpr(destination, result_value);
+    }
+    if (schedule_load) {
+        state.schedule_load(instruction.rt, load_value);
     }
     if (write_hi) {
         state.set_hi(hi_value);
@@ -301,6 +411,19 @@ auto execute_instruction(
     }
 
     return StepResult::executed;
+}
+
+auto execute_instruction(
+    CpuState& state,
+    const DecodedInstruction& instruction) noexcept -> StepResult {
+    return execute_instruction_impl(state, instruction, nullptr);
+}
+
+auto execute_instruction(
+    CpuState& state,
+    const DecodedInstruction& instruction,
+    GuestMemory& memory) noexcept -> StepResult {
+    return execute_instruction_impl(state, instruction, &memory);
 }
 
 } // namespace nemesis::mips
