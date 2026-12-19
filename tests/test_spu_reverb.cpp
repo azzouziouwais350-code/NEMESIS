@@ -12,7 +12,7 @@ auto test_spu_reverb() -> bool {
         reverb.write_register(SpuReverb::v_r_in, 0x7FFFU) == false ||
         reverb.read_register(SpuReverb::v_l_in) != 0x7FFFU ||
         reverb.write_register(SpuReverb::register_count, 1U) ||
-        reverb.write_register(SpuReverb::v_comb1, 0x7FFFU)) {
+        reverb.write_register(SpuReverb::v_comb1, 0x7FFFU) == false) {
         std::cerr << "[SPU-REVERB-TEST] configuration register access failed\n";
         return false;
     }
