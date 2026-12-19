@@ -3,6 +3,7 @@
 auto test_version() -> bool;
 auto test_psx_exe() -> bool;
 auto test_cpu_state() -> bool;
+auto test_instruction_cache() -> bool;
 auto test_mips_decoder() -> bool;
 auto test_mips_control_flow() -> bool;
 auto test_mips_basic_blocks() -> bool;
@@ -38,6 +39,7 @@ int main() {
     const bool version_ok = test_version();
     const bool psx_exe_ok = test_psx_exe();
     const bool cpu_state_ok = test_cpu_state();
+    const bool instruction_cache_ok = test_instruction_cache();
     const bool mips_decoder_ok = test_mips_decoder();
     const bool mips_control_flow_ok = test_mips_control_flow();
     const bool mips_basic_blocks_ok = test_mips_basic_blocks();
@@ -103,7 +105,7 @@ int main() {
     if (!spu_voice_playback_bank_ok) std::cerr << "[FAIL] SPU voice playback bank test\n"; else std::cout << "[PASS] SPU voice playback bank test\n";
     if (!spu_register_file_ok) std::cerr << "[FAIL] SPU register file test\n"; else std::cout << "[PASS] SPU register file test\n";
     if (!spu_reverb_ok) std::cerr << "[FAIL] SPU reverb test\n"; else std::cout << "[PASS] SPU reverb test\n";
-    return (version_ok && psx_exe_ok && cpu_state_ok && mips_decoder_ok &&
+    return (version_ok && psx_exe_ok && cpu_state_ok && instruction_cache_ok && mips_decoder_ok &&
         mips_control_flow_ok && mips_basic_blocks_ok && mips_interpreter_ok &&
         mips_memory_ok && psx_exe_loader_ok && mips_exceptions_ok &&
         interrupt_controller_ok && sio0_ok && sio1_ok && memory_card_storage_ok && psx_bus_ok && mips_bus_execution_ok &&
