@@ -57,7 +57,8 @@ auto test_spu_reverb() -> bool {
     ram.write_spu16(0x828U, static_cast<std::uint16_t>(-1000));
     ram.write_spu16(0x840U, 3000U);
     ram.write_spu16(0x848U, 500U);
-    const auto wet = reverb.process(0, 0, true);
+    const auto raw_wet = reverb.process(0, 0, true);
+    const auto wet = reverb.apply_output_volume(raw_wet);
     if (wet.left != 1500 || wet.right != 250 ||
         static_cast<std::int16_t>(ram.read_spu16(0x820U)) != 6000 ||
         static_cast<std::int16_t>(ram.read_spu16(0x840U)) != 2000 ||
@@ -196,7 +197,8 @@ auto test_spu_reverb() -> bool {
     negative_q15_reverb.set_output_volumes(0x7FFFU, 0x7FFFU);
     ram.write_spu16(0x840U, static_cast<std::uint16_t>(-1));
     ram.write_spu16(0x848U, static_cast<std::uint16_t>(-1));
-    const auto negative_q15 = negative_q15_reverb.process(0, 0, false);
+    const auto negative_raw = negative_q15_reverb.process(0, 0, false);
+    const auto negative_q15 = negative_q15_reverb.apply_output_volume(negative_raw);
     if (negative_q15.left != -1 || negative_q15.right != -1) {
         std::cerr << "[SPU-REVERB-TEST] signed Q15 rounding failed output="
             << negative_q15.left << "," << negative_q15.right << "\\n";
