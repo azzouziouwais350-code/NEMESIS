@@ -23,9 +23,9 @@ int main() {
     }
 
     if (!cpu_state_ok) {
-        std::cerr << "[FAIL] MIPS CPU state test\\n";
+        std::cerr << "[FAIL] MIPS CPU state test\n";
     } else {
-        std::cout << "[PASS] MIPS CPU state test\\n";
+        std::cout << "[PASS] MIPS CPU state test\n";
     }
 
     return (version_ok && psx_exe_ok && cpu_state_ok) ? EXIT_SUCCESS : EXIT_FAILURE;
