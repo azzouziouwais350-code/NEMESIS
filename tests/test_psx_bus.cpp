@@ -46,6 +46,31 @@ auto test_psx_bus() -> bool {
     if (bus.write8(0x1F801070U, 0U) != MemoryAccess::unmapped) return false;
     if (bus.write32(0x1F801070U, 0U) != MemoryAccess::unmapped) return false;
 
+    // GP0/GPUREAD share the 1F801810h port. CPU writes stream an A0h
+    // upload; C0h then exposes packed VRAM pixels through GPUREAD reads.
+    nemesis::mips::PsxGpu gpu{};
+    PsxBus gpu_bus{&gpu};
+    constexpr std::uint32_t gp0 = 0x1F801810U;
+    if (gpu_bus.write32(gp0, 0xA0000000U) != MemoryAccess::success ||
+        gpu_bus.write32(gp0, (12U << 16U) | 300U) != MemoryAccess::success ||
+        gpu_bus.write32(gp0, (1U << 16U) | 3U) != MemoryAccess::success ||
+        gpu_bus.write32(gp0, 0xBEEFCAFEU) != MemoryAccess::success ||
+        gpu_bus.write32(gp0, 0xDEAD1234U) != MemoryAccess::success)
+        return false;
+    if (gpu_bus.write32(gp0, 0xC0000000U) != MemoryAccess::success ||
+        gpu_bus.write32(gp0, (12U << 16U) | 300U) != MemoryAccess::success ||
+        gpu_bus.write32(gp0, (1U << 16U) | 3U) != MemoryAccess::success)
+        return false;
+    if (gpu_bus.read32(gp0, word) != MemoryAccess::success ||
+        word != 0xBEEFCAFEU) return false;
+    if (gpu_bus.read32(gp0, word) != MemoryAccess::success ||
+        word != 0x00001234U) return false;
+    if (gpu_bus.read32(gp0, word) != MemoryAccess::unmapped) return false;
+
+    // Without an attached GPU, GP0 and GPUREAD remain explicitly unmapped.
+    if (bus.write32(gp0, 0U) != MemoryAccess::unmapped ||
+        bus.read32(gp0, word) != MemoryAccess::unmapped) return false;
+
     // DMA registers are mapped as aligned 32-bit registers; unrelated I/O
     // registers and BIOS remain unmapped rather than returning fabricated data.
     if (bus.read32(0x1F801080U, word) != MemoryAccess::success || word != 0U)
