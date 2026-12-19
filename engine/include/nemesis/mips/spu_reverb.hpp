@@ -131,8 +131,11 @@ private:
 
     [[nodiscard]] static auto multiply_q15(std::int32_t sample, std::int32_t volume) noexcept
         -> std::int32_t {
-        return static_cast<std::int32_t>(
-            (static_cast<std::int64_t>(sample) * volume) / 32768);
+        // SPU fixed-point products use a signed arithmetic shift. In C++20,
+        // right-shifting a negative signed integer rounds toward negative
+        // infinity; division by 32768 would instead truncate toward zero.
+        const auto product = static_cast<std::int64_t>(sample) * volume;
+        return static_cast<std::int32_t>(product >> 15U);
     }
 
     [[nodiscard]] static auto saturate(std::int32_t value) noexcept -> std::int16_t {
