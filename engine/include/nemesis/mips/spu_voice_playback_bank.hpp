@@ -18,6 +18,11 @@ struct SpuStereoSample {
     std::int16_t right{};
 };
 
+struct SpuCaptureVoiceSamples {
+    std::int16_t voice1{};
+    std::int16_t voice3{};
+};
+
 class SpuVoicePlaybackBank final {
 public:
     static constexpr std::size_t voice_count = SpuVoiceRegisterBank::voice_count;
@@ -73,12 +78,17 @@ public:
         return main_volume_right_sweep_.level();
     }
 
-    [[nodiscard]] auto render_stereo(SpuVoiceRegisterBank& registers) noexcept
-        -> SpuStereoSample {
+    [[nodiscard]] auto render_stereo(
+        SpuVoiceRegisterBank& registers,
+        SpuCaptureVoiceSamples* capture = nullptr) noexcept -> SpuStereoSample {
         std::int32_t left = 0;
         std::int32_t right = 0;
         for (std::size_t i = 0U; i < voice_count; ++i) {
             const auto sample = static_cast<std::int32_t>(players_[i].render_sample());
+            if (capture != nullptr) {
+                if (i == 0U) capture->voice1 = static_cast<std::int16_t>(sample);
+                if (i == 2U) capture->voice3 = static_cast<std::int16_t>(sample);
+            }
             registers.set_current_envelope(i, players_[i].envelope_level());
             const auto* voice = registers.voice(i);
             if (voice == nullptr) continue;
