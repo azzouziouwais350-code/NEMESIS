@@ -387,3 +387,10 @@ The 24-voice playback coordinator is currently a deterministic orchestration lay
 `SpuAdsrEnvelope` models Attack, Decay, Sustain, Release and Off phases, with register-field decoding for ADSR1/ADSR2, a 15-bit envelope level and the documented shift/step accumulator. Key-on initializes the envelope to zero and begins Attack; key-off switches an active envelope to Release. This is a standalone envelope primitive and is not yet wired into the voice playback mixer or ENVX MMIO. Sweep-volume mode, cycle-level quirks and exact hardware edge cases remain unverified.
 
 Synthetic tests cover initialization, attack progression, decay-to-sustain transition, release progression, key-off during attack, manual envelope assignment and reset. The algorithm follows the public PSX-SPX description and still requires independent hardware/reference-vector validation.
+
+
+## SPU voice-register address decoder
+
+`SpuRegisterFile` maps the 24 voice-register windows at 0x1F801C00..0x1F801D7F, key-on/key-off halfwords, and the read-only ENDX status into the voice-register bank and playback coordinator. It provides explicit access statuses for unaligned, unmapped, read-only and write-only operations, plus split 32-bit access for adjacent 16-bit ports. This is a partial SPU register window only: global volume, ATTR, RAM transfer, IRQ, DMA4, reverb and the remaining control/status registers are not mapped, and the decoder is not yet attached to `PsxBus`.
+
+Synthetic tests cover voice 23 addressing, 32-bit KON split into low/high masks, key-on dispatch, ENDX aggregation, access permissions and unmapped/unaligned addresses.
