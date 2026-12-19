@@ -72,8 +72,11 @@ public:
                 polyline_points_.clear();
                 return MemoryAccess::success;
             }
-            if (polyline_points_.size() >= 4096U)
+            if (polyline_points_.size() >= 4096U) {
+                polyline_active_ = false;
+                polyline_points_.clear();
                 return MemoryAccess::unmapped;
+            }
             try {
                 polyline_points_.push_back(decode_line_point(value));
             } catch (...) {
@@ -463,10 +466,9 @@ private:
 
     [[nodiscard]] static auto decode_line_point(std::uint32_t value) noexcept
         -> DrawPoint {
-        return {
-            static_cast<std::int32_t>(static_cast<std::int16_t>(value & 0xFFFFU)),
-            static_cast<std::int32_t>(static_cast<std::int16_t>(value >> 16U))
-        };
+        // GP0 vertex coordinates use signed 11-bit X/Y fields, just like
+        // polygon and rectangle vertices; the upper bits are not coordinates.
+        return decode_draw_point(value);
     }
 
     auto draw_flat_line(DrawPoint a, DrawPoint b, std::uint16_t color) noexcept
