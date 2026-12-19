@@ -80,7 +80,10 @@ public:
 
     [[nodiscard]] auto render_stereo(
         SpuVoiceRegisterBank& registers,
-        SpuCaptureVoiceSamples* capture = nullptr) noexcept -> SpuStereoSample {
+        SpuCaptureVoiceSamples* capture = nullptr,
+        std::int16_t cd_left = 0, std::int16_t cd_right = 0,
+        std::uint16_t cd_volume_left = 0U,
+        std::uint16_t cd_volume_right = 0U) noexcept -> SpuStereoSample {
         std::int32_t left = 0;
         std::int32_t right = 0;
         for (std::size_t i = 0U; i < voice_count; ++i) {
@@ -98,6 +101,8 @@ public:
             right += sample * right_volume / 32768;
         }
 
+        left += static_cast<std::int32_t>(cd_left) * decode_direct_volume(cd_volume_left) / 32768;
+        right += static_cast<std::int32_t>(cd_right) * decode_direct_volume(cd_volume_right) / 32768;
         const auto main_left = main_volume_left_sweep_.tick(main_volume_left_register_);
         const auto main_right = main_volume_right_sweep_.tick(main_volume_right_register_);
         left = left * main_left / 32768;
@@ -130,6 +135,12 @@ public:
     }
 
 private:
+    [[nodiscard]] static auto decode_direct_volume(std::uint16_t value) noexcept -> std::int32_t {
+        auto level = static_cast<std::int32_t>(value & 0x7FFFU);
+        if ((level & 0x4000) != 0) level -= 0x8000;
+        return level * 2;
+    }
+
     template <std::size_t... Indices>
     [[nodiscard]] static auto make_players(
         SpuRam& ram, std::index_sequence<Indices...>) noexcept
