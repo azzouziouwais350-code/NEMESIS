@@ -118,7 +118,7 @@ private:
 
     auto load_block() noexcept -> bool {
         std::array<std::uint8_t, 16U> bytes{};
-        ram_.read(current_address_, bytes);
+        ram_.read_spu(current_address_, bytes);
         const auto& decoded = decoder_.decode(bytes);
         if (decoded.status != SpuAdpcmDecodeStatus::success) {
             playing_ = false;
