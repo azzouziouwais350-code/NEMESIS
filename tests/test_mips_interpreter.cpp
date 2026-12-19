@@ -111,6 +111,80 @@ auto test_mips_interpreter() -> bool {
         state.pc() == unsupported_pc && state.next_pc() == unsupported_next_pc,
         "unimplemented load remains unsupported")) return false;
 
+    // Timed execution models the multiply/divide unit running in parallel
+    // with ordinary instructions. MFHI/MFLO interlock until the result is ready.
+    CpuState timed_state{};
+    nemesis::mips::GuestMemory timed_memory{};
+    constexpr std::uint32_t timed_code = 0xA0020000U; // KSEG1, uncached fetch
+    const auto put_instruction = [&timed_memory](std::uint32_t offset,
+        std::uint32_t word) {
+        return timed_memory.write32(0x00020000U + offset, word) ==
+            nemesis::mips::MemoryAccess::success;
+    };
+    if (!require(put_instruction(0U, 0x01090019U),
+        "timed MULTU program setup")) return false;
+    for (std::uint32_t i = 0U; i < 6U; ++i) {
+        if (!require(put_instruction(4U + i * 4U, 0x00000000U),
+            "timed MULTU filler setup")) return false;
+    }
+    if (!require(put_instruction(28U, 0x00005012U),
+        "timed MULTU MFLO setup")) return false;
+
+    timed_state.write_gpr(8U, 0x00000123U);
+    timed_state.write_gpr(9U, 0x12345678U);
+    timed_state.set_pc(timed_code);
+    timed_state.set_next_pc(timed_code + 4U);
+    if (!require(nemesis::mips::step_instruction(timed_state, timed_memory) ==
+            StepResult::executed && timed_state.hilo_busy_cycles() == 6U,
+            "MULTU fast latency class")) return false;
+    if (!require(nemesis::mips::step_instruction(timed_state, timed_memory) ==
+            StepResult::executed && timed_state.hilo_busy_cycles() == 5U,
+            "multiply overlaps following instruction")) return false;
+    for (std::uint32_t i = 1U; i < 6U; ++i) {
+        if (!require(nemesis::mips::step_instruction(timed_state, timed_memory) ==
+                StepResult::executed,
+                "multiply overlap filler execution")) return false;
+    }
+    if (!require(timed_state.hilo_busy_cycles() == 0U &&
+        nemesis::mips::step_instruction(timed_state, timed_memory) ==
+            StepResult::executed &&
+        timed_state.read_gpr(10U) ==
+            static_cast<std::uint32_t>(
+                static_cast<std::uint64_t>(0x12345678U) * 0x123U),
+        "MFLO reads multiply result after six overlapping cycles")) return false;
+
+    timed_state.reset();
+    timed_state.write_gpr(8U, 0x00100000U);
+    timed_state.write_gpr(9U, 3U);
+    if (!require(put_instruction(0U, 0x01090018U) &&
+        put_instruction(4U, 0x00005012U),
+        "timed MULT program setup")) return false;
+    timed_state.set_pc(timed_code);
+    timed_state.set_next_pc(timed_code + 4U);
+    if (!require(nemesis::mips::step_instruction(timed_state, timed_memory) ==
+            StepResult::executed && timed_state.hilo_busy_cycles() == 13U,
+            "MULT slow signed latency class")) return false;
+    if (!require(nemesis::mips::step_instruction(timed_state, timed_memory) ==
+            StepResult::executed && timed_state.hilo_busy_cycles() == 0U &&
+            timed_state.read_gpr(10U) == 0x00300000U,
+            "MFLO stalls until slow multiply completes")) return false;
+
+    timed_state.reset();
+    timed_state.write_gpr(8U, 100U);
+    timed_state.write_gpr(9U, 7U);
+    if (!require(put_instruction(0U, 0x0109001BU) &&
+        put_instruction(4U, 0x00005012U),
+        "timed DIVU program setup")) return false;
+    timed_state.set_pc(timed_code);
+    timed_state.set_next_pc(timed_code + 4U);
+    if (!require(nemesis::mips::step_instruction(timed_state, timed_memory) ==
+            StepResult::executed && timed_state.hilo_busy_cycles() == 36U,
+            "DIVU fixed latency")) return false;
+    if (!require(nemesis::mips::step_instruction(timed_state, timed_memory) ==
+            StepResult::executed && timed_state.hilo_busy_cycles() == 0U &&
+            timed_state.read_gpr(10U) == 14U,
+            "MFLO stalls until division completes")) return false;
+
     // step_instruction uses the CPU-owned I-cache. Writes to backing RAM
     // do not snoop/invalidate it; an explicit invalidation exposes new code.
     CpuState cached_state{};
