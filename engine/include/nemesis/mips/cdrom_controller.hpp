@@ -35,6 +35,8 @@ public:
     static constexpr std::uint8_t command_setmode = 0x0EU;
     static constexpr std::uint8_t command_getparam = 0x0FU;
     static constexpr std::uint8_t command_read_s = 0x1BU;
+    static constexpr std::uint8_t command_gettn = 0x13U;
+    static constexpr std::uint8_t command_gettd = 0x14U;
 
     auto set_sector_source(CdromSectorSource* source) noexcept -> void {
         sector_source_ = source;
@@ -276,6 +278,11 @@ private:
         return decoded < limit;
     }
 
+    [[nodiscard]] static constexpr auto to_bcd(std::uint8_t value) noexcept
+        -> std::uint8_t {
+        return static_cast<std::uint8_t>(((value / 10U) << 4U) | (value % 10U));
+    }
+
     auto raise_interrupt(std::uint8_t code,
                          InterruptController& interrupts) noexcept -> void {
         if (code == 0U || code > 5U) return;
@@ -356,6 +363,56 @@ private:
             (void)push(response_fifo_, response_head_, response_size_, filter_channel_);
             raise_interrupt(3U, interrupts);
             return;
+        case command_gettn: {
+            if (parameter_size_ != 0U || sector_source_ == nullptr) {
+                command_error(interrupts);
+                return;
+            }
+            std::uint8_t first_track = 0U;
+            std::uint8_t last_track = 0U;
+            if (!sector_source_->get_track_range(first_track, last_track) ||
+                first_track == 0U || last_track < first_track) {
+                command_error(interrupts);
+                return;
+            }
+            (void)push(response_fifo_, response_head_, response_size_, status_);
+            (void)push(response_fifo_, response_head_, response_size_, to_bcd(first_track));
+            (void)push(response_fifo_, response_head_, response_size_, to_bcd(last_track));
+            raise_interrupt(3U, interrupts);
+            return;
+        }
+        case command_gettd: {
+            if (parameter_size_ != 1U || sector_source_ == nullptr) {
+                command_error(interrupts);
+                return;
+            }
+            std::uint8_t track_number = 0U;
+            const auto encoded_track = pop(parameter_fifo_, parameter_head_, parameter_size_);
+            if (!from_bcd(encoded_track, 100U, track_number)) {
+                command_error(interrupts);
+                return;
+            }
+            std::uint32_t absolute_lba = 0U;
+            const bool found = track_number == 0U
+                ? sector_source_->get_lead_out_lba(absolute_lba)
+                : sector_source_->get_track_start_lba(track_number, absolute_lba);
+            const auto minutes = absolute_lba / 4500U;
+            if (!found || minutes > 99U) {
+                command_error(interrupts);
+                return;
+            }
+            const auto seconds = (absolute_lba / 75U) % 60U;
+            const auto frames = absolute_lba % 75U;
+            (void)push(response_fifo_, response_head_, response_size_, status_);
+            (void)push(response_fifo_, response_head_, response_size_,
+                       to_bcd(static_cast<std::uint8_t>(minutes)));
+            (void)push(response_fifo_, response_head_, response_size_,
+                       to_bcd(static_cast<std::uint8_t>(seconds)));
+            (void)push(response_fifo_, response_head_, response_size_,
+                       to_bcd(static_cast<std::uint8_t>(frames)));
+            raise_interrupt(3U, interrupts);
+            return;
+        }
         case command_init:
             if (parameter_size_ != 0U) { command_error(interrupts); return; }
             status_ = 0U;
