@@ -705,13 +705,27 @@ public:
     Sio0Controller() { reset(); }
 
     [[nodiscard]] auto read_data(std::uint8_t& value) noexcept -> bool {
-        if (rx_count_ == 0U) {
-            value = last_rx_;
-            return true;
-        }
-        value = rx_fifo_[rx_head_];
-        rx_head_ = (rx_head_ + 1U) % rx_fifo_.size();
-        --rx_count_;
+        value = preview_rx(0U);
+        consume_rx(1U);
+        return true;
+    }
+
+    [[nodiscard]] auto read_data16(std::uint16_t& value) noexcept -> bool {
+        value = static_cast<std::uint16_t>(preview_rx(0U)) |
+            static_cast<std::uint16_t>(
+                static_cast<std::uint16_t>(preview_rx(1U)) << 8U);
+        // The 16-bit access previews two bytes but pops only the oldest one.
+        consume_rx(1U);
+        return true;
+    }
+
+    [[nodiscard]] auto read_data32(std::uint32_t& value) noexcept -> bool {
+        value = static_cast<std::uint32_t>(preview_rx(0U)) |
+            (static_cast<std::uint32_t>(preview_rx(1U)) << 8U) |
+            (static_cast<std::uint32_t>(preview_rx(2U)) << 16U) |
+            (static_cast<std::uint32_t>(preview_rx(3U)) << 24U);
+        // A 32-bit access consumes up to four entries from the RX FIFO.
+        consume_rx(4U);
         return true;
     }
 
@@ -819,6 +833,17 @@ public:
     }
 
 private:
+    [[nodiscard]] auto preview_rx(std::size_t index) const noexcept -> std::uint8_t {
+        return index < rx_count_
+            ? rx_fifo_[(rx_head_ + index) % rx_fifo_.size()] : last_rx_;
+    }
+
+    auto consume_rx(std::size_t count) noexcept -> void {
+        const auto consumed = std::min(count, rx_count_);
+        rx_head_ = (rx_head_ + consumed) % rx_fifo_.size();
+        rx_count_ -= consumed;
+    }
+
     auto write_control(std::uint16_t value, InterruptController& interrupts) noexcept -> void {
         if ((value & (1U << 6U)) != 0U) {
             reset();
