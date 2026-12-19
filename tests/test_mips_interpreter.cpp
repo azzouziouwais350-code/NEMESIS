@@ -1,5 +1,6 @@
 #include <nemesis/mips/interpreter.hpp>
 #include <nemesis/mips/guest_memory.hpp>
+#include <nemesis/mips/psx_bus.hpp>
 
 #include <cstdint>
 #include <iostream>
@@ -273,8 +274,19 @@ auto test_mips_interpreter() -> bool {
     if (!require(cached_memory.write32(0x00010008U, 0x240A0004U) ==
             nemesis::mips::MemoryAccess::success &&
         nemesis::mips::step_instruction(cached_state, cached_memory) ==
+            StepResult::executed && cached_state.read_gpr(10U) == 3U,
+            "BIOS-normal IBLKSZ refills four words")) return false;
+    cached_state.set_pc(0x80010008U);
+    cached_state.set_next_pc(0x8001000CU);
+    if (!require(nemesis::mips::step_instruction(cached_state, cached_memory) ==
+            StepResult::executed && cached_state.read_gpr(10U) == 3U,
+            "four-word cache line retains stale instruction")) return false;
+    cached_state.instruction_cache().invalidate(0x80010008U);
+    cached_state.set_pc(0x80010008U);
+    cached_state.set_next_pc(0x8001000CU);
+    if (!require(nemesis::mips::step_instruction(cached_state, cached_memory) ==
             StepResult::executed && cached_state.read_gpr(10U) == 4U,
-            "default IBLKSZ refills two words then fetches next pair")) return false;
+            "explicit invalidation reloads modified fourth word")) return false;
 
     if (!require(cached_memory.write32(0x00010000U, 0x24080003U) ==
             nemesis::mips::MemoryAccess::success,
@@ -300,6 +312,37 @@ auto test_mips_interpreter() -> bool {
     if (!require(nemesis::mips::step_instruction(cached_state, cached_memory) ==
             StepResult::executed && cached_state.read_gpr(8U) == 4U,
             "KSEG1 instruction fetch bypasses cache")) return false;
+
+    // The CPU fetch path consumes live BCC state from the PS1 bus.
+    nemesis::mips::PsxBus bcc_bus{};
+    CpuState bcc_cpu{};
+    if (!require(bcc_bus.memory().write32(0x00020000U, 0x24080001U) ==
+            nemesis::mips::MemoryAccess::success,
+            "BCC integration memory setup")) return false;
+    bcc_cpu.set_pc(0x80020000U);
+    bcc_cpu.set_next_pc(0x80020004U);
+    if (!require(nemesis::mips::step_instruction(bcc_cpu, bcc_bus) ==
+            StepResult::executed && bcc_cpu.read_gpr(8U) == 1U,
+            "BCC-enabled fetch populates I-cache")) return false;
+    if (!require(bcc_bus.memory().write32(0x00020000U, 0x24080002U) ==
+            nemesis::mips::MemoryAccess::success,
+            "modify BCC-cached instruction")) return false;
+    bcc_cpu.set_pc(0x80020000U);
+    bcc_cpu.set_next_pc(0x80020004U);
+    if (!require(nemesis::mips::step_instruction(bcc_cpu, bcc_bus) ==
+            StepResult::executed && bcc_cpu.read_gpr(8U) == 1U,
+            "BCC-enabled fetch retains cached instruction")) return false;
+    std::uint32_t bcc_value = 0U;
+    if (!require(bcc_bus.read32(0xFFFE0130U, bcc_value) ==
+            nemesis::mips::MemoryAccess::success &&
+        bcc_bus.write32(0xFFFE0130U, bcc_value & ~(1U << 11U)) ==
+            nemesis::mips::MemoryAccess::success,
+            "disable instruction cache through BCC.IS1")) return false;
+    bcc_cpu.set_pc(0x80020000U);
+    bcc_cpu.set_next_pc(0x80020004U);
+    if (!require(nemesis::mips::step_instruction(bcc_cpu, bcc_bus) ==
+            StepResult::executed && bcc_cpu.read_gpr(8U) == 2U,
+            "BCC.IS1 disables instruction cache on CPU fetch")) return false;
 
     return true;
 }
