@@ -96,7 +96,7 @@ public:
         dpcr_ = 0x07654321U;
         dicr_control_ = 0U;
         dicr_flags_ = 0U;
-        dicr_force_irq_ = false;
+        dicr_bus_error_ = false;
     }
 
 private:
@@ -110,13 +110,13 @@ private:
         (1U << 24U) | (1U << 28U) | (1U << 30U);
 
     [[nodiscard]] auto master_irq() const noexcept -> bool {
-        return dicr_force_irq_ ||
+        return dicr_bus_error_ ||
             (((dicr_control_ & (1U << 23U)) != 0U) && dicr_flags_ != 0U);
     }
 
     [[nodiscard]] auto dicr_value() const noexcept -> std::uint32_t {
         return dicr_control_ | dicr_flags_ |
-            (dicr_force_irq_ ? (1U << 15U) : 0U) |
+            (dicr_bus_error_ ? (1U << 15U) : 0U) |
             (master_irq() ? (1U << 31U) : 0U);
     }
 
@@ -138,7 +138,7 @@ private:
 
     auto fail_transfer(InterruptController& interrupts) noexcept -> void {
         const auto old_master = master_irq();
-        dicr_force_irq_ = true;
+        dicr_bus_error_ = true;
         update_irq(old_master, interrupts);
     }
 
@@ -174,7 +174,7 @@ private:
     std::uint32_t dpcr_{0x07654321U};
     std::uint32_t dicr_control_{};
     std::uint32_t dicr_flags_{};
-    bool dicr_force_irq_{};
+    bool dicr_bus_error_{};
 };
 
 } // namespace nemesis::mips
