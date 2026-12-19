@@ -15,6 +15,7 @@ auto test_interrupt_controller() -> bool;
 auto test_psx_bus() -> bool;
 auto test_mips_bus_execution() -> bool;
 auto test_dma_controller() -> bool;
+auto test_psx_gpu() -> bool;
 
 int main() {
     const bool version_ok = test_version();
@@ -31,95 +32,43 @@ int main() {
     const bool psx_bus_ok = test_psx_bus();
     const bool mips_bus_execution_ok = test_mips_bus_execution();
     const bool dma_controller_ok = test_dma_controller();
+    const bool psx_gpu_ok = test_psx_gpu();
 
-    if (!version_ok) {
-        std::cerr << "[FAIL] version test\n";
-    } else {
-        std::cout << "[PASS] version test\n";
-    }
-
-    if (!psx_exe_ok) {
-        std::cerr << "[FAIL] PS-X EXE parser test\n";
-    } else {
-        std::cout << "[PASS] PS-X EXE parser test\n";
-    }
-
-    if (!cpu_state_ok) {
-        std::cerr << "[FAIL] MIPS CPU state test\n";
-    } else {
-        std::cout << "[PASS] MIPS CPU state test\n";
-    }
-
-    if (!mips_decoder_ok) {
-        std::cerr << "[FAIL] MIPS decoder test\n";
-    } else {
-        std::cout << "[PASS] MIPS decoder test\n";
-    }
-
-    if (!mips_control_flow_ok) {
-        std::cerr << "[FAIL] MIPS control-flow test\n";
-    } else {
-        std::cout << "[PASS] MIPS control-flow test\n";
-    }
-
-    if (!mips_basic_blocks_ok) {
-        std::cerr << "[FAIL] MIPS basic-block test\n";
-    } else {
-        std::cout << "[PASS] MIPS basic-block test\n";
-    }
-
-    if (!mips_interpreter_ok) {
-        std::cerr << "[FAIL] MIPS interpreter test\n";
-    } else {
-        std::cout << "[PASS] MIPS interpreter test\n";
-    }
-
-    if (!mips_memory_ok) {
-        std::cerr << "[FAIL] MIPS memory test\n";
-    } else {
-        std::cout << "[PASS] MIPS memory test\n";
-    }
-
-    if (!psx_exe_loader_ok) {
-        std::cerr << "[FAIL] PS-X EXE loader test\n";
-    } else {
-        std::cout << "[PASS] PS-X EXE loader test\n";
-    }
-
-    if (!mips_exceptions_ok) {
-        std::cerr << "[FAIL] MIPS exception test\n";
-    } else {
-        std::cout << "[PASS] MIPS exception test\n";
-    }
-
-    if (!interrupt_controller_ok) {
-        std::cerr << "[FAIL] PS1 interrupt controller test\n";
-    } else {
-        std::cout << "[PASS] PS1 interrupt controller test\n";
-    }
-
-    if (!psx_bus_ok) {
-        std::cerr << "[FAIL] PS1 bus test\n";
-    } else {
-        std::cout << "[PASS] PS1 bus test\n";
-    }
-
-    if (!mips_bus_execution_ok) {
-        std::cerr << "[FAIL] MIPS bus execution test\n";
-    } else {
-        std::cout << "[PASS] MIPS bus execution test\n";
-    }
-
-    if (!dma_controller_ok) {
-        std::cerr << "[FAIL] PS1 DMA controller test\n";
-    } else {
-        std::cout << "[PASS] PS1 DMA controller test\n";
-    }
+    if (!version_ok) std::cerr << "[FAIL] version test\n";
+    else std::cout << "[PASS] version test\n";
+    if (!psx_exe_ok) std::cerr << "[FAIL] PS-X EXE parser test\n";
+    else std::cout << "[PASS] PS-X EXE parser test\n";
+    if (!cpu_state_ok) std::cerr << "[FAIL] MIPS CPU state test\n";
+    else std::cout << "[PASS] MIPS CPU state test\n";
+    if (!mips_decoder_ok) std::cerr << "[FAIL] MIPS decoder test\n";
+    else std::cout << "[PASS] MIPS decoder test\n";
+    if (!mips_control_flow_ok) std::cerr << "[FAIL] MIPS control-flow test\n";
+    else std::cout << "[PASS] MIPS control-flow test\n";
+    if (!mips_basic_blocks_ok) std::cerr << "[FAIL] MIPS basic-block test\n";
+    else std::cout << "[PASS] MIPS basic-block test\n";
+    if (!mips_interpreter_ok) std::cerr << "[FAIL] MIPS interpreter test\n";
+    else std::cout << "[PASS] MIPS interpreter test\n";
+    if (!mips_memory_ok) std::cerr << "[FAIL] MIPS memory test\n";
+    else std::cout << "[PASS] MIPS memory test\n";
+    if (!psx_exe_loader_ok) std::cerr << "[FAIL] PS-X EXE loader test\n";
+    else std::cout << "[PASS] PS-X EXE loader test\n";
+    if (!mips_exceptions_ok) std::cerr << "[FAIL] MIPS exception test\n";
+    else std::cout << "[PASS] MIPS exception test\n";
+    if (!interrupt_controller_ok) std::cerr << "[FAIL] PS1 interrupt controller test\n";
+    else std::cout << "[PASS] PS1 interrupt controller test\n";
+    if (!psx_bus_ok) std::cerr << "[FAIL] PS1 bus test\n";
+    else std::cout << "[PASS] PS1 bus test\n";
+    if (!mips_bus_execution_ok) std::cerr << "[FAIL] MIPS bus execution test\n";
+    else std::cout << "[PASS] MIPS bus execution test\n";
+    if (!dma_controller_ok) std::cerr << "[FAIL] PS1 DMA controller test\n";
+    else std::cout << "[PASS] PS1 DMA controller test\n";
+    if (!psx_gpu_ok) std::cerr << "[FAIL] PS1 GPU test\n";
+    else std::cout << "[PASS] PS1 GPU test\n";
 
     return (version_ok && psx_exe_ok && cpu_state_ok && mips_decoder_ok &&
             mips_control_flow_ok && mips_basic_blocks_ok && mips_interpreter_ok &&
             mips_memory_ok && psx_exe_loader_ok && mips_exceptions_ok &&
             interrupt_controller_ok && psx_bus_ok && mips_bus_execution_ok &&
-            dma_controller_ok)
+            dma_controller_ok && psx_gpu_ok)
         ? EXIT_SUCCESS : EXIT_FAILURE;
 }

@@ -115,3 +115,10 @@ The CPU bus maps the seven DMA channel register triplets (MADR/BCR/CHCR), DPCR a
 Channel 2 implements the RAM-to-GPU linked-list path. It reads each packet header (word count in the high byte, next-node address in the low 24 bits), forwards payload words in order through the injected GpuDmaSink::write_gp0 interface, and stops at 00FFFFFFh. The bus does not fabricate a GPU: if no sink is installed, the transfer fails and sets the DICR bus-error flag. Invalid node addresses, unaligned links, unmapped reads, sink failures and defensive node/word limits also fail explicitly. The limits protect the host from malformed/cyclic guest lists; they are not modeled hardware timing limits.
 
 Both implemented paths update their DICR channel completion state and DMA IRQ request. OTC and GPU linked-list transfers execute synchronously at the CHCR/DPCR write boundary. DMA0–1 and DMA3–5 retain register storage only; block/slice modes, DREQ pacing, arbitration, chopping, cycle timing and CPU stalls remain unimplemented. This is a functional transfer foundation, not a cycle-accurate DMA engine or a PS1 GPU implementation.
+
+
+## Initial PS1 GPU VRAM and GP0 foundation
+
+The first GPU component provides a 1024x512 array of 16-bit VRAM pixels and a GP0 command sink. The implemented command subset is GP0(02h) FillVRAM, single-word drawing-environment register writes E1h-E6h, the documented miscellaneous no-op group, and GP0(1Fh) GPU IRQ1. FillVRAM applies the documented coordinate/size masks, 16-pixel horizontal rounding, RGB888-to-RGB555 conversion, and VRAM edge wrapping. DMA2 linked-list commands can target this sink through the existing GpuDmaSink interface.
+
+This is not a complete GPU: polygon, line, rectangle, texture, VRAM copy, CPU-to-VRAM and VRAM-to-CPU commands, GP1 status/control, display timing, rasterization rules beyond FillVRAM, texture cache behavior and host presentation are not implemented. Unsupported command groups return an explicit failure rather than being silently ignored. The model is functional, not cycle-accurate.

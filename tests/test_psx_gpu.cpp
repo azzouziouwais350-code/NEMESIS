@@ -1,0 +1,80 @@
+#include <nemesis/mips/psx_gpu.hpp>
+#include <nemesis/mips/psx_bus.hpp>
+
+#include <cstdint>
+
+auto test_psx_gpu() -> bool {
+    using nemesis::mips::MemoryAccess;
+    using nemesis::mips::PsxBus;
+    using nemesis::mips::PsxGpu;
+
+    PsxGpu gpu{};
+    // GP0(02h): red=0x33, green=0x22, blue=0x11.
+    // X=31 rounds down to 16; width=17 rounds up to 32 pixels.
+    if (gpu.write_gp0(0x02001122U | 0x00330000U) != MemoryAccess::success)
+        return false;
+    if (gpu.write_gp0((31U << 16U) | 31U) != MemoryAccess::success)
+        return false;
+    if (gpu.vram().read_pixel(16U, 31U) != 0U) return false;
+    if (gpu.write_gp0((2U << 16U) | 17U) != MemoryAccess::success)
+        return false;
+
+    constexpr std::uint16_t color =
+        static_cast<std::uint16_t>(0x33U / 8U) |
+        static_cast<std::uint16_t>((0x22U / 8U) << 5U) |
+        static_cast<std::uint16_t>((0x11U / 8U) << 10U);
+    if (gpu.vram().read_pixel(16U, 31U) != color ||
+        gpu.vram().read_pixel(47U, 32U) != color ||
+        gpu.vram().read_pixel(48U, 31U) != 0U ||
+        gpu.vram().read_pixel(16U, 33U) != 0U) return false;
+
+    // Fill wraps at the 1024x512 VRAM edges.
+    PsxGpu wrap_gpu{};
+    if (wrap_gpu.write_gp0(0x020000FFU) != MemoryAccess::success ||
+        wrap_gpu.write_gp0((511U << 16U) | 1008U) != MemoryAccess::success ||
+        wrap_gpu.write_gp0((2U << 16U) | 17U) != MemoryAccess::success)
+        return false;
+    const auto wrap_color = static_cast<std::uint16_t>(31U);
+    if (wrap_gpu.vram().read_pixel(1008U, 511U) != wrap_color ||
+        wrap_gpu.vram().read_pixel(0U, 511U) != wrap_color ||
+        wrap_gpu.vram().read_pixel(15U, 0U) != wrap_color ||
+        wrap_gpu.vram().read_pixel(16U, 0U) != 0U) return false;
+
+    // Zero width and zero height are no-op fills.
+    PsxGpu empty_gpu{};
+    if (empty_gpu.write_gp0(0x020000FFU) != MemoryAccess::success ||
+        empty_gpu.write_gp0(0U) != MemoryAccess::success ||
+        empty_gpu.write_gp0(1U) != MemoryAccess::success ||
+        empty_gpu.vram().read_pixel(0U, 0U) != 0U) return false;
+
+    // Drawing-environment state and GPU IRQ1 command.
+    nemesis::mips::InterruptController interrupts{};
+    PsxGpu irq_gpu{&interrupts};
+    if (irq_gpu.write_gp0(0xE1000400U) != MemoryAccess::success ||
+        irq_gpu.drawing_environment(0xE1U) != 0xE1000400U ||
+        irq_gpu.write_gp0(0x1F000000U) != MemoryAccess::success ||
+        (interrupts.status() & 1U) == 0U) return false;
+
+    // Unsupported primitive groups fail explicitly instead of being discarded.
+    if (irq_gpu.write_gp0(0x20000000U) != MemoryAccess::unmapped)
+        return false;
+
+    // End-to-end: DMA2 linked-list delivers a GP0 fill packet to the GPU sink.
+    PsxGpu dma_gpu{};
+    PsxBus bus{&dma_gpu};
+    constexpr std::uint32_t node = 0x00003000U;
+    constexpr std::uint32_t dma_madr = 0x1F8010A0U;
+    constexpr std::uint32_t dma_chcr = 0x1F8010A8U;
+    constexpr std::uint32_t dpcr = 0x1F8010F0U;
+    if (bus.write32(node, (3U << 24U) | 0x00FFFFFFU) != MemoryAccess::success ||
+        bus.write32(node + 4U, 0x020000FFU) != MemoryAccess::success ||
+        bus.write32(node + 8U, (4U << 16U) | 32U) != MemoryAccess::success ||
+        bus.write32(node + 12U, (2U << 16U) | 16U) != MemoryAccess::success ||
+        bus.write32(dma_madr, node) != MemoryAccess::success ||
+        bus.write32(dpcr, 1U << 11U) != MemoryAccess::success ||
+        bus.write32(dma_chcr, 0x01000401U) != MemoryAccess::success)
+        return false;
+    return dma_gpu.vram().read_pixel(16U, 2U) == 31U &&
+        dma_gpu.vram().read_pixel(47U, 3U) == 31U &&
+        dma_gpu.vram().read_pixel(48U, 2U) == 0U;
+}
