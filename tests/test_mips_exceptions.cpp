@@ -109,5 +109,39 @@ auto test_mips_exceptions() -> bool {
     if (step_instruction(state, memory) != StepResult::exception_taken ||
         (state.read_cop0(cop0_cause) & 0x7CU) != (11U << 2U)) return false;
 
+    // Interrupts require global enable and an enabled pending Cause bit.
+    state.reset();
+    state.set_pc(base + 44U);
+    state.set_next_pc(base + 48U);
+    state.write_cop0(cop0_status, 0x00000101U); // IEc + IM0
+    state.write_cop0(cop0_cause, 0x00000100U);  // software interrupt 0 pending
+    state.write_gpr(8U, 0x12345678U);
+    if (memory.write32(base + 44U, 0x24090007U) != MemoryAccess::success) return false;
+    if (step_instruction(state, memory) != StepResult::exception_taken ||
+        state.read_cop0(cop0_epc) != base + 44U ||
+        (state.read_cop0(cop0_cause) & 0x7CU) != 0U ||
+        state.pc() != normal_vector ||
+        state.read_gpr(8U) != 0x12345678U) return false;
+
+    // A pending interrupt masked by Status must not preempt the instruction.
+    state.reset();
+    state.set_pc(base + 48U);
+    state.set_next_pc(base + 52U);
+    state.write_cop0(cop0_status, 0x00000201U); // IEc + IM1, not IM0
+    state.write_cop0(cop0_cause, 0x00000100U);  // IM0 pending
+    if (memory.write32(base + 48U, 0x24090007U) != MemoryAccess::success) return false;
+    if (step_instruction(state, memory) != StepResult::executed ||
+        state.read_gpr(9U) != 7U || state.pc() != base + 52U) return false;
+
+    // A pending interrupt is ignored while the global interrupt enable is clear.
+    state.reset();
+    state.set_pc(base + 52U);
+    state.set_next_pc(base + 56U);
+    state.write_cop0(cop0_status, 0x00000100U); // IM0, IEc clear
+    state.write_cop0(cop0_cause, 0x00000100U);
+    if (memory.write32(base + 52U, 0x240A0009U) != MemoryAccess::success) return false;
+    if (step_instruction(state, memory) != StepResult::executed ||
+        state.read_gpr(10U) != 9U) return false;
+
     return true;
 }
