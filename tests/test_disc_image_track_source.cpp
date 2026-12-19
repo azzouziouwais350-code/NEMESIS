@@ -40,6 +40,22 @@ void finalize_raw_sector(std::array<std::uint8_t, 2352U>& raw,
     std::copy(q.begin(), q.end(), raw.begin() + 2248);
 }
 
+void finalize_mode2_2336(std::array<std::uint8_t, 2352U>& raw) {
+    const auto edc = nemesis::disc::detail::edc(
+        std::span<const std::uint8_t>(raw).first(2056U));
+    for (unsigned i = 0U; i < 4U; ++i)
+        raw[2056U + i] = static_cast<std::uint8_t>(edc >> (i * 8U));
+    std::array<std::uint8_t, 2340U> source{};
+    std::copy_n(raw.begin(), 2336U, source.begin() + 4);
+    std::array<std::uint8_t, 172U> p{};
+    nemesis::disc::detail::ecc_compute(source, 86U, 24U, 2U, 86U, p);
+    std::copy(p.begin(), p.end(), raw.begin() + 2060);
+    std::copy_n(raw.begin(), 2336U, source.begin() + 4);
+    std::array<std::uint8_t, 104U> q{};
+    nemesis::disc::detail::ecc_compute(source, 52U, 43U, 86U, 88U, q);
+    std::copy(q.begin(), q.end(), raw.begin() + 2232);
+}
+
 auto make_raw_sector(std::uint16_t size, std::uint8_t mode,
                      std::uint8_t fill, bool form2 = false) -> std::array<std::uint8_t, 2352U> {
     std::array<std::uint8_t, 2352U> raw{};
@@ -60,6 +76,7 @@ auto make_raw_sector(std::uint16_t size, std::uint8_t mode,
     for (std::size_t i = 0U; i < 2048U; ++i)
         raw[data + i] = static_cast<std::uint8_t>(fill + (i & 0x3FU));
     if (size == 2352U) finalize_raw_sector(raw, mode == 2U);
+    else if (size == 2336U && mode == 2U) finalize_mode2_2336(raw);
     return raw;
 }
 
@@ -107,11 +124,15 @@ auto test_disc_image_track_source() -> bool {
     if (ec) return false;
     auto valid_mode1 = make_raw_sector(2352U, 1U, 0x31U);
     auto valid_mode2 = make_raw_sector(2352U, 2U, 0x42U);
+    auto valid_mode2_2336 = make_raw_sector(2336U, 2U, 0x53U);
     if (nemesis::disc::validate_cdrom_sector(
             valid_mode1, nemesis::disc::CdromSectorKind::mode1) !=
             nemesis::disc::CdromSectorIntegrity::valid ||
         nemesis::disc::validate_cdrom_sector(
             valid_mode2, nemesis::disc::CdromSectorKind::mode2_form1) !=
+            nemesis::disc::CdromSectorIntegrity::valid ||
+        nemesis::disc::validate_cdrom_mode2_2336(
+            std::span<const std::uint8_t>(valid_mode2_2336).first(2336U)) !=
             nemesis::disc::CdromSectorIntegrity::valid) {
         std::filesystem::remove_all(root, ec);
         return false;
