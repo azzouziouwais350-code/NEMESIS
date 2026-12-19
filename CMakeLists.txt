@@ -20,6 +20,7 @@ add_library(nemesis_core STATIC
     engine/src/version.cpp
     engine/src/psx_exe.cpp
     engine/src/mips/interpreter.cpp
+    engine/src/mips/psx_exe_loader.cpp
 )
 add_library(NEMESIS::Core ALIAS nemesis_core)
 target_include_directories(nemesis_core PUBLIC
