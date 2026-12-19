@@ -13,6 +13,7 @@
 #include <nemesis/mips/sio0_controller.hpp>
 #include <nemesis/mips/sio1_controller.hpp>
 
+#include <cstddef>
 #include <cstdint>
 
 namespace nemesis::mips {
