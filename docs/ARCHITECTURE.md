@@ -190,10 +190,7 @@ sectors addressed by absolute disc LBA. `SETLOC` validates BCD MSF and keeps
 the absolute frame address (including the 150-frame lead-in). `ReadN` starts
 a continuous stream, while `ReadS` stops after one sector; the first sector
 is delivered after a CPU-cycle interval of 451,584 cycles (75 sectors/s), halved when mode bit 7
-selects double speed. Each sector raises CD-ROM INT1. The next interval starts
-only after the current 2048-byte FIFO is drained and INT1 is acknowledged.
-This is a deterministic cadence model; seek latency, spindle phase, command
-response timing and subchannel/audio timing are not modeled.
+selects double speed. Each sector raises CD-ROM INT1. The sector clock advances independently of CPU servicing and pending INT1. Two unrequested sectors are retained in a bounded approximation queue; when full, the oldest unrequested sector is discarded. A BFRD-promoted sector is held in a separate immutable transfer buffer until consumed. This queue policy is deterministic but not hardware-verified; seek latency, spindle phase, command response timing and subchannel/audio timing are not modeled.
 
 The data FIFO is available through the byte register at 1F801802h when BFRD
 is enabled, or through the single-buffer DMA3 path. `PsxBus::advance_cpu_cycles`
@@ -225,13 +222,14 @@ from the CD-ROM interrupt causes (INT1..INT5), all of which feed system IRQ2.
 
 ## CD-ROM data-request handshake
 
-After a successful ReadN/ReadS command, INT1 indicates that a sector buffer
-is available. Software must set BFRD (bit 7 of bank-0 HCHPCTL at 1F801803h)
-before reading RDDATA at 1F801802h. Clearing BFRD resets the current data
-buffer. The current implementation gates byte and DMA reads on BFRD and clears the
-request after the configured 2048-byte user-data buffer is consumed. This
-remains a synchronous single-sector model; it does not yet model sector
-cadence or the larger 2340/2328-byte modes.
+After a successful ReadN/ReadS command, INT1 indicates sector arrival. Software
+sets BFRD (bit 7 of bank-0 HCHPCTL at 1F801803h) before reading RDDATA at
+1F801802h. A BFRD request promotes the oldest queued sector into a separate
+transfer buffer; that buffer is not modified by later sector arrivals. Clearing
+BFRD releases the current transfer buffer. Byte and DMA reads remain gated by
+BFRD and consume the 2048-byte user-data buffer. The two-entry unrequested queue
+and its oldest-entry eviction rule are approximations, not verified decoder SRAM
+behavior; larger raw-sector transfer modes remain unsupported.
 
 
 ## CD-ROM DMA channel 3
@@ -251,15 +249,12 @@ timing, multi-sector streaming, or partial-block continuation is modeled.
 
 ### CD-ROM sector buffering — implementation constraints
 
-The current CD-ROM controller is deliberately a one-sector, back-pressured model. It does not yet emulate the physical decoder's read-ahead buffer or sector-loss behavior. Do not describe this as hardware-accurate buffering.
+The CD-ROM controller now advances sector arrivals independently of CPU servicing delays. It retains a separate BFRD-locked 2048-byte transfer buffer and a bounded queue of two unrequested sectors. This two-entry policy is an explicit deterministic approximation, not a claim that the physical decoder exposes exactly two sectors.
 
-The available PS1 hardware references describe a 32 KiB decoder SRAM and a multi-sector buffering path, but disagree on the number of sectors software can reliably retrieve. The practical behavior documented by PSX-SPX is that pending INT1 notifications are not an unbounded queue: sectors can be skipped when software falls behind, without a dedicated overrun interrupt. A sector whose data request has already been accepted is locked and remains readable even if later sectors arrive. The implementation must therefore distinguish (1) sectors not yet requested, which may be overwritten or skipped, from (2) a BFRD-accepted sector, which must remain stable until its bytes are consumed.
+When the unrequested queue is full, the model discards its oldest entry and retains the newest two. A sector promoted into the BFRD transfer buffer is copied out of that queue and remains immutable while later sectors arrive. Repeated INT1 arrivals coalesce into the controller's single interrupt-cause flag; no synthetic overrun bit or interrupt code is introduced. ReadN continues to advance at the selected nominal sector period even when INT1 is pending or data is unread. ReadS stops after one sector.
 
-Implementation requirements before marking this area complete:
-- Keep sector arrival cadence independent of CPU servicing delays; do not pause the spindle clock merely because the data FIFO is occupied or INT1 is pending.
-- Model a bounded decoder queue and the observed oldest/newest delivery behavior only where supported by deterministic tests; document any approximation.
-- Do not invent an overrun status bit or INT code. If a sector is lost, expose only behavior supported by the hardware model (for example, a later sector being delivered).
-- Once BFRD accepts a sector, keep that sector immutable until the CPU/DMA consumes it; later arrivals must not corrupt the locked transfer.
-- Test delayed INT1 acknowledgement, delayed BFRD, delayed FIFO/DMA consumption, normal and double speed, and recovery after a skipped sector.
+The implementation does not model the full physical 32 KiB decoder SRAM, undocumented internal buffer slots, spindle jitter, or exact hardware overrun timing. The two-sector queue is a controllable approximation chosen to make delayed-service behavior deterministic and testable.
 
-References used for this model: PSX-SPX CD-ROM data queueing and incoming-data/overrun timing notes; PSX-Wiki CD-ROM system description. These references document observations and some conflicting interpretations, so the exact internal queue policy remains an approximation until validated against hardware traces.
+Regression coverage now exercises delayed INT1 acknowledgement, three arrivals before BFRD, two more arrivals while a sector is locked, immutability of the locked sector, and stale-sector eviction from the unrequested queue. Existing stream tests continue to cover normal/double-speed cadence, ReadS, sequential ReadN delivery, and end-of-source behavior. These tests establish software-model behavior only; hardware trace validation remains outstanding.
+
+References used for the constraints: PSX-SPX CD-ROM data queueing and incoming-data/overrun timing notes; PSX-Wiki CD-ROM system description. These sources disagree on exact accessible buffer capacity, so the chosen queue depth and oldest-entry eviction policy remain documented approximations.
