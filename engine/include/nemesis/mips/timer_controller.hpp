@@ -68,6 +68,7 @@ public:
         auto& state = timers_[timer];
         if (reg == 0U) {
             state.counter = value;
+            state.irq_armed = true;
             return MemoryAccess::success;
         }
         if (reg == 4U) {
@@ -76,7 +77,7 @@ public:
             state.reached_target = false;
             state.reached_overflow = false;
             state.irq_armed = true;
-            state.irq_toggle_state = false;
+            state.irq_toggle_state = true;
             state.divider_phase = 0U;
             return MemoryAccess::success;
         }
@@ -91,21 +92,25 @@ public:
                  InterruptController& interrupts) noexcept -> void {
         for (std::size_t i = 0U; i < timers_.size(); ++i) {
             auto& state = timers_[i];
-            if ((state.mode & mode_sync_enable) != 0U) continue;
+            if ((state.mode & mode_sync_enable) != 0U) {
+                const auto sync_mode = static_cast<std::uint32_t>((state.mode >> 1U) & 3U);
+                if (i < 2U || sync_mode == 0U || sync_mode == 3U) continue;
+            }
 
             const auto source = static_cast<std::uint32_t>((state.mode >> 8U) & 3U);
             bool selected = false;
             if (i == 0U) {
-                selected = (source == 0U && clock == TimerClock::system) ||
-                    (source == 1U && clock == TimerClock::dot) ||
-                    ((source == 2U || source == 3U) && clock == TimerClock::hblank);
+                selected = ((source == 0U || source == 2U) &&
+                            clock == TimerClock::system) ||
+                    ((source == 1U || source == 3U) && clock == TimerClock::dot);
             } else if (i == 1U) {
-                selected = (source == 0U && clock == TimerClock::system) ||
-                    ((source == 1U || source == 2U || source == 3U) &&
-                     clock == TimerClock::hblank);
+                selected = ((source == 0U || source == 2U) &&
+                            clock == TimerClock::system) ||
+                    ((source == 1U || source == 3U) && clock == TimerClock::hblank);
             } else {
-                selected = (source == 0U && clock == TimerClock::system) ||
-                    ((source == 1U || source == 2U || source == 3U) &&
+                selected = ((source == 0U || source == 1U) &&
+                            clock == TimerClock::system) ||
+                    ((source == 2U || source == 3U) &&
                      clock == TimerClock::system_div8);
             }
             if (!selected) continue;
@@ -122,7 +127,9 @@ public:
             timers_[2].divider_phase) + cycles;
         const auto divided = accumulated / 8U;
         timers_[2].divider_phase = static_cast<std::uint8_t>(accumulated & 7U);
-        if (divided != 0U)
+        const auto timer2_source = static_cast<std::uint32_t>(
+            (timers_[2].mode >> 8U) & 3U);
+        if ((timer2_source == 2U || timer2_source == 3U) && divided != 0U)
             advance(TimerClock::system_div8, static_cast<std::uint32_t>(divided),
                     interrupts);
     }
@@ -156,16 +163,16 @@ private:
               InterruptController& interrupts) noexcept -> void {
         for (std::uint32_t n = 0U; n < pulses; ++n) {
             const auto next = static_cast<std::uint16_t>(state.counter + 1U);
-            const bool overflow = state.counter == 0xFFFFU;
+            const bool overflow = next == 0xFFFFU;
             const bool target = next == state.target;
             state.counter = next;
 
-            if (target) {
-                state.reached_target = true;
-                if ((state.mode & mode_reset_at_target) != 0U)
-                    state.counter = 0U;
-            }
+            if (target) state.reached_target = true;
             if (overflow) state.reached_overflow = true;
+            if (target && (state.mode & mode_reset_at_target) != 0U)
+                state.counter = 0U;
+            else if (overflow)
+                state.counter = 0U;
 
             const bool irq_event =
                 (target && (state.mode & mode_irq_target) != 0U) ||
@@ -174,7 +181,7 @@ private:
 
             if ((state.mode & mode_irq_toggle) != 0U) {
                 state.irq_toggle_state = !state.irq_toggle_state;
-                if (state.irq_toggle_state)
+                if (!state.irq_toggle_state)
                     interrupts.request(irq_line_base << timer);
             } else {
                 interrupts.request(irq_line_base << timer);
