@@ -599,7 +599,8 @@ static auto step_instruction_impl(
         return memory.read32(address, value) == MemoryAccess::success;
     };
     if (!state.instruction_cache().fetch(
-            instruction_address, instruction_reader, word, fetch_cycles)) {
+            instruction_address, instruction_reader, word, fetch_cycles,
+            state.instruction_cache_refill_words())) {
         raise_exception(state, ExceptionCode::instruction_bus_error);
         return StepResult::exception_taken;
     }
@@ -704,10 +705,8 @@ auto step_instruction(CpuState& state, PsxBus& bus) noexcept -> StepResult {
     }
     state.write_cop0(cop0_cause, cause);
 
-    // One base R3000A pipeline cycle per retired step. Memory wait states,
-    // cache misses, and variable-latency coprocessor operations are not yet
-    // modeled; keeping device clocks coupled here prevents peripherals from
-    // stalling indefinitely while the interpreter executes instructions.
+    // Elapsed time includes instruction-cache refill latency, modeled memory
+    // wait states, and HI/LO interlocks. Peripherals advance on the shared clock.
     std::uint32_t elapsed_cycles = 1U;
     const auto result = step_instruction_impl(state, bus, &elapsed_cycles);
     bus.advance_cpu_cycles(elapsed_cycles);
