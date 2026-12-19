@@ -156,6 +156,8 @@ public:
             const auto result = spu_register_file_.write16(physical, value);
             if (result != SpuRegisterStatus::success) return MemoryAccess::unmapped;
             spu_playback_bank_.apply_key_commands(spu_voice_registers_);
+            dma_controller_.service_spu_dma(memory_, interrupt_controller_,
+                spu_register_file_.transfer());
             return MemoryAccess::success;
         }
         if (is_io_physical(physical)) return MemoryAccess::unmapped;
@@ -182,7 +184,8 @@ public:
         if (physical >= DmaController::channel_base &&
             physical <= DmaController::dicr_address)
             return dma_controller_.write32(
-                physical, value, memory_, interrupt_controller_, cdrom_controller_);
+                physical, value, memory_, interrupt_controller_, cdrom_controller_,
+                spu_register_file_.transfer());
         // I_STAT and I_MASK are 16-bit registers; 32-bit accesses are invalid.
         if (is_io_physical(physical)) return MemoryAccess::unmapped;
         return memory_.write32(address, value);
@@ -201,6 +204,8 @@ public:
         cdrom_controller_.advance_cpu_cycles(cycles, interrupt_controller_);
         dma_controller_.service_cdrom_dma(
             memory_, interrupt_controller_, cdrom_controller_);
+        dma_controller_.service_spu_dma(
+            memory_, interrupt_controller_, spu_register_file_.transfer());
     }
 
     auto advance_timer_clock(TimerClock clock, std::uint32_t pulses) noexcept -> void {
