@@ -81,6 +81,7 @@ int main() {
     if (!mips_exceptions_ok) std::cerr << "[FAIL] MIPS exception test\n"; else std::cout << "[PASS] MIPS exception test\n";
     if (!interrupt_controller_ok) std::cerr << "[FAIL] PS1 interrupt controller test\n"; else std::cout << "[PASS] PS1 interrupt controller test\n";
     if (!sio0_ok) std::cerr << "[FAIL] PS1 SIO0 controller/memory-card test\n"; else std::cout << "[PASS] PS1 SIO0 controller/memory-card test\n";
+    if (!sio1_ok) std::cerr << "[FAIL] PS1 SIO1 UART test\n"; else std::cout << "[PASS] PS1 SIO1 UART test\n";
     if (!memory_card_storage_ok) std::cerr << "[FAIL] PS1 memory-card persistence test\n"; else std::cout << "[PASS] PS1 memory-card persistence test\n";
     if (!psx_bus_ok) std::cerr << "[FAIL] PS1 bus test\n"; else std::cout << "[PASS] PS1 bus test\n";
     if (!mips_bus_execution_ok) std::cerr << "[FAIL] MIPS bus execution test\n"; else std::cout << "[PASS] MIPS bus execution test\n";
