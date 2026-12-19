@@ -270,6 +270,38 @@ auto test_psx_bus() -> bool {
             static_cast<std::uint16_t>(~(1U << 9U))) != MemoryAccess::success)
         return false;
 
+    // Capture RAM is written at the SPU sample cadence. RAM_CTRL bits 3-2
+    // gate capture; the four 0x400-byte rings contain CD L/R and voice 1/3.
+    PsxBus capture_bus{};
+    constexpr std::uint32_t capture_ram_control = 0x1F801DACU;
+    constexpr std::uint32_t capture_irqa = 0x1F801DA4U;
+    constexpr std::uint32_t capture_spu_control = 0x1F801DAAU;
+    constexpr std::uint32_t capture_status = 0x1F801DAEU;
+    if (capture_bus.write16(capture_ram_control, 0U) != MemoryAccess::success ||
+        capture_bus.write16(capture_irqa, 0U) != MemoryAccess::success ||
+        capture_bus.write16(capture_spu_control, 0x0040U) != MemoryAccess::success)
+        return false;
+    (void)capture_bus.render_spu_stereo_sample(0x1234, 0x5678);
+    if (capture_bus.spu_ram().read16(0U) != 0U ||
+        (capture_bus.interrupts().status() & (1U << 9U)) != 0U)
+        return false;
+    if (capture_bus.write16(capture_ram_control, 0x0004U) != MemoryAccess::success)
+        return false;
+    (void)capture_bus.render_spu_stereo_sample(0x1234, 0x5678);
+    if (capture_bus.spu_ram().read16(0U) != 0x1234U ||
+        capture_bus.spu_ram().read16(0x0400U) != 0x5678U ||
+        (capture_bus.interrupts().status() & (1U << 9U)) == 0U ||
+        capture_bus.read16(capture_status, half) != MemoryAccess::success ||
+        (half & 0x0040U) == 0U)
+        return false;
+    (void)capture_bus.write16(capture_spu_control, 0U);
+    (void)capture_bus.write16(0x1F801070U,
+        static_cast<std::uint16_t>(~(1U << 9U)));
+    (void)capture_bus.render_spu_stereo_sample(0x2345, 0x6789);
+    if (capture_bus.spu_ram().read16(2U) != 0x2345U ||
+        capture_bus.spu_ram().read16(0x0402U) != 0x6789U)
+        return false;
+
     // Without an attached GPU, GP0 and GPUREAD remain explicitly unmapped.
     if (bus.write32(gp0, 0U) != MemoryAccess::unmapped ||
         bus.read32(gp0, word) != MemoryAccess::unmapped) return false;
