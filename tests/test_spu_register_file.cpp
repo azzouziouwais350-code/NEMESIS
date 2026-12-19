@@ -22,7 +22,8 @@ auto test_spu_register_file() -> bool {
     }
 
     std::array<std::uint8_t, 16U> block{};
-    block[1U] = 0x01U;\n    block[2U] = 0x01U;
+    block[1U] = 0x01U;
+    block[2U] = 0x01U;
     ram.write(16U, block);
 
     if (file.write32(SpuRegisterFile::key_on_low, 0x00800000U) != SpuRegisterStatus::success ||
