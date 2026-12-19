@@ -44,8 +44,9 @@ References:
 - Multiword cadence: the first word becomes visible before the final word.
 - Completion ordering: CHCR busy and DICR completion remain pending until the last word.
 - FIFO starvation: a 513-word request transfers the first 512-word sector, remains busy while the FIFO is empty, then resumes after the next sector is requested.
+- Existing two-sector stream integration now advances the shared clock for each 512-word DMA burst instead of assuming an instantaneous copy.
 
-These are source-level test additions. Their CI result must be checked before calling them validated.
+The first CI run after the scheduler change correctly exposed the stale immediate-copy assumption in the stream integration test. The test was updated to wait 512 × 24 clocks for each sector. The updated commit still requires a fresh CI result.
 
 ## Next engineering steps
 
