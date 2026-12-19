@@ -34,6 +34,7 @@ public:
 
     auto write_spu_control(std::uint16_t value) noexcept -> void {
         spu_control_ = value;
+        if ((spu_control_ & 0x0040U) == 0U) irq_flag_ = false;
         if ((spu_control_ & 0x0030U) == manual_write_mode &&
             transfer_control_ == normal_transfer_type) {
             flush_fifo();
@@ -62,8 +63,13 @@ public:
     [[nodiscard]] auto status() const noexcept -> std::uint16_t {
         // The applied control bits are exposed immediately; no transfer busy
         // or DMA request timing is synthesized by this minimal implementation.
-        return static_cast<std::uint16_t>(spu_control_ & 0x003FU);
+        return static_cast<std::uint16_t>((spu_control_ & 0x003FU) |
+            (irq_flag_ ? 0x0040U : 0U));
     }
+    auto set_irq_flag() noexcept -> void { irq_flag_ = true; }
+
+    [[nodiscard]] auto irq_flag() const noexcept -> bool { return irq_flag_; }
+
     [[nodiscard]] auto dma_write_enabled() const noexcept -> bool {
         return (spu_control_ & 0x0030U) == dma_write_mode &&
             transfer_control_ == normal_transfer_type;
@@ -102,6 +108,7 @@ public:
         transfer_control_ = normal_transfer_type;
         fifo_size_ = 0U;
         fifo_ = {};
+        irq_flag_ = false;
     }
 
 private:
@@ -120,6 +127,7 @@ private:
     std::uint16_t spu_control_{};
     std::uint16_t transfer_control_{normal_transfer_type};
     std::size_t fifo_size_{};
+    bool irq_flag_{};
 };
 
 } // namespace nemesis::mips
