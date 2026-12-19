@@ -29,11 +29,11 @@ public:
     [[nodiscard]] auto status() const noexcept -> std::uint32_t {
         std::uint32_t value = 0U;
         if ((control_ & tx_enable) != 0U && cts_ &&
-            tx_pending_count_ < tx_pending_.size() && (!tx_busy_ || tx_ready_))
+            !tx_pending_valid_ && (!tx_busy_ || tx_ready_))
             value |= 1U << 0U;
         if (rx_count_ != 0U) value |= 1U << 1U;
         if ((control_ & tx_enable) != 0U && cts_ &&
-            !tx_busy_ && tx_pending_count_ == 0U) value |= 1U << 2U;
+            !tx_busy_ && !tx_pending_valid_) value |= 1U << 2U;
         if (parity_error_) value |= 1U << 3U;
         if (overrun_error_) value |= 1U << 4U;
         if (framing_error_) value |= 1U << 5U;
@@ -53,14 +53,18 @@ public:
     }
 
     auto write_data(std::uint8_t value, InterruptController& interrupts) noexcept -> void {
-        if (tx_pending_count_ == tx_pending_.size()) {
-            overrun_error_ = true;
-            update_irq(interrupts);
-            return;
+        if (tx_busy_ && tx_start_remaining_ != 0U) {
+            // Before the start bit has left the transmitter, another DR write
+            // replaces the byte that is about to be shifted out.
+            active_tx_data_ = value;
+        } else {
+            // SIO1 has one holding byte behind the shift register. Repeated
+            // writes replace that byte; this is not an eight-byte TX FIFO.
+            tx_pending_data_ = value;
+            tx_pending_valid_ = true;
+            tx_pending_enable_latched_ = (control_ & tx_enable) != 0U;
+            if (tx_busy_) tx_ready_ = false;
         }
-        const auto tail = (tx_pending_head_ + tx_pending_count_) % tx_pending_.size();
-        tx_pending_[tail] = value;
-        ++tx_pending_count_;
         service_tx();
         update_irq(interrupts);
     }
@@ -205,9 +209,9 @@ public:
         control_ = 0U;
         misc_ = 0U;
         baud_ = 0U;
-        tx_pending_.fill(0U);
-        tx_pending_head_ = 0U;
-        tx_pending_count_ = 0U;
+        tx_pending_data_ = 0U;
+        tx_pending_valid_ = false;
+        tx_pending_enable_latched_ = false;
         active_tx_data_ = 0U;
         tx_busy_ = false;
         tx_ready_ = false;
@@ -256,13 +260,13 @@ private:
     }
 
     auto service_tx() noexcept -> void {
-        if (tx_pending_count_ == 0U || tx_busy_ ||
+        if (!tx_pending_valid_ || tx_busy_ ||
             tx_count_ == tx_output_.size() ||
-            (control_ & tx_enable) == 0U || !cts_)
+            ((control_ & tx_enable) == 0U && !tx_pending_enable_latched_) || !cts_)
             return;
-        active_tx_data_ = tx_pending_[tx_pending_head_];
-        tx_pending_head_ = (tx_pending_head_ + 1U) % tx_pending_.size();
-        --tx_pending_count_;
+        active_tx_data_ = tx_pending_data_;
+        tx_pending_valid_ = false;
+        tx_pending_enable_latched_ = false;
         tx_busy_ = true;
         tx_ready_ = false;
         tx_start_remaining_ = bit_period_cycles();
@@ -280,7 +284,7 @@ private:
         const bool tx_condition =
             (control_ & tx_interrupt_enable) != 0U &&
             (control_ & tx_enable) != 0U && cts_ &&
-            tx_pending_count_ < tx_pending_.size() && (!tx_busy_ || tx_ready_);
+            !tx_pending_valid_ && (!tx_busy_ || tx_ready_);
         const bool dsr_condition =
             (control_ & dsr_interrupt_enable) != 0U && dsr_;
         if ((rx_condition || tx_condition || dsr_condition) && !irq_latched_) {
@@ -290,10 +294,10 @@ private:
     }
 
     std::array<std::uint8_t, fifo_capacity> rx_fifo_{};
-    std::array<std::uint8_t, fifo_capacity> tx_pending_{};
     std::array<std::uint8_t, tx_queue_capacity> tx_output_{};
-    std::size_t tx_pending_head_{};
-    std::size_t tx_pending_count_{};
+    std::uint8_t tx_pending_data_{};
+    bool tx_pending_valid_{};
+    bool tx_pending_enable_latched_{};
     std::size_t tx_head_{};
     std::size_t tx_count_{};
     std::size_t rx_head_{};
