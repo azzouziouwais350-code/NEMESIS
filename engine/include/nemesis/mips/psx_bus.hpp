@@ -135,6 +135,9 @@ public:
             value = gpu_device_->read_gp1_status();
             return MemoryAccess::success;
         }
+        if (physical == Sio1Controller::base_address)
+            return sio1_controller_.read_data32(value)
+                ? MemoryAccess::success : MemoryAccess::unmapped;
         if (physical == Sio0Controller::base_address + Sio0Controller::status_offset) {
             value = sio0_controller_.status();
             return MemoryAccess::success;
@@ -232,6 +235,11 @@ public:
         if (physical == 0x1F801814U)
             return gpu_device_ != nullptr
                 ? gpu_device_->write_gp1(value) : MemoryAccess::unmapped;
+        if (physical == Sio1Controller::base_address) {
+            sio1_controller_.write_data(static_cast<std::uint8_t>(value),
+                interrupt_controller_);
+            return MemoryAccess::success;
+        }
         if (physical >= SpuRegisterFile::voice_base &&
             physical < SpuRegisterFile::implemented_end) {
             const auto result = spu_register_file_.write32(physical, value);
