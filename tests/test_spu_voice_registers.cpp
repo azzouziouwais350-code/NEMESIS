@@ -23,7 +23,8 @@ auto test_spu_voice_registers() -> bool {
         bank.read(24U, 0x00U).has_value() ||
         bank.read(0U, 0x01U).has_value() ||
         bank.write(24U, 0x00U, 1U) ||
-        bank.write(0U, 0x10U, 1U)) {
+        bank.write(0U, 0x10U, 1U) ||
+        bank.write(0U, 0x0CU, 0x7FFFU)) {
         std::cerr << "[SPU-VOICE-TEST] voice register access validation failed\n";
         return false;
     }
