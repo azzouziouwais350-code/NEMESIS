@@ -10,7 +10,7 @@
 auto test_memory_card_storage() -> bool {
     using nemesis::mips::MemoryCardStorageStatus;
     using nemesis::mips::PsxMemoryCard;
-    using nemesis::mips::PsxMemoryCardStorage;
+    using nemesis::mips::PsxMemoryCardStorage;\n    using nemesis::mips::PsxMemoryCardSaveSession;
 
     const auto directory = std::filesystem::temp_directory_path() /
         "nemesis_memory_card_storage_test";
