@@ -10,7 +10,7 @@ namespace nemesis::mips {
 struct SpuVoiceRegisters {
     std::uint16_t volume_left{};
     std::uint16_t volume_right{};
-    std::uint16_t pitch{0x1000U};
+    std::uint16_t pitch{};
     std::uint16_t start_address{};
     std::uint16_t adsr1{};
     std::uint16_t adsr2{};
@@ -103,7 +103,6 @@ public:
 
     auto reset() noexcept -> void {
         voices_ = {};
-        for (auto& voice_registers : voices_) voice_registers.pitch = 0x1000U;
         key_on_ = 0U;
         key_off_ = 0U;
     }
