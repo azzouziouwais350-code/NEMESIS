@@ -14,6 +14,17 @@ inline constexpr std::size_t cop0_register_count = 16;
 // are implemented by the CPU execution layer.
 class CpuState final {
 public:
+    auto reset() noexcept -> void {
+        gpr_.fill(0U);
+        cop0_.fill(0U);
+        hi_ = 0U;
+        lo_ = 0U;
+        pc_ = 0U;
+        next_pc_ = 0U;
+        in_delay_slot_ = false;
+        clear_pending_load();
+    }
+
     [[nodiscard]] auto read_gpr(std::size_t index) const noexcept -> std::uint32_t {
         return index < gpr_count ? gpr_[index] : 0U;
     }
