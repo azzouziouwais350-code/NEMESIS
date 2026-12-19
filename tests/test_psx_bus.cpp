@@ -361,8 +361,8 @@ auto test_psx_bus() -> bool {
         reverb_bus.write16(rev + 28U * 2U, 3U) != MemoryAccess::success ||
         reverb_bus.write16(rev + 29U * 2U, 3U) != MemoryAccess::success)
         return false;
-    reverb_bus.spu_ram().write16(0x0800U, 12000U);
-    reverb_bus.spu_ram().write16(0x0808U, static_cast<std::uint16_t>(-12000));
+    reverb_bus.spu_ram().write_spu16(0x0800U, 12000U);
+    reverb_bus.spu_ram().write_spu16(0x0808U, static_cast<std::uint16_t>(-12000));
     const auto reverb_dry = reverb_bus.render_spu_stereo_sample(12000, -12000);
     const auto reverb_wet = reverb_bus.render_spu_stereo_sample(12000, -12000);
     if (reverb_dry.left < 11980 || reverb_wet.left < 23000 ||
