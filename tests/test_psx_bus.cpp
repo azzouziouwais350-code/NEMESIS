@@ -368,9 +368,20 @@ auto test_psx_bus() -> bool {
     const auto reverb_wet = reverb_bus.render_spu_stereo_sample(12000, -12000);
     if (reverb_dry.left < 11980 || reverb_wet.left < 23000 ||
         reverb_dry.right > -11980 || reverb_wet.right > -23000) {
+        std::uint16_t rev_vcomb1 = 0U, rev_mlcomb1 = 0U, rev_mrcomb1 = 0U;
+        std::uint16_t rev_mlapf1 = 0U, rev_mlapf2 = 0U;
+        (void)reverb_bus.read16(rev + 3U * 2U, rev_vcomb1);
+        (void)reverb_bus.read16(rev + 12U * 2U, rev_mlcomb1);
+        (void)reverb_bus.read16(rev + 13U * 2U, rev_mrcomb1);
+        (void)reverb_bus.read16(rev + 26U * 2U, rev_mlapf1);
+        (void)reverb_bus.read16(rev + 28U * 2U, rev_mlapf2);
         std::cerr << "[PSX-BUS-TEST] reverb mix values dry="
             << reverb_dry.left << "," << reverb_dry.right
-            << " wet=" << reverb_wet.left << "," << reverb_wet.right << "\\n";
+            << " wet=" << reverb_wet.left << "," << reverb_wet.right
+            << " regs=" << rev_vcomb1 << "," << rev_mlcomb1 << ","
+            << rev_mrcomb1 << "," << rev_mlapf1 << "," << rev_mlapf2
+            << " ram=" << reverb_bus.spu_ram().read16(0x0800U) << ","
+            << reverb_bus.spu_ram().read16(0x0808U) << "\\n";
         return false;
     }
 
