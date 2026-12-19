@@ -156,6 +156,10 @@ auto test_spu_reverb() -> bool {
     negative_q15_reverb.set_output_volumes(0x7FFFU, 0x7FFFU);
     ram.write_spu16(0x800U, static_cast<std::uint16_t>(-1));
     ram.write_spu16(0x808U, static_cast<std::uint16_t>(-1));
+    // Clear the APF source taps explicitly: this test reuses the RAM instance
+    // from earlier vectors, which intentionally left nonzero history behind.
+    ram.write_spu16(0x810U, 0U);
+    ram.write_spu16(0x830U, 0U);
     const auto negative_q15 = negative_q15_reverb.process(0, 0, false);
     if (negative_q15.left != -1 || negative_q15.right != -1) {
         std::cerr << "[SPU-REVERB-TEST] signed Q15 rounding failed output="
