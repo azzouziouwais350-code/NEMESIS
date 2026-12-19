@@ -20,6 +20,11 @@ void store_le32(std::array<std::uint8_t, 2352U>& raw,
 
 void finalize_raw_sector(std::array<std::uint8_t, 2352U>& raw,
                          bool mode2) {
+    if (mode2 && (raw[18U] & 0x20U) != 0U) {
+        store_le32(raw, 2348U,
+            nemesis::disc::detail::edc(std::span<const std::uint8_t>(raw).subspan(16U, 2332U)));
+        return;
+    }
     if (mode2)
         store_le32(raw, 2072U,
             nemesis::disc::detail::edc(std::span<const std::uint8_t>(raw).subspan(16U, 2056U)));
@@ -41,6 +46,13 @@ void finalize_raw_sector(std::array<std::uint8_t, 2352U>& raw,
 }
 
 void finalize_mode2_2336(std::array<std::uint8_t, 2352U>& raw) {
+    if ((raw[2U] & 0x20U) != 0U) {
+        const auto edc = nemesis::disc::detail::edc(
+            std::span<const std::uint8_t>(raw).first(2332U));
+        for (unsigned i = 0U; i < 4U; ++i)
+            raw[2332U + i] = static_cast<std::uint8_t>(edc >> (i * 8U));
+        return;
+    }
     const auto edc = nemesis::disc::detail::edc(
         std::span<const std::uint8_t>(raw).first(2056U));
     for (unsigned i = 0U; i < 4U; ++i)
@@ -76,7 +88,8 @@ auto make_raw_sector(std::uint16_t size, std::uint8_t mode,
             raw[sub + 4U + i] = raw[sub + i];
     }
     const std::size_t data = mode == 2U ? sub + 8U : (size == 2352U ? 16U : 0U);
-    for (std::size_t i = 0U; i < 2048U; ++i)
+    const auto data_size = form2 ? 2324U : 2048U;
+    for (std::size_t i = 0U; i < data_size; ++i)
         raw[data + i] = static_cast<std::uint8_t>(fill + (i & 0x3FU));
     if (size == 2352U) finalize_raw_sector(raw, mode == 2U);
     else if (size == 2336U && mode == 2U) finalize_mode2_2336(raw);
@@ -142,6 +155,8 @@ auto test_disc_image_track_source() -> bool {
     auto valid_mode1 = make_raw_sector(2352U, 1U, 0x31U);
     auto valid_mode2 = make_raw_sector(2352U, 2U, 0x42U);
     auto valid_mode2_2336 = make_raw_sector(2336U, 2U, 0x53U);
+    auto valid_mode2_form2 = make_raw_sector(2352U, 2U, 0x64U, true);
+    auto valid_mode2_2336_form2 = make_raw_sector(2336U, 2U, 0x75U, true);
     if (nemesis::disc::validate_cdrom_sector(
             valid_mode1, nemesis::disc::CdromSectorKind::mode1) !=
             nemesis::disc::CdromSectorIntegrity::valid ||
@@ -150,6 +165,12 @@ auto test_disc_image_track_source() -> bool {
             nemesis::disc::CdromSectorIntegrity::valid ||
         nemesis::disc::validate_cdrom_mode2_2336(
             std::span<const std::uint8_t>(valid_mode2_2336).first(2336U)) !=
+            nemesis::disc::CdromSectorIntegrity::valid ||
+        nemesis::disc::validate_cdrom_sector(
+            valid_mode2_form2, nemesis::disc::CdromSectorKind::mode2_form2) !=
+            nemesis::disc::CdromSectorIntegrity::valid ||
+        nemesis::disc::validate_cdrom_mode2_2336(
+            std::span<const std::uint8_t>(valid_mode2_2336_form2).first(2336U)) !=
             nemesis::disc::CdromSectorIntegrity::valid) {
         std::filesystem::remove_all(root, ec);
         return false;
@@ -158,7 +179,17 @@ auto test_disc_image_track_source() -> bool {
     damaged_data[100U] ^= 0x01U;
     auto damaged_parity = valid_mode2;
     damaged_parity[2080U] ^= 0x01U;
+    auto damaged_form2_edc = valid_mode2_form2;
+    damaged_form2_edc[2348U] ^= 0x01U;
+    auto damaged_2336_form2_subheader = valid_mode2_2336_form2;
+    damaged_2336_form2_subheader[4U] ^= 0x01U;
     if (nemesis::disc::validate_cdrom_sector(
+            damaged_form2_edc, nemesis::disc::CdromSectorKind::mode2_form2) !=
+            nemesis::disc::CdromSectorIntegrity::edc_mismatch ||
+        nemesis::disc::validate_cdrom_mode2_2336(
+            std::span<const std::uint8_t>(damaged_2336_form2_subheader).first(2336U)) !=
+            nemesis::disc::CdromSectorIntegrity::invalid_subheader ||
+        nemesis::disc::validate_cdrom_sector(
             damaged_data, nemesis::disc::CdromSectorKind::mode1) !=
             nemesis::disc::CdromSectorIntegrity::edc_mismatch ||
         nemesis::disc::validate_cdrom_sector(
