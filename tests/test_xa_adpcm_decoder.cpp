@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <iostream>
 
 auto test_xa_adpcm_decoder() -> bool {
     using namespace nemesis::mips;
@@ -16,12 +17,12 @@ auto test_xa_adpcm_decoder() -> bool {
         mono.sample_count != 4032U ||
         !std::all_of(mono.samples.begin(), mono.samples.end(),
                      [](std::int16_t value) { return value == 0; }))
-        return false;
+        { std::cerr << "[XA-TEST] assertion 1 failed\n"; return false; }
 
     payload[16U] = 0x01U;
     const auto& nonzero = decoder.decode_sector(info, payload);
     if (nonzero.status != XaDecodeStatus::success || nonzero.samples[0] != 4096)
-        return false;
+        { std::cerr << "[XA-TEST] assertion 2 failed\n"; return false; }
 
     decoder.reset_predictors();
     payload.fill(0U);
@@ -32,7 +33,7 @@ auto test_xa_adpcm_decoder() -> bool {
         stereo.sample_rate != 18900U || stereo.frame_count != 2016U ||
         stereo.sample_count != 4032U || stereo.samples[0] != 4096 ||
         stereo.samples[1] != 8192)
-        return false;
+        { std::cerr << "[XA-TEST] assertion 3 failed\n"; return false; }
 
     // Predictor state carries from the final decoded unit into the next sector.
     decoder.reset_predictors();
@@ -42,12 +43,12 @@ auto test_xa_adpcm_decoder() -> bool {
     payload[17U * 128U + 11U] = 0x10U;
     const auto& tail = decoder.decode_sector(info, payload);
     if (tail.status != XaDecodeStatus::success || tail.samples[4031U] != 4096)
-        return false;
+        { std::cerr << "[XA-TEST] assertion 4 failed\n"; return false; }
     payload.fill(0U);
     payload[4U] = 0x10U;
     const auto& continued = decoder.decode_sector(info, payload);
     if (continued.status != XaDecodeStatus::success || continued.samples[0U] != 3840)
-        return false;
+        { std::cerr << "[XA-TEST] assertion 5 failed\n"; return false; }
 
     // XA filter 4 is valid and uses the fifth predictor coefficient pair.
     decoder.reset_predictors();
@@ -58,31 +59,32 @@ auto test_xa_adpcm_decoder() -> bool {
     const auto& filter4 = decoder.decode_sector(info, payload);
     if (filter4.status != XaDecodeStatus::success ||
         filter4.samples[0U] != 4096 || filter4.samples[1U] != 7808)
-        return false;
+        { std::cerr << "[XA-TEST] assertion 6 failed\n"; return false; }
 
     // The four-bit shift field is used as-is, including values above twelve.
     decoder.reset_predictors();
     payload.fill(0U);
     payload[4U] = 0x0FU;
+    payload[5U] = 0x0FU;
     payload[16U] = 0xF1U;
     const auto& largeShift = decoder.decode_sector(info, payload);
     if (largeShift.status != XaDecodeStatus::success ||
-        largeShift.samples[0U] != 0 || largeShift.samples[1U] != -1)
-        return false;
+        largeShift.samples[0U] != 0 || largeShift.samples[28U] != -1)
+        { std::cerr << "[XA-TEST] assertion 7 failed\n"; return false; }
 
     info.coding = 0x10U; // 8-bit coding is not implemented.
     if (decoder.decode_sector(info, payload).status != XaDecodeStatus::unsupported_coding)
-        return false;
+        { std::cerr << "[XA-TEST] assertion 8 failed\n"; return false; }
     info.coding = 0x80U;
     if (decoder.decode_sector(info, payload).status != XaDecodeStatus::unsupported_coding)
-        return false;
+        { std::cerr << "[XA-TEST] assertion 9 failed\n"; return false; }
 
     info.coding = 0x00U;
     payload.fill(0U);
     PsxAudioPipeline pipeline;
     pipeline.submit_xa_sector(1234U, info, payload);
     pipeline.set_audio_muted(true);
-    if (!pipeline.cd_input().muted()) return false;
+    if (!pipeline.cd_input().muted()) { std::cerr << "[XA-TEST] assertion 10 failed\n"; return false; }
     pipeline.set_audio_muted(false);
     return pipeline.xa_decoder().last_lba() == 1234U &&
         pipeline.xa_decoder().output().status == XaDecodeStatus::success &&
