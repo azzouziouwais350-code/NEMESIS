@@ -425,11 +425,21 @@ static auto execute_instruction_impl(
         };
         const auto write_byte = [&](std::uint32_t target, std::uint8_t value) noexcept {
             if (!isolated_instruction_cache) return memory->write8(target, value);
-            return write_word(target & ~3U, static_cast<std::uint32_t>(value));
+            const auto shift = (target & 3U) * 8U;
+            std::uint32_t data = 0U;
+            if (read_word(target & ~3U, data) != MemoryAccess::success)
+                return MemoryAccess::unmapped;
+            data = (data & ~(0xFFU << shift)) | (static_cast<std::uint32_t>(value) << shift);
+            return write_word(target & ~3U, data);
         };
         const auto write_half = [&](std::uint32_t target, std::uint16_t value) noexcept {
             if (!isolated_instruction_cache) return memory->write16(target, value);
-            return write_word(target & ~3U, static_cast<std::uint32_t>(value));
+            const auto shift = (target & 2U) * 8U;
+            std::uint32_t data = 0U;
+            if (read_word(target & ~3U, data) != MemoryAccess::success)
+                return MemoryAccess::unmapped;
+            data = (data & ~(0xFFFFU << shift)) | (static_cast<std::uint32_t>(value) << shift);
+            return write_word(target & ~3U, data);
         };
         switch (operation) {
         case Operation::lb:
