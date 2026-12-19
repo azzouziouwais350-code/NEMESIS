@@ -15,6 +15,8 @@ public:
     static constexpr std::size_t fifo_capacity = 32U;
     static constexpr std::uint16_t normal_transfer_type = 0x0004U;
     static constexpr std::uint16_t manual_write_mode = 0x0010U;
+    static constexpr std::uint16_t dma_write_mode = 0x0020U;
+    static constexpr std::uint16_t dma_read_mode = 0x0030U;
 
     explicit SpuMemoryTransfer(SpuRam& ram) noexcept : ram_(ram) {}
 
@@ -61,6 +63,30 @@ public:
         // The applied control bits are exposed immediately; no transfer busy
         // or DMA request timing is synthesized by this minimal implementation.
         return static_cast<std::uint16_t>(spu_control_ & 0x003FU);
+    }
+    [[nodiscard]] auto dma_write_enabled() const noexcept -> bool {
+        return (spu_control_ & 0x0030U) == dma_write_mode &&
+            transfer_control_ == normal_transfer_type;
+    }
+    [[nodiscard]] auto dma_read_enabled() const noexcept -> bool {
+        return (spu_control_ & 0x0030U) == dma_read_mode &&
+            transfer_control_ == normal_transfer_type;
+    }
+    auto dma_write_word(std::uint32_t value) noexcept -> bool {
+        if (!dma_write_enabled()) return false;
+        ram_.write16(current_address_, static_cast<std::uint16_t>(value));
+        ram_.write16(current_address_ + 2U, static_cast<std::uint16_t>(value >> 16U));
+        current_address_ = (current_address_ + 4U) & SpuRam::address_mask;
+        return true;
+    }
+    [[nodiscard]] auto dma_read_word(std::uint32_t& value) const noexcept -> bool {
+        if (!dma_read_enabled()) return false;
+        value = static_cast<std::uint32_t>(ram_.read16(current_address_)) |
+            (static_cast<std::uint32_t>(ram_.read16(current_address_ + 2U)) << 16U);
+        return true;
+    }
+    auto advance_dma_read_address() noexcept -> void {
+        current_address_ = (current_address_ + 4U) & SpuRam::address_mask;
     }
     [[nodiscard]] auto fifo_size() const noexcept -> std::size_t {
         return fifo_size_;
