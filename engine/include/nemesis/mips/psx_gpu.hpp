@@ -823,7 +823,9 @@ private:
                     static_cast<std::uint32_t>(y));
                 if ((mask & 0x2U) != 0U && (old_pixel & 0x8000U) != 0U)
                     continue;
-                auto pixel = color;
+                auto pixel = semitransparent
+                    ? blend_rgb555(old_pixel, color, (environment_[0] >> 5U) & 0x3U)
+                    : color;
                 if ((mask & 0x1U) != 0U)
                     pixel = static_cast<std::uint16_t>(pixel | 0x8000U);
                 vram_.write_pixel(static_cast<std::uint32_t>(x),
