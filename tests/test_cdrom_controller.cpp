@@ -399,6 +399,60 @@ auto test_cdrom_controller() -> bool {
         (dma_bus.interrupts().status() & (1U << 3U)) == 0U)
         return false;
 
+    // A transfer longer than one sector pauses on an empty BFRD FIFO and resumes
+    // when software requests the next sector; the remaining word count is retained.
+    PsxBus starvation_bus{};
+    TestCdromSectorSource starvation_source{};
+    starvation_bus.set_cdrom_sector_source(&starvation_source);
+    const auto starvation_write = [&starvation_bus](std::uint32_t offset,
+                                                      std::uint8_t data) {
+        return starvation_bus.write8(CdromController::base_address + offset, data) ==
+            MemoryAccess::success;
+    };
+    constexpr std::uint32_t starvation_destination = 0x00003000U;
+    if (!starvation_write(0U, 0U) || !starvation_write(2U, 0x00U) ||
+        !starvation_write(2U, 0x02U) || !starvation_write(2U, 0x00U) ||
+        !starvation_write(1U, CdromController::command_setloc) ||
+        starvation_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        !starvation_write(1U, CdromController::command_read_n) ||
+        starvation_bus.read8(base + 1U, value) != MemoryAccess::success)
+        return false;
+    starvation_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
+    if (!starvation_write(0U, 0U) || !starvation_write(3U, 0x80U) ||
+        starvation_bus.write32(starvation_destination + 512U * 4U,
+            0xA5A5A5A5U) != MemoryAccess::success ||
+        starvation_bus.write32(dma_dpcr, 0x0765C321U) != MemoryAccess::success ||
+        starvation_bus.write32(dma_madr, starvation_destination) != MemoryAccess::success ||
+        starvation_bus.write32(dma_bcr, 513U) != MemoryAccess::success ||
+        starvation_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success)
+        return false;
+    starvation_bus.advance_cpu_cycles(
+        512U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
+    if (starvation_bus.read32(starvation_destination + 511U * 4U, dma_word) !=
+            MemoryAccess::success || dma_word != 0x96969696U ||
+        starvation_bus.read32(starvation_destination + 512U * 4U, dma_word) !=
+            MemoryAccess::success || dma_word != 0xA5A5A5A5U ||
+        starvation_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
+        (dma_word & (1U << 24U)) == 0U)
+        return false;
+    // The next sector arrives while BFRD is disabled and remains queued.
+    starvation_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
+    if (!starvation_write(3U, 0U) || !starvation_write(3U, 0x80U))
+        return false;
+    starvation_bus.advance_cpu_cycles(
+        nemesis::mips::DmaController::cdrom_dma_cycles_per_word - 1U);
+    if (starvation_bus.read32(starvation_destination + 512U * 4U, dma_word) !=
+            MemoryAccess::success || dma_word != 0xA5A5A5A5U ||
+        starvation_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
+        (dma_word & (1U << 24U)) == 0U)
+        return false;
+    starvation_bus.advance_cpu_cycles(1U);
+    if (starvation_bus.read32(starvation_destination + 512U * 4U, dma_word) !=
+            MemoryAccess::success || dma_word != 0x97979797U ||
+        starvation_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
+        (dma_word & (1U << 24U)) != 0U)
+        return false;
+
     if (bus.write8(base + 4U, 0U) != MemoryAccess::unmapped ||
         bus.read8(base + 4U, value) != MemoryAccess::unmapped)
         return false;
