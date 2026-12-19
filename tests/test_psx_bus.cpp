@@ -151,13 +151,17 @@ auto test_psx_bus() -> bool {
     constexpr std::uint32_t spu_cnt = 0x1F801DAAU;
     constexpr std::uint32_t spu_ramctl = 0x1F801DACU;
     if (spu_bus.write16(spu_tsa, 2U) != MemoryAccess::success ||
-        spu_bus.write16(spu_ramctl, 0x0004U) != MemoryAccess::success ||
-        spu_bus.write16(spu_fifo, 0xBEEFU) != MemoryAccess::success ||
-        spu_bus.write16(spu_fifo, 0xCAFEU) != MemoryAccess::success ||
+        spu_bus.write16(spu_ramctl, 0x0004U) != MemoryAccess::success)
+        return false;
+    for (std::uint16_t i = 0U; i < 32U; ++i) {
+        if (spu_bus.write16(spu_fifo, static_cast<std::uint16_t>(0x1000U + i)) !=
+            MemoryAccess::success) return false;
+    }
+    if (spu_bus.write16(spu_fifo, 0xFFFFU) != MemoryAccess::unmapped ||
         spu_bus.spu_ram().read16(16U) != 0U) return false;
     if (spu_bus.write16(spu_cnt, 0x0010U) != MemoryAccess::success ||
-        spu_bus.spu_ram().read16(16U) != 0xBEEFU ||
-        spu_bus.spu_ram().read16(18U) != 0xCAFEU) return false;
+        spu_bus.spu_ram().read16(16U) != 0x1000U ||
+        spu_bus.spu_ram().read16(78U) != 0x101FU) return false;
     if (spu_bus.read16(spu_tsa, half) != MemoryAccess::success || half != 2U ||
         spu_bus.read16(0x1F801DAEU, half) != MemoryAccess::success ||
         (half & 0x003FU) != 0x0010U) return false;
