@@ -453,6 +453,57 @@ auto test_cdrom_controller() -> bool {
         (dma_word & (1U << 24U)) != 0U)
         return false;
 
+    // DEV5_DELAY game profile (00020943h) uses the documented 40-clock
+    // DMA3 cadence rather than the BIOS profile's 24 clocks per word.
+    PsxBus game_dma_bus{};
+    TestCdromSectorSource game_dma_source{};
+    game_dma_bus.set_cdrom_sector_source(&game_dma_source);
+    const auto game_cd_write = [&game_dma_bus](std::uint32_t offset,
+                                                std::uint8_t data) {
+        return game_dma_bus.write8(CdromController::base_address + offset, data) ==
+            MemoryAccess::success;
+    };
+    constexpr std::uint32_t game_dma_destination = 0x00008000U;
+    if (!game_cd_write(0U, 0U) || !game_cd_write(2U, 0x00U) ||
+        !game_cd_write(2U, 0x02U) || !game_cd_write(2U, 0x00U) ||
+        !game_cd_write(1U, CdromController::command_setloc) ||
+        game_dma_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        !game_cd_write(1U, CdromController::command_read_n) ||
+        game_dma_bus.read8(base + 1U, value) != MemoryAccess::success)
+        return false;
+    game_dma_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
+    if (!game_cd_write(0U, 0U) || !game_cd_write(3U, 0x80U) ||
+        game_dma_bus.write32(0x1F801018U,
+            nemesis::mips::DmaController::cdrom_dev5_game) != MemoryAccess::success ||
+        game_dma_bus.write32(game_dma_destination, 0xA5A5A5A5U) !=
+            MemoryAccess::success ||
+        game_dma_bus.write32(dma_dpcr, 0x0765C321U) != MemoryAccess::success ||
+        game_dma_bus.write32(dma_dicr, (1U << 19U) | (1U << 23U)) !=
+            MemoryAccess::success ||
+        game_dma_bus.write32(dma_madr, game_dma_destination) != MemoryAccess::success ||
+        game_dma_bus.write32(dma_bcr, 1U) != MemoryAccess::success ||
+        game_dma_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success)
+        return false;
+    if (game_dma_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
+        (dma_word & (1U << 24U)) == 0U)
+        return false;
+    game_dma_bus.advance_cpu_cycles(
+        nemesis::mips::DmaController::cdrom_dma_game_cycles_per_word - 1U);
+    if (game_dma_bus.read32(game_dma_destination, dma_word) !=
+            MemoryAccess::success || dma_word != 0xA5A5A5A5U ||
+        game_dma_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
+        (dma_word & (1U << 24U)) == 0U)
+        return false;
+    game_dma_bus.advance_cpu_cycles(1U);
+    if (game_dma_bus.read32(game_dma_destination, dma_word) !=
+            MemoryAccess::success || dma_word != 0x96969696U ||
+        game_dma_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
+        (dma_word & (1U << 24U)) != 0U ||
+        game_dma_bus.read32(dma_dicr, dma_word) != MemoryAccess::success ||
+        (dma_word & ((1U << 27U) | (1U << 31U))) !=
+            ((1U << 27U) | (1U << 31U)))
+        return false;
+
     if (bus.write8(base + 4U, 0U) != MemoryAccess::unmapped ||
         bus.read8(base + 4U, value) != MemoryAccess::unmapped)
         return false;
