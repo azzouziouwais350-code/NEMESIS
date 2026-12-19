@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include <nemesis/mips/interrupt_controller.hpp>
 #include <nemesis/mips/spu_memory_transfer.hpp>
 #include <nemesis/mips/spu_voice_playback_bank.hpp>
 #include <nemesis/mips/spu_voice_registers.hpp>
@@ -38,6 +39,7 @@ public:
     static constexpr std::uint32_t key_off_high = 0x1F801D8EU;
     static constexpr std::uint32_t endx_low = 0x1F801D9CU;
     static constexpr std::uint32_t endx_high = 0x1F801D9EU;
+    static constexpr std::uint32_t irq_address = 0x1F801DA4U;
     static constexpr std::uint32_t transfer_address = 0x1F801DA6U;
     static constexpr std::uint32_t transfer_fifo = 0x1F801DA8U;
     static constexpr std::uint32_t spu_control = 0x1F801DAAU;
@@ -51,8 +53,20 @@ public:
         SpuRam& ram,
         SpuVoiceRegisterBank& registers,
         SpuVoicePlaybackBank& playback) noexcept
-        : transfer_(ram), registers_(registers), playback_(playback) {
+        : ram_(ram), transfer_(ram), registers_(registers), playback_(playback) {
         playback_.set_main_volume_registers(main_volume_left_, main_volume_right_);
+        ram_.set_access_observer(this, &SpuRegisterFile::on_spu_ram_access);
+    }
+
+    ~SpuRegisterFile() {
+        ram_.set_access_observer(nullptr, nullptr);
+    }
+
+    SpuRegisterFile(const SpuRegisterFile&) = delete;
+    auto operator=(const SpuRegisterFile&) -> SpuRegisterFile& = delete;
+
+    auto set_interrupt_controller(InterruptController* controller) noexcept -> void {
+        interrupt_controller_ = controller;
     }
 
     [[nodiscard]] auto read16(std::uint32_t address) const noexcept -> SpuRegisterRead {
@@ -74,6 +88,8 @@ public:
         if (address == current_main_volume_right)
             return {SpuRegisterStatus::success, static_cast<std::uint16_t>(
                 static_cast<std::int16_t>(playback_.main_volume_right_level()))};
+        if (address == irq_address)
+            return {SpuRegisterStatus::success, irq_address_};
         if (address == transfer_address)
             return {SpuRegisterStatus::success, transfer_.transfer_address()};
         if (address == spu_control)
@@ -124,6 +140,9 @@ public:
         case key_on_high: registers_.write_key_on_high(value); return SpuRegisterStatus::success;
         case key_off_low: registers_.write_key_off_low(value); return SpuRegisterStatus::success;
         case key_off_high: registers_.write_key_off_high(value); return SpuRegisterStatus::success;
+        case irq_address:
+            irq_address_ = value;
+            return SpuRegisterStatus::success;
         case transfer_address:
             transfer_.set_transfer_address(value);
             return SpuRegisterStatus::success;
@@ -160,6 +179,7 @@ public:
 
     auto reset() noexcept -> void {
         transfer_.reset();
+        irq_address_ = 0U;
         main_volume_left_ = 0x3FFFU;
         main_volume_right_ = 0x3FFFU;
         playback_.set_main_volume_registers(main_volume_left_, main_volume_right_);
@@ -174,11 +194,28 @@ public:
     }
 
 private:
+    static auto on_spu_ram_access(void* context, std::uint32_t address) noexcept -> void {
+        auto* self = static_cast<SpuRegisterFile*>(context);
+        if (self != nullptr) self->handle_spu_ram_access(address);
+    }
+
+    auto handle_spu_ram_access(std::uint32_t address) noexcept -> void {
+        if ((transfer_.spu_control() & 0x0040U) == 0U ||
+            address != (static_cast<std::uint32_t>(irq_address_) << 3U))
+            return;
+        transfer_.set_irq_flag();
+        if (interrupt_controller_ != nullptr)
+            interrupt_controller_->request(1U << 9U);
+    }
+
+    SpuRam& ram_;
     SpuMemoryTransfer transfer_;
     SpuVoiceRegisterBank& registers_;
     SpuVoicePlaybackBank& playback_;
     std::uint16_t main_volume_left_{0x3FFFU};
     std::uint16_t main_volume_right_{0x3FFFU};
+    std::uint16_t irq_address_{};
+    InterruptController* interrupt_controller_{};
 };
 
 } // namespace nemesis::mips
