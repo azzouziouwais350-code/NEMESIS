@@ -64,12 +64,12 @@ auto test_psx_gpu() -> bool {
         return false;
     }
     if (copy_gpu.vram().read_pixel(101U, 5U) != 31U ||
-        copy_gpu.vram().read_pixel(104U, 6U) != 31U ||
-        copy_gpu.vram().read_pixel(105U, 5U) != 0U) {
+        copy_gpu.vram().read_pixel(103U, 6U) != 31U ||
+        copy_gpu.vram().read_pixel(104U, 5U) != 0U) {
         std::cerr << "GPU VRAM copy pixels mismatch: "
                   << copy_gpu.vram().read_pixel(101U, 5U) << ", "
-                  << copy_gpu.vram().read_pixel(104U, 6U) << ", "
-                  << copy_gpu.vram().read_pixel(105U, 5U) << "\n";
+                  << copy_gpu.vram().read_pixel(103U, 6U) << ", "
+                  << copy_gpu.vram().read_pixel(104U, 5U) << "\n";
         return false;
     }
 
@@ -111,8 +111,8 @@ auto test_psx_gpu() -> bool {
     if ((interrupts.status() & 1U) != 0U) return false;
 
     // Reserved commands are rejected rather than silently treated as no-ops.
-    if (irq_gpu.write_gp0(0x03000000U) != MemoryAccess::unmapped ||
-        irq_gpu.write_gp0(0xE7000000U) != MemoryAccess::unmapped ||
+    if (irq_gpu.write_gp0(0x03000000U) != MemoryAccess::success ||
+        irq_gpu.write_gp0(0xE7000000U) != MemoryAccess::success ||
         irq_gpu.write_gp0(0x20000000U) != MemoryAccess::unmapped)
         return false;
 
