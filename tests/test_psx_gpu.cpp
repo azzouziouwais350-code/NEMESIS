@@ -223,8 +223,14 @@ auto test_psx_gpu() -> bool {
         dither_gouraud_gpu.write_gp0(0x0000007FU) != MemoryAccess::success ||
         dither_gouraud_gpu.write_gp0(xy(100U, 110U)) != MemoryAccess::success ||
         (dither_gouraud_gpu.vram().read_pixel(100U, 100U) & 0x1FU) != 15U ||
-        (dither_gouraud_gpu.vram().read_pixel(103U, 100U) & 0x1FU) != 16U)
+        (dither_gouraud_gpu.vram().read_pixel(103U, 100U) & 0x1FU) != 16U) {
+        std::cerr << "GPU Gouraud dither mismatch: "
+                  << (dither_gouraud_gpu.vram().read_pixel(100U, 100U) & 0x1FU)
+                  << ", "
+                  << (dither_gouraud_gpu.vram().read_pixel(103U, 100U) & 0x1FU)
+                  << "\n";
         return false;
+    }
 
     // Lines are dithered even when flat shaded; coordinates select matrix cells.
     PsxGpu dither_line_gpu{};
@@ -238,8 +244,14 @@ auto test_psx_gpu() -> bool {
         (dither_line_gpu.vram().read_pixel(0U, 0U) & 0x1FU) != 15U ||
         (dither_line_gpu.vram().read_pixel(3U, 0U) & 0x1FU) != 16U ||
         (dither_line_gpu.vram().read_pixel(0U, 1U) & 0x1FU) != 16U ||
-        (dither_line_gpu.vram().read_pixel(1U, 1U) & 0x1FU) != 15U)
+        (dither_line_gpu.vram().read_pixel(1U, 1U) & 0x1FU) != 15U) {
+        std::cerr << "GPU flat-line dither mismatch: "
+                  << (dither_line_gpu.vram().read_pixel(0U, 0U) & 0x1FU) << ", "
+                  << (dither_line_gpu.vram().read_pixel(3U, 0U) & 0x1FU) << ", "
+                  << (dither_line_gpu.vram().read_pixel(0U, 1U) & 0x1FU) << ", "
+                  << (dither_line_gpu.vram().read_pixel(1U, 1U) & 0x1FU) << "\n";
         return false;
+    }
 
     // Gouraud quad consumes four color/vertex pairs and rasterizes both halves.
     PsxGpu gouraud_quad_gpu{};
