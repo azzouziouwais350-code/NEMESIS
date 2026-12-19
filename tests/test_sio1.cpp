@@ -1,0 +1,110 @@
+#include <nemesis/mips/psx_bus.hpp>
+
+#include <array>
+#include <cstdint>
+
+auto test_sio1() -> bool {
+    using nemesis::mips::MemoryAccess;
+    using nemesis::mips::PsxBus;
+    constexpr std::uint32_t data = 0x1F801050U;
+    constexpr std::uint32_t status = 0x1F801054U;
+    constexpr std::uint32_t mode = 0x1F801058U;
+    constexpr std::uint32_t control = 0x1F80105AU;
+    constexpr std::uint32_t baud = 0x1F80105EU;
+    constexpr std::uint32_t istat = 0x1F801070U;
+
+    PsxBus bus{};
+    std::uint8_t byte = 0U;
+    std::uint32_t status_value = 0U;
+    std::uint16_t half = 0U;
+
+    if (bus.read8(data, byte) != MemoryAccess::unmapped ||
+        bus.read32(status, status_value) != MemoryAccess::success ||
+        status_value != 0U ||
+        bus.write16(control, 0x0040U) != MemoryAccess::success ||
+        bus.write16(mode, 0x004EU) != MemoryAccess::success ||
+        bus.write16(baud, 18U) != MemoryAccess::success ||
+        bus.write16(control, 0x0827U) != MemoryAccess::success)
+        return false;
+
+    if (bus.read16(mode, half) != MemoryAccess::success || half != 0x004EU ||
+        bus.read16(baud, half) != MemoryAccess::success || half != 18U)
+        return false;
+
+    // CTS gates transmission. A byte written before CTS is asserted is held
+    // and delivered once the external line becomes ready.
+    if (bus.write8(data, 0xA5U) != MemoryAccess::success ||
+        bus.read32(status, status_value) != MemoryAccess::success ||
+        (status_value & 0x0005U) != 0U)
+        return false;
+    bus.sio1().set_cts(true, bus.interrupts());
+    std::uint8_t transmitted = 0U;
+    if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0xA5U ||
+        bus.read32(status, status_value) != MemoryAccess::success ||
+        (status_value & 0x0105U) != 0x0105U)
+        return false;
+
+    // RX interrupt at one byte, with IRQ8 routed into I_STAT.
+    bus.sio1().receive_byte(0x31U, bus.interrupts());
+    if (bus.read32(status, status_value) != MemoryAccess::success ||
+        (status_value & 0x0202U) != 0x0202U ||
+        bus.read16(istat, half) != MemoryAccess::success ||
+        (half & (1U << 8U)) == 0U)
+        return false;
+    if (bus.read8(data, byte) != MemoryAccess::success || byte != 0x31U ||
+        bus.read32(status, status_value) != MemoryAccess::success ||
+        (status_value & (1U << 1U)) != 0U)
+        return false;
+
+    // Acknowledge the system latch first, then the SIO1 sticky IRQ.
+    if (bus.write16(istat, static_cast<std::uint16_t>(~(1U << 8U))) !=
+            MemoryAccess::success ||
+        bus.write16(control, 0x0837U) != MemoryAccess::success ||
+        bus.read32(status, status_value) != MemoryAccess::success ||
+        (status_value & (1U << 9U)) != 0U ||
+        bus.read16(istat, half) != MemoryAccess::success ||
+        (half & (1U << 8U)) != 0U)
+        return false;
+
+    // Parity/framing flags are sticky until ERRRST; the RX FIFO holds eight
+    // bytes and reports overrun rather than overwriting unread data.
+    bus.sio1().receive_byte(0x11U, bus.interrupts(), true, true);
+    for (std::uint8_t i = 0U; i < 7U; ++i)
+        bus.sio1().receive_byte(static_cast<std::uint8_t>(0x20U + i), bus.interrupts());
+    bus.sio1().receive_byte(0xFEU, bus.interrupts());
+    if (bus.read32(status, status_value) != MemoryAccess::success ||
+        (status_value & 0x0038U) != 0x0038U)
+        return false;
+
+    constexpr std::array<std::uint8_t, 8U> expected{
+        0x11U, 0x20U, 0x21U, 0x22U, 0x23U, 0x24U, 0x25U, 0x26U};
+    for (const auto value : expected) {
+        if (bus.read8(data, byte) != MemoryAccess::success || byte != value)
+            return false;
+    }
+    if (bus.read8(data, byte) != MemoryAccess::unmapped ||
+        bus.write16(control, 0x0837U) != MemoryAccess::success ||
+        bus.read32(status, status_value) != MemoryAccess::success ||
+        (status_value & 0x0038U) != 0U)
+        return false;
+
+    // Disabling RX clears the FIFO; reset clears mode, baud and line/error state.
+    bus.sio1().receive_byte(0x77U, bus.interrupts());
+    if (bus.write16(control, 0x0803U) != MemoryAccess::success ||
+        bus.read32(status, status_value) != MemoryAccess::success ||
+        (status_value & (1U << 1U)) != 0U)
+        return false;
+    if (bus.write16(control, 0x0040U) != MemoryAccess::success ||
+        bus.read16(mode, half) != MemoryAccess::success || half != 0U ||
+        bus.read16(baud, half) != MemoryAccess::success || half != 0U ||
+        bus.read32(status, status_value) != MemoryAccess::success ||
+        status_value != 0U)
+        return false;
+
+    // SIO1's register widths are enforced by the bus.
+    if (bus.read16(status, half) != MemoryAccess::unmapped ||
+        bus.write8(mode, 0U) != MemoryAccess::unmapped ||
+        bus.write32(control, 0U) != MemoryAccess::unmapped)
+        return false;
+    return true;
+}
