@@ -259,6 +259,11 @@ public:
             (transfer_.spu_control() & 0x0080U) != 0U);
     }
 
+    [[nodiscard]] auto apply_reverb_output_volume(
+        SpuReverbSample sample) const noexcept -> SpuReverbSample {
+        return reverb_.apply_output_volume(sample);
+    }
+
     [[nodiscard]] auto reverb() noexcept -> SpuReverb& { return reverb_; }
 
     [[nodiscard]] auto cd_volume_left_value() const noexcept -> std::uint16_t { return cd_volume_left_; }
