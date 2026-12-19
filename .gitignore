@@ -1,0 +1,96 @@
+# Build output
+/build/
+/build-*/
+/cmake-build-*/
+/out/
+/dist/
+
+# CMake and test artifacts
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+compile_commands.json
+
+# Compiled objects and binaries
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.so.*
+*.dll
+*.dylib
+*.exe
+*.elf
+*.pdb
+*.ilk
+*.class
+
+# Debugging and profiling output
+*.dSYM/
+*.profraw
+*.profdata
+*.gcda
+*.gcno
+*.gcov
+*.trace
+*.dump
+
+# IDE and editor state
+.vscode/
+.idea/
+*.user
+*.suo
+*.swp
+*.swo
+*~
+
+# Operating system metadata
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
+*.bak
+
+# Local caches
+.cache/
+shader-cache/
+texture-cache/
+
+# Android local build state
+.gradle/
+local.properties
+.cxx/
+.externalNativeBuild/
+captures/
+
+# Apple/Xcode local state
+DerivedData/
+*.xcuserstate
+xcuserdata/
+
+# Python tooling
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Rust build output
+target/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+config.local.toml
+settings.local.json
+
+# Intentionally do not ignore source assets, tests, third_party, or generated
+# source inputs globally. Add narrowly-scoped rules when the build system exists.
