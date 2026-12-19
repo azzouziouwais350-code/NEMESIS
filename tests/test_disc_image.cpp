@@ -173,8 +173,17 @@ auto test_disc_image() -> bool {
         return false;
     }
     nemesis::disc::DiscImageTrackSource toc_source(opened.image);
+    std::uint8_t first_track = 0U;
+    std::uint8_t last_track = 0U;
+    std::uint32_t track_two_lba = 0U;
+    std::uint32_t lead_out_lba = 0U;
     std::array<std::uint8_t, 2048U> user_data{};
-    if (!toc_source.read_user_data_sector(156U, user_data) ||
+    if (!toc_source.get_track_range(first_track, last_track) ||
+        first_track != 1U || last_track != 2U ||
+        !toc_source.get_track_start_lba(2U, track_two_lba) ||
+        track_two_lba != 156U ||
+        !toc_source.get_lead_out_lba(lead_out_lba) || lead_out_lba != 159U ||
+        !toc_source.read_user_data_sector(156U, user_data) ||
         user_data.front() != 0x5AU || user_data.back() != 0x5AU ||
         toc_source.read_user_data_sector(154U, user_data)) {
         cleanup();
