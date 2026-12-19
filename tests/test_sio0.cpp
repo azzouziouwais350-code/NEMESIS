@@ -242,16 +242,22 @@ auto test_sio0() -> bool {
         return false;
     bus.advance_cpu_cycles(1360U);
     if (bus.read32(status, status_value) != MemoryAccess::success ||
-        (status_value & (1U << 7U)) == 0U)
+        (status_value & (1U << 7U)) == 0U) {
+        std::cerr << "[SIO0-TEST] DSR not active at transfer completion: " << status_value << "\\n";
         return false;
+    }
     bus.advance_cpu_cycles(99U);
     if (bus.read32(status, status_value) != MemoryAccess::success ||
-        (status_value & (1U << 7U)) == 0U)
+        (status_value & (1U << 7U)) == 0U) {
+        std::cerr << "[SIO0-TEST] DSR expired before 100 cycles: " << status_value << "\\n";
         return false;
+    }
     bus.advance_cpu_cycles(1U);
     if (bus.read32(status, status_value) != MemoryAccess::success ||
-        (status_value & (1U << 7U)) != 0U)
+        (status_value & (1U << 7U)) != 0U) {
+        std::cerr << "[SIO0-TEST] DSR remained active after 100 cycles: " << status_value << "\\n";
         return false;
+    }
 
     // Arm the multitap with TAP=01, then read the next transaction's
     // 5A80 header and four fixed eight-byte controller slots.
@@ -270,22 +276,30 @@ auto test_sio0() -> bool {
         !transfer(0x42U, received) || received != 0x41U ||
         !transfer(0x01U, received) || received != 0x5AU ||
         !transfer(0x00U, received) ||
-        !transfer(0x00U, received))
+        !transfer(0x00U, received)) {
+        std::cerr << "[SIO0-TEST] multitap arming sequence failed, last=" << static_cast<unsigned>(received) << "\\n";
         return false;
+    }
 
     if (!reselect_pad() ||
         !transfer(0x42U, received) || received != 0x80U ||
-        !transfer(0x00U, received) || received != 0x5AU)
+        !transfer(0x00U, received) || received != 0x5AU) {
+        std::cerr << "[SIO0-TEST] multitap header failed, last=" << static_cast<unsigned>(received) << "\\n";
         return false;
+    }
 
     constexpr std::array<std::uint8_t, 32U> expected_multitap_slots{
         0x41U, 0x5AU, 0xEFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU,
         0x41U, 0x5AU, 0xDFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU,
         0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU,
         0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU};
-    for (const auto expected : expected_multitap_slots) {
-        if (!transfer(0x00U, received) || received != expected)
+    for (std::size_t i = 0U; i < expected_multitap_slots.size(); ++i) {
+        if (!transfer(0x00U, received) || received != expected_multitap_slots[i]) {
+            std::cerr << "[SIO0-TEST] multitap payload byte " << i << " expected "
+                << static_cast<unsigned>(expected_multitap_slots[i]) << " got "
+                << static_cast<unsigned>(received) << "\\n";
             return false;
+        }
     }
 
     return true;
