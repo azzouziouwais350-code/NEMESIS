@@ -316,10 +316,16 @@ normal data INT1. Audio/realtime sectors rejected by an enabled XA filter are
 not exposed through the CPU data path. Non-XA sectors continue through the
 existing 2048-byte CPU path and raise INT1.
 
-This is only the routing boundary. It does not decode XA ADPCM, feed the SPU
-CD-input FIFO, clock samples, mix audio or produce sound. If no sink is
-attached, accepted XA sectors are consumed and dropped rather than falsely
-reported as CPU data. Mode 2 Form 2 non-XA CPU delivery and SetMode bit-5
+A stateful 4-bit XA ADPCM decoder now consumes the 2304-byte sound payload.
+It decodes all 18 groups, supports mono/stereo and 37.8/18.9 kHz coding, and
+retains independent predictor history for each channel across groups and
+successive sectors. The decoder exposes signed 16-bit PCM samples through a
+fixed-capacity result and can be attached directly as the XA sector sink.
+Eight-bit coding, emphasis filtering, XA resampling, SPU CD-input FIFO timing,
+SPU mixing and audible output remain unimplemented. Predictor reset is explicit;
+seek/file-boundary reset policy still needs CD-ROM behavior validation. If no
+sink is attached, accepted XA sectors are consumed and dropped rather than
+falsely reported as CPU data. Mode 2 Form 2 non-XA CPU delivery and SetMode bit-5
 full-sector reads remain unsupported. Synthetic controller tests cover
 matching and mismatching filters plus CPU/XA separation; real-disc fixtures
 and hardware trace validation remain outstanding.
