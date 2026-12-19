@@ -233,6 +233,45 @@ auto test_sio0() -> bool {
         status_value != 0x00000005U)
         return false;
 
+    // SIO0 wide reads expose FIFO previews: a 16-bit read consumes one
+    // entry, while a 32-bit read consumes up to four entries.
+    if (bus.write16(mode, 0x0000U) != MemoryAccess::success ||
+        bus.write16(baud, 0x0088U) != MemoryAccess::success ||
+        bus.write16(control, 0x1003U) != MemoryAccess::success ||
+        bus.write8(data, 0x01U) != MemoryAccess::success)
+        return false;
+    bus.advance_cpu_cycles(1088U);
+    if (bus.write8(data, 0x42U) != MemoryAccess::success)
+        return false;
+    bus.advance_cpu_cycles(1088U);
+    std::uint16_t sio0_preview16 = 0U;
+    if (bus.read16(data, sio0_preview16) != MemoryAccess::success ||
+        sio0_preview16 != 0x41FFU ||
+        bus.read8(data, received) != MemoryAccess::success ||
+        received != 0x41U ||
+        bus.read32(status, status_value) != MemoryAccess::success ||
+        (status_value & (1U << 1U)) != 0U)
+        return false;
+
+    bus.reset_devices();
+    if (bus.write16(mode, 0x0000U) != MemoryAccess::success ||
+        bus.write16(baud, 0x0088U) != MemoryAccess::success ||
+        bus.write16(control, 0x1003U) != MemoryAccess::success)
+        return false;
+    constexpr std::array<std::uint8_t, 4U> wide_read_tx{0x01U, 0x42U, 0x00U, 0x00U};
+    for (const auto byte : wide_read_tx) {
+        if (bus.write8(data, byte) != MemoryAccess::success)
+            return false;
+        bus.advance_cpu_cycles(1088U);
+    }
+    std::uint32_t sio0_preview32 = 0U;
+    if (bus.read32(data, sio0_preview32) != MemoryAccess::success ||
+        sio0_preview32 != 0xEF5A41FFU ||
+        bus.read32(status, status_value) != MemoryAccess::success ||
+        (status_value & (1U << 1U)) != 0U)
+        return false;
+
+    bus.reset_devices();
     // DSR is a 100-cycle pulse. It must expire inside a large advance call
     // when the transfer completes before that call's end.
     if (bus.write16(mode, 0x0000U) != MemoryAccess::success ||
