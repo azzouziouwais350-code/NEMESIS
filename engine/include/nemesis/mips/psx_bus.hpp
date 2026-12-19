@@ -235,8 +235,13 @@ public:
     [[nodiscard]] auto render_spu_sample() noexcept -> std::int16_t {
         return spu_playback_bank_.render_mono(spu_voice_registers_);
     }
-    [[nodiscard]] auto render_spu_stereo_sample() noexcept -> SpuStereoSample {
-        return spu_playback_bank_.render_stereo(spu_voice_registers_);
+    [[nodiscard]] auto render_spu_stereo_sample(
+        std::int16_t cd_left = 0, std::int16_t cd_right = 0) noexcept
+        -> SpuStereoSample {
+        SpuCaptureVoiceSamples capture{};
+        const auto output = spu_playback_bank_.render_stereo(spu_voice_registers_, &capture);
+        spu_register_file_.capture_sample(cd_left, cd_right, capture);
+        return output;
     }
 
     [[nodiscard]] auto memory() noexcept -> GuestMemory& { return memory_; }
