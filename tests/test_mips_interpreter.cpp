@@ -371,5 +371,44 @@ auto test_mips_interpreter() -> bool {
             StepResult::executed && bcc_cpu.read_gpr(11U) == 4U,
             "BCC two-word refill fetches missing second pair")) return false;
 
+    // User mode may execute and access data only in KUSEG. KSEG0
+    // instruction fetch and KSEG2 BCC loads/stores raise address errors.
+    CpuState user_cpu{};
+    user_cpu.write_cop0(12U, 1U << 1U);
+    user_cpu.set_pc(0x80020000U);
+    user_cpu.set_next_pc(0x80020004U);
+    if (!require(nemesis::mips::step_instruction(user_cpu, bcc_bus) ==
+            StepResult::exception_taken &&
+        ((user_cpu.read_cop0(13U) >> 2U) & 0x1FU) == 4U &&
+        user_cpu.read_cop0(8U) == 0x80020000U,
+        "user-mode KSEG0 instruction fetch raises AdEL")) return false;
+
+    if (!require(bcc_bus.memory().write32(0x00020020U, 0x8D280000U) ==
+            nemesis::mips::MemoryAccess::success &&
+        bcc_bus.memory().write32(0x00020024U, 0xAC280000U) ==
+            nemesis::mips::MemoryAccess::success,
+            "user-mode KSEG2 access test setup")) return false;
+    user_cpu.reset();
+    user_cpu.write_cop0(12U, 1U << 1U);
+    user_cpu.write_gpr(9U, 0xFFFE0130U);
+    user_cpu.set_pc(0x00020020U);
+    user_cpu.set_next_pc(0x00020024U);
+    if (!require(nemesis::mips::step_instruction(user_cpu, bcc_bus) ==
+            StepResult::exception_taken &&
+        ((user_cpu.read_cop0(13U) >> 2U) & 0x1FU) == 4U &&
+        user_cpu.read_cop0(8U) == 0xFFFE0130U,
+        "user-mode BCC load raises AdEL")) return false;
+
+    user_cpu.reset();
+    user_cpu.write_cop0(12U, 1U << 1U);
+    user_cpu.write_gpr(9U, 0xFFFE0130U);
+    user_cpu.set_pc(0x00020024U);
+    user_cpu.set_next_pc(0x00020028U);
+    if (!require(nemesis::mips::step_instruction(user_cpu, bcc_bus) ==
+            StepResult::exception_taken &&
+        ((user_cpu.read_cop0(13U) >> 2U) & 0x1FU) == 5U &&
+        user_cpu.read_cop0(8U) == 0xFFFE0130U,
+        "user-mode BCC store raises AdES")) return false;
+
     return true;
 }
