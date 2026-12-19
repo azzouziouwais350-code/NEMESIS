@@ -74,7 +74,7 @@ auto test_mips_bus_execution() -> bool {
     constexpr std::uint32_t spu_cnt = 0x1F801DAAU;
     constexpr std::uint32_t spu_ramctl = 0x1F801DACU;
     constexpr std::uint32_t dma_source = 0x00005000U;
-    constexpr std::uint32_t instruction_stream = 0x80020000U;
+    constexpr std::uint32_t instruction_stream = 0xA0020000U; // KSEG1: isolate peripheral timing from I-cache misses.
     PsxBus timed_bus{};
     CpuState timed_cpu{};
     for (std::uint32_t i = 0U; i < 220U; ++i) {
