@@ -289,6 +289,33 @@ auto test_sio1() -> bool {
         status_value != 0U)
         return fail(__LINE__);
 
+    // The 32-bit DR view previews four FIFO bytes but consumes only one.
+    PsxBus preview_bus{};
+    if (preview_bus.write16(control, 0x0004U) != MemoryAccess::success)
+        return fail(__LINE__);
+    for (std::uint8_t i = 0U; i < 5U; ++i)
+        preview_bus.sio1().receive_byte(static_cast<std::uint8_t>(0x10U + i),
+            preview_bus.interrupts());
+    std::uint32_t preview = 0U;
+    if (preview_bus.read32(data, preview) != MemoryAccess::success ||
+        preview != 0x13121110U ||
+        preview_bus.read8(data, byte) != MemoryAccess::success || byte != 0x11U ||
+        preview_bus.read32(data, preview) != MemoryAccess::success ||
+        preview != 0x141312U)
+        return fail(__LINE__);
+
+    // A 32-bit DR write transmits only its low byte, matching the data port.
+    if (preview_bus.write16(mode, 0x004EU) != MemoryAccess::success ||
+        preview_bus.write16(baud, 18U) != MemoryAccess::success ||
+        preview_bus.write16(control, 0x0005U) != MemoryAccess::success)
+        return fail(__LINE__);
+    preview_bus.sio1().set_cts(true, preview_bus.interrupts());
+    if (preview_bus.write32(data, 0xAABBCC5AU) != MemoryAccess::success)
+        return fail(__LINE__);
+    preview_bus.advance_cpu_cycles(2880U);
+    if (!preview_bus.sio1().pop_transmitted(transmitted) || transmitted != 0x5AU)
+        return fail(__LINE__);
+
     // SIO1's register widths are enforced by the bus.
     if (bus.read16(status, half) != MemoryAccess::unmapped ||
         bus.write8(mode, 0U) != MemoryAccess::unmapped ||
