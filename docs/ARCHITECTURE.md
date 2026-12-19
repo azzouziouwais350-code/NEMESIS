@@ -63,9 +63,9 @@ Known limitations are explicit: this is a bounded linear-sweep analysis, not a w
 
 ## Initial MIPS interpreter
 
-The initial interpreter executes a bounded integer subset from an already-decoded instruction: shifts, register/immediate arithmetic and logic, comparisons, HI/LO transfers, conditional branches, direct jumps and register-indirect jumps. It advances PC/next-PC so the instruction after a control transfer is executed as its delay slot.
+The interpreter executes a growing R3000A integer subset from an already-decoded instruction: shifts, register/immediate arithmetic and logic, comparisons, signed/unsigned multiply and divide with HI/LO results, conditional branches, direct jumps and register-indirect jumps. It advances PC/next-PC so the instruction after a control transfer is executed as its delay slot.
 
-It does not yet execute multiply/divide, syscall/break or COP0 instructions, and it does not model memory-mapped hardware. Exception entry/return, interrupt delivery and full pipeline behavior remain unimplemented. Arithmetic overflow and unsupported/reserved encodings are reported to the caller; this is not yet a complete R3000A CPU.
+It does not yet implement every MIPS-I instruction or every reserved-field constraint. Syscall/break and a limited COP0 exception path are implemented separately; memory-mapped hardware is not modeled. Exception entry/return, interrupt delivery and full pipeline behavior remain unimplemented. Arithmetic overflow and unsupported/reserved encodings are reported to the caller; this is not yet a complete R3000A CPU.
 
 ## Initial guest memory and load-delay behavior
 
@@ -88,3 +88,8 @@ This is sufficient to execute small synthetic PS-X EXE fixtures from RAM. It doe
 The execution path now enters the general exception vector for syscall, breakpoint, reserved-instruction, coprocessor-unusable and arithmetic-overflow exceptions. It records EPC, Cause (including the branch-delay BD bit), stacks the low six Status mode/interrupt bits, selects the BEV or normal general vector, and clears a pending delayed load. Address-error instruction fetches update BadVAddr and raise AdEL. Unmapped instruction fetches and data accesses are distinguished as instruction/data bus errors.
 
 The implemented COP0 subset includes MFC0 with delayed GPR writeback, MTC0, RFE, user-mode COP0 access rejection, and the BadVAddr/Status/Cause/EPC register indices. At instruction boundaries, the interpreter recognizes a pending interrupt when global IEc and at least one matching Status IM/Cause IP bit are set; masked or globally disabled interrupts do not preempt execution. Software-pending interrupt bits can be represented in Cause. External device lines, interrupt priority/arbitration, TLB refill, cache errors, bus timing, and all privileged-register side effects remain outside this milestone.
+
+
+## R3000A multiply and divide
+
+The interpreter implements MULT, MULTU, DIV and DIVU. Multiplication writes the 64-bit product to HI/LO; division writes the remainder to HI and quotient to LO. Signed division handles the INT32_MIN / -1 case without invoking host-language undefined behavior. Division-by-zero results follow the modeled R3000A convention and are covered by unit tests. This instruction coverage is not yet a complete CPU conformance claim.
