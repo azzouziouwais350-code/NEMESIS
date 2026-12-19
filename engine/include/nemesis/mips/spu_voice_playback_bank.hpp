@@ -12,6 +12,11 @@
 
 namespace nemesis::mips {
 
+struct SpuStereoSample {
+    std::int16_t left{};
+    std::int16_t right{};
+};
+
 class SpuVoicePlaybackBank final {
 public:
     static constexpr std::size_t voice_count = SpuVoiceRegisterBank::voice_count;
@@ -50,6 +55,33 @@ public:
             registers.set_current_envelope(i, players_[i].envelope_level());
         }
         return static_cast<std::int16_t>(std::clamp(mixed, -32768, 32767));
+    }
+
+    // Fixed-volume mode only. Sweep mode is deliberately not approximated.
+    [[nodiscard]] static auto fixed_volume_q15(std::uint16_t value) noexcept
+        -> std::int32_t {
+        if ((value & 0x8000U) != 0U) return 0;
+        auto signed_value = static_cast<std::int32_t>(value & 0x7FFFU);
+        if ((signed_value & 0x4000) != 0) signed_value -= 0x8000;
+        return signed_value * 2;
+    }
+
+    [[nodiscard]] auto render_stereo(SpuVoiceRegisterBank& registers) noexcept
+        -> SpuStereoSample {
+        std::int32_t left = 0;
+        std::int32_t right = 0;
+        for (std::size_t i = 0U; i < voice_count; ++i) {
+            const auto sample = static_cast<std::int32_t>(players_[i].render_sample());
+            registers.set_current_envelope(i, players_[i].envelope_level());
+            const auto* voice = registers.voice(i);
+            if (voice == nullptr) continue;
+            left += sample * fixed_volume_q15(voice->volume_left) / 32768;
+            right += sample * fixed_volume_q15(voice->volume_right) / 32768;
+        }
+        return {
+            static_cast<std::int16_t>(std::clamp(left, -32768, 32767)),
+            static_cast<std::int16_t>(std::clamp(right, -32768, 32767))
+        };
     }
 
     [[nodiscard]] auto playing(std::size_t voice) const noexcept -> bool {
