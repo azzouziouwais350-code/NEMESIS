@@ -3,10 +3,12 @@
 
 auto test_version() -> bool;
 auto test_psx_exe() -> bool;
+auto test_cpu_state() -> bool;
 
 int main() {
     const bool version_ok = test_version();
     const bool psx_exe_ok = test_psx_exe();
+    const bool cpu_state_ok = test_cpu_state();
 
     if (!version_ok) {
         std::cerr << "[FAIL] version test\n";
@@ -20,5 +22,11 @@ int main() {
         std::cout << "[PASS] PS-X EXE parser test\n";
     }
 
-    return (version_ok && psx_exe_ok) ? EXIT_SUCCESS : EXIT_FAILURE;
+    if (!cpu_state_ok) {
+        std::cerr << "[FAIL] MIPS CPU state test\\n";
+    } else {
+        std::cout << "[PASS] MIPS CPU state test\\n";
+    }
+
+    return (version_ok && psx_exe_ok && cpu_state_ok) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
