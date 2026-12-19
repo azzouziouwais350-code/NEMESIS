@@ -356,3 +356,10 @@ reverb, register access, DMA4, or final stereo mixing. Invalid filter indices
 outside the five defined filters are rejected rather than guessed. Tests use
 synthetic blocks and establish the software decoder's deterministic behavior;
 hardware/reference-vector validation is still required.
+
+
+## SPU sound RAM foundation
+
+`SpuRam` models the PlayStation SPU's private 512 KiB sound RAM as byte-addressed storage. It provides little-endian 8-bit and 16-bit access, wrapped span transfers, and deterministic zero initialization/reset. Its byte-address interface deliberately does not emulate the TSA register's address-in-eight-byte-units convention, DATA FIFO behavior, RAM_CTRL gating, DMA4, IRQ matching, or transfer timing; those belong to the future SPU device/register layer. The RAM is not mapped into the CPU's ordinary guest address space.
+
+Synthetic tests cover capacity, initialization, little-endian halfword access, end-of-memory wrap, span transfers across the boundary, and clearing. This establishes storage semantics only, not full SPU hardware compatibility.
