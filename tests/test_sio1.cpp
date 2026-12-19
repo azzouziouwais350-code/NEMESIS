@@ -7,7 +7,7 @@
 auto test_sio1() -> bool {
     const auto fail = [](int line) noexcept -> bool {
         std::fprintf(stderr, "SIO1 test failed at line %d\\n", line);
-        return fail(__LINE__);
+        return false;
     };
     using nemesis::mips::MemoryAccess;
     using nemesis::mips::PsxBus;
