@@ -1,5 +1,7 @@
 #pragma once
 
+#include <nemesis/mips/instruction_cache.hpp>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -23,6 +25,7 @@ public:
         next_pc_ = 0U;
         in_delay_slot_ = false;
         clear_pending_load();
+        instruction_cache_.reset();
     }
 
     [[nodiscard]] auto read_gpr(std::size_t index) const noexcept -> std::uint32_t {
@@ -44,6 +47,14 @@ public:
         if (index < cop0_register_count) {
             cop0_[index] = value;
         }
+    }
+
+    [[nodiscard]] auto instruction_cache() noexcept -> InstructionCache& {
+        return instruction_cache_;
+    }
+
+    [[nodiscard]] auto instruction_cache() const noexcept -> const InstructionCache& {
+        return instruction_cache_;
     }
 
     [[nodiscard]] auto hi() const noexcept -> std::uint32_t { return hi_; }
@@ -88,6 +99,7 @@ private:
     bool pending_load_valid_{};
     std::uint8_t pending_load_register_{};
     std::uint32_t pending_load_value_{};
+    InstructionCache instruction_cache_{};
 };
 
 } // namespace nemesis::mips
