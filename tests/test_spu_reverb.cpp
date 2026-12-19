@@ -150,9 +150,11 @@ auto test_spu_reverb() -> bool {
     negative_q15_reverb.write_register(SpuReverb::m_l_apf1, 4U);
     negative_q15_reverb.write_register(SpuReverb::m_r_apf1, 4U);
     negative_q15_reverb.write_register(SpuReverb::d_apf1, 2U);
+    negative_q15_reverb.write_register(SpuReverb::v_apf1, 0x7FFFU);
     negative_q15_reverb.write_register(SpuReverb::m_l_apf2, 8U);
     negative_q15_reverb.write_register(SpuReverb::m_r_apf2, 8U);
     negative_q15_reverb.write_register(SpuReverb::d_apf2, 2U);
+    negative_q15_reverb.write_register(SpuReverb::v_apf2, 0x7FFFU);
     negative_q15_reverb.set_output_volumes(0x7FFFU, 0x7FFFU);
     ram.write_spu16(0x800U, static_cast<std::uint16_t>(-1));
     ram.write_spu16(0x808U, static_cast<std::uint16_t>(-1));
