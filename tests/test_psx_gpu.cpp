@@ -246,8 +246,8 @@ auto test_psx_gpu() -> bool {
 
     // Opaque flat line includes both endpoints and obeys drawing-area clipping.
     PsxGpu line_gpu{};
-    if (line_gpu.write_gp0(0xE300140AU) != MemoryAccess::success ||
-        line_gpu.write_gp0(0xE4001E14U) != MemoryAccess::success ||
+    if (line_gpu.write_gp0(0xE300000AU) != MemoryAccess::success ||
+        line_gpu.write_gp0(0xE4005014U) != MemoryAccess::success ||
         line_gpu.write_gp0(0x400000FFU) != MemoryAccess::success ||
         line_gpu.write_gp0(xy(8U, 15U)) != MemoryAccess::success ||
         line_gpu.write_gp0(xy(25U, 15U)) != MemoryAccess::success)
