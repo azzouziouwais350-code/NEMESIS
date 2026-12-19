@@ -38,13 +38,13 @@ auto test_xa_adpcm_decoder() -> bool {
     decoder.reset_predictors();
     payload.fill(0U);
     info.coding = 0x00U;
-    payload[17U * 128U + 16U + 27U * 4U + 3U] = 0x01U;
+    payload[17U * 128U + 16U + 27U * 4U + 3U] = 0x10U;
     payload[17U * 128U + 11U] = 0x10U;
     const auto& tail = decoder.decode_sector(info, payload);
     if (tail.status != XaDecodeStatus::success || tail.samples[4031U] != 4096)
         return false;
     payload.fill(0U);
-    payload[11U] = 0x10U;
+    payload[4U] = 0x10U;
     const auto& continued = decoder.decode_sector(info, payload);
     if (continued.status != XaDecodeStatus::success || continued.samples[0U] != 3840)
         return false;
