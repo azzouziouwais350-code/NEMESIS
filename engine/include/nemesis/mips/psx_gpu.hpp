@@ -141,7 +141,7 @@ public:
                 return MemoryAccess::unmapped;
             if (opcode == 0x48U) {
                 polyline_active_ = true;
-                polyline_color_ = decode_rgb555(value);
+                polyline_color_ = value & 0x00FFFFFFU;
                 polyline_points_.clear();
                 return MemoryAccess::success;
             }
@@ -466,6 +466,31 @@ private:
         };
     }
 
+    [[nodiscard]] static auto dither_rgb888_to_rgb555(
+        std::uint32_t color, std::int32_t x, std::int32_t y,
+        bool enabled) noexcept -> std::uint16_t {
+        constexpr std::array<std::int8_t, 16U> matrix{
+            -4,  0, -3,  1,
+             2, -2,  3, -1,
+            -3,  1, -4,  0,
+             3, -1,  2, -2
+        };
+        const auto offset = enabled
+            ? static_cast<std::int32_t>(
+                matrix[static_cast<std::size_t>((y & 3) * 4 + (x & 3))])
+            : 0;
+        const auto quantize = [offset](std::uint32_t channel) noexcept {
+            const auto adjusted = std::clamp(
+                static_cast<std::int32_t>(channel) + offset, 0, 255);
+            return static_cast<std::uint16_t>(adjusted >> 3);
+        };
+        const auto red = quantize(color & 0xFFU);
+        const auto green = quantize((color >> 8U) & 0xFFU);
+        const auto blue = quantize((color >> 16U) & 0xFFU);
+        return static_cast<std::uint16_t>(
+            red | (green << 5U) | (blue << 10U));
+    }
+
     [[nodiscard]] static auto decode_rgb555(std::uint32_t word) noexcept
         -> std::uint16_t {
         const auto red = (word >> 3U) & 0x1FU;
@@ -483,7 +508,7 @@ private:
         };
     }
 
-    auto draw_flat_line(DrawPoint a, DrawPoint b, std::uint16_t color) noexcept
+    auto draw_flat_line(DrawPoint a, DrawPoint b, std::uint32_t color) noexcept
         -> void {
         a.x += drawing_offset_x_;
         a.y += drawing_offset_y_;
@@ -506,7 +531,8 @@ private:
                     static_cast<std::uint32_t>(x),
                     static_cast<std::uint32_t>(y));
                 if ((mask & 0x2U) == 0U || (old_pixel & 0x8000U) == 0U) {
-                    auto pixel = color;
+                    auto pixel = dither_rgb888_to_rgb555(
+                        color, x, y, (environment_[0] & (1U << 9U)) != 0U);
                     if ((mask & 0x1U) != 0U)
                         pixel = static_cast<std::uint16_t>(pixel | 0x8000U);
                     vram_.write_pixel(static_cast<std::uint32_t>(x),
@@ -527,7 +553,7 @@ private:
     }
 
     [[nodiscard]] auto execute_flat_line() noexcept -> MemoryAccess {
-        const auto color = decode_rgb555(packet_[0]);
+        const auto color = packet_[0] & 0x00FFFFFFU;
         draw_flat_line(decode_line_point(packet_[1]),
                        decode_line_point(packet_[2]), color);
         return MemoryAccess::success;
@@ -652,12 +678,15 @@ private:
                         (colors[1] >> shift) & 0xFFU);
                     const auto c2 = static_cast<std::int64_t>(
                         (colors[2] >> shift) & 0xFFU);
-                    return static_cast<std::uint16_t>(
-                        ((w0 * c0 + w1 * c1 + w2 * c2) / area) >> 3U);
+                    return static_cast<std::uint32_t>(
+                        (w0 * c0 + w1 * c1 + w2 * c2) / area);
                 };
-                auto pixel = static_cast<std::uint16_t>(
-                    interpolate(0U) | (interpolate(8U) << 5U) |
-                    (interpolate(16U) << 10U));
+                const auto red = interpolate(0U);
+                const auto green = interpolate(8U);
+                const auto blue = interpolate(16U);
+                const auto pixel = dither_rgb888_to_rgb555(
+                    red | (green << 8U) | (blue << 16U), x, y,
+                    (environment_[0] & (1U << 9U)) != 0U);
                 if ((mask & 0x1U) != 0U)
                     pixel = static_cast<std::uint16_t>(pixel | 0x8000U);
                 vram_.write_pixel(static_cast<std::uint32_t>(x),
@@ -817,7 +846,7 @@ private:
     std::array<std::uint32_t, 8U> packet_{};
     std::array<std::uint32_t, 6U> environment_{};
     std::vector<DrawPoint> polyline_points_{};
-    std::uint16_t polyline_color_{};
+    std::uint32_t polyline_color_{};
     bool polyline_active_{};
     std::uint8_t packet_size_{};
     std::uint8_t packet_expected_{};
