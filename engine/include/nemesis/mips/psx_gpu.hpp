@@ -790,7 +790,7 @@ private:
             decode_line_point(packet_[3]),
             packet_[0] & 0x00FFFFFFU,
             packet_[2] & 0x00FFFFFFU,
-            (packet_[0] & 2U) != 0U);
+            (static_cast<std::uint8_t>(packet_[0] >> 24U) & 2U) != 0U);
         return MemoryAccess::success;
     }
 
