@@ -5,6 +5,7 @@ add_executable(nemesis_tests
     test_cpu_state.cpp
     test_mips_decoder.cpp
     test_mips_control_flow.cpp
+    test_mips_basic_blocks.cpp
 )
 target_link_libraries(nemesis_tests PRIVATE NEMESIS::Core nemesis_build_options)
 add_test(NAME nemesis_tests COMMAND nemesis_tests)
