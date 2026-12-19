@@ -39,7 +39,8 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [x] Add four rotating SPU capture buffers for CD L/R and post-ADSR voice 1/3 samples; gate capture writes with RAM_CTRL bits 3-2 and route capture-address matches through IRQA to IRQ9. XA decoder/CD-input PCM is consumed by the SPU render cadence, copied into CD L/R capture rings, and mixed with voice output through CD_VOL_L/R before main volume. Hardware reset/gain behavior, emphasis and cycle cadence remain open.
 - [x] Add SPU reverb DSP and MMIO foundation: 32 configuration registers, EVOL/ESA/EON mapping, voice and CD send buses, register-ordered IIR input/reflection equations, four Q14 comb taps, two Q14 all-pass feedback stages, Q15 EVOL after wet-return resampling, and wet/dry summation before the shared main-volume stage. Add the documented 39-tap FIR rate converter for the 44.1/22.05 kHz boundary and deterministic stereo/cadence tests. Exact per-channel hardware scheduling and physical-console validation remain open.
 - [x] Initial SIO0 byte-serial register map, port selection, IRQ7 path, digital-pad polling, and 128 KiB memory-card Get-ID/Read/Write protocol with sector checksums and in-memory image import/export.
-- [ ] Exact SIO0 FIFO/IRQ timing, analog controllers, multitap, SIO1, persistent host image backend, and memory-card directory/filesystem validation.
+- [x] DualShock-compatible analog mode, four 8-bit stick axes, configuration mode, mode-state query and initial rumble-byte mapping protocol.
+- [ ] Exact SIO0 FIFO/IRQ timing, analog-button watchdog, rumble output backend, pressure-sensitive DualShock 2 reports, multitap, SIO1, persistent host image backend, and memory-card directory/filesystem validation.
 - [ ] Complete MMIO map, BIOS services and device timing integration.
 
 ## Gate 4 — Game boot and compatibility
