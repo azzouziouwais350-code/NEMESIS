@@ -198,6 +198,66 @@ auto test_dma_controller() -> bool {
         (word & (1U << 15U)) == 0U || malformed_sink.words.size() != 0U)
         return false;
 
+    // DMA4 SPU block transfer, RAM -> SPU and SPU -> RAM.
+    constexpr std::uint32_t spu_dma_madr = 0x1F8010C0U;
+    constexpr std::uint32_t spu_dma_bcr = 0x1F8010C4U;
+    constexpr std::uint32_t spu_dma_chcr = 0x1F8010C8U;
+    constexpr std::uint32_t spu_tsa = 0x1F801DA6U;
+    constexpr std::uint32_t spu_cnt = 0x1F801DAAU;
+    constexpr std::uint32_t spu_ramctl = 0x1F801DACU;
+    constexpr std::uint32_t spu_dma_source = 0x00003000U;
+    constexpr std::uint32_t spu_dma_destination = 0x00004000U;
+    PsxBus spu_dma_bus{};
+    for (std::uint32_t i = 0U; i < 16U; ++i) {
+        if (spu_dma_bus.write32(spu_dma_source + i * 4U,
+                0xA5000000U | (i * 0x010101U)) != MemoryAccess::success)
+            return false;
+    }
+    if (spu_dma_bus.write16(spu_tsa, 2U) != MemoryAccess::success ||
+        spu_dma_bus.write16(spu_ramctl, 0x0004U) != MemoryAccess::success ||
+        spu_dma_bus.write16(spu_cnt, 0x0020U) != MemoryAccess::success ||
+        spu_dma_bus.write32(0x1F8010F0U, 1U << 19U) != MemoryAccess::success ||
+        spu_dma_bus.write32(0x1F8010F4U, (1U << 20U) | (1U << 23U)) !=
+            MemoryAccess::success ||
+        spu_dma_bus.write32(spu_dma_madr, spu_dma_source) != MemoryAccess::success ||
+        spu_dma_bus.write32(spu_dma_bcr, 0x00010010U) != MemoryAccess::success ||
+        spu_dma_bus.write32(spu_dma_chcr, 0x01000201U) != MemoryAccess::success)
+        return false;
+    for (std::uint32_t i = 0U; i < 16U; ++i) {
+        const auto expected = 0xA5000000U | (i * 0x010101U);
+        if (spu_dma_bus.spu_ram().read16(16U + i * 4U) !=
+                static_cast<std::uint16_t>(expected) ||
+            spu_dma_bus.spu_ram().read16(18U + i * 4U) !=
+                static_cast<std::uint16_t>(expected >> 16U))
+            return false;
+    }
+    if (spu_dma_bus.read32(spu_dma_chcr, word) != MemoryAccess::success ||
+        (word & (1U << 24U)) != 0U ||
+        spu_dma_bus.read32(spu_dma_madr, word) != MemoryAccess::success ||
+        word != spu_dma_source + 64U ||
+        spu_dma_bus.read32(spu_dma_bcr, word) != MemoryAccess::success ||
+        word != 0x00000010U ||
+        spu_dma_bus.read32(dicr, word) != MemoryAccess::success ||
+        (word & (1U << 28U)) == 0U || (word & (1U << 31U)) == 0U)
+        return false;
+    if (spu_dma_bus.write16(spu_tsa, 2U) != MemoryAccess::success ||
+        spu_dma_bus.write16(spu_cnt, 0x0030U) != MemoryAccess::success ||
+        spu_dma_bus.write32(spu_dma_madr, spu_dma_destination) != MemoryAccess::success ||
+        spu_dma_bus.write32(spu_dma_bcr, 0x00010010U) != MemoryAccess::success ||
+        spu_dma_bus.write32(spu_dma_chcr, 0x01000200U) != MemoryAccess::success)
+        return false;
+    for (std::uint32_t i = 0U; i < 16U; ++i) {
+        if (spu_dma_bus.read32(spu_dma_destination + i * 4U, word) !=
+                MemoryAccess::success ||
+            word != (0xA5000000U | (i * 0x010101U)))
+            return false;
+    }
+    if (spu_dma_bus.read32(spu_dma_chcr, word) != MemoryAccess::success ||
+        (word & (1U << 24U)) != 0U ||
+        spu_dma_bus.read32(dicr, word) != MemoryAccess::success ||
+        (word & (1U << 28U)) == 0U)
+        return false;
+
     bus.reset_devices();
     if (bus.read32(dpcr, word) != MemoryAccess::success ||
         word != 0x07654321U) return false;
