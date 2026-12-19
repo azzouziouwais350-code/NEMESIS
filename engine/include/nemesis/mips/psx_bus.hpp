@@ -44,6 +44,10 @@ public:
         cdrom_controller_.set_sector_source(source);
     }
 
+    auto set_xa_adpcm_sink(XaAdpcmSectorSink* sink) noexcept -> void {
+        cdrom_controller_.set_xa_adpcm_sink(sink);
+    }
+
     [[nodiscard]] auto read8(std::uint32_t address, std::uint8_t& value) const noexcept
         -> MemoryAccess {
         std::uint32_t physical = 0U;
