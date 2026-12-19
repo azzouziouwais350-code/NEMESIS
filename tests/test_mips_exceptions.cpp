@@ -6,6 +6,10 @@
 #include <iostream>
 
 auto test_mips_exceptions() -> bool {
+    const auto fail = [](int line) noexcept {
+        std::cerr << "[MIPS-EXCEPTION-TEST] failure at line " << line << "\\n";
+        return fail(__LINE__);
+    };
     using namespace nemesis::mips;
     constexpr std::uint32_t base = 0x80010000U;
     constexpr std::uint32_t normal_vector = 0x80000080U;
@@ -17,56 +21,56 @@ auto test_mips_exceptions() -> bool {
     state.set_next_pc(base + 4U);
     state.write_cop0(cop0_status, cop0_status_bev | 0x3FU);
     state.write_cop0(cop0_cause, 0x0000AB00U);
-    if (memory.write32(base, 0x0000000CU) != MemoryAccess::success) return false;
-    if (step_instruction(state, memory) != StepResult::exception_taken) return false;
+    if (memory.write32(base, 0x0000000CU) != MemoryAccess::success) return fail(__LINE__);
+    if (step_instruction(state, memory) != StepResult::exception_taken) return fail(__LINE__);
     if (state.read_cop0(cop0_epc) != base ||
         (state.read_cop0(cop0_cause) & 0x7CU) != (8U << 2U) ||
         (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) != 0U ||
         (state.read_cop0(cop0_cause) & 0x0000FF00U) != 0x0000AB00U ||
         (state.read_cop0(cop0_status) & 0x3FU) != 0x3CU ||
         state.pc() != bev_vector || state.next_pc() != bev_vector + 4U ||
-        state.in_delay_slot()) return false;
+        state.in_delay_slot()) return fail(__LINE__);
 
     // BREAK uses the same general vector and records exception code 9.
     state.reset();
     state.set_pc(base + 4U);
     state.set_next_pc(base + 8U);
-    if (memory.write32(base + 4U, 0x0000000DU) != MemoryAccess::success) return false;
+    if (memory.write32(base + 4U, 0x0000000DU) != MemoryAccess::success) return fail(__LINE__);
     if (step_instruction(state, memory) != StepResult::exception_taken ||
         state.read_cop0(cop0_epc) != base + 4U ||
-        (state.read_cop0(cop0_cause) & 0x7CU) != (9U << 2U)) return false;
+        (state.read_cop0(cop0_cause) & 0x7CU) != (9U << 2U)) return fail(__LINE__);
 
     // Reserved encodings enter the non-BEV general exception vector.
     state.reset();
     state.set_pc(base + 8U);
     state.set_next_pc(base + 12U);
-    if (memory.write32(base + 8U, 0xFC000000U) != MemoryAccess::success) return false;
+    if (memory.write32(base + 8U, 0xFC000000U) != MemoryAccess::success) return fail(__LINE__);
     if (step_instruction(state, memory) != StepResult::exception_taken ||
         state.pc() != normal_vector ||
-        (state.read_cop0(cop0_cause) & 0x7CU) != (10U << 2U)) return false;
+        (state.read_cop0(cop0_cause) & 0x7CU) != (10U << 2U)) return fail(__LINE__);
 
     // Arithmetic overflow is precise: destination and PC are not committed.
     state.reset();
     state.set_pc(base + 12U);
     state.set_next_pc(base + 16U);
     state.write_gpr(8U, 0x7FFFFFFFU);
-    if (memory.write32(base + 12U, 0x21080001U) != MemoryAccess::success) return false;
+    if (memory.write32(base + 12U, 0x21080001U) != MemoryAccess::success) return fail(__LINE__);
     if (step_instruction(state, memory) != StepResult::exception_taken ||
         state.read_cop0(cop0_epc) != base + 12U ||
         (state.read_cop0(cop0_cause) & 0x7CU) != (12U << 2U) ||
-        state.read_gpr(8U) != 0x7FFFFFFFU) return false;
+        state.read_gpr(8U) != 0x7FFFFFFFU) return fail(__LINE__);
 
     // Exception in a branch delay slot sets BD and points EPC at the branch.
     state.reset();
     state.set_pc(base + 16U);
     state.set_next_pc(base + 20U);
     if (memory.write32(base + 16U, 0x10000001U) != MemoryAccess::success ||
-        memory.write32(base + 20U, 0x0000000CU) != MemoryAccess::success) return false;
+        memory.write32(base + 20U, 0x0000000CU) != MemoryAccess::success) return fail(__LINE__);
     if (step_instruction(state, memory) != StepResult::executed ||
-        !state.in_delay_slot()) return false;
+        !state.in_delay_slot()) return fail(__LINE__);
     if (step_instruction(state, memory) != StepResult::exception_taken ||
         state.read_cop0(cop0_epc) != base + 16U ||
-        (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) == 0U) return false;
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) == 0U) return fail(__LINE__);
 
     // Misaligned instruction fetch records BadVAddr and raises AdEL.
     state.reset();
@@ -74,7 +78,7 @@ auto test_mips_exceptions() -> bool {
     state.set_next_pc(base + 6U);
     if (step_instruction(state, memory) != StepResult::exception_taken ||
         state.read_cop0(cop0_bad_vaddr) != base + 2U ||
-        (state.read_cop0(cop0_cause) & 0x7CU) != (4U << 2U)) return false;
+        (state.read_cop0(cop0_cause) & 0x7CU) != (4U << 2U)) return fail(__LINE__);
 
     // MFC0 has a delayed register write; MTC0 and RFE update COP0 state.
     state.reset();
@@ -82,26 +86,26 @@ auto test_mips_exceptions() -> bool {
     state.set_next_pc(base + 28U);
     state.write_cop0(cop0_status, 0x3CU);
     if (memory.write32(base + 24U, 0x40086000U) != MemoryAccess::success ||
-        memory.write32(base + 28U, 0x00000000U) != MemoryAccess::success) return false;
+        memory.write32(base + 28U, 0x00000000U) != MemoryAccess::success) return fail(__LINE__);
     if (step_instruction(state, memory) != StepResult::executed ||
-        state.read_gpr(8U) != 0U || !state.has_pending_load()) return false;
+        state.read_gpr(8U) != 0U || !state.has_pending_load()) return fail(__LINE__);
     if (step_instruction(state, memory) != StepResult::executed ||
-        state.read_gpr(8U) != 0x3CU || state.has_pending_load()) return false;
+        state.read_gpr(8U) != 0x3CU || state.has_pending_load()) return fail(__LINE__);
 
     state.set_pc(base + 32U);
     state.set_next_pc(base + 36U);
     state.write_gpr(9U, 0x00400001U);
-    if (memory.write32(base + 32U, 0x40896000U) != MemoryAccess::success) return false;
+    if (memory.write32(base + 32U, 0x40896000U) != MemoryAccess::success) return fail(__LINE__);
     if (step_instruction(state, memory) != StepResult::executed ||
-        state.read_cop0(cop0_status) != 0x00400001U) return false;
+        state.read_cop0(cop0_status) != 0x00400001U) return fail(__LINE__);
 
     state.set_pc(base + 36U);
     state.set_next_pc(base + 40U);
     state.write_cop0(cop0_status, 0x3CU);
-    if (memory.write32(base + 36U, 0x42000010U) != MemoryAccess::success) return false;
+    if (memory.write32(base + 36U, 0x42000010U) != MemoryAccess::success) return fail(__LINE__);
     state.instruction_cache().invalidate(base + 36U);
     if (step_instruction(state, memory) != StepResult::executed ||
-        (state.read_cop0(cop0_status) & 0x0FU) != 0x0FU) return false;
+        (state.read_cop0(cop0_status) & 0x0FU) != 0x0FU) return fail(__LINE__);
 
     // COP0 access from user mode raises Coprocessor Unusable. Execute
     // from KUSEG so the segment privilege check does not take precedence.
@@ -109,7 +113,7 @@ auto test_mips_exceptions() -> bool {
     state.set_pc(user_code);
     state.set_next_pc(user_code + 4U);
     state.write_cop0(cop0_status, cop0_status_ku_current);
-    if (memory.write32(user_code, 0x40086000U) != MemoryAccess::success) return false;
+    if (memory.write32(user_code, 0x40086000U) != MemoryAccess::success) return fail(__LINE__);
     state.instruction_cache().invalidate(user_code);
     const auto user_cop0_result = step_instruction(state, memory);
     if (user_cop0_result != StepResult::exception_taken ||
@@ -121,7 +125,7 @@ auto test_mips_exceptions() -> bool {
             << " pc=0x" << state.pc()
             << " badvaddr=0x" << state.read_cop0(cop0_bad_vaddr)
             << std::dec << "\\n";
-        return false;
+        return fail(__LINE__);
     }
 
     // Interrupts require global enable and an enabled pending Cause bit.
@@ -131,12 +135,12 @@ auto test_mips_exceptions() -> bool {
     state.write_cop0(cop0_status, 0x00000101U); // IEc + IM0
     state.write_cop0(cop0_cause, 0x00000100U);  // software interrupt 0 pending
     state.write_gpr(8U, 0x12345678U);
-    if (memory.write32(base + 44U, 0x24090007U) != MemoryAccess::success) return false;
+    if (memory.write32(base + 44U, 0x24090007U) != MemoryAccess::success) return fail(__LINE__);
     if (step_instruction(state, memory) != StepResult::exception_taken ||
         state.read_cop0(cop0_epc) != base + 44U ||
         (state.read_cop0(cop0_cause) & 0x7CU) != 0U ||
         state.pc() != normal_vector ||
-        state.read_gpr(8U) != 0x12345678U) return false;
+        state.read_gpr(8U) != 0x12345678U) return fail(__LINE__);
 
     // A pending interrupt masked by Status must not preempt the instruction.
     state.reset();
@@ -144,9 +148,9 @@ auto test_mips_exceptions() -> bool {
     state.set_next_pc(base + 52U);
     state.write_cop0(cop0_status, 0x00000201U); // IEc + IM1, not IM0
     state.write_cop0(cop0_cause, 0x00000100U);  // IM0 pending
-    if (memory.write32(base + 48U, 0x24090007U) != MemoryAccess::success) return false;
+    if (memory.write32(base + 48U, 0x24090007U) != MemoryAccess::success) return fail(__LINE__);
     if (step_instruction(state, memory) != StepResult::executed ||
-        state.read_gpr(9U) != 7U || state.pc() != base + 52U) return false;
+        state.read_gpr(9U) != 7U || state.pc() != base + 52U) return fail(__LINE__);
 
     // A pending interrupt is ignored while the global interrupt enable is clear.
     state.reset();
@@ -154,9 +158,9 @@ auto test_mips_exceptions() -> bool {
     state.set_next_pc(base + 56U);
     state.write_cop0(cop0_status, 0x00000100U); // IM0, IEc clear
     state.write_cop0(cop0_cause, 0x00000100U);
-    if (memory.write32(base + 52U, 0x240A0009U) != MemoryAccess::success) return false;
+    if (memory.write32(base + 52U, 0x240A0009U) != MemoryAccess::success) return fail(__LINE__);
     if (step_instruction(state, memory) != StepResult::executed ||
-        state.read_gpr(10U) != 9U) return false;
+        state.read_gpr(10U) != 9U) return fail(__LINE__);
 
     return true;
 }
