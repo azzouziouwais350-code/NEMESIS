@@ -20,6 +20,7 @@ auto test_spu_adsr() -> bool {
     }
     (void)envelope.tick();
     (void)envelope.tick();
+    (void)envelope.tick();
     if (envelope.envelope() != 32767U ||
         envelope.phase() != SpuAdsrPhase::sustain) {
         std::cerr << "[SPU-ADSR-TEST] attack completion/sustain transition failed\n";
