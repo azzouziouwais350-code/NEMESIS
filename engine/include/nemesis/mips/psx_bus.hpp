@@ -261,6 +261,7 @@ public:
 
     auto advance_cpu_cycles(std::uint32_t cycles) noexcept -> void {
         sio0_controller_.advance_cpu_cycles(cycles, interrupt_controller_);
+        sio1_controller_.advance_cpu_cycles(cycles, interrupt_controller_);
         timer_controller_.advance_cpu_cycles(cycles, interrupt_controller_);
         cdrom_controller_.advance_cpu_cycles(cycles, interrupt_controller_);
         dma_controller_.service_cdrom_dma(
