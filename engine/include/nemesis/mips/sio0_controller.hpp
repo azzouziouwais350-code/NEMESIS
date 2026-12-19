@@ -570,10 +570,11 @@ public:
 
     auto deselect() noexcept -> void {
         if (device_ == Device::pad) pads_[selected_pad_].deselect();
-        if (device_ == Device::card) card_.deselect();
+        if (device_ == Device::card) cards_[selected_card_].deselect();
         device_ = Device::none;
         selected_ = false;
         selected_pad_ = 0U;
+        selected_card_ = 0U;
         multitap_packet_index_ = 0U;
         multitap_started_ = false;
     }
@@ -592,9 +593,11 @@ public:
                 }
                 return {0xFFU, true};
             }
-            if (value == 0x81U) {
+            if (value >= 0x81U && value <= 0x84U) {
+                selected_card_ = static_cast<std::size_t>(value - 0x81U);
+                if (!card_slot_present_[selected_card_]) return {};
                 device_ = Device::card;
-                card_.select();
+                cards_[selected_card_].select();
                 return {0xFFU, true};
             }
             return {};
@@ -623,7 +626,7 @@ public:
                 multitap_armed_ = true;
             return result;
         }
-        return card_.exchange(value);
+        return cards_[selected_card_].exchange(value);
     }
 
     auto set_pressed_buttons(std::uint16_t pressed) noexcept -> void {
@@ -641,7 +644,16 @@ public:
         if (index == 0U) slot_present_[0] = true;
         return true;
     }
-    [[nodiscard]] auto memory_card() noexcept -> PsxMemoryCard& { return card_; }
+    [[nodiscard]] auto memory_card() noexcept -> PsxMemoryCard& { return cards_[0]; }
+    [[nodiscard]] auto memory_card_slot(std::size_t index) noexcept -> PsxMemoryCard* {
+        return index < cards_.size() ? &cards_[index] : nullptr;
+    }
+    auto set_multitap_card_slot_present(std::size_t index, bool present) noexcept -> bool {
+        if (index >= cards_.size()) return false;
+        card_slot_present_[index] = present;
+        if (index == 0U) card_slot_present_[0] = true;
+        return true;
+    }
 
 private:
     enum class Device : std::uint8_t { none, pad, card, multitap };
@@ -670,8 +682,10 @@ private:
     std::array<PsxDigitalPad, 4U> pads_{};
     std::array<bool, 4U> slot_present_{true, false, false, false};
     std::array<std::uint8_t, 33U> multitap_packet_{};
-    PsxMemoryCard card_{};
+    std::array<PsxMemoryCard, 4U> cards_{};
+    std::array<bool, 4U> card_slot_present_{true, false, false, false};
     std::size_t selected_pad_{};
+    std::size_t selected_card_{};
     std::size_t multitap_packet_index_{};
     Device device_{Device::none};
     bool selected_{};
