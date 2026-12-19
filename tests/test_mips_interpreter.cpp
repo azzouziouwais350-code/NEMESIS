@@ -288,6 +288,14 @@ auto test_mips_interpreter() -> bool {
             StepResult::executed && cached_state.read_gpr(10U) == 4U,
             "explicit invalidation reloads modified fourth word")) return false;
 
+    // A miss beginning at word two fills only words two and three.
+    // Re-fetch word zero to establish a valid cached copy before testing
+    // that a subsequent backing-RAM write does not snoop the I-cache.
+    cached_state.set_pc(0x80010000U);
+    cached_state.set_next_pc(0x80010004U);
+    if (!require(nemesis::mips::step_instruction(cached_state, cached_memory) ==
+            StepResult::executed && cached_state.read_gpr(8U) == 1U,
+            "refill first word before non-snooped write")) return false;
     if (!require(cached_memory.write32(0x00010000U, 0x24080003U) ==
             nemesis::mips::MemoryAccess::success,
             "modify cached instruction")) return false;
