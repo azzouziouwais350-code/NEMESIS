@@ -16,6 +16,9 @@ public:
     static constexpr std::uint32_t base_address = 0x1F801800U;
     static constexpr std::uint32_t irq_line = 1U << 2U;
     static constexpr std::size_t fifo_capacity = 16U;
+    // Two unrequested sectors are retained as a deterministic bounded
+    // approximation. This is not a claim about the physical decoder SRAM size.
+    static constexpr std::size_t decoder_queue_capacity = 2U;
     // 33.8688 MHz / 75 sectors per second. Double-speed mode halves this
     // interval. This is a deterministic baseline, not a full spindle model.
     static constexpr std::uint32_t normal_sector_period_cycles = 451584U;
@@ -112,6 +115,8 @@ public:
             if (!request_data_) {
                 data_fifo_position_ = 0U;
                 data_fifo_size_ = 0U;
+            } else {
+                promote_queued_sector();
             }
             return true;
         }
@@ -133,39 +138,30 @@ public:
 
     auto advance_cpu_cycles(
         std::uint32_t cycles, InterruptController& interrupts) noexcept -> void {
-        // This baseline intentionally back-pressures the stream: unlike the
-        // physical drive's small sector queue, it does not overwrite/drop
-        // unread sectors while software is late.
-        if (!reading_ || data_fifo_size_ != 0U ||
-            (interrupt_flags_ & 0x01U) != 0U)
-            return;
+        if (!reading_) return;
 
         const auto period = (mode_ & 0x80U) != 0U
             ? normal_sector_period_cycles / 2U
             : normal_sector_period_cycles;
-        const auto accumulated = static_cast<std::uint64_t>(sector_cycle_accumulator_) +
-            cycles;
-        if (accumulated < period) {
-            sector_cycle_accumulator_ = static_cast<std::uint32_t>(accumulated);
-            return;
+        auto accumulated = static_cast<std::uint64_t>(sector_cycle_accumulator_) + cycles;
+        while (accumulated >= period && reading_) {
+            accumulated -= period;
+            std::array<std::uint8_t, 2048U> incoming{};
+            if (sector_source_ == nullptr ||
+                !sector_source_->read_user_data_sector(target_lba_, incoming)) {
+                sector_cycle_accumulator_ = 0U;
+                command_error(interrupts);
+                return;
+            }
+            ++target_lba_;
+            enqueue_decoder_sector(incoming);
+            raise_interrupt(1U, interrupts);
+            if (single_sector_read_) {
+                reading_ = false;
+                status_ &= static_cast<std::uint8_t>(~(1U << 5U));
+            }
         }
-
-        sector_cycle_accumulator_ = 0U;
-        if (sector_source_ == nullptr ||
-            !sector_source_->read_user_data_sector(target_lba_, data_fifo_)) {
-            reading_ = false;
-            status_ &= static_cast<std::uint8_t>(~(1U << 5U));
-            command_error(interrupts);
-            return;
-        }
-        ++target_lba_;
-        data_fifo_position_ = 0U;
-        data_fifo_size_ = data_fifo_.size();
-        if (single_sector_read_) {
-            reading_ = false;
-            status_ &= static_cast<std::uint8_t>(~(1U << 5U));
-        }
-        raise_interrupt(1U, interrupts);
+        sector_cycle_accumulator_ = static_cast<std::uint32_t>(accumulated);
     }
 
     [[nodiscard]] auto interrupt_flags() const noexcept -> std::uint8_t {
@@ -201,6 +197,7 @@ public:
         data_fifo_position_ = 0U;
         data_fifo_size_ = 0U;
         data_fifo_ = {};
+        clear_decoder_queue();
         response_head_ = 0U;
         response_size_ = 0U;
         parameter_head_ = 0U;
@@ -230,6 +227,34 @@ private:
         head = (head + 1U) % N;
         --size;
         return value;
+    }
+
+    auto clear_decoder_queue() noexcept -> void {
+        decoder_queue_head_ = 0U;
+        decoder_queue_size_ = 0U;
+    }
+
+    auto enqueue_decoder_sector(const std::array<std::uint8_t, 2048U>& sector) noexcept -> void {
+        // Approximation: retain the newest two unrequested sectors. If full,
+        // discard the oldest unrequested entry; the BFRD-locked buffer is separate.
+        if (decoder_queue_size_ == decoder_queue_capacity) {
+            decoder_queue_head_ = (decoder_queue_head_ + 1U) % decoder_queue_capacity;
+            --decoder_queue_size_;
+        }
+        const auto tail = (decoder_queue_head_ + decoder_queue_size_) % decoder_queue_capacity;
+        decoder_queue_[tail] = sector;
+        ++decoder_queue_size_;
+        promote_queued_sector();
+    }
+
+    auto promote_queued_sector() noexcept -> void {
+        if (!request_data_ || data_fifo_size_ != 0U || decoder_queue_size_ == 0U)
+            return;
+        data_fifo_ = decoder_queue_[decoder_queue_head_];
+        decoder_queue_head_ = (decoder_queue_head_ + 1U) % decoder_queue_capacity;
+        --decoder_queue_size_;
+        data_fifo_position_ = 0U;
+        data_fifo_size_ = data_fifo_.size();
     }
 
     [[nodiscard]] auto status_register() const noexcept -> std::uint8_t {
@@ -279,6 +304,7 @@ private:
         parameter_size_ = 0U;
         data_fifo_position_ = 0U;
         data_fifo_size_ = 0U;
+        clear_decoder_queue();
         (void)push(response_fifo_, response_head_, response_size_, status_);
         (void)push(response_fifo_, response_head_, response_size_, 0x20U);
         raise_interrupt(5U, interrupts);
@@ -345,6 +371,7 @@ private:
             request_data_ = false;
             data_fifo_position_ = 0U;
             data_fifo_size_ = 0U;
+            clear_decoder_queue();
             respond_status(3U, interrupts);
             return;
         case command_pause:
@@ -374,6 +401,7 @@ private:
             sector_cycle_accumulator_ = 0U;
             data_fifo_position_ = 0U;
             data_fifo_size_ = 0U;
+            clear_decoder_queue();
             (void)push(response_fifo_, response_head_, response_size_, status_);
             // The first sector arrives after one sector period, just like
             // subsequent sectors; software acknowledges each INT1 before
@@ -389,6 +417,9 @@ private:
     std::array<std::uint8_t, fifo_capacity> parameter_fifo_{};
     std::array<std::uint8_t, 3> target_msf_{};
     std::array<std::uint8_t, 2048> data_fifo_{};
+    std::array<std::array<std::uint8_t, 2048>, decoder_queue_capacity> decoder_queue_{};
+    std::size_t decoder_queue_head_{};
+    std::size_t decoder_queue_size_{};
     std::size_t data_fifo_position_{};
     std::size_t data_fifo_size_{};
     std::uint32_t target_lba_{};
