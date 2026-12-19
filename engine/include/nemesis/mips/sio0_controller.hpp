@@ -83,7 +83,7 @@ public:
     PsxMemoryCard() : image_(image_size) { format_blank(); }
 
     auto format_blank() noexcept -> void {
-        image_.fill(0xFFU);
+        std::fill(image_.begin(), image_.end(), 0xFFU);
         image_[0] = 0x4DU;
         image_[1] = 0x43U;
         std::fill(image_.begin() + 2, image_.begin() + 127, 0U);
