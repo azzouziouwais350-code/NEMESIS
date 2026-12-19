@@ -1,0 +1,148 @@
+#include <nemesis/mips/psx_bus.hpp>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <iostream>
+
+auto test_sio0() -> bool {
+    using nemesis::mips::MemoryAccess;
+    using nemesis::mips::PsxBus;
+    constexpr std::uint32_t data = 0x1F801040U;
+    constexpr std::uint32_t status = 0x1F801044U;
+    constexpr std::uint32_t mode = 0x1F801048U;
+    constexpr std::uint32_t control = 0x1F80104AU;
+    constexpr std::uint32_t baud = 0x1F80104EU;
+    constexpr std::uint32_t istat = 0x1F801070U;
+
+    PsxBus bus{};
+    if (bus.write16(mode, 0x000DU) != MemoryAccess::success ||
+        bus.write16(baud, 0x0088U) != MemoryAccess::success ||
+        bus.sio0().set_pressed_buttons(0U, (1U << 4U) | (1U << 14U)) == false ||
+        bus.write16(control, 0x1003U) != MemoryAccess::success)
+        return false;
+
+    const auto transfer = [&bus](std::uint8_t sent, std::uint8_t& received) noexcept {
+        if (bus.write8(data, sent) != MemoryAccess::success) return false;
+        bus.advance_cpu_cycles(2000U);
+        return bus.read8(data, received) == MemoryAccess::success;
+    };
+
+    std::uint8_t received = 0U;
+    if (!transfer(0x01U, received) || received != 0xFFU ||
+        !transfer(0x42U, received) || received != 0x41U ||
+        !transfer(0x00U, received) || received != 0x5AU ||
+        !transfer(0x00U, received) || received != 0xEFU ||
+        !transfer(0x00U, received) || received != 0xBFU) {
+        std::cerr << "[SIO0-TEST] digital pad poll sequence failed, last="
+            << static_cast<unsigned>(received) << "\n";
+        return false;
+    }
+
+    std::uint32_t status_value = 0U;
+    std::uint16_t interrupt_status = 0U;
+    if (bus.read32(status, status_value) != MemoryAccess::success ||
+        (status_value & (1U << 1U)) != 0U ||
+        (status_value & (1U << 2U)) == 0U ||
+        (status_value & (1U << 9U)) == 0U ||
+        bus.read16(istat, interrupt_status) != MemoryAccess::success ||
+        (interrupt_status & (1U << 7U)) == 0U) {
+        std::cerr << "[SIO0-TEST] FIFO/status/IRQ7 state failed status="
+            << status_value << " I_STAT=" << interrupt_status << "\n";
+        return false;
+    }
+
+    // CTRL.4 acknowledges SIO's sticky IRQ and the system IRQ7 latch.
+    if (bus.write16(control, 0x1013U) != MemoryAccess::success ||
+        bus.read32(status, status_value) != MemoryAccess::success ||
+        (status_value & (1U << 9U)) != 0U ||
+        bus.read16(istat, interrupt_status) != MemoryAccess::success ||
+        (interrupt_status & (1U << 7U)) != 0U)
+        return false;
+
+    // Release /CS and select the memory-card device on the same physical port.
+    if (bus.write16(control, 0x1001U) != MemoryAccess::success ||
+        bus.write16(control, 0x1003U) != MemoryAccess::success)
+        return false;
+
+    if (!transfer(0x81U, received) || received != 0xFFU ||
+        !transfer(0x52U, received) || received != 0x08U ||
+        !transfer(0x00U, received) || received != 0x5AU ||
+        !transfer(0x00U, received) || received != 0x5DU ||
+        !transfer(0x00U, received) || received != 0x00U ||
+        !transfer(0x00U, received) || received != 0x00U ||
+        !transfer(0x00U, received) || received != 0x5CU ||
+        !transfer(0x00U, received) || received != 0x5DU ||
+        !transfer(0x00U, received) || received != 0x00U ||
+        !transfer(0x00U, received) || received != 0x00U) {
+        std::cerr << "[SIO0-TEST] memory-card read header failed, last="
+            << static_cast<unsigned>(received) << "\n";
+        return false;
+    }
+
+    std::array<std::uint8_t, 128U> sector_zero{};
+    std::uint8_t expected_checksum = 0U;
+    for (auto& byte : sector_zero) {
+        if (!transfer(0x00U, received)) return false;
+        byte = received;
+        if (&byte != &sector_zero.back()) expected_checksum ^= byte;
+    }
+    // The XOR includes the two address bytes and all 128 data bytes.
+    expected_checksum ^= sector_zero.back();
+    if (sector_zero[0] != 0x4DU || sector_zero[1] != 0x43U ||
+        !transfer(0x00U, received) || received != expected_checksum ||
+        !transfer(0x00U, received) || received != 0x47U) {
+        std::cerr << "[SIO0-TEST] memory-card sector 0 data/checksum failed checksum="
+            << static_cast<unsigned>(received) << "\n";
+        return false;
+    }
+
+    if (bus.write16(control, 0x1001U) != MemoryAccess::success ||
+        bus.write16(control, 0x1003U) != MemoryAccess::success)
+        return false;
+
+    // Write a complete 128-byte sector, including the address in the checksum.
+    if (!transfer(0x81U, received) || received != 0xFFU ||
+        !transfer(0x57U, received) || received != 0x08U ||
+        !transfer(0x00U, received) || received != 0x5AU ||
+        !transfer(0x00U, received) || received != 0x5DU ||
+        !transfer(0x00U, received) || received != 0x00U ||
+        !transfer(0x01U, received) || received != 0x00U)
+        return false;
+
+    std::array<std::uint8_t, 128U> written{};
+    std::uint8_t write_checksum = 0x01U;
+    for (std::size_t i = 0U; i < written.size(); ++i) {
+        written[i] = static_cast<std::uint8_t>(i ^ 0xA5U);
+        write_checksum ^= written[i];
+        if (!transfer(written[i], received)) return false;
+    }
+    if (!transfer(write_checksum, received) ||
+        !transfer(0x00U, received) || received != 0x5CU ||
+        !transfer(0x00U, received) || received != 0x5DU ||
+        !transfer(0x00U, received) || received != 0x47U)
+        return false;
+
+    std::array<std::uint8_t, 128U> readback{};
+    auto* card = bus.sio0().memory_card(0U);
+    if (card == nullptr || !card->read_sector(1U, readback) ||
+        readback != written)
+        return false;
+
+    // Port-select bit 13 routes the next controller transaction to port 2.
+    if (bus.write16(control, 0x3001U) != MemoryAccess::success ||
+        bus.write16(control, 0x3003U) != MemoryAccess::success ||
+        bus.sio0().set_pressed_buttons(1U, 1U << 15U) == false ||
+        !transfer(0x01U, received) || received != 0xFFU ||
+        !transfer(0x42U, received) || received != 0x41U ||
+        !transfer(0x00U, received) || received != 0x5AU ||
+        !transfer(0x00U, received) || received != 0xFFU ||
+        !transfer(0x00U, received) || received != 0x7FU)
+        return false;
+
+    bus.reset_devices();
+    if (bus.read32(status, status_value) != MemoryAccess::success ||
+        status_value != 0x00000005U)
+        return false;
+    return true;
+}
