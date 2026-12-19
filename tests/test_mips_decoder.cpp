@@ -30,6 +30,15 @@ auto test_mips_decoder() -> bool {
     if (mfc0.operation != Operation::mfc0 || mfc0.rt != 8U ||
         mfc0.coprocessor_register != 12U) return false;
 
+    const auto ori = decode(0x3408FFFFU);
+    if (ori.operation != Operation::ori || ori.immediate != 65535) return false;
+
+    const auto xori = decode(0x3808FFFFU);
+    if (xori.operation != Operation::xori || xori.immediate != 65535) return false;
+
+    const auto andi = decode(0x3008FFFFU);
+    if (andi.operation != Operation::andi || andi.immediate != 65535) return false;
+
     const auto lui = decode(0x3C08FFFFU);
     if (lui.operation != Operation::lui || lui.immediate != 65535) return false;
 
