@@ -21,7 +21,7 @@ public:
     explicit PsxBus(GpuDmaSink* gpu_sink = nullptr) noexcept
         : dma_controller_(gpu_sink), gpu_sink_(gpu_sink),
           spu_playback_bank_(spu_ram_),
-          spu_register_file_(spu_voice_registers_, spu_playback_bank_) {}
+          spu_register_file_(spu_ram_, spu_voice_registers_, spu_playback_bank_) {}
 
     explicit PsxBus(PsxGpu* gpu) noexcept
         : dma_controller_(gpu), gpu_sink_(gpu), gpu_device_(gpu),
@@ -79,7 +79,7 @@ public:
             return MemoryAccess::success;
         }
         if (physical >= SpuRegisterFile::voice_base &&
-            physical < SpuRegisterFile::endx_high + 2U) {
+            physical < SpuRegisterFile::implemented_end) {
             const auto result = spu_register_file_.read16(physical);
             value = result.value;
             return result.status == SpuRegisterStatus::success
