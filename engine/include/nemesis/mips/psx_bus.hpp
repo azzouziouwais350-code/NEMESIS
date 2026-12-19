@@ -258,7 +258,10 @@ public:
             }
         }
         SpuCaptureVoiceSamples capture{};
-        const auto output = spu_playback_bank_.render_stereo(spu_voice_registers_, &capture);
+        const auto output = spu_playback_bank_.render_stereo(
+            spu_voice_registers_, &capture, cd_left, cd_right,
+            spu_register_file_.cd_volume_left(),
+            spu_register_file_.cd_volume_right());
         spu_register_file_.capture_sample(cd_left, cd_right, capture);
         return output;
     }
