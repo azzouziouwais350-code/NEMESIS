@@ -422,3 +422,8 @@ Bus-level regression coverage also verifies that both DMA4 RAM-to-SPU writes and
 ## XA-to-SPU capture integration
 
 `PsxBus::set_audio_pipeline()` attaches the XA decoder/CD-input pipeline as one unit. At each stereo SPU render request, the bus consumes one resampled CD PCM frame and supplies its left/right values to the SPU CD capture rings. If no decoded frame is queued, capture receives silence. The CD PCM is not yet mixed into the audible SPU output path, and the interpolation/clock relationship remains an approximation.
+
+
+## CD audio mixing
+
+The SPU global CD input volume registers (CD_VOL_L/R at 1F801DB0h/1F801DB2h) are mapped as signed 15-bit direct volumes. The stereo renderer applies them to the resampled XA/CD input and adds the result to the voice mix before the main MVOL stage. CD capture buffers retain the incoming PCM samples before this volume stage. Reset initializes both CD input volume registers to zero. This is a functional sample-level mix path; hardware reset values, exact analog gain, emphasis and timing still require independent validation.
