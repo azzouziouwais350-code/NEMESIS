@@ -1,5 +1,6 @@
 #pragma once
 
+#include <nemesis/mips/gpu_dma_sink.hpp>
 #include <nemesis/mips/guest_memory.hpp>
 #include <nemesis/mips/interrupt_controller.hpp>
 
@@ -9,7 +10,8 @@
 namespace nemesis::mips {
 
 // Register model for the seven PS1 DMA channels, DPCR and DICR.
-// The first executable transfer implemented here is channel 6 (OTC).
+// Executable transfers currently cover channel 2 (GPU linked-list) and
+// channel 6 (OTC); other channels retain register storage only.
 class DmaController final {
 public:
     static constexpr std::uint32_t channel_base = 0x1F801080U;
@@ -17,7 +19,14 @@ public:
     static constexpr std::uint32_t dicr_address = 0x1F8010F4U;
     static constexpr std::uint32_t irq_line = 1U << 3U;
 
-    DmaController() noexcept { reset(); }
+    // Defensive host-side limits; these are not PS1 hardware timing values.
+    static constexpr std::uint32_t max_gpu_linked_list_nodes = 65536U;
+    static constexpr std::uint32_t max_gpu_linked_list_words = 1U << 20U;
+
+    explicit DmaController(GpuDmaSink* gpu_sink = nullptr) noexcept
+        : gpu_sink_(gpu_sink) { reset(); }
+
+    auto set_gpu_sink(GpuDmaSink* sink) noexcept -> void { gpu_sink_ = sink; }
 
     [[nodiscard]] auto read32(std::uint32_t address, std::uint32_t& value) const noexcept
         -> MemoryAccess {
@@ -66,6 +75,7 @@ public:
                     run_otc_if_ready(memory, interrupts);
                 } else {
                     channels_[channel].chcr = value & 0x7FFFFFFFU;
+                    if (channel == 2U) run_gpu_linked_list_if_ready(memory, interrupts);
                 }
             } else {
                 return MemoryAccess::unmapped;
@@ -75,6 +85,7 @@ public:
         if (address == dpcr_address) {
             dpcr_ = value;
             run_otc_if_ready(memory, interrupts);
+            run_gpu_linked_list_if_ready(memory, interrupts);
             return MemoryAccess::success;
         }
         if (address == dicr_address) {
@@ -170,11 +181,85 @@ private:
         complete_channel(6U, interrupts);
     }
 
+    auto run_gpu_linked_list_if_ready(
+        GuestMemory& memory, InterruptController& interrupts) noexcept -> void {
+        auto& gpu = channels_[2];
+        constexpr std::uint32_t start_busy = 1U << 24U;
+        constexpr std::uint32_t direction_from_ram = 1U;
+        constexpr std::uint32_t linked_list_mode = 2U << 9U;
+        constexpr std::uint32_t mode_mask = 3U << 9U;
+        constexpr std::uint32_t gpu_enable = 1U << 11U;
+        constexpr std::uint32_t terminal = 0x00FFFFFFU;
+
+        if ((gpu.chcr & start_busy) == 0U || (dpcr_ & gpu_enable) == 0U)
+            return;
+        if ((gpu.chcr & 1U) != direction_from_ram ||
+            (gpu.chcr & mode_mask) != linked_list_mode || gpu_sink_ == nullptr) {
+            fail_transfer(interrupts);
+            gpu.chcr &= ~start_busy;
+            return;
+        }
+
+        auto node = gpu.madr & 0x00FFFFFFU;
+        std::uint32_t nodes = 0U;
+        std::uint32_t total_words = 0U;
+        while (node != terminal) {
+            if (++nodes > max_gpu_linked_list_nodes || (node & 3U) != 0U ||
+                node > 0x00FFFFFCU) {
+                fail_transfer(interrupts);
+                gpu.chcr &= ~start_busy;
+                return;
+            }
+
+            std::uint32_t header = 0U;
+            if (memory.read32(node, header) != MemoryAccess::success) {
+                fail_transfer(interrupts);
+                gpu.chcr &= ~start_busy;
+                return;
+            }
+
+            const auto word_count = header >> 24U;
+            const auto next = header & 0x00FFFFFFU;
+            if (word_count > max_gpu_linked_list_words - total_words ||
+                (next != terminal && (next & 3U) != 0U)) {
+                fail_transfer(interrupts);
+                gpu.chcr &= ~start_busy;
+                return;
+            }
+
+            for (std::uint32_t i = 0U; i < word_count; ++i) {
+                const auto data_address =
+                    static_cast<std::uint64_t>(node) + 4ULL +
+                    static_cast<std::uint64_t>(i) * 4ULL;
+                if (data_address > 0x00FFFFFCULL) {
+                    fail_transfer(interrupts);
+                    gpu.chcr &= ~start_busy;
+                    return;
+                }
+                std::uint32_t command = 0U;
+                if (memory.read32(static_cast<std::uint32_t>(data_address), command) !=
+                        MemoryAccess::success ||
+                    gpu_sink_->write_gp0(command) != MemoryAccess::success) {
+                    fail_transfer(interrupts);
+                    gpu.chcr &= ~start_busy;
+                    return;
+                }
+            }
+
+            total_words += word_count;
+            node = next;
+        }
+
+        gpu.chcr &= ~start_busy;
+        complete_channel(2U, interrupts);
+    }
+
     Channel channels_[7]{};
     std::uint32_t dpcr_{0x07654321U};
     std::uint32_t dicr_control_{};
     std::uint32_t dicr_flags_{};
     bool dicr_bus_error_{};
+    GpuDmaSink* gpu_sink_{};
 };
 
 } // namespace nemesis::mips
