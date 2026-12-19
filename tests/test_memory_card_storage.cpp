@@ -10,13 +10,15 @@
 auto test_memory_card_storage() -> bool {
     using nemesis::mips::MemoryCardStorageStatus;
     using nemesis::mips::PsxMemoryCard;
-    using nemesis::mips::PsxMemoryCardStorage;\n    using nemesis::mips::PsxMemoryCardSaveSession;
+    using nemesis::mips::PsxMemoryCardStorage;
+    using nemesis::mips::PsxMemoryCardSaveSession;
 
     const auto directory = std::filesystem::temp_directory_path() /
         "nemesis_memory_card_storage_test";
     const auto path = directory / "card.mcd";
     const auto short_path = directory / "short.mcd";
-    const auto long_path = directory / "long.mcd";\n    const auto session_path = directory / "session.mcd";
+    const auto long_path = directory / "long.mcd";
+    const auto session_path = directory / "session.mcd";
     std::error_code error;
     std::filesystem::remove_all(directory, error);
     error.clear();
