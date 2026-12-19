@@ -326,10 +326,12 @@ Eight-bit coding and emphasis filtering remain unimplemented. Decoded PCM can
 be forwarded to a bounded 8192-frame SPU CD-input staging FIFO. The FIFO accepts
 mono/stereo sectors, duplicates mono into both channels, applies independent
 Q15 channel volumes and uses linear interpolation to produce a 44.1 kHz output
-stream from 37.8/18.9 kHz XA samples. Its oldest-frame eviction policy and
-resampler are deterministic software approximations, not hardware-validated
-SPU timing or filtering. This is only the CD input path: SPU voices, sound RAM,
-ADSR, reverb, register mapping and final audio mixing remain unimplemented. Predictor reset is explicit;
+stream from 37.8/18.9 kHz XA samples. CD-ROM Mute/Demute commands propagate to
+the XA decoder and silence the staged output without stopping sector decoding.
+Its oldest-frame eviction policy and resampler are deterministic software
+approximations, not hardware-validated SPU timing or filtering. This is only the
+CD input path: SPU voices, sound RAM, ADSR, reverb, register mapping and final
+audio mixing remain unimplemented. Predictor reset is explicit;
 seek/file-boundary reset policy still needs CD-ROM behavior validation. If no
 sink is attached, accepted XA sectors are consumed and dropped rather than
 falsely reported as CPU data. Mode 2 Form 2 non-XA CPU delivery and SetMode bit-5
