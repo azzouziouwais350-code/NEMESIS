@@ -63,9 +63,9 @@ int main() {
     }
 
     if (!mips_memory_ok) {
-        std::cerr << "[FAIL] MIPS memory test\\n";
+        std::cerr << "[FAIL] MIPS memory test\n";
     } else {
-        std::cout << "[PASS] MIPS memory test\\n";
+        std::cout << "[PASS] MIPS memory test\n";
     }
 
     return (version_ok && psx_exe_ok && cpu_state_ok && mips_decoder_ok &&
