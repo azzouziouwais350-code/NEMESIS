@@ -72,7 +72,7 @@ auto test_psx_gpu() -> bool {
 
     // Textured semi-transparency is gated by the source texel STP bit.
     PsxGpu stp_rectangle_gpu{};
-    stp_rectangle_gpu.vram().write_pixel(5U, 5U, 0xFC00U); // STP + red.
+    stp_rectangle_gpu.vram().write_pixel(5U, 5U, 0x801FU); // STP + red.
     stp_rectangle_gpu.vram().write_pixel(0U, 0U, 0x7C00U); // Blue destination.
     if (stp_rectangle_gpu.write_gp0(0xE1000100U) != MemoryAccess::success ||
         stp_rectangle_gpu.write_gp0(0x6F000000U) != MemoryAccess::success ||
@@ -82,7 +82,7 @@ auto test_psx_gpu() -> bool {
         return false;
 
     PsxGpu no_stp_rectangle_gpu{};
-    no_stp_rectangle_gpu.vram().write_pixel(5U, 5U, 0x7C00U); // Red, STP clear.
+    no_stp_rectangle_gpu.vram().write_pixel(5U, 5U, 0x001FU); // Red, STP clear.
     no_stp_rectangle_gpu.vram().write_pixel(0U, 0U, 0x7C00U);
     if (no_stp_rectangle_gpu.write_gp0(0xE1000100U) != MemoryAccess::success ||
         no_stp_rectangle_gpu.write_gp0(0x6F000000U) != MemoryAccess::success ||
@@ -92,7 +92,7 @@ auto test_psx_gpu() -> bool {
         return false;
 
     PsxGpu stp_polygon_gpu{};
-    stp_polygon_gpu.vram().write_pixel(5U, 5U, 0xFC00U);
+    stp_polygon_gpu.vram().write_pixel(5U, 5U, 0x801FU);
     stp_polygon_gpu.vram().write_pixel(12U, 12U, 0x7C00U);
     const std::array<std::uint32_t, 7U> stp_polygon_packet{
         0x250000F8U, (10U << 16U) | 10U, (5U << 8U) | 5U,
