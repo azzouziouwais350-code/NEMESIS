@@ -7,7 +7,7 @@
 
 namespace nemesis::disc {
 
-enum class CdromSectorKind : std::uint8_t { mode1, mode2_form1 };
+enum class CdromSectorKind : std::uint8_t { mode1, mode2_form1, mode2_form2 };
 enum class CdromSectorIntegrity : std::uint8_t {
     valid, invalid_size, invalid_sync, wrong_mode, invalid_subheader,
     form2_not_supported, edc_mismatch, reserved_bytes_nonzero, ecc_mismatch
@@ -95,18 +95,24 @@ inline constexpr auto ecc_backward = make_ecc_backward();
 
     if (sector[15] != (kind == CdromSectorKind::mode1 ? 1U : 2U))
         return CdromSectorIntegrity::wrong_mode;
-    if (kind == CdromSectorKind::mode2_form1) {
+    if (kind == CdromSectorKind::mode2_form1 ||
+        kind == CdromSectorKind::mode2_form2) {
         for (std::size_t i = 0U; i < 4U; ++i)
             if (sector[16U + i] != sector[20U + i])
                 return CdromSectorIntegrity::invalid_subheader;
-        if ((sector[18] & 0x20U) != 0U)
-            return CdromSectorIntegrity::form2_not_supported;
-        if (detail::edc(sector.subspan(16U, 2056U)) !=
-            (static_cast<std::uint32_t>(sector[2072]) |
-             (static_cast<std::uint32_t>(sector[2073]) << 8U) |
-             (static_cast<std::uint32_t>(sector[2074]) << 16U) |
-             (static_cast<std::uint32_t>(sector[2075]) << 24U)))
+        const bool form2 = (sector[18] & 0x20U) != 0U;
+        if (form2 != (kind == CdromSectorKind::mode2_form2))
+            return CdromSectorIntegrity::invalid_subheader;
+        const auto edc_offset = form2 ? 2348U : 2072U;
+        const auto edc_length = form2 ? 2332U : 2056U;
+        const auto stored_edc =
+            static_cast<std::uint32_t>(sector[edc_offset]) |
+            (static_cast<std::uint32_t>(sector[edc_offset + 1U]) << 8U) |
+            (static_cast<std::uint32_t>(sector[edc_offset + 2U]) << 16U) |
+            (static_cast<std::uint32_t>(sector[edc_offset + 3U]) << 24U);
+        if (detail::edc(sector.subspan(16U, edc_length)) != stored_edc)
             return CdromSectorIntegrity::edc_mismatch;
+        if (form2) return CdromSectorIntegrity::valid;
     } else {
         if (detail::edc(sector.first(2064U)) !=
             (static_cast<std::uint32_t>(sector[2064]) |
@@ -143,6 +149,19 @@ inline constexpr auto ecc_backward = make_ecc_backward();
 [[nodiscard]] inline auto validate_cdrom_mode2_2336(
     std::span<const std::uint8_t> sector) noexcept -> CdromSectorIntegrity {
     if (sector.size() != 2336U) return CdromSectorIntegrity::invalid_size;
+    if (sector.size() < 8U) return CdromSectorIntegrity::invalid_size;
+    for (std::size_t i = 0U; i < 4U; ++i)
+        if (sector[i] != sector[4U + i])
+            return CdromSectorIntegrity::invalid_subheader;
+    if ((sector[2] & 0x20U) != 0U) {
+        const auto stored_edc =
+            static_cast<std::uint32_t>(sector[2332U]) |
+            (static_cast<std::uint32_t>(sector[2333U]) << 8U) |
+            (static_cast<std::uint32_t>(sector[2334U]) << 16U) |
+            (static_cast<std::uint32_t>(sector[2335U]) << 24U);
+        return detail::edc(sector.first(2332U)) == stored_edc
+            ? CdromSectorIntegrity::valid : CdromSectorIntegrity::edc_mismatch;
+    }
     std::array<std::uint8_t, 2352U> expanded{};
     for (std::size_t i = 1U; i < 11U; ++i) expanded[i] = 0xFFU;
     expanded[15] = 2U;
