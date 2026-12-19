@@ -57,6 +57,31 @@ public:
 
     [[nodiscard]] auto write_gp0(std::uint32_t value) noexcept
         -> MemoryAccess override {
+        if (polyline_active_) {
+            if ((value & 0xF000F000U) == 0x50005000U) {
+                if (polyline_points_.size() < 2U) {
+                    polyline_active_ = false;
+                    polyline_points_.clear();
+                    return MemoryAccess::unmapped;
+                }
+                for (std::size_t i = 1U; i < polyline_points_.size(); ++i)
+                    draw_flat_line(polyline_points_[i - 1U],
+                                   polyline_points_[i], polyline_color_);
+                polyline_active_ = false;
+                polyline_points_.clear();
+                return MemoryAccess::success;
+            }
+            if (polyline_points_.size() >= 4096U)
+                return MemoryAccess::unmapped;
+            try {
+                polyline_points_.push_back(decode_line_point(value));
+            } catch (...) {
+                polyline_active_ = false;
+                polyline_points_.clear();
+                return MemoryAccess::unmapped;
+            }
+            return MemoryAccess::success;
+        }
         if (cpu_to_vram_active_) {
             consume_cpu_to_vram_word(value);
             return MemoryAccess::success;
@@ -81,6 +106,8 @@ public:
                     result = execute_flat_polygon();
                 } else if (opcode >= 0x60U && opcode <= 0x7FU) {
                     result = execute_flat_rectangle();
+                } else if (opcode == 0x40U) {
+                    result = execute_flat_line();
                 } else {
                     result = execute_vram_copy();
                 }
@@ -95,11 +122,18 @@ public:
         if (opcode == 0x02U || (opcode & 0xE0U) == 0x80U ||
             opcode == 0xA0U || opcode == 0xC0U ||
             (opcode >= 0x20U && opcode <= 0x3FU) ||
-            (opcode >= 0x60U && opcode <= 0x7FU)) {
+            (opcode >= 0x60U && opcode <= 0x7FU) ||
+            opcode == 0x40U || opcode == 0x48U) {
             if (((opcode >= 0x20U && opcode <= 0x3FU) ||
                  (opcode >= 0x60U && opcode <= 0x7FU)) &&
                 (opcode & 0x06U) != 0U)
                 return MemoryAccess::unmapped;
+            if (opcode == 0x48U) {
+                polyline_active_ = true;
+                polyline_color_ = decode_rgb555(value);
+                polyline_points_.clear();
+                return MemoryAccess::success;
+            }
             packet_[0] = value;
             packet_size_ = 1U;
             if (opcode == 0x02U || opcode == 0xA0U || opcode == 0xC0U)
@@ -108,6 +142,8 @@ public:
                 packet_expected_ = (opcode & 0x08U) != 0U ? 5U : 4U;
             else if (opcode >= 0x60U && opcode <= 0x7FU)
                 packet_expected_ = ((opcode >> 3U) & 0x3U) == 0U ? 3U : 2U;
+            else if (opcode == 0x40U)
+                packet_expected_ = 3U;
             else
                 packet_expected_ = 4U;
             return MemoryAccess::success;
@@ -300,6 +336,8 @@ private:
         cpu_to_vram_pixels_remaining_ = 0U;
         total_cpu_to_vram_pixels_ = 0U;
         vram_to_cpu_active_ = false;
+        polyline_active_ = false;
+        polyline_points_.clear();
         vram_to_cpu_x_ = 0U;
         vram_to_cpu_y_ = 0U;
         vram_to_cpu_width_ = 0U;
@@ -412,6 +450,72 @@ private:
             static_cast<std::int32_t>(sign_extend_11(value & 0x7FFU)),
             static_cast<std::int32_t>(sign_extend_11((value >> 16U) & 0x7FFU))
         };
+    }
+
+    [[nodiscard]] static auto decode_rgb555(std::uint32_t word) noexcept
+        -> std::uint16_t {
+        const auto red = (word >> 3U) & 0x1FU;
+        const auto green = (word >> 11U) & 0x1FU;
+        const auto blue = (word >> 19U) & 0x1FU;
+        return static_cast<std::uint16_t>(red | (green << 5U) | (blue << 10U));
+    }
+
+    [[nodiscard]] static auto decode_line_point(std::uint32_t value) noexcept
+        -> DrawPoint {
+        return {
+            static_cast<std::int32_t>(static_cast<std::int16_t>(value & 0xFFFFU)),
+            static_cast<std::int32_t>(static_cast<std::int16_t>(value >> 16U))
+        };
+    }
+
+    auto draw_flat_line(DrawPoint a, DrawPoint b, std::uint16_t color) noexcept
+        -> void {
+        a.x += drawing_offset_x_;
+        a.y += drawing_offset_y_;
+        b.x += drawing_offset_x_;
+        b.y += drawing_offset_y_;
+
+        auto x = a.x;
+        auto y = a.y;
+        const auto dx = std::abs(b.x - a.x);
+        const auto sx = a.x < b.x ? 1 : -1;
+        const auto dy = -std::abs(b.y - a.y);
+        const auto sy = a.y < b.y ? 1 : -1;
+        auto error = dx + dy;
+        const auto mask = environment_[5] & 0x3U;
+
+        for (;;) {
+            if (x >= draw_area_left_ && x <= draw_area_right_ &&
+                y >= draw_area_top_ && y <= draw_area_bottom_) {
+                const auto old_pixel = vram_.read_pixel(
+                    static_cast<std::uint32_t>(x),
+                    static_cast<std::uint32_t>(y));
+                if ((mask & 0x2U) == 0U || (old_pixel & 0x8000U) == 0U) {
+                    auto pixel = color;
+                    if ((mask & 0x1U) != 0U)
+                        pixel = static_cast<std::uint16_t>(pixel | 0x8000U);
+                    vram_.write_pixel(static_cast<std::uint32_t>(x),
+                                      static_cast<std::uint32_t>(y), pixel);
+                }
+            }
+            if (x == b.x && y == b.y) break;
+            const auto twice_error = 2 * error;
+            if (twice_error >= dy) {
+                error += dy;
+                x += sx;
+            }
+            if (twice_error <= dx) {
+                error += dx;
+                y += sy;
+            }
+        }
+    }
+
+    [[nodiscard]] auto execute_flat_line() noexcept -> MemoryAccess {
+        const auto color = decode_rgb555(packet_[0]);
+        draw_flat_line(decode_line_point(packet_[1]),
+                       decode_line_point(packet_[2]), color);
+        return MemoryAccess::success;
     }
 
     auto draw_flat_triangle(
@@ -596,6 +700,9 @@ private:
     InterruptController* interrupts_{};
     std::array<std::uint32_t, 5U> packet_{};
     std::array<std::uint32_t, 6U> environment_{};
+    std::vector<DrawPoint> polyline_points_{};
+    std::uint16_t polyline_color_{};
+    bool polyline_active_{};
     std::uint8_t packet_size_{};
     std::uint8_t packet_expected_{};
     bool cpu_to_vram_active_{};
