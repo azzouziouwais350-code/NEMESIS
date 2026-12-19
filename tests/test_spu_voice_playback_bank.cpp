@@ -59,7 +59,7 @@ auto test_spu_voice_playback_bank() -> bool {
     }
 
     players.reset();
-    if (players.playing(0U) || players.playing(23U)) {
+    if (players.playing(0U) || players.playing(23U) || players.endx_mask() != 0U) {
         std::cerr << "[SPU-PLAYBACK-BANK-TEST] reset failed\n";
         return false;
     }
