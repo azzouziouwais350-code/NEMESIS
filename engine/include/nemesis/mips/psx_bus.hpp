@@ -6,6 +6,7 @@
 #include <nemesis/mips/dma_controller.hpp>
 #include <nemesis/mips/psx_gpu.hpp>
 #include <nemesis/mips/timer_controller.hpp>
+#include <nemesis/mips/cdrom_controller.hpp>
 
 #include <cstdint>
 
@@ -42,8 +43,13 @@ public:
     [[nodiscard]] auto read8(std::uint32_t address, std::uint8_t& value) const noexcept
         -> MemoryAccess {
         std::uint32_t physical = 0U;
-        if (to_physical(address, physical) && is_io_physical(physical))
-            return MemoryAccess::unmapped;
+        if (!to_physical(address, physical)) return MemoryAccess::unmapped;
+        if (physical >= CdromController::base_address &&
+            physical < CdromController::base_address + 4U)
+            return cdrom_controller_.read_register(
+                physical - CdromController::base_address, value)
+                ? MemoryAccess::success : MemoryAccess::unmapped;
+        if (is_io_physical(physical)) return MemoryAccess::unmapped;
         return memory_.read8(address, value);
     }
 
@@ -88,8 +94,13 @@ public:
     [[nodiscard]] auto write8(std::uint32_t address, std::uint8_t value) noexcept
         -> MemoryAccess {
         std::uint32_t physical = 0U;
-        if (to_physical(address, physical) && is_io_physical(physical))
-            return MemoryAccess::unmapped;
+        if (!to_physical(address, physical)) return MemoryAccess::unmapped;
+        if (physical >= CdromController::base_address &&
+            physical < CdromController::base_address + 4U)
+            return cdrom_controller_.write_register(
+                physical - CdromController::base_address, value, interrupt_controller_)
+                ? MemoryAccess::success : MemoryAccess::unmapped;
+        if (is_io_physical(physical)) return MemoryAccess::unmapped;
         return memory_.write8(address, value);
     }
 
@@ -151,12 +162,17 @@ public:
         return timer_controller_;
     }
 
+    [[nodiscard]] auto cdrom() noexcept -> CdromController& {
+        return cdrom_controller_;
+    }
+
     [[nodiscard]] auto memory() noexcept -> GuestMemory& { return memory_; }
     [[nodiscard]] auto memory() const noexcept -> const GuestMemory& { return memory_; }
 
     auto reset_devices() noexcept -> void {
         interrupt_controller_.reset();
         timer_controller_.reset();
+        cdrom_controller_.reset(interrupt_controller_);
         dma_controller_.reset();
     }
 
@@ -182,6 +198,7 @@ private:
     GuestMemory memory_{};
     InterruptController interrupt_controller_{};
     mutable TimerController timer_controller_{};
+    mutable CdromController cdrom_controller_{};
     DmaController dma_controller_{};
     GpuDmaSink* gpu_sink_{};
     PsxGpu* gpu_device_{};

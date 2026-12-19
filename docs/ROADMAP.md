@@ -32,7 +32,7 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [ ] Complete MMIO map, BIOS services and device timing integration.
 
 ## Gate 4 — Game boot and compatibility
-- [ ] CD-ROM controller command protocol, sector streaming and IRQ behavior.
+- [x] Initial CD-ROM byte-register, parameter/response FIFO, command and IRQ2 foundation.\n- [ ] Complete CD-ROM command timing, sector streaming/data FIFO, DMA and drive IRQ behavior.
 - [ ] BIOS boot path and executable handoff.
 - [ ] Boot Resident Evil 3 to a reproducible milestone using user-supplied game data.
 - [ ] Validate video, audio, input, saves and transitions independently.

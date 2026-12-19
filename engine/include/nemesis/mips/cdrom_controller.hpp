@@ -1,0 +1,294 @@
+#pragma once
+
+#include <nemesis/mips/interrupt_controller.hpp>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+namespace nemesis::mips {
+
+// Initial byte-register and command/response model for the PS1 CD-ROM
+// controller. Commands are completed synchronously; sector streaming, DMA,
+// drive timing and subchannel/audio behavior are deliberately not implied.
+class CdromController final {
+public:
+    static constexpr std::uint32_t base_address = 0x1F801800U;
+    static constexpr std::uint32_t irq_line = 1U << 2U;
+    static constexpr std::size_t fifo_capacity = 16U;
+
+    static constexpr std::uint8_t command_getstat = 0x01U;
+    static constexpr std::uint8_t command_setloc = 0x02U;
+    static constexpr std::uint8_t command_read_n = 0x06U;
+    static constexpr std::uint8_t command_stop = 0x08U;
+    static constexpr std::uint8_t command_pause = 0x09U;
+    static constexpr std::uint8_t command_init = 0x0AU;
+    static constexpr std::uint8_t command_mute = 0x0BU;
+    static constexpr std::uint8_t command_demute = 0x0CU;
+    static constexpr std::uint8_t command_setfilter = 0x0DU;
+    static constexpr std::uint8_t command_setmode = 0x0EU;
+    static constexpr std::uint8_t command_getparam = 0x0FU;
+    static constexpr std::uint8_t command_read_s = 0x1BU;
+
+    [[nodiscard]] auto read_register(
+        std::uint32_t offset, std::uint8_t& value) noexcept -> bool {
+        if (offset >= 4U) return false;
+        if (offset == 0U) {
+            value = status_register();
+            return true;
+        }
+        if (offset == 1U) {
+            if (index_ == 0U) {
+                value = pop(response_fifo_, response_head_, response_size_);
+                return true;
+            }
+            value = 0U;
+            return true;
+        }
+        if (offset == 2U) {
+            value = index_ == 1U ? interrupt_enable_ : interrupt_flags_;
+            return true;
+        }
+        if (index_ == 0U) {
+            value = 0U; // Data FIFO is not connected until sector streaming exists.
+            return true;
+        }
+        value = 0U;
+        return true;
+    }
+
+    auto write_register(
+        std::uint32_t offset, std::uint8_t value,
+        InterruptController& interrupts) noexcept -> bool {
+        if (offset >= 4U) return false;
+        if (offset == 0U) {
+            index_ = static_cast<std::uint8_t>(value & 0x03U);
+            return true;
+        }
+        if (offset == 1U) {
+            if (index_ == 0U) execute_command(value, interrupts);
+            return true;
+        }
+        if (offset == 2U) {
+            if (index_ == 0U) {
+                (void)push(parameter_fifo_, parameter_head_, parameter_size_, value);
+            } else if (index_ == 1U) {
+                interrupt_enable_ = static_cast<std::uint8_t>(value & 0x1FU);
+                refresh_interrupt(interrupts);
+            }
+            return true;
+        }
+        if (index_ == 0U) {
+            request_data_ = (value & 0x80U) != 0U;
+            return true;
+        }
+        if (index_ == 1U) {
+            interrupt_flags_ = static_cast<std::uint8_t>(
+                interrupt_flags_ & static_cast<std::uint8_t>(~(value & 0x1FU)));
+            if (interrupt_flags_ == 0U)
+                interrupts.write_status(~irq_line);
+            else
+                refresh_interrupt(interrupts);
+            return true;
+        }
+        return true;
+    }
+
+    [[nodiscard]] auto status() const noexcept -> std::uint8_t {
+        return status_register();
+    }
+
+    [[nodiscard]] auto interrupt_flags() const noexcept -> std::uint8_t {
+        return interrupt_flags_;
+    }
+
+    [[nodiscard]] auto interrupt_enable() const noexcept -> std::uint8_t {
+        return interrupt_enable_;
+    }
+
+    [[nodiscard]] auto mode() const noexcept -> std::uint8_t { return mode_; }
+    [[nodiscard]] auto filter_file() const noexcept -> std::uint8_t { return filter_file_; }
+    [[nodiscard]] auto filter_channel() const noexcept -> std::uint8_t { return filter_channel_; }
+    [[nodiscard]] auto target_msf() const noexcept -> const std::array<std::uint8_t, 3>& {
+        return target_msf_;
+    }
+
+    auto reset(InterruptController& interrupts) noexcept -> void {
+        index_ = 0U;
+        status_ = 0U;
+        mode_ = 0U;
+        filter_file_ = 0U;
+        filter_channel_ = 0U;
+        interrupt_enable_ = 0U;
+        interrupt_flags_ = 0U;
+        request_data_ = false;
+        target_msf_ = {};
+        response_head_ = 0U;
+        response_size_ = 0U;
+        parameter_head_ = 0U;
+        parameter_size_ = 0U;
+        response_fifo_ = {};
+        parameter_fifo_ = {};
+        interrupts.write_status(~irq_line);
+    }
+
+private:
+    template <std::size_t N>
+    [[nodiscard]] static auto push(
+        std::array<std::uint8_t, N>& fifo, std::size_t head,
+        std::size_t& size, std::uint8_t value) noexcept -> bool {
+        if (size >= N) return false;
+        fifo[(head + size) % N] = value;
+        ++size;
+        return true;
+    }
+
+    template <std::size_t N>
+    [[nodiscard]] static auto pop(
+        const std::array<std::uint8_t, N>& fifo, std::size_t& head,
+        std::size_t& size) noexcept -> std::uint8_t {
+        if (size == 0U) return 0U;
+        const auto value = fifo[head];
+        head = (head + 1U) % N;
+        --size;
+        return value;
+    }
+
+    [[nodiscard]] auto status_register() const noexcept -> std::uint8_t {
+        std::uint8_t value = index_;
+        if (parameter_size_ == 0U) value |= 1U << 3U;
+        if (parameter_size_ >= fifo_capacity) value |= 1U << 4U;
+        if (response_size_ != 0U) value |= 1U << 5U;
+        // Bit 6 reports data FIFO non-empty; no sector data FIFO exists yet.
+        return value;
+    }
+
+    [[nodiscard]] static auto from_bcd(std::uint8_t value,
+                                       std::uint8_t limit,
+                                       std::uint8_t& decoded) noexcept -> bool {
+        const auto high = static_cast<std::uint8_t>(value >> 4U);
+        const auto low = static_cast<std::uint8_t>(value & 0x0FU);
+        if (high > 9U || low > 9U) return false;
+        decoded = static_cast<std::uint8_t>(high * 10U + low);
+        return decoded < limit;
+    }
+
+    auto raise_interrupt(std::uint8_t code,
+                         InterruptController& interrupts) noexcept -> void {
+        if (code == 0U || code > 5U) return;
+        interrupt_flags_ = static_cast<std::uint8_t>(1U << (code - 1U));
+        refresh_interrupt(interrupts);
+    }
+
+    auto refresh_interrupt(InterruptController& interrupts) noexcept -> void {
+        if ((interrupt_flags_ & interrupt_enable_ & 0x1FU) != 0U)
+            interrupts.request(irq_line);
+    }
+
+    auto respond_status(std::uint8_t irq_code,
+                        InterruptController& interrupts) noexcept -> void {
+        (void)push(response_fifo_, response_head_, response_size_, status_);
+        raise_interrupt(irq_code, interrupts);
+    }
+
+    auto command_error(InterruptController& interrupts) noexcept -> void {
+        status_ |= 0x01U;
+        parameter_head_ = 0U;
+        parameter_size_ = 0U;
+        (void)push(response_fifo_, response_head_, response_size_, status_);
+        (void)push(response_fifo_, response_head_, response_size_, 0x20U);
+        raise_interrupt(5U, interrupts);
+    }
+
+    auto execute_command(std::uint8_t command,
+                         InterruptController& interrupts) noexcept -> void {
+        status_ &= static_cast<std::uint8_t>(~0x01U);
+        switch (command) {
+        case command_getstat:
+            if (parameter_size_ != 0U) { command_error(interrupts); return; }
+            respond_status(3U, interrupts);
+            return;
+        case command_setloc: {
+            if (parameter_size_ != 3U) { command_error(interrupts); return; }
+            std::array<std::uint8_t, 3> encoded{};
+            std::array<std::uint8_t, 3> decoded{};
+            for (std::size_t i = 0U; i < decoded.size(); ++i) {
+                encoded[i] = pop(parameter_fifo_, parameter_head_, parameter_size_);
+                const auto limit = i == 0U ? 100U : (i == 1U ? 60U : 75U);
+                if (!from_bcd(encoded[i], static_cast<std::uint8_t>(limit), decoded[i])) {
+                    command_error(interrupts);
+                    return;
+                }
+            }
+            target_msf_ = encoded;
+            respond_status(3U, interrupts);
+            return;
+        }
+        case command_setmode:
+            if (parameter_size_ != 1U) { command_error(interrupts); return; }
+            mode_ = pop(parameter_fifo_, parameter_head_, parameter_size_);
+            respond_status(3U, interrupts);
+            return;
+        case command_setfilter:
+            if (parameter_size_ != 2U) { command_error(interrupts); return; }
+            filter_file_ = pop(parameter_fifo_, parameter_head_, parameter_size_);
+            filter_channel_ = pop(parameter_fifo_, parameter_head_, parameter_size_);
+            respond_status(3U, interrupts);
+            return;
+        case command_getparam:
+            if (parameter_size_ != 0U) { command_error(interrupts); return; }
+            (void)push(response_fifo_, response_head_, response_size_, status_);
+            (void)push(response_fifo_, response_head_, response_size_, mode_);
+            (void)push(response_fifo_, response_head_, response_size_, filter_file_);
+            (void)push(response_fifo_, response_head_, response_size_, filter_channel_);
+            raise_interrupt(3U, interrupts);
+            return;
+        case command_init:
+            if (parameter_size_ != 0U) { command_error(interrupts); return; }
+            status_ = 0U;
+            mode_ = 0U;
+            filter_file_ = 0U;
+            filter_channel_ = 0U;
+            target_msf_ = {};
+            respond_status(3U, interrupts);
+            return;
+        case command_pause:
+        case command_stop:
+            if (parameter_size_ != 0U) { command_error(interrupts); return; }
+            status_ &= static_cast<std::uint8_t>(~(1U << 5U));
+            respond_status(3U, interrupts);
+            return;
+        case command_mute:
+        case command_demute:
+            if (parameter_size_ != 0U) { command_error(interrupts); return; }
+            respond_status(3U, interrupts);
+            return;
+        case command_read_n:
+        case command_read_s:
+            // No drive/sector transport is attached yet; fail explicitly.
+            command_error(interrupts);
+            return;
+        default:
+            command_error(interrupts);
+            return;
+        }
+    }
+
+    std::array<std::uint8_t, fifo_capacity> response_fifo_{};
+    std::array<std::uint8_t, fifo_capacity> parameter_fifo_{};
+    std::array<std::uint8_t, 3> target_msf_{};
+    std::size_t response_head_{};
+    std::size_t response_size_{};
+    std::size_t parameter_head_{};
+    std::size_t parameter_size_{};
+    std::uint8_t index_{};
+    std::uint8_t status_{};
+    std::uint8_t mode_{};
+    std::uint8_t filter_file_{};
+    std::uint8_t filter_channel_{};
+    std::uint8_t interrupt_enable_{};
+    std::uint8_t interrupt_flags_{};
+    bool request_data_{};
+};
+
+} // namespace nemesis::mips

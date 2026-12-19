@@ -18,6 +18,7 @@ auto test_psx_gpu() -> bool;
 auto test_timer_controller() -> bool;
 auto test_cue_sheet() -> bool;
 auto test_disc_image() -> bool;
+auto test_cdrom_controller() -> bool;
 int main() {
     const bool version_ok = test_version();
     const bool psx_exe_ok = test_psx_exe();
@@ -37,6 +38,7 @@ int main() {
     const bool timer_controller_ok = test_timer_controller();
     const bool cue_sheet_ok = test_cue_sheet();
     const bool disc_image_ok = test_disc_image();
+    const bool cdrom_controller_ok = test_cdrom_controller();
     if (!version_ok) std::cerr << "[FAIL] version test\n"; else std::cout << "[PASS] version test\n";
     if (!psx_exe_ok) std::cerr << "[FAIL] PS-X EXE parser test\n"; else std::cout << "[PASS] PS-X EXE parser test\n";
     if (!cpu_state_ok) std::cerr << "[FAIL] MIPS CPU state test\n"; else std::cout << "[PASS] MIPS CPU state test\n";
@@ -55,10 +57,11 @@ int main() {
     if (!timer_controller_ok) std::cerr << "[FAIL] PS1 timer controller test\n"; else std::cout << "[PASS] PS1 timer controller test\n";
     if (!cue_sheet_ok) std::cerr << "[FAIL] CUE sheet parser test\n"; else std::cout << "[PASS] CUE sheet parser test\n";
     if (!disc_image_ok) std::cerr << "[FAIL] CUE/BIN sector reader test\n"; else std::cout << "[PASS] CUE/BIN sector reader test\n";
+    if (!cdrom_controller_ok) std::cerr << "[FAIL] CD-ROM controller test\n"; else std::cout << "[PASS] CD-ROM controller test\n";
     return (version_ok && psx_exe_ok && cpu_state_ok && mips_decoder_ok &&
         mips_control_flow_ok && mips_basic_blocks_ok && mips_interpreter_ok &&
         mips_memory_ok && psx_exe_loader_ok && mips_exceptions_ok &&
         interrupt_controller_ok && psx_bus_ok && mips_bus_execution_ok &&
         dma_controller_ok && psx_gpu_ok && timer_controller_ok && cue_sheet_ok &&
-        disc_image_ok) ? EXIT_SUCCESS : EXIT_FAILURE;
+        disc_image_ok && cdrom_controller_ok) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
