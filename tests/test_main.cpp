@@ -13,6 +13,7 @@ auto test_psx_exe_loader() -> bool;
 auto test_mips_exceptions() -> bool;
 auto test_interrupt_controller() -> bool;
 auto test_psx_bus() -> bool;
+auto test_mips_bus_execution() -> bool;
 
 int main() {
     const bool version_ok = test_version();
@@ -27,6 +28,7 @@ int main() {
     const bool mips_exceptions_ok = test_mips_exceptions();
     const bool interrupt_controller_ok = test_interrupt_controller();
     const bool psx_bus_ok = test_psx_bus();
+    const bool mips_bus_execution_ok = test_mips_bus_execution();
 
     if (!version_ok) {
         std::cerr << "[FAIL] version test\n";
@@ -95,14 +97,20 @@ int main() {
     }
 
     if (!psx_bus_ok) {
-        std::cerr << "[FAIL] PS1 bus test\\n";
+        std::cerr << "[FAIL] PS1 bus test\n";
     } else {
         std::cout << "[PASS] PS1 bus test\\n";
+    }
+
+    if (!mips_bus_execution_ok) {
+        std::cerr << "[FAIL] MIPS bus execution test\n";
+    } else {
+        std::cout << "[PASS] MIPS bus execution test\n";
     }
 
     return (version_ok && psx_exe_ok && cpu_state_ok && mips_decoder_ok &&
             mips_control_flow_ok && mips_basic_blocks_ok && mips_interpreter_ok &&
             mips_memory_ok && psx_exe_loader_ok && mips_exceptions_ok &&
-            interrupt_controller_ok && psx_bus_ok)
+            interrupt_controller_ok && psx_bus_ok && mips_bus_execution_ok)
         ? EXIT_SUCCESS : EXIT_FAILURE;
 }

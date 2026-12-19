@@ -103,3 +103,7 @@ The initial `InterruptController` models the PS1 I_STAT (0x1F801070) and I_MASK 
 `PsxBus` routes CPU-visible accesses to the existing main RAM/scratchpad model and the I_STAT/I_MASK interrupt-controller registers. It recognizes KUSEG, KSEG0 and KSEG1 direct physical aliases. The scratchpad is intentionally unavailable through KSEG1. The two implemented interrupt registers require aligned 16-bit accesses; other accesses within the 4 KiB I/O register aperture return an unmapped/bus-error result rather than fabricated data.
 
 This is only the first bus slice. BIOS ROM, expansion devices, memory-control registers, DMA, timers, GPU, SPU, CD-ROM, cache-control registers, write-queue behavior, bus timing and CPU exception delivery are not yet mapped or integrated with the interpreter. The current RAM model remains a separate storage component behind the bus.
+
+## CPU-to-bus integration
+
+The memory-aware interpreter accepts either the raw RAM/scratchpad store for focused unit tests or the PS1 bus for system execution. The bus-backed step path fetches instructions and routes load/store instructions through `PsxBus`. At each instruction boundary it mirrors the interrupt controller's enabled-pending output into COP0 Cause.IP2, preserving the software interrupt-pending bits, before normal COP0 interrupt arbitration. This is a first integration seam: device timing, interrupt source edge behavior, DMA, timers and CPU cache/bus timing remain unimplemented.

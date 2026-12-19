@@ -26,11 +26,14 @@ enum class StepResult : unsigned char {
     const DecodedInstruction& instruction) noexcept -> StepResult;
 
 class GuestMemory;
+class PsxBus;
 [[nodiscard]] auto step_instruction(CpuState& state, GuestMemory& memory) noexcept
     -> StepResult;
 [[nodiscard]] auto execute_instruction(
     CpuState& state,
     const DecodedInstruction& instruction,
     GuestMemory& memory) noexcept -> StepResult;
+[[nodiscard]] auto step_instruction(CpuState& state, PsxBus& bus) noexcept
+    -> StepResult;
 
 } // namespace nemesis::mips

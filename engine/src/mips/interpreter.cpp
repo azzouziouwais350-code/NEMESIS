@@ -1,5 +1,6 @@
 #include <nemesis/mips/interpreter.hpp>
 #include <nemesis/mips/guest_memory.hpp>
+#include <nemesis/mips/psx_bus.hpp>
 #include <nemesis/mips/exception.hpp>
 
 #include <bit>
@@ -42,10 +43,11 @@ namespace {
 
 } // namespace
 
+template <typename Memory>
 static auto execute_instruction_impl(
     CpuState& state,
     const DecodedInstruction& instruction,
-    GuestMemory* memory) noexcept -> StepResult {
+    Memory* memory) noexcept -> StepResult {
     const auto operation = instruction.operation;
     if (!instruction.supported()) {
         return StepResult::unsupported_instruction;
@@ -507,7 +509,7 @@ static auto execute_instruction_impl(
 auto execute_instruction(
     CpuState& state,
     const DecodedInstruction& instruction) noexcept -> StepResult {
-    return execute_instruction_impl(state, instruction, nullptr);
+    return execute_instruction_impl<GuestMemory>(state, instruction, nullptr);
 }
 
 auto execute_instruction(
@@ -517,7 +519,15 @@ auto execute_instruction(
     return execute_instruction_impl(state, instruction, &memory);
 }
 
-auto step_instruction(CpuState& state, GuestMemory& memory) noexcept -> StepResult {
+auto execute_instruction(
+    CpuState& state,
+    const DecodedInstruction& instruction,
+    PsxBus& bus) noexcept -> StepResult {
+    return execute_instruction_impl(state, instruction, &bus);
+}
+
+template <typename Memory>
+static auto step_instruction_impl(CpuState& state, Memory& memory) noexcept -> StepResult {
     const auto instruction_address = state.pc();
     if ((instruction_address & 3U) != 0U) {
         raise_exception(state, ExceptionCode::address_error_load,
@@ -537,7 +547,7 @@ auto step_instruction(CpuState& state, GuestMemory& memory) noexcept -> StepResu
     }
 
     const auto instruction = decode(word);
-    auto result = execute_instruction(state, instruction, memory);
+    auto result = execute_instruction_impl(state, instruction, &memory);
     if (result == StepResult::unsupported_instruction) {
         result = StepResult::reserved_instruction;
     }
@@ -577,6 +587,22 @@ auto step_instruction(CpuState& state, GuestMemory& memory) noexcept -> StepResu
     default:
         return result;
     }
+}
+
+auto step_instruction(CpuState& state, GuestMemory& memory) noexcept -> StepResult {
+    return step_instruction_impl(state, memory);
+}
+
+auto step_instruction(CpuState& state, PsxBus& bus) noexcept -> StepResult {
+    // The PS1 interrupt controller output is wired to COP0 Cause.IP2.
+    auto cause = state.read_cop0(cop0_cause);
+    if (bus.interrupts().pending()) {
+        cause |= (1U << 10U);
+    } else {
+        cause &= ~(1U << 10U);
+    }
+    state.write_cop0(cop0_cause, cause);
+    return step_instruction_impl(state, bus);
 }
 
 } // namespace nemesis::mips
