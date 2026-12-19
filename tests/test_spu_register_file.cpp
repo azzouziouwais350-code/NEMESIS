@@ -116,18 +116,35 @@ auto test_spu_register_file() -> bool {
         return false;
     }
 
-    if (file.write16(SpuRegisterFile::reverb_output_volume_left, 0x2000U) != SpuRegisterStatus::success ||
-        file.write16(SpuRegisterFile::reverb_output_volume_right, 0x1000U) != SpuRegisterStatus::success ||
-        file.write16(SpuRegisterFile::reverb_work_area_start, 0x0100U) != SpuRegisterStatus::success ||
-        file.write16(SpuRegisterFile::reverb_send_low, 0xA55AU) != SpuRegisterStatus::success ||
-        file.write16(SpuRegisterFile::reverb_send_high, 0x01A5U) != SpuRegisterStatus::success ||
-        file.write16(SpuRegisterFile::reverb_config_base + 30U * 2U, 0x7FFFU) != SpuRegisterStatus::success ||
+    const auto rev_write_left = file.write16(SpuRegisterFile::reverb_output_volume_left, 0x2000U);
+    const auto rev_write_right = file.write16(SpuRegisterFile::reverb_output_volume_right, 0x1000U);
+    const auto rev_write_esa = file.write16(SpuRegisterFile::reverb_work_area_start, 0x0100U);
+    const auto rev_write_eon0 = file.write16(SpuRegisterFile::reverb_send_low, 0xA55AU);
+    const auto rev_write_eon1 = file.write16(SpuRegisterFile::reverb_send_high, 0x01A5U);
+    const auto rev_write_vlin = file.write16(SpuRegisterFile::reverb_config_base + 30U * 2U, 0x7FFFU);
+    if (rev_write_left != SpuRegisterStatus::success ||
+        rev_write_right != SpuRegisterStatus::success ||
+        rev_write_esa != SpuRegisterStatus::success ||
+        rev_write_eon0 != SpuRegisterStatus::success ||
+        rev_write_eon1 != SpuRegisterStatus::success ||
+        rev_write_vlin != SpuRegisterStatus::success ||
         file.read16(SpuRegisterFile::reverb_output_volume_left).value != 0x2000U ||
         file.read16(SpuRegisterFile::reverb_output_volume_right).value != 0x1000U ||
         file.read16(SpuRegisterFile::reverb_work_area_start).value != 0x0100U ||
         file.reverb_send_mask() != 0x00A5A55AU ||
         file.reverb().read_register(SpuReverb::v_l_in) != 0x7FFFU) {
-        std::cerr << "[SPU-REGISTER-FILE-TEST] reverb register map failed\\n";
+        std::cerr << "[SPU-REGISTER-FILE-TEST] reverb register map failed status="
+            << static_cast<int>(rev_write_left) << ","
+            << static_cast<int>(rev_write_right) << ","
+            << static_cast<int>(rev_write_esa) << ","
+            << static_cast<int>(rev_write_eon0) << ","
+            << static_cast<int>(rev_write_eon1) << ","
+            << static_cast<int>(rev_write_vlin)
+            << " read=" << file.read16(SpuRegisterFile::reverb_output_volume_left).value
+            << "," << file.read16(SpuRegisterFile::reverb_output_volume_right).value
+            << "," << file.read16(SpuRegisterFile::reverb_work_area_start).value
+            << " mask=" << file.reverb_send_mask()
+            << " vlin=" << file.reverb().read_register(SpuReverb::v_l_in) << "\\n";
         return false;
     }
 
