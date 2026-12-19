@@ -175,6 +175,32 @@ auto check_integrity_golden_vectors() -> bool {
         fnv1a(q) == 0xAF818B8DU;
 }
 
+auto check_damaged_sector_rejected(
+    const std::filesystem::path& root, const std::string& name,
+    bool mode2, bool damage_ecc) -> bool {
+    const auto bin_path = root / (name + ".bin");
+    const auto cue_path = root / (name + ".cue");
+    auto raw = make_raw_sector(2352U, mode2 ? 2U : 1U, 0x52U);
+    raw[damage_ecc ? 2080U : 100U] ^= 0x01U;
+    {
+        std::ofstream bin(bin_path, std::ios::binary);
+        if (!bin) return false;
+        bin.write(reinterpret_cast<const char*>(raw.data()), 2352U);
+    }
+    {
+        std::ofstream cue(cue_path, std::ios::binary);
+        if (!cue) return false;
+        cue << "FILE \"" << name << ".bin\" BINARY\n"
+               "TRACK 01 " << (mode2 ? "MODE2/2352" : "MODE1/2352") << "\n"
+               "INDEX 01 00:00:00\n";
+    }
+    const auto opened = nemesis::disc::DiscImage::open(cue_path);
+    if (!opened) return false;
+    nemesis::disc::DiscImageTrackSource source(opened.image, 1U);
+    std::array<std::uint8_t, 2048U> decoded{};
+    return !source.read_user_data_sector(150U, decoded);
+}
+
 auto check_xa_track(const std::filesystem::path& root, const std::string& name,
                     const std::string& mode_name, std::uint16_t sector_size,
                     std::uint8_t fill) -> bool {
@@ -272,6 +298,8 @@ auto test_disc_image_track_source() -> bool {
         check_track(root, "mode2_2336", "MODE2/2336", 2336U, 2U, false, true) &&
         check_track(root, "mode2_2352", "MODE2/2352", 2352U, 2U, false, true) &&
         check_track(root, "mode2_form2", "MODE2/2352", 2352U, 2U, true, false) &&
+        check_damaged_sector_rejected(root, "mode1_bad_edc", false, false) &&
+        check_damaged_sector_rejected(root, "mode2_bad_ecc", true, true) &&
         check_xa_track(root, "xa_form2_2352", "MODE2/2352", 2352U, 0x64U) &&
         check_xa_track(root, "xa_form2_2336", "MODE2/2336", 2336U, 0x75U);
     std::filesystem::remove_all(root, ec);
