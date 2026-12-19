@@ -44,6 +44,44 @@ public:
     std::uint32_t sectors_read{};
 };
 
+class TestXaSectorSource final : public nemesis::mips::CdromSectorSource {
+public:
+    auto read_user_data_sector(std::uint32_t lba,
+        std::span<std::uint8_t> destination) noexcept -> bool override {
+        if (lba != 151U || destination.size() != 2048U) return false;
+        ++cpu_reads;
+        std::fill(destination.begin(), destination.end(), 0x5AU);
+        return true;
+    }
+    auto read_xa_adpcm_sector(std::uint32_t lba,
+        nemesis::mips::XaAdpcmSectorInfo& info,
+        std::span<std::uint8_t, 2304U> destination) noexcept -> bool override {
+        if (lba != 150U) return false;
+        ++xa_reads;
+        info = {2U, 3U, 0x64U, 0x01U};
+        std::fill(destination.begin(), destination.end(), 0xA5U);
+        return true;
+    }
+    std::uint32_t xa_reads{};
+    std::uint32_t cpu_reads{};
+};
+
+class TestXaSink final : public nemesis::mips::XaAdpcmSectorSink {
+public:
+    auto submit_xa_sector(std::uint32_t lba,
+        const nemesis::mips::XaAdpcmSectorInfo& info,
+        std::span<const std::uint8_t, 2304U> payload) noexcept -> void override {
+        ++sectors;
+        last_lba = lba;
+        last_info = info;
+        payload_marker = payload.front();
+    }
+    std::uint32_t sectors{};
+    std::uint32_t last_lba{};
+    nemesis::mips::XaAdpcmSectorInfo last_info{};
+    std::uint8_t payload_marker{};
+};
+
 auto test_cdrom_controller() -> bool {
     using nemesis::mips::CdromController;
     using nemesis::mips::MemoryAccess;
@@ -224,6 +262,70 @@ auto test_cdrom_controller() -> bool {
         if (location_bus.read8(base + 1U, value) != MemoryAccess::success ||
             value != expected_value) return false;
     }
+
+
+    // Matching XA audio/realtime sector is routed to the XA boundary; normal
+    // data on the following LBA still reaches the CPU data FIFO.
+    PsxBus xa_bus{};
+    TestXaSectorSource xa_source{};
+    TestXaSink xa_sink{};
+    xa_bus.set_cdrom_sector_source(&xa_source);
+    xa_bus.set_xa_adpcm_sink(&xa_sink);
+    const auto xa_write = [&xa_bus](std::uint32_t offset, std::uint8_t data) {
+        return xa_bus.write8(CdromController::base_address + offset, data) ==
+            MemoryAccess::success;
+    };
+    if (!xa_write(0U, 0U) || !xa_write(2U, 0x48U) ||
+        !xa_write(1U, CdromController::command_setmode) ||
+        xa_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        !xa_write(2U, 2U) || !xa_write(2U, 3U) ||
+        !xa_write(1U, CdromController::command_setfilter) ||
+        xa_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        !xa_write(2U, 0U) || !xa_write(2U, 2U) || !xa_write(2U, 0U) ||
+        !xa_write(1U, CdromController::command_setloc) ||
+        xa_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        !xa_write(1U, CdromController::command_read_n) ||
+        xa_bus.read8(base + 1U, value) != MemoryAccess::success)
+        return false;
+    xa_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
+    if (xa_source.xa_reads != 1U || xa_sink.sectors != 1U ||
+        xa_sink.last_lba != 150U || xa_sink.last_info.file_number != 2U ||
+        xa_sink.last_info.channel_number != 3U || xa_sink.payload_marker != 0xA5U ||
+        xa_source.cpu_reads != 0U)
+        return false;
+    xa_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
+    if (xa_source.cpu_reads != 1U) return false;
+    if (!xa_write(0U, 0U) || !xa_write(3U, 0x80U) ||
+        xa_bus.read8(base + 2U, value) != MemoryAccess::success || value != 0x5AU)
+        return false;
+
+    // A file/channel mismatch with XA filtering enabled is neither submitted
+    // to the sink nor exposed as a CPU data sector.
+    PsxBus filtered_bus{};
+    TestXaSectorSource filtered_source{};
+    TestXaSink filtered_sink{};
+    filtered_bus.set_cdrom_sector_source(&filtered_source);
+    filtered_bus.set_xa_adpcm_sink(&filtered_sink);
+    const auto filtered_write = [&filtered_bus](std::uint32_t offset, std::uint8_t data) {
+        return filtered_bus.write8(CdromController::base_address + offset, data) ==
+            MemoryAccess::success;
+    };
+    if (!filtered_write(0U, 0U) || !filtered_write(2U, 0x48U) ||
+        !filtered_write(1U, CdromController::command_setmode) ||
+        filtered_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        !filtered_write(2U, 9U) || !filtered_write(2U, 9U) ||
+        !filtered_write(1U, CdromController::command_setfilter) ||
+        filtered_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        !filtered_write(2U, 0U) || !filtered_write(2U, 2U) ||
+        !filtered_write(2U, 0U) || !filtered_write(1U, CdromController::command_setloc) ||
+        filtered_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        !filtered_write(1U, CdromController::command_read_s) ||
+        filtered_bus.read8(base + 1U, value) != MemoryAccess::success)
+        return false;
+    filtered_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
+    if (filtered_sink.sectors != 0U || filtered_source.cpu_reads != 0U ||
+        filtered_bus.cdrom().interrupt_flags() != 0x04U)
+        return false;
 
     if (bus.write8(base + 4U, 0U) != MemoryAccess::unmapped ||
         bus.read8(base + 4U, value) != MemoryAccess::unmapped)
