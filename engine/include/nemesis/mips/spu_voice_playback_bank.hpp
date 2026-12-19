@@ -59,7 +59,7 @@ public:
     }
 
     auto reset() noexcept -> void {
-        for (auto& player : players_) player.key_off();
+        for (auto& player : players_) player.reset();
     }
 
 private:
