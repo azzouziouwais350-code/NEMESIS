@@ -5,7 +5,7 @@
 #include <iostream>
 
 auto test_mips_memory() -> bool {
-    const auto fail = [](int line) { std::cerr << "[FAIL] MIPS memory line " << line << '\\n'; return fail(__LINE__); };
+    const auto fail = [](int line) { std::cerr << "[FAIL] MIPS memory line " << line << std::endl; return false; };
     using nemesis::mips::CpuState;
     using nemesis::mips::GuestMemory;
     using nemesis::mips::MemoryAccess;
