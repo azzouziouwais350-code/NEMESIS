@@ -52,6 +52,9 @@ struct ControlFlowGraph final {
 
     const auto byte_count = static_cast<std::uint64_t>(words.size()) * 4U;
     const auto end_address = static_cast<std::uint64_t>(start_pc) + byte_count;
+    if (end_address > 0x100000000ULL) {
+        return graph;
+    }
     std::vector<bool> leaders(words.size(), false);
     leaders[0] = true;
 
@@ -142,10 +145,14 @@ struct ControlFlowGraph final {
                     append_edge(block_index, EdgeKind::call_return, continuation);
                     break;
                 case TransferKind::indirect_jump:
-                    append_edge(block_index, EdgeKind::indirect_jump, 0U);
+                    graph.edges.push_back(ControlFlowEdge{
+                        block_index, EdgeKind::indirect_jump, 0U, no_block_index
+                    });
                     break;
                 case TransferKind::indirect_call:
-                    append_edge(block_index, EdgeKind::indirect_call, 0U);
+                    graph.edges.push_back(ControlFlowEdge{
+                        block_index, EdgeKind::indirect_call, 0U, no_block_index
+                    });
                     append_edge(block_index, EdgeKind::call_return, continuation);
                     break;
                 case TransferKind::none:
