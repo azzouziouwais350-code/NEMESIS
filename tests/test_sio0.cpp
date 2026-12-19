@@ -29,9 +29,12 @@ auto test_sio0() -> bool {
         return bus.read8(data, received) == MemoryAccess::success;
     };
 
-    const auto reselect_pad = [&bus]() noexcept {
-        return bus.write16(control, 0x1001U) == MemoryAccess::success &&
-            bus.write16(control, 0x1003U) == MemoryAccess::success;
+    const auto reselect_pad = [&bus, &transfer]() noexcept {
+        if (bus.write16(control, 0x1001U) != MemoryAccess::success ||
+            bus.write16(control, 0x1003U) != MemoryAccess::success)
+            return false;
+        std::uint8_t select_response = 0U;
+        return transfer(0x01U, select_response) && select_response == 0xFFU;
     };
 
     std::uint8_t received = 0U;
