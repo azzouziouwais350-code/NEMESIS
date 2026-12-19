@@ -142,6 +142,40 @@ auto check_track(const std::filesystem::path& root, const std::string& name,
     }
     return true;
 }
+
+auto check_xa_track(const std::filesystem::path& root, const std::string& name,
+                    const std::string& mode_name, std::uint16_t sector_size,
+                    std::uint8_t fill) -> bool {
+    const auto bin_path = root / (name + ".bin");
+    const auto cue_path = root / (name + ".cue");
+    const auto raw = make_raw_sector(sector_size, 2U, fill, true);
+    {
+        std::ofstream bin(bin_path, std::ios::binary);
+        if (!bin) return false;
+        bin.write(reinterpret_cast<const char*>(raw.data()), sector_size);
+    }
+    {
+        std::ofstream cue(cue_path, std::ios::binary);
+        if (!cue) return false;
+        cue << "FILE \"" << name << ".bin\" BINARY\n"
+               "TRACK 01 " << mode_name << "\n"
+               "INDEX 01 00:00:00\n";
+    }
+    auto opened = nemesis::disc::DiscImage::open(cue_path);
+    if (!opened) return false;
+    nemesis::disc::DiscImageTrackSource source(opened.image, 1U);
+    nemesis::mips::XaAdpcmSectorInfo info{};
+    std::array<std::uint8_t, 2304U> payload{};
+    if (!source.read_xa_adpcm_sector(150U, info, payload)) return false;
+    if (info.file_number != 1U || info.channel_number != 2U ||
+        info.submode != 0x20U || info.coding != 4U) return false;
+    for (std::size_t i = 0U; i < payload.size(); ++i) {
+        if (payload[i] != static_cast<std::uint8_t>(fill + (i & 0x3FU)))
+            return false;
+    }
+    return payload.back() == static_cast<std::uint8_t>(fill + (2303U & 0x3FU));
+}
+
 } // namespace
 
 auto test_disc_image_track_source() -> bool {
@@ -204,7 +238,9 @@ auto test_disc_image_track_source() -> bool {
         check_track(root, "mode1_2352", "MODE1/2352", 2352U, 1U, false, true) &&
         check_track(root, "mode2_2336", "MODE2/2336", 2336U, 2U, false, true) &&
         check_track(root, "mode2_2352", "MODE2/2352", 2352U, 2U, false, true) &&
-        check_track(root, "mode2_form2", "MODE2/2352", 2352U, 2U, true, false);
+        check_track(root, "mode2_form2", "MODE2/2352", 2352U, 2U, true, false) &&
+        check_xa_track(root, "xa_form2_2352", "MODE2/2352", 2352U, 0x64U) &&
+        check_xa_track(root, "xa_form2_2336", "MODE2/2336", 2336U, 0x75U);
     std::filesystem::remove_all(root, ec);
     return ok;
 }
