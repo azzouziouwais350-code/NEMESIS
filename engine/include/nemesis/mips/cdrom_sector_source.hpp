@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <span>
 
@@ -12,6 +13,16 @@ public:
     virtual ~CdromSectorSource() = default;
     [[nodiscard]] virtual auto read_user_data_sector(
         std::uint32_t absolute_lba, std::span<std::uint8_t> destination) noexcept -> bool = 0;
+
+    // Optional eight-byte sector header returned by GetlocL. Bytes are the
+    // four-byte header followed by the four-byte subheader (or following data
+    // bytes for Mode 1). Unsupported sources leave the command unavailable.
+    [[nodiscard]] virtual auto read_sector_header(
+        std::uint32_t absolute_lba, std::span<std::uint8_t> destination) noexcept -> bool {
+        (void)absolute_lba;
+        (void)destination;
+        return false;
+    }
 
     // Optional TOC metadata. Sources without a track table keep the default
     // unsupported behavior; CD-ROM GetTN/GetTD commands then report an error.
