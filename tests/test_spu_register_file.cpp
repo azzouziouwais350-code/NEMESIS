@@ -116,6 +116,21 @@ auto test_spu_register_file() -> bool {
         return false;
     }
 
+    if (file.write16(SpuRegisterFile::reverb_output_volume_left, 0x2000U) != SpuRegisterStatus::success ||
+        file.write16(SpuRegisterFile::reverb_output_volume_right, 0x1000U) != SpuRegisterStatus::success ||
+        file.write16(SpuRegisterFile::reverb_work_area_start, 0x0100U) != SpuRegisterStatus::success ||
+        file.write16(SpuRegisterFile::reverb_send_low, 0xA55AU) != SpuRegisterStatus::success ||
+        file.write16(SpuRegisterFile::reverb_send_high, 0x01A5U) != SpuRegisterStatus::success ||
+        file.write16(SpuRegisterFile::reverb_config_base + 30U * 2U, 0x7FFFU) != SpuRegisterStatus::success ||
+        file.read16(SpuRegisterFile::reverb_output_volume_left).value != 0x2000U ||
+        file.read16(SpuRegisterFile::reverb_output_volume_right).value != 0x1000U ||
+        file.read16(SpuRegisterFile::reverb_work_area_start).value != 0x0100U ||
+        file.reverb_send_mask() != 0x01A5A55AU ||
+        file.reverb().read_register(SpuReverb::v_l_in) != 0x7FFFU) {
+        std::cerr << "[SPU-REGISTER-FILE-TEST] reverb register map failed\\n";
+        return false;
+    }
+
     if (file.write16(SpuRegisterFile::voice_base + 1U, 0U) != SpuRegisterStatus::unaligned ||
         file.read16(0x1F801DA0U).status != SpuRegisterStatus::unmapped) {
         std::cerr << "[SPU-REGISTER-FILE-TEST] invalid address handling failed\n";
