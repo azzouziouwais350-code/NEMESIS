@@ -214,3 +214,14 @@ The CD-ROM read interface follows the banked host-register layout:
 The write map remains bank-dependent: bank 0 provides command/parameter/request
 registers and bank 1 provides interrupt mask/acknowledgement. This is separate
 from the CD-ROM interrupt causes (INT1..INT5), all of which feed system IRQ2.
+
+
+## CD-ROM data-request handshake
+
+After a successful ReadN/ReadS command, INT1 indicates that a sector buffer
+is available. Software must set BFRD (bit 7 of bank-0 HCHPCTL at 1F801803h)
+before reading RDDATA at 1F801802h. Clearing BFRD resets the current data
+buffer. The current implementation gates byte reads and DRQSTS on BFRD and
+models the documented 2048-byte padding behavior by repeating the byte at
+offset 0x7F8 after the payload. This remains a synchronous single-sector
+model; it does not yet model sector cadence or the larger 2340/2328-byte modes.

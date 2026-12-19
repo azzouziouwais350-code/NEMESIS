@@ -47,11 +47,14 @@ public:
             return true;
         }
         if (offset == 2U) {
-            value = data_fifo_position_ < data_fifo_size_
-                ? data_fifo_[data_fifo_position_++] : 0U;
-            if (data_fifo_position_ >= data_fifo_size_) {
-                data_fifo_position_ = 0U;
-                data_fifo_size_ = 0U;
+            if (!request_data_ || data_fifo_size_ == 0U) {
+                value = 0U;
+            } else if (data_fifo_position_ < data_fifo_size_) {
+                value = data_fifo_[data_fifo_position_++];
+            } else {
+                // For the current 2048-byte mode, hardware repeats the
+                // padding byte at sector offset 0x7F8 after the payload.
+                value = data_fifo_[data_fifo_size_ - 8U];
             }
             return true;
         }
@@ -83,6 +86,10 @@ public:
         }
         if (index_ == 0U) {
             request_data_ = (value & 0x80U) != 0U;
+            if (!request_data_) {
+                data_fifo_position_ = 0U;
+                data_fifo_size_ = 0U;
+            }
             return true;
         }
         if (index_ == 1U) {
@@ -167,7 +174,7 @@ private:
         if (parameter_size_ == 0U) value |= 1U << 3U;
         if (parameter_size_ >= fifo_capacity) value |= 1U << 4U;
         if (response_size_ != 0U) value |= 1U << 5U;
-        if (data_fifo_position_ < data_fifo_size_) value |= 1U << 6U;
+        if (request_data_ && data_fifo_position_ < data_fifo_size_) value |= 1U << 6U;
         return value;
     }
 
@@ -265,6 +272,7 @@ private:
             target_msf_ = {};
             target_lba_ = 0U;
             target_valid_ = false;
+            request_data_ = false;
             data_fifo_position_ = 0U;
             data_fifo_size_ = 0U;
             respond_status(3U, interrupts);

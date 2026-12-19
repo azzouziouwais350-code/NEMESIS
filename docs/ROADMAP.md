@@ -34,7 +34,7 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 
 ## Gate 4 — Game boot and compatibility
 - [x] Initial CD-ROM byte-register, parameter/response FIFO, command and IRQ2 foundation.
-- [x] Single-sector MODE1/2048 ReadN/ReadS data FIFO path with a configured track source.
+- [x] Single-sector ReadN/ReadS data FIFO path, raw-sector extraction and BFRD request handshake for the 2048-byte mode.
 - [ ] Multi-sector pacing, track/TOC mapping, CD-ROM multi-sector pacing, track/TOC mapping, DMA and cycle timing.
 - [ ] BIOS boot path and executable handoff.
 - [ ] Boot Resident Evil 3 to a reproducible milestone using user-supplied game data.

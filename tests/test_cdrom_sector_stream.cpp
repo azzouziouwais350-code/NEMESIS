@@ -77,6 +77,9 @@ auto test_cdrom_sector_stream() -> bool {
         bus.read8(base + 3U, value) != MemoryAccess::success || value != 0x01U)
         return fail();
     if (bus.write8(base, 0U) != MemoryAccess::success ||
+        bus.read8(base, value) != MemoryAccess::success || (value & 0x40U) != 0U ||
+        bus.read8(base + 2U, value) != MemoryAccess::success || value != 0U ||
+        bus.write8(base + 3U, 0x80U) != MemoryAccess::success ||
         bus.read8(base, value) != MemoryAccess::success || (value & 0x40U) == 0U)
         return fail();
 
@@ -88,7 +91,11 @@ auto test_cdrom_sector_stream() -> bool {
     }
     if (bus.read8(base, value) != MemoryAccess::success || (value & 0x40U) != 0U)
         return fail();
-    if (bus.read8(base + 2U, value) != MemoryAccess::success || value != 0U)
+    if (bus.read8(base + 2U, value) != MemoryAccess::success ||
+        value != static_cast<std::uint8_t>(2040U & 0xFFU))
+        return fail();
+    if (bus.write8(base + 3U, 0U) != MemoryAccess::success ||
+        bus.read8(base + 2U, value) != MemoryAccess::success || value != 0U)
         return fail();
 
     cleanup();
