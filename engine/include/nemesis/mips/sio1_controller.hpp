@@ -52,6 +52,21 @@ public:
         return true;
     }
 
+    // A 32-bit DR read returns the oldest byte plus previews of the next
+    // three FIFO entries, while consuming only the oldest byte.
+    [[nodiscard]] auto read_data32(std::uint32_t& value) noexcept -> bool {
+        if (rx_count_ == 0U) return false;
+        value = 0U;
+        const auto preview_count = std::min<std::size_t>(rx_count_, 4U);
+        for (std::size_t i = 0U; i < preview_count; ++i) {
+            const auto index = (rx_head_ + i) % fifo_capacity;
+            value |= static_cast<std::uint32_t>(rx_fifo_[index]) << (8U * i);
+        }
+        rx_head_ = (rx_head_ + 1U) % fifo_capacity;
+        --rx_count_;
+        return true;
+    }
+
     auto write_data(std::uint8_t value, InterruptController& interrupts) noexcept -> void {
         if (tx_busy_ && tx_start_remaining_ != 0U) {
             // Before the start bit has left the transmitter, another DR write
