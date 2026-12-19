@@ -27,7 +27,9 @@ public:
     }
 
     auto write_transfer_control(std::uint16_t value) noexcept -> bool {
-        if (value != normal_transfer_type) return false;
+        // RAM_CTRL is retained verbatim; only the 512 KiB normal mode is
+        // currently supported by manual/DMA transfers. Capture-buffer writes
+        // are separately gated by RAM_CTRL bits 3-2.
         transfer_control_ = value;
         return true;
     }
