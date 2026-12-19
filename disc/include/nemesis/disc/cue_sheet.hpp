@@ -19,6 +19,7 @@ enum class CueError : std::uint8_t {
     track_without_file,
     invalid_index,
     duplicate_index,
+    duplicate_pregap,
     invalid_timestamp,
     missing_index_one,
 };
@@ -48,6 +49,7 @@ struct CueTrack {
     std::vector<CueIndex> indices;
     std::uint64_t pregap_frames{};
     CueTrackMode mode{CueTrackMode::mode1_2048};
+    bool has_pregap{};
 };
 
 struct CueSheet {
