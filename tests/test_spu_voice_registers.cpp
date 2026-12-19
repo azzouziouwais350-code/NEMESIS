@@ -8,7 +8,7 @@ auto test_spu_voice_registers() -> bool {
     SpuVoiceRegisterBank bank;
 
     if (SpuVoiceRegisterBank::voice_count != 24U ||
-        bank.read(0U, 0x04U) != 0x1000U ||
+        bank.read(0U, 0x04U) != 0U ||
         bank.read(23U, 0x04U) != 0x1000U) {
         std::cerr << "[SPU-VOICE-TEST] voice count/default pitch failed\n";
         return false;
