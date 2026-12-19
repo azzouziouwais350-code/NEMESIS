@@ -141,6 +141,8 @@ auto test_cdrom_sector_stream() -> bool {
         bus.write8(base + 1U, CdromController::command_read_n) != MemoryAccess::success)
         return fail();
 
+    diagnostic_stage = 3U;
+    bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     if ((bus.interrupts().status() & (1U << 2U)) == 0U ||
         bus.write8(base, 1U) != MemoryAccess::success ||
         bus.read8(base + 3U, value) != MemoryAccess::success || value != 0x01U)
@@ -152,6 +154,7 @@ auto test_cdrom_sector_stream() -> bool {
         bus.read8(base, value) != MemoryAccess::success || (value & 0x40U) == 0U)
         return fail();
 
+    diagnostic_stage = 4U;
     for (unsigned i = 0U; i < 2048U; ++i) {
         if (bus.read8(base + 2U, value) != MemoryAccess::success ||
             value != static_cast<std::uint8_t>(i & 0xFFU)) {
@@ -162,6 +165,22 @@ auto test_cdrom_sector_stream() -> bool {
         return fail();
     if (bus.read8(base + 2U, value) != MemoryAccess::success || value != 0U)
         return fail();
+
+    // Drain + acknowledge the first sector, then verify the next LBA arrives.
+    if (bus.write8(base, 1U) != MemoryAccess::success ||
+        bus.write8(base + 3U, 0x01U) != MemoryAccess::success ||
+        bus.write8(base, 0U) != MemoryAccess::success)
+        return fail();
+    diagnostic_stage = 5U;
+    bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
+    if ((bus.interrupts().status() & (1U << 2U)) == 0U ||
+        bus.write8(base + 3U, 0x80U) != MemoryAccess::success)
+        return fail();
+    for (unsigned i = 0U; i < 2048U; ++i) {
+        if (bus.read8(base + 2U, value) != MemoryAccess::success ||
+            value != static_cast<std::uint8_t>((29U + i) & 0xFFU))
+            return fail();
+    }
 
     cleanup();
     return true;
