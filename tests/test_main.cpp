@@ -14,6 +14,7 @@ auto test_mips_exceptions() -> bool;
 auto test_interrupt_controller() -> bool;
 auto test_psx_bus() -> bool;
 auto test_mips_bus_execution() -> bool;
+auto test_dma_controller() -> bool;
 
 int main() {
     const bool version_ok = test_version();
@@ -29,6 +30,7 @@ int main() {
     const bool interrupt_controller_ok = test_interrupt_controller();
     const bool psx_bus_ok = test_psx_bus();
     const bool mips_bus_execution_ok = test_mips_bus_execution();
+    const bool dma_controller_ok = test_dma_controller();
 
     if (!version_ok) {
         std::cerr << "[FAIL] version test\n";
@@ -108,9 +110,16 @@ int main() {
         std::cout << "[PASS] MIPS bus execution test\n";
     }
 
+    if (!dma_controller_ok) {
+        std::cerr << "[FAIL] PS1 DMA controller test\n";
+    } else {
+        std::cout << "[PASS] PS1 DMA controller test\n";
+    }
+
     return (version_ok && psx_exe_ok && cpu_state_ok && mips_decoder_ok &&
             mips_control_flow_ok && mips_basic_blocks_ok && mips_interpreter_ok &&
             mips_memory_ok && psx_exe_loader_ok && mips_exceptions_ok &&
-            interrupt_controller_ok && psx_bus_ok && mips_bus_execution_ok)
+            interrupt_controller_ok && psx_bus_ok && mips_bus_execution_ok &&
+            dma_controller_ok)
         ? EXIT_SUCCESS : EXIT_FAILURE;
 }

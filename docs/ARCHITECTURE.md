@@ -107,3 +107,9 @@ This is only the first bus slice. BIOS ROM, expansion devices, memory-control re
 ## CPU-to-bus integration
 
 The memory-aware interpreter accepts either the raw RAM/scratchpad store for focused unit tests or the PS1 bus for system execution. The bus-backed step path fetches instructions and routes load/store instructions through `PsxBus`. At each instruction boundary it mirrors the interrupt controller's enabled-pending output into COP0 Cause.IP2, preserving the software interrupt-pending bits, before normal COP0 interrupt arbitration. This is a first integration seam: device timing, interrupt source edge behavior, DMA, timers and CPU cache/bus timing remain unimplemented.
+
+## Initial DMA register model and OTC transfer
+
+The CPU bus maps the seven DMA channel register triplets (MADR/BCR/CHCR), DPCR and DICR as aligned 32-bit registers. Reset DPCR is 07654321h. The initial executable DMA path is channel 6 (OTC): when both the start and force-start bits are set and DMA6 is enabled in DPCR, it writes a descending ordering-table chain into guest RAM, ending with 00FFFFFFh. It updates DICR channel-6 completion state, the master flag and the PS1 DMA interrupt request; invalid guest RAM destinations raise the DICR bus-error flag.
+
+DMA0–5 currently expose register storage only. Their device endpoints, DREQ pacing, linked-list GPU transfers, block/slice modes, arbitration, chopping, cycle timing and CPU stalls are not implemented. OTC currently executes synchronously at the CHCR/DPCR write boundary, so this is a functional register/OTC foundation, not a cycle-accurate DMA engine.

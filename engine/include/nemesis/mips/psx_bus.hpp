@@ -2,6 +2,7 @@
 
 #include <nemesis/mips/guest_memory.hpp>
 #include <nemesis/mips/interrupt_controller.hpp>
+#include <nemesis/mips/dma_controller.hpp>
 
 #include <cstdint>
 
@@ -40,6 +41,9 @@ public:
         -> MemoryAccess {
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
+        if (physical >= DmaController::channel_base &&
+            physical <= DmaController::dicr_address)
+            return dma_controller_.read32(physical, value);
         if (is_io_physical(physical)) return MemoryAccess::unmapped;
         return memory_.read32(address, value);
     }
@@ -72,6 +76,10 @@ public:
         -> MemoryAccess {
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
+        if (physical >= DmaController::channel_base &&
+            physical <= DmaController::dicr_address)
+            return dma_controller_.write32(
+                physical, value, memory_, interrupt_controller_);
         // I_STAT and I_MASK are 16-bit registers; 32-bit accesses are invalid.
         if (is_io_physical(physical)) return MemoryAccess::unmapped;
         return memory_.write32(address, value);
@@ -90,6 +98,7 @@ public:
 
     auto reset_devices() noexcept -> void {
         interrupt_controller_.reset();
+        dma_controller_.reset();
     }
 
 private:
@@ -113,6 +122,7 @@ private:
 
     GuestMemory memory_{};
     InterruptController interrupt_controller_{};
+    DmaController dma_controller_{};
 };
 
 } // namespace nemesis::mips

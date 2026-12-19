@@ -1,0 +1,77 @@
+#include <nemesis/mips/psx_bus.hpp>
+
+#include <cstdint>
+
+auto test_dma_controller() -> bool {
+    using nemesis::mips::MemoryAccess;
+    using nemesis::mips::PsxBus;
+
+    constexpr std::uint32_t madr = 0x1F8010E0U;
+    constexpr std::uint32_t bcr = 0x1F8010E4U;
+    constexpr std::uint32_t chcr = 0x1F8010E8U;
+    constexpr std::uint32_t dpcr = 0x1F8010F0U;
+    constexpr std::uint32_t dicr = 0x1F8010F4U;
+    constexpr std::uint32_t destination = 0x00001000U;
+
+    PsxBus bus{};
+    std::uint32_t word = 0U;
+    if (bus.write32(destination, 0xDEADBEEFU) != MemoryAccess::success)
+        return false;
+    if (bus.write32(madr, destination) != MemoryAccess::success ||
+        bus.write32(bcr, 3U) != MemoryAccess::success ||
+        bus.write32(dicr, (1U << 23U) | (1U << 22U)) != MemoryAccess::success)
+        return false;
+
+    // OTC can be armed while its DPCR master-enable is off; it must wait.
+    if (bus.write32(chcr, 0x11000000U) != MemoryAccess::success)
+        return false;
+    if (bus.read32(chcr, word) != MemoryAccess::success ||
+        (word & (1U << 24U)) == 0U) return false;
+    if (bus.read32(destination, word) != MemoryAccess::success ||
+        word != 0xDEADBEEFU) return false;
+
+    // Enabling DMA6 starts the pending OTC transfer.
+    if (bus.write32(dpcr, 0x08000000U) != MemoryAccess::success)
+        return false;
+    if (bus.read32(chcr, word) != MemoryAccess::success ||
+        (word & ((1U << 24U) | (1U << 28U))) != 0U ||
+        (word & (1U << 1U)) == 0U) return false;
+
+    if (bus.read32(destination, word) != MemoryAccess::success ||
+        word != destination - 4U) return false;
+    if (bus.read32(destination - 4U, word) != MemoryAccess::success ||
+        word != destination - 8U) return false;
+    if (bus.read32(destination - 8U, word) != MemoryAccess::success ||
+        word != 0x00FFFFFFU) return false;
+
+    // Channel 6 completion sets DICR flag 30 and master flag 31, then IRQ3.
+    if (bus.read32(dicr, word) != MemoryAccess::success ||
+        (word & (1U << 30U)) == 0U || (word & (1U << 31U)) == 0U)
+        return false;
+    std::uint16_t irq_status = 0U;
+    if (bus.read16(0x1F801070U, irq_status) != MemoryAccess::success ||
+        (irq_status & (1U << 3U)) == 0U) return false;
+
+    // DICR flag acknowledgement does not itself clear the I_STAT latch.
+    if (bus.write32(dicr, (1U << 30U)) != MemoryAccess::success ||
+        bus.read32(dicr, word) != MemoryAccess::success ||
+        (word & (1U << 30U)) != 0U) return false;
+    if (bus.read16(0x1F801070U, irq_status) != MemoryAccess::success ||
+        (irq_status & (1U << 3U)) == 0U) return false;
+    if (bus.write16(0x1F801070U, static_cast<std::uint16_t>(~(1U << 3U))) !=
+        MemoryAccess::success) return false;
+
+    // Invalid RAM destination raises DICR bus-error flag and the DMA IRQ.
+    if (bus.write32(madr, 0x00F00000U) != MemoryAccess::success ||
+        bus.write32(bcr, 1U) != MemoryAccess::success ||
+        bus.write32(chcr, 0x11000000U) != MemoryAccess::success)
+        return false;
+    if (bus.read32(dicr, word) != MemoryAccess::success ||
+        (word & (1U << 15U)) == 0U || (word & (1U << 31U)) == 0U)
+        return false;
+
+    bus.reset_devices();
+    if (bus.read32(dpcr, word) != MemoryAccess::success ||
+        word != 0x07654321U) return false;
+    return bus.read32(dicr, word) == MemoryAccess::success && word == 0U;
+}
