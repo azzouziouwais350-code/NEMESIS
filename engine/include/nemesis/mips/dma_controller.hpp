@@ -40,6 +40,10 @@ public:
         spu_dev4_delay_ = value;
     }
 
+    auto set_spu_com_delay(std::uint32_t value) noexcept -> void {
+        spu_com_delay_ = value & 0xFFFFU;
+    }
+
     [[nodiscard]] auto read32(std::uint32_t address, std::uint32_t& value) const noexcept
         -> MemoryAccess {
         if (address >= channel_base && address < channel_base + 7U * 0x10U) {
@@ -157,17 +161,9 @@ public:
                 complete_channel(4U, interrupts);
                 return;
             }
-            // The SPU reasserts DREQ between blocks. A 32-bit DMA word
-            // contains two halfwords; each halfword consumes 32 system clocks.
-            // The SPU consumes its 32-halfword FIFO at about 32 clocks per
-            // halfword. When DEV4_DELAY bit 29 is set, N in bits 24-27 selects
-            // the DMA bus time of 2*(N+2) clocks per word.
-            const auto override_enabled = (spu_dev4_delay_ & (1U << 29U)) != 0U;
-            const auto override_n = (spu_dev4_delay_ >> 24U) & 0x0FU;
-            const auto bus_cycles_per_word = override_enabled
-                ? 2U * (override_n + 2U) : 4U;
-            const auto bus_cycles = spu_dma_block_words_ * bus_cycles_per_word +
-                (spu_dma_ram_to_spu_ ? 3U : 0U);
+            // The SPU reasserts DREQ between blocks. Its FIFO drain is
+            // approximately 32 clocks per halfword; DEV4 supplies the bus time.
+            const auto bus_cycles = spu_dma_bus_cycles_for_block();
             const auto calibrated_overhead = spu_request_bus_overhead_cycles -
                 (spu_dma_ram_to_spu_ ? 3U : 0U);
             spu_dma_cycles_until_block_ =
@@ -191,6 +187,7 @@ public:
         spu_dma_blocks_remaining_ = 0U;
         spu_dma_cycles_until_block_ = 0U;
         spu_dev4_delay_ = 0x200931E1U;
+        spu_com_delay_ = 0x00001325U;
     }
 
 private:
@@ -202,6 +199,35 @@ private:
 
     static constexpr std::uint32_t otc_writable_bits =
         (1U << 24U) | (1U << 28U) | (1U << 30U);
+
+    [[nodiscard]] auto spu_dma_bus_cycles_for_block() const noexcept
+        -> std::uint32_t {
+        const auto wide_dma = (spu_dev4_delay_ & (1U << 30U)) != 0U;
+        const auto bus_16bit = (spu_dev4_delay_ & (1U << 12U)) != 0U;
+        const std::uint32_t strobes_per_word = wide_dma ? 1U : (bus_16bit ? 2U : 4U);
+        const auto strobe_count = spu_dma_block_words_ * strobes_per_word;
+
+        if ((spu_dev4_delay_ & (1U << 29U)) != 0U) {
+            const auto override_n = (spu_dev4_delay_ >> 24U) & 0x0FU;
+            const auto cycles_per_strobe = override_n + 2U;
+            return strobe_count * cycles_per_strobe +
+                (spu_dma_ram_to_spu_ ? 3U : 0U);
+        }
+
+        // Normal timing uses DEV4's direction-specific delay and the COM_DELAY
+        // phases selected by DEV4 bits 8..11. Delay nibbles encode 1..16 clocks.
+        const auto delay_nibble = spu_dma_ram_to_spu_
+            ? (spu_dev4_delay_ & 0x0FU)
+            : ((spu_dev4_delay_ >> 4U) & 0x0FU);
+        auto cycles_per_strobe = delay_nibble + 1U;
+        for (std::uint32_t phase = 0U; phase < 4U; ++phase) {
+            if ((spu_dev4_delay_ & (1U << (8U + phase))) != 0U) {
+                cycles_per_strobe += (spu_com_delay_ >> (phase * 4U)) & 0x0FU;
+            }
+        }
+        return strobe_count * cycles_per_strobe +
+            (spu_dma_ram_to_spu_ ? 3U : 0U);
+    }
 
     [[nodiscard]] auto master_irq() const noexcept -> bool {
         return dicr_bus_error_ ||
@@ -505,6 +531,7 @@ private:
     std::uint32_t spu_dma_blocks_remaining_{};
     std::uint32_t spu_dma_cycles_until_block_{};
     std::uint32_t spu_dev4_delay_{0x200931E1U};
+    std::uint32_t spu_com_delay_{0x00001325U};
     GpuDmaSink* gpu_sink_{};
 };
 
