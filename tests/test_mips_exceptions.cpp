@@ -29,7 +29,14 @@ auto test_mips_exceptions() -> bool {
         (state.read_cop0(cop0_cause) & 0x0000FF00U) != 0x0000AB00U ||
         (state.read_cop0(cop0_status) & 0x3FU) != 0x3CU ||
         state.pc() != bev_vector || state.next_pc() != bev_vector + 4U ||
-        state.in_delay_slot()) return fail(__LINE__);
+        state.in_delay_slot()) {
+        std::cerr << "[MIPS-EXCEPTION-TEST] epc=0x" << std::hex
+            << state.read_cop0(cop0_epc) << " cause=0x" << state.read_cop0(cop0_cause)
+            << " status=0x" << state.read_cop0(cop0_status)
+            << " pc=0x" << state.pc() << " next=0x" << state.next_pc()
+            << " delay=" << state.in_delay_slot() << std::dec << "\\n";
+        return fail(__LINE__);
+    }
 
     // BREAK uses the same general vector and records exception code 9.
     state.reset();
