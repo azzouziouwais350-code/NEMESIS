@@ -34,6 +34,7 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [x] Apply fixed-mode per-voice left/right volume and signed phase inversion in a stereo output mixer; expose stereo sample pull through PsxBus.
 - [x] Add per-voice left/right sweep-volume state machines to the stereo mixer, using the documented 44.1 kHz shift/step accumulator and direct-mode seeding; high-shift quirks and exact hardware timing still require independent validation.
 - [x] Integrate per-voice sweep volume into the stereo mix and map MVOLL/MVOLR plus read-only MVOLXL/MVOLXR current-volume registers; timing and sweep edge cases still need hardware validation.
+- [x] Add IRQA address matching for voice ADPCM fetches and manual/DMA sound-RAM transfers, expose SPUSTAT.IRQ, and route the request to system IRQ9; capture/reverb IRQ sources remain open.
 - [ ] Controller and memory-card interfaces.
 - [ ] Complete MMIO map, BIOS services and device timing integration.
 
