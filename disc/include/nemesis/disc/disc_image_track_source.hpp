@@ -11,14 +11,17 @@
 
 namespace nemesis::disc {
 
-// Explicit single-track adapter. The caller supplies the absolute disc LBA
-// corresponding to INDEX 01; the default 150 applies only to a conventional
-// single-track image whose INDEX 01 starts at file frame zero.
+// The explicit constructor adapts one selected track. The TOC constructor
+// resolves the track from each absolute disc LBA, including stored INDEX 00
+// pregaps and multi-file images. Virtual PREGAP sectors have no backing bytes.
 //
 // Decodes user data from MODE1/2048, MODE1/2352, MODE2/2336 and MODE2/2352
 // Form 1 sectors. It does not validate EDC/ECC or perform error correction.
 class DiscImageTrackSource final : public nemesis::mips::CdromSectorSource {
 public:
+    explicit DiscImageTrackSource(const DiscImage& image) noexcept
+        : image_(&image), track_number_(0U), absolute_index_one_lba_(150U) {}
+
     DiscImageTrackSource(const DiscImage& image, std::uint8_t track_number,
                          std::uint32_t absolute_index_one_lba = 150U) noexcept
         : image_(&image), track_number_(track_number),
@@ -27,13 +30,22 @@ public:
     [[nodiscard]] auto read_user_data_sector(
         std::uint32_t absolute_lba,
         std::span<std::uint8_t> destination) noexcept -> bool override {
-        if (image_ == nullptr || destination.size() != user_sector_size ||
-            absolute_lba < absolute_index_one_lba_)
+        if (image_ == nullptr || destination.size() != user_sector_size)
             return false;
+
+        auto selected_track_number = track_number_;
+        const DiscTrackInfo* toc_entry = nullptr;
+        if (track_number_ == 0U) {
+            toc_entry = image_->track_at_lba(absolute_lba);
+            if (toc_entry == nullptr) return false;
+            selected_track_number = toc_entry->number;
+        } else if (absolute_lba < absolute_index_one_lba_) {
+            return false;
+        }
 
         const CueTrack* track = nullptr;
         for (const auto& candidate : image_->cue_sheet().tracks) {
-            if (candidate.number == track_number_) {
+            if (candidate.number == selected_track_number) {
                 track = &candidate;
                 break;
             }
@@ -42,13 +54,19 @@ public:
 
         const auto sector_size = track->sector_size;
         if (sector_size == 0U || sector_size > raw_sector_.size()) return false;
-        const auto relative_lba = static_cast<std::int64_t>(
-            absolute_lba - absolute_index_one_lba_);
         auto raw_bytes = std::span<std::byte>(
             reinterpret_cast<std::byte*>(raw_sector_.data()), sector_size);
-        if (image_->read_sector(track_number_, relative_lba, raw_bytes) !=
-            DiscImageError::none)
-            return false;
+        if (track_number_ == 0U) {
+            if (image_->read_disc_sector(absolute_lba, raw_bytes) !=
+                DiscImageError::none)
+                return false;
+        } else {
+            const auto relative_lba = static_cast<std::int64_t>(
+                absolute_lba - absolute_index_one_lba_);
+            if (image_->read_sector(selected_track_number, relative_lba, raw_bytes) !=
+                DiscImageError::none)
+                return false;
+        }
 
         std::size_t data_offset = 0U;
         switch (track->mode) {
