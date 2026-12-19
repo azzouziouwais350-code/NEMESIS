@@ -4,13 +4,15 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 
 #include <nemesis/mips/interrupt_controller.hpp>
 
 namespace nemesis::mips {
 
 // Register/FIFO model for the PS1 asynchronous serial port (SIO1).
-// UART bit timing and host transport are intentionally external.
+// UART framing is advanced in CPU cycles; electrical line sampling and the
+// external host transport remain the responsibility of the frontend.
 class Sio1Controller final {
 public:
     static constexpr std::uint32_t base_address = 0x1F801050U;
@@ -26,9 +28,9 @@ public:
 
     [[nodiscard]] auto status() const noexcept -> std::uint32_t {
         std::uint32_t value = 0U;
-        if ((control_ & tx_enable) != 0U && cts_ && !pending_tx_) value |= 1U << 0U;
+        if (tx_ready_) value |= 1U << 0U;
         if (rx_count_ != 0U) value |= 1U << 1U;
-        if ((control_ & tx_enable) != 0U && cts_ && !pending_tx_) value |= 1U << 2U;
+        if (!tx_busy_ && !pending_tx_) value |= 1U << 2U;
         if (parity_error_) value |= 1U << 3U;
         if (overrun_error_) value |= 1U << 4U;
         if (framing_error_) value |= 1U << 5U;
@@ -48,11 +50,8 @@ public:
     }
 
     auto write_data(std::uint8_t value) noexcept -> void {
-        if (pending_tx_) pending_tx_data_ = value;
-        else {
-            pending_tx_data_ = value;
-            pending_tx_ = true;
-        }
+        pending_tx_data_ = value;
+        pending_tx_ = true;
         service_tx();
     }
 
@@ -103,6 +102,39 @@ public:
         }
     }
 
+    auto advance_cpu_cycles(std::uint32_t cycles,
+        InterruptController& interrupts) noexcept -> void {
+        while (cycles != 0U && tx_busy_) {
+            auto step = cycles;
+            if (tx_start_remaining_ != 0U)
+                step = std::min(step, tx_start_remaining_);
+            step = std::min(step, tx_transfer_remaining_);
+            if (step == 0U) break;
+
+            cycles -= step;
+            tx_transfer_remaining_ -= step;
+            if (tx_start_remaining_ != 0U) {
+                tx_start_remaining_ -= step;
+                if (tx_start_remaining_ == 0U) {
+                    tx_ready_ = true;
+                    update_irq(interrupts);
+                }
+            }
+
+            if (tx_transfer_remaining_ == 0U) {
+                if (tx_count_ < tx_output_.size()) {
+                    const auto tail = (tx_head_ + tx_count_) % tx_output_.size();
+                    tx_output_[tail] = active_tx_data_;
+                    ++tx_count_;
+                }
+                tx_busy_ = false;
+                tx_ready_ = false;
+                service_tx();
+                update_irq(interrupts);
+            }
+        }
+    }
+
     auto receive_byte(std::uint8_t value, InterruptController& interrupts,
         bool parity_error = false, bool framing_error = false) noexcept -> void {
         if ((control_ & rx_enable) == 0U) return;
@@ -136,7 +168,6 @@ public:
         value = tx_output_[tx_head_];
         tx_head_ = (tx_head_ + 1U) % tx_output_.size();
         --tx_count_;
-        service_tx();
         return true;
     }
 
@@ -152,7 +183,12 @@ public:
         misc_ = 0U;
         baud_ = 0U;
         pending_tx_data_ = 0U;
+        active_tx_data_ = 0U;
         pending_tx_ = false;
+        tx_busy_ = false;
+        tx_ready_ = false;
+        tx_start_remaining_ = 0U;
+        tx_transfer_remaining_ = 0U;
         parity_error_ = false;
         overrun_error_ = false;
         framing_error_ = false;
@@ -171,26 +207,48 @@ private:
     static constexpr std::uint16_t writable_control_mask = 0x1F87U;
     static constexpr std::uint16_t readable_control_mask = 0x3F87U;
 
-    [[nodiscard]] auto rx_threshold() const noexcept -> std::size_t {
-        constexpr std::array<std::size_t, 4U> thresholds{1U, 2U, 4U, 8U};
-        return thresholds[(control_ >> 8U) & 0x03U];
+    [[nodiscard]] auto baud_factor() const noexcept -> std::uint32_t {
+        const auto code = static_cast<std::uint32_t>(mode_ & 0x0003U);
+        return code == 2U ? 16U : (code == 3U ? 64U : 1U);
+    }
+
+    [[nodiscard]] auto bit_period_cycles() const noexcept -> std::uint32_t {
+        const auto factor = baud_factor();
+        const auto scaled = static_cast<std::uint32_t>(baud_) * factor;
+        return std::max<std::uint32_t>(scaled & ~1U, factor);
+    }
+
+    [[nodiscard]] auto frame_cycles() const noexcept -> std::uint32_t {
+        const auto data_bits = 5U + static_cast<std::uint32_t>((mode_ >> 2U) & 0x03U);
+        const auto parity_bits = (mode_ & (1U << 4U)) != 0U ? 1U : 0U;
+        const auto stop_bits = (mode_ & (1U << 6U)) != 0U ? 2U : 1U;
+        const auto bits = 1U + data_bits + parity_bits + stop_bits;
+        const auto total = static_cast<std::uint64_t>(bit_period_cycles()) * bits;
+        return static_cast<std::uint32_t>(std::min<std::uint64_t>(
+            total, std::numeric_limits<std::uint32_t>::max()));
     }
 
     auto service_tx() noexcept -> void {
-        if (!pending_tx_ || (control_ & tx_enable) == 0U || !cts_ ||
-            tx_count_ == tx_output_.size()) return;
-        const auto tail = (tx_head_ + tx_count_) % tx_output_.size();
-        tx_output_[tail] = pending_tx_data_;
-        ++tx_count_;
+        if (!pending_tx_ || tx_busy_ || (control_ & tx_enable) == 0U || !cts_)
+            return;
+        active_tx_data_ = pending_tx_data_;
         pending_tx_ = false;
+        tx_busy_ = true;
+        tx_ready_ = false;
+        tx_start_remaining_ = bit_period_cycles();
+        tx_transfer_remaining_ = frame_cycles();
+    }
+
+    [[nodiscard]] auto rx_threshold() const noexcept -> std::size_t {
+        constexpr std::array<std::size_t, 4U> thresholds{1U, 2U, 4U, 8U};
+        return thresholds[(control_ >> 8U) & 0x03U];
     }
 
     auto update_irq(InterruptController& interrupts) noexcept -> void {
         const bool rx_condition =
             (control_ & rx_interrupt_enable) != 0U && rx_count_ >= rx_threshold();
         const bool tx_condition =
-            (control_ & tx_interrupt_enable) != 0U &&
-            (control_ & tx_enable) != 0U && cts_;
+            (control_ & tx_interrupt_enable) != 0U && tx_ready_;
         const bool dsr_condition =
             (control_ & dsr_interrupt_enable) != 0U && dsr_;
         if ((rx_condition || tx_condition || dsr_condition) && !irq_latched_) {
@@ -209,8 +267,13 @@ private:
     std::uint16_t control_{};
     std::uint16_t misc_{};
     std::uint16_t baud_{};
+    std::uint32_t tx_start_remaining_{};
+    std::uint32_t tx_transfer_remaining_{};
     std::uint8_t pending_tx_data_{};
+    std::uint8_t active_tx_data_{};
     bool pending_tx_{};
+    bool tx_busy_{};
+    bool tx_ready_{};
     bool parity_error_{};
     bool overrun_error_{};
     bool framing_error_{};
