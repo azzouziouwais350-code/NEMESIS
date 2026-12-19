@@ -150,6 +150,19 @@ auto test_psx_bus() -> bool {
         spu_bus.read16(spu_envx, half) != MemoryAccess::success || half != 0U)
         return false;
 
+    // The bus exposes independent left/right voice-volume routing.
+    PsxBus stereo_spu_bus{};
+    std::array<std::uint8_t, 16U> stereo_block{};
+    stereo_block[2U] = 0x01U;
+    stereo_spu_bus.spu_ram().write(0U, stereo_block);
+    if (stereo_spu_bus.write16(spu_voice0 + 0U, 0x3FFFU) != MemoryAccess::success ||
+        stereo_spu_bus.write16(spu_voice0 + 2U, 0x0000U) != MemoryAccess::success ||
+        stereo_spu_bus.write16(spu_voice0 + 4U, 0x1000U) != MemoryAccess::success ||
+        stereo_spu_bus.write16(spu_kon, 1U) != MemoryAccess::success)
+        return false;
+    const auto stereo_sample = stereo_spu_bus.render_spu_stereo_sample();
+    if (stereo_sample.left <= 0 || stereo_sample.right != 0) return false;
+
     // SPU manual-write transfer: TSA is stored in 8-byte units while the
     // internal transfer pointer advances by one halfword per FIFO item.
     constexpr std::uint32_t spu_tsa = 0x1F801DA6U;
