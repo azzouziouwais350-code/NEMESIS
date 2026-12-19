@@ -1,0 +1,664 @@
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+#include <nemesis/mips/interrupt_controller.hpp>
+
+namespace nemesis::mips {
+
+struct Sio0Exchange {
+    std::uint8_t data{0xFFU};
+    bool acknowledge{};
+};
+
+class PsxDigitalPad final {
+public:
+    auto set_pressed_buttons(std::uint16_t pressed) noexcept -> void {
+        pressed_buttons_ = pressed;
+    }
+
+    [[nodiscard]] auto pressed_buttons() const noexcept -> std::uint16_t {
+        return pressed_buttons_;
+    }
+
+    auto select() noexcept -> void {
+        selected_ = true;
+        stage_ = Stage::command;
+    }
+
+    auto deselect() noexcept -> void {
+        selected_ = false;
+        stage_ = Stage::idle;
+    }
+
+    [[nodiscard]] auto exchange(std::uint8_t value) noexcept -> Sio0Exchange {
+        if (!selected_) return {};
+        switch (stage_) {
+        case Stage::command:
+            if (value != 0x42U) return {};
+            stage_ = Stage::id_high;
+            return {0x41U, true};
+        case Stage::id_high:
+            stage_ = Stage::buttons_low;
+            return {0x5AU, true};
+        case Stage::buttons_low:
+            stage_ = Stage::buttons_high;
+            return {static_cast<std::uint8_t>((~pressed_buttons_) & 0xFFU), true};
+        case Stage::buttons_high:
+            stage_ = Stage::idle;
+            return {static_cast<std::uint8_t>((~pressed_buttons_ >> 8U) & 0xFFU), false};
+        case Stage::idle:
+        default:
+            return {};
+        }
+    }
+
+private:
+    enum class Stage : std::uint8_t {
+        idle,
+        command,
+        id_high,
+        buttons_low,
+        buttons_high
+    };
+
+    std::uint16_t pressed_buttons_{};
+    Stage stage_{Stage::idle};
+    bool selected_{};
+};
+
+class PsxMemoryCard final {
+public:
+    static constexpr std::size_t sector_size = 128U;
+    static constexpr std::size_t sector_count = 1024U;
+    static constexpr std::size_t image_size = sector_size * sector_count;
+
+    PsxMemoryCard() noexcept { format_blank(); }
+
+    auto format_blank() noexcept -> void {
+        image_.fill(0xFFU);
+        image_[0] = 0x4DU;
+        image_[1] = 0x43U;
+        std::fill(image_.begin() + 2, image_.begin() + 127, 0U);
+        image_[127] = checksum(std::span<const std::uint8_t>(
+            image_.data(), 127U));
+        for (std::size_t sector = 1U; sector < 16U; ++sector) {
+            auto* frame = image_.data() + sector * sector_size;
+            std::fill_n(frame, sector_size, 0U);
+            frame[0] = 0xA0U;
+            frame[127] = checksum(std::span<const std::uint8_t>(frame, 127U));
+        }
+        flag_ = 0x08U;
+        reset_protocol();
+    }
+
+    [[nodiscard]] auto load_image(std::span<const std::uint8_t> image) noexcept -> bool {
+        if (image.size() != image_size) return false;
+        std::copy(image.begin(), image.end(), image_.begin());
+        return true;
+    }
+
+    [[nodiscard]] auto copy_image(std::span<std::uint8_t> destination) const noexcept -> bool {
+        if (destination.size() != image_size) return false;
+        std::copy(image_.begin(), image_.end(), destination.begin());
+        return true;
+    }
+
+    [[nodiscard]] auto read_sector(
+        std::uint16_t sector, std::span<std::uint8_t, sector_size> output) const noexcept
+        -> bool {
+        if (sector >= sector_count) return false;
+        std::copy_n(image_.begin() + static_cast<std::size_t>(sector) * sector_size,
+            sector_size, output.begin());
+        return true;
+    }
+
+    [[nodiscard]] auto write_sector(
+        std::uint16_t sector, std::span<const std::uint8_t, sector_size> input) noexcept
+        -> bool {
+        if (sector >= sector_count) return false;
+        std::copy(input.begin(), input.end(),
+            image_.begin() + static_cast<std::size_t>(sector) * sector_size);
+        return true;
+    }
+
+    [[nodiscard]] auto image() const noexcept -> std::span<const std::uint8_t> {
+        return image_;
+    }
+
+    auto select() noexcept -> void {
+        selected_ = true;
+        reset_protocol();
+    }
+
+    auto deselect() noexcept -> void {
+        selected_ = false;
+        reset_protocol();
+    }
+
+    [[nodiscard]] auto exchange(std::uint8_t value) noexcept -> Sio0Exchange {
+        if (!selected_) return {};
+        switch (stage_) {
+        case Stage::command:
+            previous_tx_ = value;
+            if (value == 0x52U) {
+                command_ = Command::read;
+                stage_ = Stage::id_first;
+                return {flag_, true};
+            }
+            if (value == 0x57U) {
+                command_ = Command::write;
+                stage_ = Stage::id_first;
+                return {flag_, true};
+            }
+            if (value == 0x53U) {
+                command_ = Command::get_id;
+                stage_ = Stage::id_first;
+                return {flag_, true};
+            }
+            stage_ = Stage::idle;
+            return {};
+
+        case Stage::id_first:
+            previous_tx_ = value;
+            stage_ = Stage::id_second;
+            return {0x5AU, true};
+
+        case Stage::id_second:
+            previous_tx_ = value;
+            if (command_ == Command::get_id) {
+                stage_ = Stage::id_ack_first;
+            } else if (command_ == Command::read) {
+                stage_ = Stage::read_address_high;
+            } else {
+                stage_ = Stage::write_address_high;
+            }
+            return {0x5DU, true};
+
+        case Stage::read_address_high:
+            address_high_ = value;
+            previous_tx_ = value;
+            stage_ = Stage::read_address_low;
+            return {0x00U, true};
+
+        case Stage::read_address_low:
+            address_low_ = value;
+            previous_tx_ = value;
+            sector_ = static_cast<std::uint16_t>(
+                (static_cast<std::uint16_t>(address_high_) << 8U) | address_low_);
+            sector_valid_ = sector_ < sector_count;
+            stage_ = Stage::read_ack_first;
+            return {address_high_, true};
+
+        case Stage::read_ack_first:
+            stage_ = Stage::read_ack_second;
+            return {0x5CU, true};
+
+        case Stage::read_ack_second:
+            stage_ = Stage::read_confirm_high;
+            return {0x5DU, true};
+
+        case Stage::read_confirm_high:
+            stage_ = sector_valid_ ? Stage::read_confirm_low : Stage::idle;
+            return {sector_valid_ ? address_high_ : 0xFFU, sector_valid_};
+
+        case Stage::read_confirm_low:
+            stage_ = Stage::read_data;
+            data_index_ = 0U;
+            return {address_low_, true};
+
+        case Stage::read_data: {
+            const auto response = image_[
+                static_cast<std::size_t>(sector_) * sector_size + data_index_];
+            checksum_ ^= response;
+            ++data_index_;
+            if (data_index_ == sector_size) stage_ = Stage::read_checksum;
+            return {response, true};
+        }
+
+        case Stage::read_checksum: {
+            const auto response = checksum_;
+            stage_ = Stage::read_end;
+            return {response, true};
+        }
+
+        case Stage::read_end:
+            stage_ = Stage::idle;
+            return {0x47U, false};
+
+        case Stage::write_address_high:
+            address_high_ = value;
+            previous_tx_ = value;
+            stage_ = Stage::write_address_low;
+            return {0x00U, true};
+
+        case Stage::write_address_low:
+            address_low_ = value;
+            previous_tx_ = value;
+            sector_ = static_cast<std::uint16_t>(
+                (static_cast<std::uint16_t>(address_high_) << 8U) | address_low_);
+            sector_valid_ = sector_ < sector_count;
+            checksum_ = static_cast<std::uint8_t>(address_high_ ^ address_low_);
+            data_index_ = 0U;
+            stage_ = Stage::write_data;
+            return {address_high_, true};
+
+        case Stage::write_data: {
+            write_buffer_[data_index_] = value;
+            checksum_ ^= value;
+            const auto response = previous_tx_;
+            previous_tx_ = value;
+            ++data_index_;
+            if (data_index_ == sector_size) stage_ = Stage::write_checksum;
+            return {response, true};
+        }
+
+        case Stage::write_checksum:
+            checksum_valid_ = value == checksum_;
+            previous_tx_ = value;
+            stage_ = Stage::write_ack_first;
+            return {value, true};
+
+        case Stage::write_ack_first:
+            stage_ = Stage::write_ack_second;
+            return {0x5CU, true};
+
+        case Stage::write_ack_second:
+            stage_ = Stage::write_end;
+            return {0x5DU, true};
+
+        case Stage::write_end: {
+            std::uint8_t response = 0x47U;
+            if (!sector_valid_) {
+                response = 0xFFU;
+            } else if (!checksum_valid_) {
+                response = 0x4EU;
+            } else {
+                (void)write_sector(sector_, write_buffer_);
+                flag_ = static_cast<std::uint8_t>(flag_ & ~0x08U);
+            }
+            stage_ = Stage::idle;
+            return {response, false};
+        }
+
+        case Stage::id_ack_first:
+            stage_ = Stage::id_ack_second;
+            return {0x5CU, true};
+
+        case Stage::id_ack_second:
+            stage_ = Stage::id_size_high;
+            return {0x5DU, true};
+
+        case Stage::id_size_high:
+            stage_ = Stage::id_size_low;
+            return {0x04U, true};
+
+        case Stage::id_size_low:
+            stage_ = Stage::id_tail;
+            return {0x00U, true};
+
+        case Stage::id_tail:
+            stage_ = Stage::id_end;
+            return {0x00U, true};
+
+        case Stage::id_end:
+            stage_ = Stage::idle;
+            return {0x80U, false};
+
+        case Stage::idle:
+        default:
+            return {};
+        }
+    }
+
+private:
+    enum class Command : std::uint8_t { none, read, write, get_id };
+    enum class Stage : std::uint8_t {
+        idle,
+        command,
+        id_first,
+        id_second,
+        read_address_high,
+        read_address_low,
+        read_ack_first,
+        read_ack_second,
+        read_confirm_high,
+        read_confirm_low,
+        read_data,
+        read_checksum,
+        read_end,
+        write_address_high,
+        write_address_low,
+        write_data,
+        write_checksum,
+        write_ack_first,
+        write_ack_second,
+        write_end,
+        id_ack_first,
+        id_ack_second,
+        id_size_high,
+        id_size_low,
+        id_tail,
+        id_end
+    };
+
+    [[nodiscard]] static auto checksum(
+        std::span<const std::uint8_t> bytes) noexcept -> std::uint8_t {
+        std::uint8_t result = 0U;
+        for (const auto byte : bytes) result ^= byte;
+        return result;
+    }
+
+    auto reset_protocol() noexcept -> void {
+        command_ = Command::none;
+        stage_ = selected_ ? Stage::command : Stage::idle;
+        previous_tx_ = 0U;
+        address_high_ = 0U;
+        address_low_ = 0U;
+        sector_ = 0U;
+        data_index_ = 0U;
+        checksum_ = 0U;
+        checksum_valid_ = false;
+        sector_valid_ = false;
+        write_buffer_.fill(0U);
+    }
+
+    std::array<std::uint8_t, image_size> image_{};
+    std::array<std::uint8_t, sector_size> write_buffer_{};
+    std::uint8_t flag_{0x08U};
+    std::uint8_t previous_tx_{};
+    std::uint8_t address_high_{};
+    std::uint8_t address_low_{};
+    std::uint8_t checksum_{};
+    std::uint16_t sector_{};
+    std::size_t data_index_{};
+    Command command_{Command::none};
+    Stage stage_{Stage::idle};
+    bool selected_{};
+    bool sector_valid_{};
+    bool checksum_valid_{};
+};
+
+class Sio0Port final {
+public:
+    auto select() noexcept -> void {
+        deselect();
+        selected_ = true;
+    }
+
+    auto deselect() noexcept -> void {
+        if (device_ == Device::pad) pad_.deselect();
+        if (device_ == Device::card) card_.deselect();
+        device_ = Device::none;
+        selected_ = false;
+    }
+
+    [[nodiscard]] auto exchange(std::uint8_t value) noexcept -> Sio0Exchange {
+        if (!selected_) return {};
+        if (device_ == Device::none) {
+            if (value == 0x01U) {
+                device_ = Device::pad;
+                pad_.select();
+                return {0xFFU, true};
+            }
+            if (value == 0x81U) {
+                device_ = Device::card;
+                card_.select();
+                return {0xFFU, true};
+            }
+            return {};
+        }
+        return device_ == Device::pad ? pad_.exchange(value) : card_.exchange(value);
+    }
+
+    auto set_pressed_buttons(std::uint16_t pressed) noexcept -> void {
+        pad_.set_pressed_buttons(pressed);
+    }
+
+    [[nodiscard]] auto pad() noexcept -> PsxDigitalPad& { return pad_; }
+    [[nodiscard]] auto memory_card() noexcept -> PsxMemoryCard& { return card_; }
+
+private:
+    enum class Device : std::uint8_t { none, pad, card };
+    PsxDigitalPad pad_{};
+    PsxMemoryCard card_{};
+    Device device_{Device::none};
+    bool selected_{};
+};
+
+class Sio0Controller final {
+public:
+    static constexpr std::uint32_t base_address = 0x1F801040U;
+    static constexpr std::uint32_t data_offset = 0x00U;
+    static constexpr std::uint32_t status_offset = 0x04U;
+    static constexpr std::uint32_t mode_offset = 0x08U;
+    static constexpr std::uint32_t control_offset = 0x0AU;
+    static constexpr std::uint32_t baud_offset = 0x0EU;
+
+    Sio0Controller() noexcept { reset(); }
+
+    [[nodiscard]] auto read_data(std::uint8_t& value) noexcept -> bool {
+        if (rx_count_ == 0U) {
+            value = last_rx_;
+            return true;
+        }
+        value = rx_fifo_[rx_head_];
+        rx_head_ = (rx_head_ + 1U) % rx_fifo_.size();
+        --rx_count_;
+        update_receive_interrupt();
+        return true;
+    }
+
+    auto write_data(std::uint8_t value) noexcept -> void {
+        pending_tx_ = value;
+        tx_pending_ = true;
+        start_transfer();
+        update_transmit_interrupt();
+    }
+
+    [[nodiscard]] auto status() const noexcept -> std::uint32_t {
+        std::uint32_t value = 0U;
+        if (!tx_pending_) value |= 1U << 0U;
+        if (rx_count_ != 0U) value |= 1U << 1U;
+        if (!busy_ && !tx_pending_) value |= 1U << 2U;
+        if (dsr_active_) value |= 1U << 7U;
+        if (irq_flag_) value |= 1U << 9U;
+        return value;
+    }
+
+    [[nodiscard]] auto read16(std::uint32_t offset, std::uint16_t& value) const noexcept
+        -> bool {
+        switch (offset) {
+        case mode_offset: value = mode_; return true;
+        case control_offset: value = control_; return true;
+        case baud_offset: value = baud_; return true;
+        default: return false;
+        }
+    }
+
+    auto write16(
+        std::uint32_t offset, std::uint16_t value,
+        InterruptController& interrupts) noexcept -> bool {
+        switch (offset) {
+        case mode_offset:
+            mode_ = static_cast<std::uint16_t>(value & 0x01FFU);
+            return true;
+        case control_offset:
+            write_control(value, interrupts);
+            return true;
+        case baud_offset:
+            baud_ = value;
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    auto advance_cpu_cycles(
+        std::uint32_t cycles, InterruptController& interrupts) noexcept -> void {
+        if (dsr_remaining_ != 0U) {
+            if (cycles >= dsr_remaining_) {
+                dsr_remaining_ = 0U;
+                dsr_active_ = false;
+            } else {
+                dsr_remaining_ -= cycles;
+            }
+        }
+
+        while (busy_ && cycles >= transfer_remaining_) {
+            cycles -= transfer_remaining_;
+            complete_transfer(interrupts);
+            start_transfer();
+        }
+        if (busy_ && cycles != 0U) {
+            transfer_remaining_ -= cycles;
+        }
+    }
+
+    auto reset() noexcept -> void {
+        for (auto& port : ports_) port.deselect();
+        rx_fifo_.fill(0U);
+        rx_head_ = 0U;
+        rx_count_ = 0U;
+        last_rx_ = 0U;
+        mode_ = 0U;
+        control_ = 0U;
+        baud_ = 0x0088U;
+        pending_tx_ = 0U;
+        tx_pending_ = false;
+        busy_ = false;
+        transfer_remaining_ = 0U;
+        dsr_remaining_ = 0U;
+        dsr_active_ = false;
+        irq_flag_ = false;
+        selected_port_ = 0U;
+    }
+
+    auto set_pressed_buttons(std::size_t port, std::uint16_t pressed) noexcept -> bool {
+        if (port >= ports_.size()) return false;
+        ports_[port].set_pressed_buttons(pressed);
+        return true;
+    }
+
+    [[nodiscard]] auto memory_card(std::size_t port) noexcept -> PsxMemoryCard* {
+        return port < ports_.size() ? &ports_[port].memory_card() : nullptr;
+    }
+
+    [[nodiscard]] auto port(std::size_t index) noexcept -> Sio0Port* {
+        return index < ports_.size() ? &ports_[index] : nullptr;
+    }
+
+private:
+    auto write_control(std::uint16_t value, InterruptController& interrupts) noexcept -> void {
+        if ((value & (1U << 6U)) != 0U) {
+            reset();
+            return;
+        }
+        if ((value & (1U << 4U)) != 0U) {
+            irq_flag_ = false;
+            interrupts.write_status(interrupts.status() & ~(1U << 7U));
+        }
+
+        const auto previous_control = control_;
+        control_ = static_cast<std::uint16_t>(value & ~(1U << 4U));
+        const auto new_port = static_cast<std::size_t>((control_ >> 13U) & 1U);
+        const bool was_selected = (previous_control & (1U << 1U)) != 0U;
+        const bool is_selected = (control_ & (1U << 1U)) != 0U;
+        if (was_selected && (!is_selected || new_port != selected_port_))
+            ports_[selected_port_].deselect();
+        if (is_selected && (!was_selected || new_port != selected_port_)) {
+            selected_port_ = new_port;
+            ports_[selected_port_].select();
+        }
+        start_transfer();
+        update_receive_interrupt();
+        update_transmit_interrupt();
+    }
+
+    [[nodiscard]] auto transfer_cycles() const noexcept -> std::uint32_t {
+        const auto factor_code = static_cast<std::uint32_t>(mode_ & 0x0003U);
+        const std::uint32_t factor = factor_code == 2U ? 16U :
+            (factor_code == 3U ? 64U : 1U);
+        const auto half_bit_cycles = std::max<std::uint32_t>(
+            (static_cast<std::uint32_t>(baud_) * factor) & ~1U, 1U);
+        return half_bit_cycles * 10U;
+    }
+
+    auto start_transfer() noexcept -> void {
+        if (busy_ || !tx_pending_) return;
+        const bool tx_enabled = (control_ & 1U) != 0U;
+        const bool selected = (control_ & (1U << 1U)) != 0U;
+        const bool force_receive = (control_ & (1U << 2U)) != 0U;
+        if (!tx_enabled || (!selected && !force_receive)) return;
+        busy_ = true;
+        transfer_remaining_ = transfer_cycles();
+        tx_pending_ = false;
+    }
+
+    auto complete_transfer(InterruptController& interrupts) noexcept -> void {
+        const bool selected = (control_ & (1U << 1U)) != 0U;
+        const auto result = selected
+            ? ports_[selected_port_].exchange(pending_tx_)
+            : Sio0Exchange{};
+        last_rx_ = result.data;
+        if (rx_count_ < rx_fifo_.size()) {
+            const auto tail = (rx_head_ + rx_count_) % rx_fifo_.size();
+            rx_fifo_[tail] = result.data;
+            ++rx_count_;
+        } else {
+            const auto tail = (rx_head_ + rx_count_ - 1U) % rx_fifo_.size();
+            rx_fifo_[tail] = result.data;
+        }
+
+        busy_ = false;
+        transfer_remaining_ = 0U;
+        if (result.acknowledge) {
+            dsr_active_ = true;
+            dsr_remaining_ = 100U;
+            if ((control_ & (1U << 12U)) != 0U) {
+                irq_flag_ = true;
+                interrupts.request(1U << 7U);
+            }
+        }
+        if ((control_ & (1U << 2U)) != 0U)
+            control_ = static_cast<std::uint16_t>(control_ & ~(1U << 2U));
+        update_receive_interrupt();
+        update_transmit_interrupt();
+    }
+
+    auto update_receive_interrupt() noexcept -> void {
+        if ((control_ & (1U << 11U)) == 0U || rx_count_ == 0U) return;
+        const auto mode = static_cast<std::uint32_t>((control_ >> 8U) & 0x03U);
+        const std::size_t threshold = mode == 0U ? 1U :
+            (mode == 1U ? 2U : (mode == 2U ? 4U : 8U));
+        if (rx_count_ >= threshold) irq_flag_ = true;
+    }
+
+    auto update_transmit_interrupt() noexcept -> void {
+        if ((control_ & (1U << 10U)) != 0U && !tx_pending_)
+            irq_flag_ = true;
+    }
+
+    std::array<Sio0Port, 2> ports_{};
+    std::array<std::uint8_t, 8> rx_fifo_{};
+    std::size_t rx_head_{};
+    std::size_t rx_count_{};
+    std::uint8_t last_rx_{};
+    std::uint16_t mode_{};
+    std::uint16_t control_{};
+    std::uint16_t baud_{0x0088U};
+    std::uint8_t pending_tx_{};
+    std::uint32_t transfer_remaining_{};
+    std::uint32_t dsr_remaining_{};
+    std::size_t selected_port_{};
+    bool tx_pending_{};
+    bool busy_{};
+    bool dsr_active_{};
+    bool irq_flag_{};
+};
+
+} // namespace nemesis::mips
