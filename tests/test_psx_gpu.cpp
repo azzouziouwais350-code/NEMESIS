@@ -178,8 +178,8 @@ auto test_psx_gpu() -> bool {
         return false;
 
     texture_gpu.vram().write_pixel(64U + 7U, 256U + 9U, 0x6B4DU);
-    if (texture_gpu.sample_texture(0x0190U, clut, 7U, 9U) != 0x6B4DU ||
-        texture_gpu.sample_texture(0x0180U, clut, 7U, 9U) != 0U)
+    if (texture_gpu.sample_texture(0x0110U, clut, 7U, 9U) != 0x6B4DU ||
+        texture_gpu.sample_texture(0x0190U, clut, 7U, 9U) != 0U)
         return false;
 
     // Drawing-environment state and GPU IRQ1 command.
