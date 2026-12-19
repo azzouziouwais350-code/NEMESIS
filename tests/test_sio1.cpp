@@ -88,11 +88,13 @@ auto test_sio1() -> bool {
         bus.write16(mode, 0x004EU) != MemoryAccess::success)
         return fail(__LINE__);
 
-    // Queue a second byte while the first frame is still active; neither may be overwritten.
-    if (bus.write8(data, 0x5AU) != MemoryAccess::success ||
-        bus.write8(data, 0xC3U) != MemoryAccess::success)
+    // Once the first start bit has left, one subsequent byte can be held.
+    if (bus.write8(data, 0x5AU) != MemoryAccess::success)
         return fail(__LINE__);
-    bus.advance_cpu_cycles(2880U);
+    bus.advance_cpu_cycles(288U);
+    if (bus.write8(data, 0xC3U) != MemoryAccess::success)
+        return fail(__LINE__);
+    bus.advance_cpu_cycles(2592U);
     if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0x5AU)
         return fail(__LINE__);
     bus.advance_cpu_cycles(2880U);
