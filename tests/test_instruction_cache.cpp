@@ -141,25 +141,25 @@ auto test_instruction_cache() -> bool {
     };
     if (!cache.fetch(0x80000000U, bios_reader, value, cycles) ||
         value != 0x11112222U) {
-        std::cerr << "[FAIL] BIOS flush setup cache fill\\n";
+        std::cerr << "[FAIL] BIOS flush setup cache fill\n";
         return false;
     }
     bios_memory[0] = 0x33334444U;
     for (std::uint32_t offset = 0U; offset < 0x1000U; offset += 16U) {
         if (!cache.isolated_write(offset, true, 0U)) {
-            std::cerr << "[FAIL] BIOS flush tag invalidation\\n";
+            std::cerr << "[FAIL] BIOS flush tag invalidation\n";
             return false;
         }
     }
     for (std::uint32_t offset = 0U; offset < 0x1000U; offset += 4U) {
         if (!cache.isolated_write(offset, false, 0U)) {
-            std::cerr << "[FAIL] BIOS flush code SRAM clear\\n";
+            std::cerr << "[FAIL] BIOS flush code SRAM clear\n";
             return false;
         }
     }
     if (!cache.fetch(0x80000000U, bios_reader, value, cycles) ||
         value != 0x33334444U || cycles != InstructionCache::miss_cycles) {
-        std::cerr << "[FAIL] BIOS flush must force a fresh instruction refill\\n";
+        std::cerr << "[FAIL] BIOS flush must force a fresh instruction refill\n";
         return false;
     }
 
