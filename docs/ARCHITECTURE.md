@@ -320,9 +320,16 @@ A stateful 4-bit XA ADPCM decoder now consumes the 2304-byte sound payload.
 It decodes all 18 groups, supports mono/stereo and 37.8/18.9 kHz coding, and
 retains independent predictor history for each channel across groups and
 successive sectors. The decoder exposes signed 16-bit PCM samples through a
-fixed-capacity result and can be attached directly as the XA sector sink.
-Eight-bit coding, emphasis filtering, XA resampling, SPU CD-input FIFO timing,
-SPU mixing and audible output remain unimplemented. Predictor reset is explicit;
+fixed-capacity result and can forward completed sectors to an XaPcmSink. Attach
+SpuCdAudioInput as that sink to stage and resample the decoded stream.
+Eight-bit coding and emphasis filtering remain unimplemented. Decoded PCM can
+be forwarded to a bounded 8192-frame SPU CD-input staging FIFO. The FIFO accepts
+mono/stereo sectors, duplicates mono into both channels, applies independent
+Q15 channel volumes and uses linear interpolation to produce a 44.1 kHz output
+stream from 37.8/18.9 kHz XA samples. Its oldest-frame eviction policy and
+resampler are deterministic software approximations, not hardware-validated
+SPU timing or filtering. This is only the CD input path: SPU voices, sound RAM,
+ADSR, reverb, register mapping and final audio mixing remain unimplemented. Predictor reset is explicit;
 seek/file-boundary reset policy still needs CD-ROM behavior validation. If no
 sink is attached, accepted XA sectors are consumed and dropped rather than
 falsely reported as CPU data. Mode 2 Form 2 non-XA CPU delivery and SetMode bit-5
