@@ -92,9 +92,9 @@ auto test_sio1() -> bool {
             MemoryAccess::success)
             return false;
     }
-    if (bus.write8(data, 0x7FU) != MemoryAccess::success ||
-        bus.advance_cpu_cycles(288U), false)
+    if (bus.write8(data, 0x7FU) != MemoryAccess::success)
         return false;
+    bus.advance_cpu_cycles(288U);
     if (bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & 0x0011U) != 0x0010U)
         return false;
