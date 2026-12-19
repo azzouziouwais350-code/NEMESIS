@@ -1,5 +1,6 @@
 #include <nemesis/mips/memory_card_storage.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
