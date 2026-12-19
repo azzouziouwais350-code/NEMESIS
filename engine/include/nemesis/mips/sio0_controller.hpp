@@ -47,10 +47,12 @@ public:
             return {0x5AU, true};
         case Stage::buttons_low:
             stage_ = Stage::buttons_high;
-            return {static_cast<std::uint8_t>((~pressed_buttons_) & 0xFFU), true};
+            return {static_cast<std::uint8_t>(
+                static_cast<std::uint16_t>(~pressed_buttons_) & 0xFFU), true};
         case Stage::buttons_high:
             stage_ = Stage::idle;
-            return {static_cast<std::uint8_t>((~pressed_buttons_ >> 8U) & 0xFFU), false};
+            return {static_cast<std::uint8_t>(
+                (static_cast<std::uint16_t>(~pressed_buttons_) >> 8U) & 0xFFU), false};
         case Stage::idle:
         default:
             return {};
@@ -205,7 +207,8 @@ public:
 
         case Stage::read_confirm_high:
             stage_ = sector_valid_ ? Stage::read_confirm_low : Stage::idle;
-            return {sector_valid_ ? address_high_ : 0xFFU, sector_valid_};
+            return {static_cast<std::uint8_t>(
+                sector_valid_ ? address_high_ : 0xFFU), sector_valid_};
 
         case Stage::read_confirm_low:
             stage_ = Stage::read_data;
