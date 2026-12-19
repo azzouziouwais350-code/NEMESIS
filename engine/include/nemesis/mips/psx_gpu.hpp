@@ -99,8 +99,10 @@ public:
 
         // Miscellaneous single-word commands.
         if (opcode == 0x00U || opcode == 0x01U || opcode == 0x1FU) {
-            if (opcode == 0x1FU && interrupts_ != nullptr) {
-                interrupts_->request(1U << 1U); // GPU IRQ1 (I_STAT bit 1)
+            if (opcode == 0x1FU) {
+                gpu_irq_pending_ = true;
+                if (interrupts_ != nullptr)
+                    interrupts_->request(1U << 1U); // GPU IRQ1 (I_STAT bit 1)
             }
             // GP0(00h) NOP and GP0(01h) cache clear have no modeled side effect.
             return MemoryAccess::success;
@@ -121,6 +123,83 @@ public:
         // GP0(A0h) CPU-to-VRAM uploads are handled by the streaming state above.
         // Other polygon, line, rectangle and transfer groups are not implemented.
         return MemoryAccess::unmapped;
+    }
+
+    [[nodiscard]] auto write_gp1(std::uint32_t value) noexcept
+        -> MemoryAccess {
+        const auto command = static_cast<std::uint8_t>(value >> 24U);
+        const auto parameter = value & 0x00FFFFFFU;
+        switch (command) {
+        case 0x00U: // Reset GPU (VRAM contents are preserved).
+            clear_command_state();
+            environment_.fill(0U);
+            acknowledge_gpu_irq();
+            display_disabled_ = true;
+            dma_direction_ = 0U;
+            display_start_ = 0U;
+            horizontal_range_ = 0x00C00200U;
+            vertical_range_ = 0x00040010U;
+            display_mode_ = 0U;
+            return MemoryAccess::success;
+        case 0x01U: // Reset command buffer.
+            clear_command_state();
+            return MemoryAccess::success;
+        case 0x02U: // Acknowledge IRQ1.
+            acknowledge_gpu_irq();
+            return MemoryAccess::success;
+        case 0x03U:
+            display_disabled_ = (parameter & 1U) != 0U;
+            return MemoryAccess::success;
+        case 0x04U:
+            dma_direction_ = static_cast<std::uint8_t>(parameter & 0x3U);
+            return MemoryAccess::success;
+        case 0x05U:
+            display_start_ = parameter & 0x0007FFFFU;
+            return MemoryAccess::success;
+        case 0x06U:
+            horizontal_range_ = parameter;
+            return MemoryAccess::success;
+        case 0x07U:
+            vertical_range_ = parameter & 0x000FFFFFU;
+            return MemoryAccess::success;
+        case 0x08U:
+            display_mode_ = parameter & 0x7FFU;
+            return MemoryAccess::success;
+        default:
+            return MemoryAccess::unmapped;
+        }
+    }
+
+    [[nodiscard]] auto read_gp1_status() const noexcept -> std::uint32_t {
+        std::uint32_t status = environment_[0] & 0x7FFU;
+        status |= (environment_[5] & 0x1U) << 11U;
+        status |= ((environment_[5] >> 1U) & 0x1U) << 12U;
+        if ((display_mode_ & (1U << 5U)) == 0U) status |= 1U << 13U;
+        status |= ((display_mode_ >> 7U) & 0x1U) << 14U;
+        status |= ((environment_[0] >> 11U) & 0x1U) << 15U;
+        status |= ((display_mode_ >> 6U) & 0x1U) << 16U;
+        status |= (display_mode_ & 0x3U) << 17U;
+        status |= ((display_mode_ >> 2U) & 0x1U) << 19U;
+        status |= ((display_mode_ >> 3U) & 0x1U) << 20U;
+        status |= ((display_mode_ >> 4U) & 0x1U) << 21U;
+        status |= ((display_mode_ >> 5U) & 0x1U) << 22U;
+        if (display_disabled_) status |= 1U << 23U;
+        if (gpu_irq_pending_) status |= 1U << 24U;
+
+        const bool command_ready = packet_size_ == 0U &&
+            !cpu_to_vram_active_ && !vram_to_cpu_active_;
+        const bool dma_block_ready = command_ready || cpu_to_vram_active_;
+        const bool read_ready = vram_to_cpu_active_;
+        bool dma_request = false;
+        if (dma_direction_ == 1U) dma_request = true; // FIFO not full (no FIFO model).
+        else if (dma_direction_ == 2U) dma_request = dma_block_ready;
+        else if (dma_direction_ == 3U) dma_request = read_ready;
+        if (dma_request) status |= 1U << 25U;
+        if (command_ready) status |= 1U << 26U;
+        if (read_ready) status |= 1U << 27U;
+        if (dma_block_ready) status |= 1U << 28U;
+        status |= static_cast<std::uint32_t>(dma_direction_) << 29U;
+        return status;
     }
 
     [[nodiscard]] auto read_gpuread(std::uint32_t& value) noexcept
@@ -158,10 +237,23 @@ public:
     }
 
     auto reset() noexcept -> void {
+        clear_command_state();
+        environment_.fill(0U);
+        acknowledge_gpu_irq();
+        display_disabled_ = true;
+        dma_direction_ = 0U;
+        display_start_ = 0U;
+        horizontal_range_ = 0x00C00200U;
+        vertical_range_ = 0x00040010U;
+        display_mode_ = 0U;
+        vram_.clear();
+    }
+
+private:
+    auto clear_command_state() noexcept -> void {
         packet_.fill(0U);
         packet_size_ = 0U;
         packet_expected_ = 0U;
-        environment_.fill(0U);
         cpu_to_vram_active_ = false;
         cpu_to_vram_x_ = 0U;
         cpu_to_vram_y_ = 0U;
@@ -174,10 +266,12 @@ public:
         vram_to_cpu_width_ = 0U;
         vram_to_cpu_pixels_remaining_ = 0U;
         total_vram_to_cpu_pixels_ = 0U;
-        vram_.clear();
     }
 
-private:
+    auto acknowledge_gpu_irq() noexcept -> void {
+        gpu_irq_pending_ = false;
+        if (interrupts_ != nullptr) interrupts_->write_status(0xFFFD_U);
+    }
     [[nodiscard]] auto begin_cpu_to_vram() noexcept -> MemoryAccess {
         const auto destination = packet_[1];
         const auto dimensions = packet_[2];
@@ -323,6 +417,13 @@ private:
     std::uint32_t vram_to_cpu_width_{};
     std::uint32_t vram_to_cpu_pixels_remaining_{};
     std::uint32_t total_vram_to_cpu_pixels_{};
+    bool gpu_irq_pending_{};
+    bool display_disabled_{true};
+    std::uint8_t dma_direction_{};
+    std::uint32_t display_start_{};
+    std::uint32_t horizontal_range_{0x00C00200U};
+    std::uint32_t vertical_range_{0x00040010U};
+    std::uint32_t display_mode_{};
 };
 
 } // namespace nemesis::mips
