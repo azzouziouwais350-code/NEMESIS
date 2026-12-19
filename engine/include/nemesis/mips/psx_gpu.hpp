@@ -77,6 +77,8 @@ public:
                     result = begin_cpu_to_vram();
                 } else if (opcode == 0xC0U) {
                     result = begin_vram_to_cpu();
+                } else if (opcode >= 0x20U && opcode <= 0x3FU) {
+                    result = execute_flat_polygon();
                 } else {
                     result = execute_vram_copy();
                 }
@@ -89,11 +91,19 @@ public:
 
         const auto opcode = static_cast<std::uint8_t>(value >> 24U);
         if (opcode == 0x02U || (opcode & 0xE0U) == 0x80U ||
-            opcode == 0xA0U || opcode == 0xC0U) {
+            opcode == 0xA0U || opcode == 0xC0U ||
+            (opcode >= 0x20U && opcode <= 0x3FU)) {
+            if (opcode >= 0x20U && opcode <= 0x3FU &&
+                (opcode & 0x16U) != 0U)
+                return MemoryAccess::unmapped;
             packet_[0] = value;
             packet_size_ = 1U;
-            packet_expected_ = (opcode == 0x02U || opcode == 0xA0U ||
-                opcode == 0xC0U) ? 3U : 4U;
+            if (opcode == 0x02U || opcode == 0xA0U || opcode == 0xC0U)
+                packet_expected_ = 3U;
+            else if (opcode >= 0x20U && opcode <= 0x3FU)
+                packet_expected_ = (opcode & 0x08U) != 0U ? 5U : 4U;
+            else
+                packet_expected_ = 4U;
             return MemoryAccess::success;
         }
 
@@ -113,11 +123,22 @@ public:
         // Drawing-environment commands E1..E6 are single-word registers.
         if (opcode >= 0xE1U && opcode <= 0xE6U) {
             environment_[static_cast<std::size_t>(opcode - 0xE1U)] = value;
+            if (opcode == 0xE3U) {
+                draw_area_left_ = static_cast<std::uint16_t>(value & 0x3FFU);
+                draw_area_top_ = static_cast<std::uint16_t>((value >> 10U) & 0x1FFU);
+            } else if (opcode == 0xE4U) {
+                draw_area_right_ = static_cast<std::uint16_t>(value & 0x3FFU);
+                draw_area_bottom_ = static_cast<std::uint16_t>((value >> 10U) & 0x1FFU);
+            } else if (opcode == 0xE5U) {
+                drawing_offset_x_ = sign_extend_11(value & 0x7FFU);
+                drawing_offset_y_ = sign_extend_11((value >> 11U) & 0x7FFU);
+            }
             return MemoryAccess::success;
         }
-        if (opcode == 0xE0U || opcode >= 0xE7U) {
+        if (opcode == 0xE0U)
             return MemoryAccess::success;
-        }
+        if (opcode >= 0xE7U)
+            return MemoryAccess::unmapped;
 
         // GP0(80h..9Fh): VRAM-to-VRAM rectangle copy.
         // GP0(A0h) CPU-to-VRAM uploads are handled by the streaming state above.
@@ -353,6 +374,106 @@ private:
         }
     }
 
+    struct DrawPoint final {
+        std::int32_t x{};
+        std::int32_t y{};
+    };
+
+    [[nodiscard]] static auto sign_extend_11(std::uint32_t value) noexcept
+        -> std::int16_t {
+        value &= 0x7FFU;
+        const auto signed_value = (value & 0x400U) != 0U
+            ? static_cast<std::int32_t>(value) - 0x800
+            : static_cast<std::int32_t>(value);
+        return static_cast<std::int16_t>(signed_value);
+    }
+
+    [[nodiscard]] static auto decode_draw_point(std::uint32_t value) noexcept
+        -> DrawPoint {
+        return {
+            static_cast<std::int32_t>(sign_extend_11(value & 0x7FFU)),
+            static_cast<std::int32_t>(sign_extend_11((value >> 16U) & 0x7FFU))
+        };
+    }
+
+    auto draw_flat_triangle(
+        DrawPoint a, DrawPoint b, DrawPoint c,
+        std::uint16_t color) noexcept -> void {
+        a.x += drawing_offset_x_;
+        a.y += drawing_offset_y_;
+        b.x += drawing_offset_x_;
+        b.y += drawing_offset_y_;
+        c.x += drawing_offset_x_;
+        c.y += drawing_offset_y_;
+
+        const auto edge = [](const DrawPoint& p0, const DrawPoint& p1,
+                             std::int64_t px, std::int64_t py) noexcept {
+            return (static_cast<std::int64_t>(p1.x) - p0.x) *
+                       (py - static_cast<std::int64_t>(p0.y) * 2) -
+                   (static_cast<std::int64_t>(p1.y) - p0.y) *
+                       (px - static_cast<std::int64_t>(p0.x) * 2);
+        };
+
+        auto area = edge(a, b, static_cast<std::int64_t>(c.x) * 2,
+                         static_cast<std::int64_t>(c.y) * 2);
+        if (area == 0) return;
+        if (area < 0) {
+            std::swap(b, c);
+            area = -area;
+        }
+
+        const auto min_x = std::max<std::int32_t>(
+            std::min({a.x, b.x, c.x}), draw_area_left_);
+        const auto max_x = std::min<std::int32_t>(
+            std::max({a.x, b.x, c.x}), draw_area_right_);
+        const auto min_y = std::max<std::int32_t>(
+            std::min({a.y, b.y, c.y}), draw_area_top_);
+        const auto max_y = std::min<std::int32_t>(
+            std::max({a.y, b.y, c.y}), draw_area_bottom_);
+        if (min_x > max_x || min_y > max_y) return;
+
+        const auto mask = environment_[5] & 0x3U;
+        for (auto y = min_y; y <= max_y; ++y) {
+            for (auto x = min_x; x <= max_x; ++x) {
+                const auto px = static_cast<std::int64_t>(x) * 2 + 1;
+                const auto py = static_cast<std::int64_t>(y) * 2 + 1;
+                const auto e0 = edge(a, b, px, py);
+                const auto e1 = edge(b, c, px, py);
+                const auto e2 = edge(c, a, px, py);
+                if (e0 < 0 || e1 < 0 || e2 < 0) continue;
+                const auto old_pixel = vram_.read_pixel(
+                    static_cast<std::uint32_t>(x),
+                    static_cast<std::uint32_t>(y));
+                if ((mask & 0x2U) != 0U && (old_pixel & 0x8000U) != 0U)
+                    continue;
+                auto pixel = color;
+                if ((mask & 0x1U) != 0U)
+                    pixel = static_cast<std::uint16_t>(pixel | 0x8000U);
+                vram_.write_pixel(static_cast<std::uint32_t>(x),
+                                  static_cast<std::uint32_t>(y), pixel);
+            }
+        }
+    }
+
+    [[nodiscard]] auto execute_flat_polygon() noexcept -> MemoryAccess {
+        const auto opcode = static_cast<std::uint8_t>(packet_[0] >> 24U);
+        if ((opcode & 0x16U) != 0U) return MemoryAccess::unmapped;
+        const auto red = (packet_[0] >> 3U) & 0x1FU;
+        const auto green = (packet_[0] >> 11U) & 0x1FU;
+        const auto blue = (packet_[0] >> 19U) & 0x1FU;
+        const auto color = static_cast<std::uint16_t>(
+            red | (green << 5U) | (blue << 10U));
+        const auto a = decode_draw_point(packet_[1]);
+        const auto b = decode_draw_point(packet_[2]);
+        const auto c = decode_draw_point(packet_[3]);
+        draw_flat_triangle(a, b, c, color);
+        if ((opcode & 0x08U) != 0U) {
+            const auto d = decode_draw_point(packet_[4]);
+            draw_flat_triangle(a, c, d, color);
+        }
+        return MemoryAccess::success;
+    }
+
     [[nodiscard]] auto execute_vram_copy() noexcept -> MemoryAccess {
         const auto source = packet_[1];
         const auto destination = packet_[2];
@@ -401,7 +522,7 @@ private:
 
     GpuVram vram_{};
     InterruptController* interrupts_{};
-    std::array<std::uint32_t, 4U> packet_{};
+    std::array<std::uint32_t, 5U> packet_{};
     std::array<std::uint32_t, 6U> environment_{};
     std::uint8_t packet_size_{};
     std::uint8_t packet_expected_{};
@@ -424,6 +545,12 @@ private:
     std::uint32_t horizontal_range_{0x00C00200U};
     std::uint32_t vertical_range_{0x00040010U};
     std::uint32_t display_mode_{};
+    std::uint16_t draw_area_left_{};
+    std::uint16_t draw_area_top_{};
+    std::uint16_t draw_area_right_{1023U};
+    std::uint16_t draw_area_bottom_{511U};
+    std::int16_t drawing_offset_x_{};
+    std::int16_t drawing_offset_y_{};
 };
 
 } // namespace nemesis::mips
