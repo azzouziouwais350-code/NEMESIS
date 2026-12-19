@@ -10,7 +10,7 @@ auto test_spu_register_file() -> bool {
     SpuRam ram;
     SpuVoiceRegisterBank registers;
     SpuVoicePlaybackBank playback(ram);
-    SpuRegisterFile file(registers, playback);
+    SpuRegisterFile file(ram, registers, playback);
 
     constexpr auto voice23_pitch = SpuRegisterFile::voice_base + 23U * 0x10U + 0x04U;
     if (file.write16(voice23_pitch, 0x1000U) != SpuRegisterStatus::success ||
