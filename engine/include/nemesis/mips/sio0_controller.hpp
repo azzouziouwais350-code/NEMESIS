@@ -586,7 +586,7 @@ public:
                 if (selected_pad_ == 0U && multitap_armed_) {
                     device_ = Device::multitap;
                     multitap_armed_ = false;
-                } else {
+                } else if (slot_present_[selected_pad_]) {
                     device_ = Device::pad;
                     pads_[selected_pad_].select();
                 }
