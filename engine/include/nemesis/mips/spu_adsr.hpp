@@ -47,8 +47,14 @@ public:
             rate.step = static_cast<std::uint8_t>((adsr1_ >> 8U) & 0x03U);
             break;
         case SpuAdsrPhase::decay:
+            if (level_ <= sustain_level()) {
+                level_ = sustain_level();
+                phase_ = SpuAdsrPhase::sustain;
+                counter_ = 0U;
+                return envelope();
+            }
             rate.shift = static_cast<std::uint8_t>((adsr1_ >> 4U) & 0x0FU);
-            rate.step = 3U;
+            rate.step = 0U;
             exponential = true;
             break;
         case SpuAdsrPhase::sustain:
@@ -59,7 +65,7 @@ public:
             break;
         case SpuAdsrPhase::release:
             rate.shift = static_cast<std::uint8_t>(adsr2_ & 0x1FU);
-            rate.step = 3U;
+            rate.step = 0U;
             exponential = (adsr2_ & 0x0020U) != 0U;
             break;
         case SpuAdsrPhase::off:
@@ -68,7 +74,7 @@ public:
 
         auto step = static_cast<std::int32_t>(7 - rate.step);
         if (!increasing) step = ~step;
-        step <<= (rate.shift < 11U ? 11U - rate.shift : 0U);
+        step *= static_cast<std::int32_t>(1U << (rate.shift < 11U ? 11U - rate.shift : 0U));
         auto increment = static_cast<std::uint32_t>(0x8000U >>
             (rate.shift > 11U ? rate.shift - 11U : 0U));
 
@@ -117,8 +123,9 @@ public:
     [[nodiscard]] auto phase() const noexcept -> SpuAdsrPhase { return phase_; }
 
     auto set_envelope(std::uint16_t value) noexcept -> void {
-        level_ = static_cast<std::int16_t>(value);
-        if (level_ < 0) level_ = 0;
+        level_ = value <= 0x7FFFU
+            ? static_cast<std::int32_t>(value)
+            : static_cast<std::int32_t>(value) - 0x10000;
     }
 
     auto reset() noexcept -> void {
