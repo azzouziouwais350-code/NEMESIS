@@ -28,7 +28,7 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [x] Initial GPU VRAM, GP0/GP1, textured/untextured primitives and blend paths.
 - [x] Initial three-channel timer register model.
 - [ ] GPU timing, FIFO behavior, scanout and host presentation.
-- [ ] SPU, XA and CD-audio.
+- [x] Initial XA/CD-input path and SPU ADPCM block decoder + 512 KiB sound RAM storage foundation.\n- [ ] SPU voice engine, register interface, DMA4, ADSR, interpolation, reverb and final mixing.
 - [ ] Controller and memory-card interfaces.
 - [ ] Complete MMIO map, BIOS services and device timing integration.
 
