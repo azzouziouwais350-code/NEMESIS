@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace nemesis::mips {
@@ -20,6 +21,49 @@ public:
     static constexpr std::size_t scratchpad_size = 1024U;
 
     GuestMemory() : ram_(ram_size) {}
+
+    [[nodiscard]] auto can_write(std::uint32_t address, std::size_t size) const noexcept
+        -> bool {
+        if (size == 0U) return true;
+        const auto last = static_cast<std::uint64_t>(address) +
+            static_cast<std::uint64_t>(size) - 1U;
+        if (last > 0xFFFFFFFFULL) return false;
+        for (std::size_t i = 0; i < size; ++i) {
+            std::size_t offset = 0;
+            if (translate(static_cast<std::uint32_t>(
+                    static_cast<std::uint64_t>(address) + i), offset) == Region::unmapped) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    [[nodiscard]] auto write_bytes(
+        std::uint32_t address,
+        std::span<const std::byte> bytes) noexcept -> MemoryAccess {
+        if (!can_write(address, bytes.size())) return MemoryAccess::unmapped;
+        for (std::size_t i = 0; i < bytes.size(); ++i) {
+            const auto result = write8(
+                static_cast<std::uint32_t>(static_cast<std::uint64_t>(address) + i),
+                std::to_integer<std::uint8_t>(bytes[i]));
+            if (result != MemoryAccess::success) return result;
+        }
+        return MemoryAccess::success;
+    }
+
+    [[nodiscard]] auto fill(
+        std::uint32_t address,
+        std::size_t size,
+        std::byte value) noexcept -> MemoryAccess {
+        if (!can_write(address, size)) return MemoryAccess::unmapped;
+        for (std::size_t i = 0; i < size; ++i) {
+            const auto result = write8(
+                static_cast<std::uint32_t>(static_cast<std::uint64_t>(address) + i),
+                std::to_integer<std::uint8_t>(value));
+            if (result != MemoryAccess::success) return result;
+        }
+        return MemoryAccess::success;
+    }
 
     [[nodiscard]] auto read8(std::uint32_t address, std::uint8_t& value) const noexcept
         -> MemoryAccess {
