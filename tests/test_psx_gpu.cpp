@@ -266,6 +266,19 @@ auto test_psx_gpu() -> bool {
         gouraud_quad_gpu.vram().read_pixel(205U, 205U) == 0U)
         return false;
 
+    // GP0(50h): opaque Gouraud line interpolates between RGB888 endpoint colors.
+    PsxGpu gouraud_line_gpu{};
+    if (gouraud_line_gpu.write_gp0(0x500000FFU) != MemoryAccess::success ||
+        gouraud_line_gpu.write_gp0(xy(300U, 300U)) != MemoryAccess::success ||
+        gouraud_line_gpu.write_gp0(0x0000FF00U) != MemoryAccess::success ||
+        gouraud_line_gpu.write_gp0(xy(304U, 300U)) != MemoryAccess::success ||
+        gouraud_line_gpu.vram().read_pixel(300U, 300U) != 31U ||
+        gouraud_line_gpu.vram().read_pixel(302U, 300U) != 0x01EFU ||
+        gouraud_line_gpu.vram().read_pixel(304U, 300U) != 0x03E0U)
+        return false;
+    if (gouraud_line_gpu.write_gp0(0x520000FFU) != MemoryAccess::unmapped)
+        return false;
+
     // Flat opaque quad is split into two triangles and honors E6 mask bits.
     PsxGpu quad_gpu{};
     if (quad_gpu.write_gp0(0xE6000001U) != MemoryAccess::success ||
