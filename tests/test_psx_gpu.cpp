@@ -272,6 +272,32 @@ auto test_psx_gpu() -> bool {
     if (polyline_gpu.write_gp0(0x420000FFU) != MemoryAccess::unmapped)
         return false;
 
+    // GP0 line vertices are signed 11-bit coordinates, not signed 16-bit words.
+    PsxGpu signed_line_gpu{};
+    if (signed_line_gpu.write_gp0(0x400000FFU) != MemoryAccess::success ||
+        signed_line_gpu.write_gp0(xy(0x7FEU, 25U)) != MemoryAccess::success ||
+        signed_line_gpu.write_gp0(xy(4U, 25U)) != MemoryAccess::success ||
+        signed_line_gpu.vram().read_pixel(0U, 25U) != 31U ||
+        signed_line_gpu.vram().read_pixel(4U, 25U) != 31U ||
+        signed_line_gpu.vram().read_pixel(1022U, 25U) != 0U)
+        return false;
+
+    // Oversized polylines abort cleanly and do not consume the next GP0 command.
+    PsxGpu bounded_polyline_gpu{};
+    if (bounded_polyline_gpu.write_gp0(0x480000FFU) != MemoryAccess::success ||
+        bounded_polyline_gpu.write_gp0(xy(1U, 1U)) != MemoryAccess::success)
+        return false;
+    for (std::uint32_t i = 0U; i < 4096U; ++i) {
+        if (bounded_polyline_gpu.write_gp0(xy(2U, 2U)) != MemoryAccess::success)
+            return false;
+    }
+    if (bounded_polyline_gpu.write_gp0(xy(3U, 3U)) != MemoryAccess::unmapped ||
+        bounded_polyline_gpu.write_gp0(0x020000FFU) != MemoryAccess::success ||
+        bounded_polyline_gpu.write_gp0(xy(16U, 16U)) != MemoryAccess::success ||
+        bounded_polyline_gpu.write_gp0((1U << 16U) | 1U) != MemoryAccess::success ||
+        bounded_polyline_gpu.vram().read_pixel(16U, 16U) != 31U)
+        return false;
+
     // End-to-end: DMA2 linked-list delivers a GP0 fill packet to the GPU sink.
     PsxGpu dma_gpu{};
     PsxBus bus{&dma_gpu};
