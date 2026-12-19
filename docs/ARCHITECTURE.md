@@ -212,6 +212,10 @@ file extends to that file's end. The new TOC-aware `DiscImageTrackSource`
 resolves the track for each absolute LBA and extracts 2048-byte payloads from
 MODE1/2048, MODE1/2352, MODE2/2336 and MODE2/2352 Form 1 sectors. The explicit
 single-track constructor remains available for existing callers.
+The sector-source interface also exposes optional TOC metadata, allowing the
+CD-ROM controller to answer GetTN (first/last track) and GetTD (track start or
+track 00 lead-out) in BCD MSF. Sources without TOC metadata report these
+commands as unsupported through the normal command-error path.
 
 Raw MODE1/2352 and MODE2 Form 1 MODE2/2352 sectors now receive integrity
 validation before their 2048-byte payload is exposed. The validator checks
