@@ -63,7 +63,7 @@ public:
         case Register::start_address: r.start_address = value; break;
         case Register::adsr1: r.adsr1 = value; break;
         case Register::adsr2: r.adsr2 = value; break;
-        case Register::current_envelope: r.current_envelope = value; break;
+        case Register::current_envelope: return false; // ENVX is hardware read-only.
         case Register::repeat_address: r.repeat_address = value; break;
         }
         return true;
