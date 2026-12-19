@@ -25,6 +25,7 @@ struct XaPcmSector {
 class XaPcmSink {
 public:
     virtual ~XaPcmSink() = default;
+    virtual auto set_muted(bool muted) noexcept -> void { (void)muted; }
     virtual auto submit_pcm_sector(std::uint32_t absolute_lba,
         std::uint32_t sample_rate, std::uint8_t channels,
         std::span<const std::int16_t> interleaved_samples) noexcept -> void = 0;
@@ -33,7 +34,15 @@ public:
 // Stateful 4-bit XA decoder. Predictor history is kept per channel across groups/sectors.
 class XaAdpcmDecoder final : public XaAdpcmSectorSink {
 public:
-    auto set_pcm_sink(XaPcmSink* sink) noexcept -> void { pcm_sink_ = sink; }
+    auto set_pcm_sink(XaPcmSink* sink) noexcept -> void {
+        pcm_sink_ = sink;
+        if (pcm_sink_ != nullptr) pcm_sink_->set_muted(audio_muted_);
+    }
+
+    auto set_audio_muted(bool muted) noexcept -> void override {
+        audio_muted_ = muted;
+        if (pcm_sink_ != nullptr) pcm_sink_->set_muted(muted);
+    }
 
     static constexpr std::size_t sound_group_count = 18U;
     static constexpr std::size_t sound_group_size = 128U;
@@ -134,6 +143,7 @@ private:
 
     std::array<PredictorHistory, 2U> history_{};
     XaPcmSink* pcm_sink_{};
+    bool audio_muted_{};
     XaPcmSector output_{};
     std::uint32_t last_lba_{};
 };
