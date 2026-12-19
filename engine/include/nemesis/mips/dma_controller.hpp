@@ -100,7 +100,7 @@ public:
                     channels_[channel].chcr = value & 0x7FFFFFFFU;
                     if (channel == 2U) run_gpu_linked_list_if_ready(memory, interrupts);
                     if (channel == 3U)
-                        run_cdrom_dma_if_ready(memory, interrupts, cdrom);
+                        service_cdrom_dma(memory, interrupts, cdrom);
                     if (channel == 4U)
                         run_spu_dma_if_ready(memory, interrupts, spu);
                 }
@@ -113,7 +113,7 @@ public:
             dpcr_ = value;
             run_otc_if_ready(memory, interrupts);
             run_gpu_linked_list_if_ready(memory, interrupts);
-            run_cdrom_dma_if_ready(memory, interrupts, cdrom);
+            service_cdrom_dma(memory, interrupts, cdrom);
             run_spu_dma_if_ready(memory, interrupts, spu);
             return MemoryAccess::success;
         }
