@@ -33,6 +33,7 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [x] GP0(E1h) ordered 4x4 dithering for Gouraud polygons and opaque lines.
 - [x] Opaque single Gouraud line with RGB888 endpoint interpolation.
 - [x] Opaque Gouraud polylines with per-vertex RGB888 interpolation, shared-vertex continuity and bounded packet state (coverage approximation).
+- [x] Standalone PS1 texture sampling for 4-bit/8-bit CLUT-indexed and 15-bit direct-color texels (textured GP0 primitives remain unimplemented).
 - [ ] SPU, XA and CD-audio behavior.
 - [ ] Controller and memory-card interfaces.
 
