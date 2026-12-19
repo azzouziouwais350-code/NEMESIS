@@ -31,7 +31,7 @@ public:
         std::span<const std::int16_t> interleaved_samples) noexcept -> void = 0;
 };
 
-// Stateful 4-bit XA decoder. Predictor history is kept per channel across groups/sectors.
+// Stateful 4-bit/8-bit XA decoder. Predictor history is kept per channel across groups/sectors.
 class XaAdpcmDecoder final : public XaAdpcmSectorSink {
 public:
     auto set_pcm_sink(XaPcmSink* sink) noexcept -> void {
@@ -52,42 +52,59 @@ public:
         std::span<const std::uint8_t, 2304U> payload) noexcept -> const XaPcmSector& {
         output_ = {};
         const auto coding = info.coding;
-        // Bit 0 selects stereo, bit 2 half-rate, bit 4 selects 8-bit ADPCM.
-        // Reserved bits are rejected. Emphasis is not yet applied.
-        if ((coding & 0xAAU) != 0U || (coding & 0x10U) != 0U) {
+        // CI: bit 0 stereo, bit 2 half-rate, bits 4-5 sample width,
+        // bit 6 emphasis. Bits 1, 3, 5 and 7 are reserved.
+        if ((coding & 0xAAU) != 0U) {
+            output_.status = XaDecodeStatus::unsupported_coding;
+            return output_;
+        }
+        const auto sample_width = static_cast<std::uint8_t>((coding >> 4U) & 0x03U);
+        if (sample_width > 1U) {
             output_.status = XaDecodeStatus::unsupported_coding;
             return output_;
         }
 
         const bool stereo = (coding & 0x01U) != 0U;
+        const bool eight_bit = sample_width == 1U;
+        const std::size_t unit_count = eight_bit ? 4U : 8U;
         output_.channels = stereo ? 2U : 1U;
         output_.sample_rate = (coding & 0x04U) != 0U ? 18900U : 37800U;
-        constexpr std::array<std::int32_t, 5> positive{{0, 60, 115, 98, 122}};
-        constexpr std::array<std::int32_t, 5> negative{{0, 0, -52, -55, -60}};
+        constexpr std::array<std::int32_t, 4> positive{{0, 60, 115, 98}};
+        constexpr std::array<std::int32_t, 4> negative{{0, 0, -52, -55}};
         std::size_t output_position = 0U;
 
         for (std::size_t group = 0U; group < sound_group_count; ++group) {
             const auto* bytes = payload.data() + group * sound_group_size;
             std::array<std::array<std::int16_t, samples_per_unit>, 8U> decoded{};
-            for (std::size_t unit = 0U; unit < 8U; ++unit) {
-                const auto header_index = unit;
-                const auto header = bytes[4U + header_index];
-                const auto shift_code = static_cast<std::uint8_t>(header & 0x0FU);
-                const auto shift = static_cast<unsigned>(shift_code);
-                auto filter = static_cast<std::size_t>((header >> 4U) & 0x07U);
-                if (filter >= positive.size()) filter = 0U;
+            for (std::size_t unit = 0U; unit < unit_count; ++unit) {
+                const auto header = bytes[4U + unit];
+                const auto encoded_shift = static_cast<std::uint8_t>(header & 0x0FU);
+                // XA reserves shift values 13..15; hardware treats them as 9.
+                const auto shift = static_cast<unsigned>(
+                    encoded_shift >= 13U ? 9U : encoded_shift);
+                const auto filter = static_cast<std::size_t>((header >> 4U) & 0x03U);
                 const auto channel = stereo ? (unit & 1U) : 0U;
                 auto& history = history_[channel];
 
                 for (std::size_t sample = 0U; sample < samples_per_unit; ++sample) {
-                    const auto packed = bytes[16U + sample * 4U + unit / 2U];
-                    const auto nibble_shift = static_cast<unsigned>((unit & 1U) * 4U);
-                    const auto raw = static_cast<std::int32_t>((packed >> nibble_shift) & 0x0FU);
-                    const auto signed_sample = raw >= 8 ? raw - 16 : raw;
+                    std::int32_t expanded = 0;
+                    if (eight_bit) {
+                        const auto raw = bytes[16U + sample * 4U + unit];
+                        const auto signed_sample = raw >= 0x80U
+                            ? static_cast<std::int32_t>(raw) - 0x100
+                            : static_cast<std::int32_t>(raw);
+                        expanded = arithmetic_shift_right(signed_sample * 256, shift);
+                    } else {
+                        const auto packed = bytes[16U + sample * 4U + unit / 2U];
+                        const auto nibble_shift = static_cast<unsigned>((unit & 1U) * 4U);
+                        const auto raw = static_cast<std::int32_t>(
+                            (packed >> nibble_shift) & 0x0FU);
+                        const auto signed_sample = raw >= 8 ? raw - 16 : raw;
+                        expanded = arithmetic_shift_right(signed_sample * 4096, shift);
+                    }
                     const auto predictor = history.previous * positive[filter] +
                         history.older * negative[filter] + 32;
                     const auto predicted = arithmetic_shift_right(predictor, 6U);
-                    const auto expanded = arithmetic_shift_right(signed_sample * 4096, shift);
                     const auto mixed = std::clamp(expanded + predicted, -32768, 32767);
                     decoded[unit][sample] = static_cast<std::int16_t>(mixed);
                     history.older = history.previous;
@@ -96,13 +113,13 @@ public:
             }
 
             if (stereo) {
-                for (std::size_t unit = 0U; unit < 8U; unit += 2U)
+                for (std::size_t unit = 0U; unit < unit_count; unit += 2U)
                     for (std::size_t sample = 0U; sample < samples_per_unit; ++sample) {
                         output_.samples[output_position++] = decoded[unit][sample];
                         output_.samples[output_position++] = decoded[unit + 1U][sample];
                     }
             } else {
-                for (std::size_t unit = 0U; unit < 8U; ++unit)
+                for (std::size_t unit = 0U; unit < unit_count; ++unit)
                     for (const auto sample : decoded[unit])
                         output_.samples[output_position++] = sample;
             }
@@ -113,7 +130,6 @@ public:
         output_.status = XaDecodeStatus::success;
         return output_;
     }
-
     auto submit_xa_sector(std::uint32_t absolute_lba, const XaAdpcmSectorInfo& info,
         std::span<const std::uint8_t, 2304U> payload) noexcept -> void override {
         last_lba_ = absolute_lba;
