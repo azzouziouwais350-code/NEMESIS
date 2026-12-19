@@ -215,7 +215,7 @@ auto test_psx_gpu() -> bool {
 
     // GP0(E1h) bit 9 enables the documented 4x4 ordered dither matrix.
     PsxGpu dither_gouraud_gpu{};
-    if (dither_gouraud_gpu.write_gp0(0xE1020000U) != MemoryAccess::success ||
+    if (dither_gouraud_gpu.write_gp0(0xE1000200U) != MemoryAccess::success ||
         dither_gouraud_gpu.write_gp0(0x3000007FU) != MemoryAccess::success ||
         dither_gouraud_gpu.write_gp0(xy(100U, 100U)) != MemoryAccess::success ||
         dither_gouraud_gpu.write_gp0(0x0000007FU) != MemoryAccess::success ||
@@ -234,7 +234,7 @@ auto test_psx_gpu() -> bool {
 
     // Lines are dithered even when flat shaded; coordinates select matrix cells.
     PsxGpu dither_line_gpu{};
-    if (dither_line_gpu.write_gp0(0xE1020000U) != MemoryAccess::success ||
+    if (dither_line_gpu.write_gp0(0xE1000200U) != MemoryAccess::success ||
         dither_line_gpu.write_gp0(0x4000007FU) != MemoryAccess::success ||
         dither_line_gpu.write_gp0(xy(0U, 0U)) != MemoryAccess::success ||
         dither_line_gpu.write_gp0(xy(3U, 0U)) != MemoryAccess::success ||
