@@ -50,18 +50,18 @@ auto test_xa_adpcm_decoder() -> bool {
     if (continued.status != XaDecodeStatus::success || continued.samples[0U] != 3840)
         { std::cerr << "[XA-TEST] assertion 5 failed\n"; return false; }
 
-    // XA filter 4 is valid and uses the fifth predictor coefficient pair.
+    // XA has four predictor filters. Filter 3 uses coefficients 98/-55.
     decoder.reset_predictors();
     payload.fill(0U);
     info.coding = 0x00U;
-    payload[4U] = 0x40U;
-    payload[16U] = 0x01U;
-    const auto& filter4 = decoder.decode_sector(info, payload);
-    if (filter4.status != XaDecodeStatus::success ||
-        filter4.samples[0U] != 4096 || filter4.samples[1U] != 7808)
+    payload[4U] = 0x30U;
+    payload[16U] = 0x11U;
+    const auto& filter3 = decoder.decode_sector(info, payload);
+    if (filter3.status != XaDecodeStatus::success ||
+        filter3.samples[0U] != 4096 || filter3.samples[1U] != 6272)
         { std::cerr << "[XA-TEST] assertion 6 failed\n"; return false; }
 
-    // The four-bit shift field is used as-is, including values above twelve.
+    // Reserved shift values 13..15 behave as shift 9.
     decoder.reset_predictors();
     payload.fill(0U);
     payload[4U] = 0x0FU;
@@ -69,15 +69,35 @@ auto test_xa_adpcm_decoder() -> bool {
     payload[16U] = 0xF1U;
     const auto& largeShift = decoder.decode_sector(info, payload);
     if (largeShift.status != XaDecodeStatus::success ||
-        largeShift.samples[0U] != 0 || largeShift.samples[28U] != -1)
+        largeShift.samples[0U] != 8 || largeShift.samples[28U] != -8)
         { std::cerr << "[XA-TEST] assertion 7 failed\n"; return false; }
 
-    info.coding = 0x10U; // 8-bit coding is not implemented.
-    if (decoder.decode_sector(info, payload).status != XaDecodeStatus::unsupported_coding)
+    // 8-bit mono: each 128-byte group contains four 28-sample units.
+    decoder.reset_predictors();
+    payload.fill(0U);
+    payload[16U] = 0x01U;
+    info.coding = 0x10U;
+    const auto& eightMono = decoder.decode_sector(info, payload);
+    if (eightMono.status != XaDecodeStatus::success || eightMono.channels != 1U ||
+        eightMono.sample_count != 2016U || eightMono.frame_count != 2016U ||
+        eightMono.samples[0U] != 256)
         { std::cerr << "[XA-TEST] assertion 8 failed\n"; return false; }
+
+    // 8-bit stereo interleaves unit 0/1 as left/right.
+    decoder.reset_predictors();
+    payload.fill(0U);
+    payload[16U] = 0x01U;
+    payload[17U] = 0x02U;
+    info.coding = 0x11U;
+    const auto& eightStereo = decoder.decode_sector(info, payload);
+    if (eightStereo.status != XaDecodeStatus::success || eightStereo.channels != 2U ||
+        eightStereo.sample_count != 2016U || eightStereo.frame_count != 1008U ||
+        eightStereo.samples[0U] != 256 || eightStereo.samples[1U] != 512)
+        { std::cerr << "[XA-TEST] assertion 9 failed\n"; return false; }
+
     info.coding = 0x80U;
     if (decoder.decode_sector(info, payload).status != XaDecodeStatus::unsupported_coding)
-        { std::cerr << "[XA-TEST] assertion 9 failed\n"; return false; }
+        { std::cerr << "[XA-TEST] assertion 10 failed\n"; return false; }
 
     info.coding = 0x00U;
     payload.fill(0U);
