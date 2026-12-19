@@ -11,6 +11,8 @@ auto test_spu_register_file() -> bool {
     SpuVoiceRegisterBank registers;
     SpuVoicePlaybackBank playback(ram);
     SpuRegisterFile file(ram, registers, playback);
+    InterruptController interrupts;
+    file.set_interrupt_controller(&interrupts);
 
     constexpr auto voice23_pitch = SpuRegisterFile::voice_base + 23U * 0x10U + 0x04U;
     if (file.write16(voice23_pitch, 0x1000U) != SpuRegisterStatus::success ||
@@ -43,11 +45,31 @@ auto test_spu_register_file() -> bool {
         return false;
     }
 
+    if (file.write16(SpuRegisterFile::irq_address, 2U) != SpuRegisterStatus::success ||
+        file.write16(SpuRegisterFile::spu_control, 0x0040U) != SpuRegisterStatus::success) {
+        std::cerr << "[SPU-REGISTER-FILE-TEST] IRQ configuration failed\\n";
+        return false;
+    }
+
     playback.apply_key_commands(registers);
     if (!playback.playing(23U)) {
         std::cerr << "[SPU-REGISTER-FILE-TEST] voice 23 key-on dispatch failed\n";
         return false;
     }
+    const auto irq_status = file.read16(SpuRegisterFile::spu_status);
+    if ((interrupts.status() & (1U << 9U)) == 0U ||
+        irq_status.status != SpuRegisterStatus::success ||
+        (irq_status.value & 0x0040U) == 0U) {
+        std::cerr << "[SPU-REGISTER-FILE-TEST] voice IRQ address match failed\\n";
+        return false;
+    }
+    if (file.write16(SpuRegisterFile::spu_control, 0U) != SpuRegisterStatus::success ||
+        (file.read16(SpuRegisterFile::spu_status).value & 0x0040U) != 0U) {
+        std::cerr << "[SPU-REGISTER-FILE-TEST] SPUCNT IRQ acknowledgement failed\\n";
+        return false;
+    }
+    interrupts.write_status(~(1U << 9U));
+
     for (std::size_t i = 0U; i < 28U; ++i) (void)playback.render_mono();
     const auto endx = file.read32(SpuRegisterFile::endx_low);
     if (endx.status != SpuRegisterStatus::success || (endx.value & 0x00800000U) == 0U ||
@@ -55,6 +77,20 @@ auto test_spu_register_file() -> bool {
         std::cerr << "[SPU-REGISTER-FILE-TEST] ENDX mapping/access failed\n";
         return false;
     }
+
+    // Manual SPU RAM transfers also compare each accessed byte address
+    // against IRQA and request the same system IRQ9 source.
+    if (file.write16(SpuRegisterFile::irq_address, 2U) != SpuRegisterStatus::success ||
+        file.write16(SpuRegisterFile::transfer_address, 2U) != SpuRegisterStatus::success ||
+        file.write16(SpuRegisterFile::spu_control, 0x0050U) != SpuRegisterStatus::success ||
+        file.write16(SpuRegisterFile::transfer_fifo, 0xABCDU) != SpuRegisterStatus::success ||
+        (file.read16(SpuRegisterFile::spu_status).value & 0x0040U) == 0U ||
+        (interrupts.status() & (1U << 9U)) == 0U) {
+        std::cerr << "[SPU-REGISTER-FILE-TEST] transfer IRQ address match failed\\n";
+        return false;
+    }
+    (void)file.write16(SpuRegisterFile::spu_control, 0U);
+    interrupts.write_status(~(1U << 9U));
 
     // Main volume is independently programmable per channel. The live
     // MVOLX readback reflects the current sweep output and is read-only.
