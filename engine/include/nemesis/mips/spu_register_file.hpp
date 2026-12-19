@@ -45,6 +45,8 @@ public:
     static constexpr std::uint32_t spu_control = 0x1F801DAAU;
     static constexpr std::uint32_t transfer_control = 0x1F801DACU;
     static constexpr std::uint32_t spu_status = 0x1F801DAEU;
+    static constexpr std::uint32_t cd_volume_left = 0x1F801DB0U;
+    static constexpr std::uint32_t cd_volume_right = 0x1F801DB2U;
     static constexpr std::uint32_t current_main_volume_left = 0x1F801DB8U;
     static constexpr std::uint32_t current_main_volume_right = 0x1F801DBAU;
     static constexpr std::uint32_t implemented_end = 0x1F801DBCU;
@@ -82,6 +84,10 @@ public:
             return {SpuRegisterStatus::success, main_volume_left_};
         if (address == main_volume_right)
             return {SpuRegisterStatus::success, main_volume_right_};
+        if (address == cd_volume_left)
+            return {SpuRegisterStatus::success, cd_volume_left_};
+        if (address == cd_volume_right)
+            return {SpuRegisterStatus::success, cd_volume_right_};
         if (address == current_main_volume_left)
             return {SpuRegisterStatus::success, static_cast<std::uint16_t>(
                 static_cast<std::int16_t>(playback_.main_volume_left_level()))};
@@ -132,6 +138,12 @@ public:
         case main_volume_right:
             main_volume_right_ = value;
             playback_.set_main_volume_registers(main_volume_left_, main_volume_right_);
+            return SpuRegisterStatus::success;
+        case cd_volume_left:
+            cd_volume_left_ = value;
+            return SpuRegisterStatus::success;
+        case cd_volume_right:
+            cd_volume_right_ = value;
             return SpuRegisterStatus::success;
         case current_main_volume_left:
         case current_main_volume_right:
@@ -189,10 +201,15 @@ public:
         capture_index_ = static_cast<std::uint16_t>((capture_index_ + 1U) & 0x01FFU);
     }
 
+    [[nodiscard]] auto cd_volume_left() const noexcept -> std::uint16_t { return cd_volume_left_; }
+    [[nodiscard]] auto cd_volume_right() const noexcept -> std::uint16_t { return cd_volume_right_; }
+
     auto reset() noexcept -> void {
         transfer_.reset();
         capture_index_ = 0U;
         irq_address_ = 0U;
+        cd_volume_left_ = 0U;
+        cd_volume_right_ = 0U;
         main_volume_left_ = 0x3FFFU;
         main_volume_right_ = 0x3FFFU;
         playback_.set_main_volume_registers(main_volume_left_, main_volume_right_);
@@ -225,6 +242,8 @@ private:
     SpuMemoryTransfer transfer_;
     SpuVoiceRegisterBank& registers_;
     SpuVoicePlaybackBank& playback_;
+    std::uint16_t cd_volume_left_{};
+    std::uint16_t cd_volume_right_{};
     std::uint16_t main_volume_left_{0x3FFFU};
     std::uint16_t main_volume_right_{0x3FFFU};
     std::uint16_t irq_address_{};
