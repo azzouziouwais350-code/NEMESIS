@@ -258,10 +258,38 @@ public:
             }
         }
         SpuCaptureVoiceSamples capture{};
-        const auto output = spu_playback_bank_.render_stereo(
+        SpuStereoSample reverb_input{};
+        auto output = spu_playback_bank_.render_stereo(
             spu_voice_registers_, &capture, cd_left, cd_right,
             spu_register_file_.cd_volume_left_value(),
-            spu_register_file_.cd_volume_right_value());
+            spu_register_file_.cd_volume_right_value(),
+            &reverb_input, spu_register_file_.reverb_send_mask(),
+            spu_register_file_.cd_reverb_enabled());
+
+        // The hardware reverb network runs at 22.05 kHz while the SPU mixer
+        // produces 44.1 kHz samples. This first integration uses a two-sample
+        // box decimator and holds each wet sample for two output frames.
+        // The hardware's 39-tap FIR conversion remains a separate task.
+        if (!reverb_phase_) {
+            reverb_input_accumulator_ = reverb_input;
+            reverb_phase_ = true;
+        } else {
+            const auto averaged_left = static_cast<std::int16_t>(
+                (static_cast<std::int32_t>(reverb_input_accumulator_.left) +
+                 reverb_input.left) / 2);
+            const auto averaged_right = static_cast<std::int16_t>(
+                (static_cast<std::int32_t>(reverb_input_accumulator_.right) +
+                 reverb_input.right) / 2);
+            reverb_output_ = spu_register_file_.process_reverb(
+                averaged_left, averaged_right);
+            reverb_phase_ = false;
+        }
+        output.left = static_cast<std::int16_t>(std::clamp(
+            static_cast<std::int32_t>(output.left) + reverb_output_.left,
+            -32768, 32767));
+        output.right = static_cast<std::int16_t>(std::clamp(
+            static_cast<std::int32_t>(output.right) + reverb_output_.right,
+            -32768, 32767));
         spu_register_file_.capture_sample(cd_left, cd_right, capture);
         return output;
     }
@@ -277,6 +305,9 @@ public:
         spu_voice_registers_.reset();
         spu_playback_bank_.reset();
         spu_register_file_.reset();
+        reverb_phase_ = false;
+        reverb_input_accumulator_ = {};
+        reverb_output_ = {};
     }
 
 private:
@@ -310,6 +341,9 @@ private:
     SpuVoicePlaybackBank spu_playback_bank_;
     SpuRegisterFile spu_register_file_;
     PsxAudioPipeline* audio_pipeline_{};
+    bool reverb_phase_{};
+    SpuStereoSample reverb_input_accumulator_{};
+    SpuReverbSample reverb_output_{};
 };
 
 } // namespace nemesis::mips
