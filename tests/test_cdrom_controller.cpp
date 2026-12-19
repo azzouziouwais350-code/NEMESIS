@@ -1,6 +1,7 @@
 #include <nemesis/mips/cdrom_controller.hpp>
 #include <nemesis/mips/psx_bus.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <span>
 
@@ -12,6 +13,15 @@ public:
         ++sectors_read;
         const auto marker = static_cast<std::uint8_t>(lba & 0xFFU);
         for (auto& byte : destination) byte = marker;
+        return true;
+    }
+    auto read_sector_header(
+        std::uint32_t lba, std::span<std::uint8_t> destination) noexcept -> bool override {
+        if (lba != 150U || destination.size() != 8U) return false;
+        constexpr std::uint8_t header[] = {
+            0x00U, 0x02U, 0x00U, 0x01U, 0xA1U, 0xB2U, 0xC3U, 0xD4U
+        };
+        std::copy(header, header + 8U, destination.begin());
         return true;
     }
     auto get_track_range(std::uint8_t& first, std::uint8_t& last) const noexcept
@@ -173,6 +183,30 @@ auto test_cdrom_controller() -> bool {
     constexpr std::uint8_t lead_out_time[] = {0U, 0x00U, 0x06U, 0x00U};
     for (const auto expected_value : lead_out_time) {
         if (toc_bus.read8(base + 1U, value) != MemoryAccess::success ||
+            value != expected_value) return false;
+    }
+
+    // GetlocL returns the eight-byte header/subheader for the most recent sector.
+    PsxBus location_bus{};
+    TestCdromSectorSource location_source{};
+    location_bus.set_cdrom_sector_source(&location_source);
+    if (location_bus.write8(base, 0U) != MemoryAccess::success ||
+        location_bus.write8(base + 2U, 0x00U) != MemoryAccess::success ||
+        location_bus.write8(base + 2U, 0x02U) != MemoryAccess::success ||
+        location_bus.write8(base + 2U, 0x00U) != MemoryAccess::success ||
+        location_bus.write8(base + 1U, CdromController::command_setloc) != MemoryAccess::success ||
+        location_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        location_bus.write8(base + 1U, CdromController::command_read_s) != MemoryAccess::success ||
+        location_bus.read8(base + 1U, value) != MemoryAccess::success)
+        return false;
+    location_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
+    if (location_bus.write8(base + 1U, CdromController::command_getlocl) != MemoryAccess::success)
+        return false;
+    constexpr std::uint8_t expected_location[] = {
+        0x00U, 0x02U, 0x00U, 0x01U, 0xA1U, 0xB2U, 0xC3U, 0xD4U
+    };
+    for (const auto expected_value : expected_location) {
+        if (location_bus.read8(base + 1U, value) != MemoryAccess::success ||
             value != expected_value) return false;
     }
 
