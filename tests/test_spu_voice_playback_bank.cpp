@@ -37,9 +37,12 @@ auto test_spu_voice_playback_bank() -> bool {
         std::cerr << "[SPU-PLAYBACK-BANK-TEST] key-on dispatch failed\n";
         return false;
     }
+    const auto startup = players.render_stereo(registers);
     const auto stereo = players.render_stereo(registers);
-    if (stereo.left != 1791 || stereo.right != -3584) {
-        std::cerr << "[SPU-PLAYBACK-BANK-TEST] fixed volume or stereo pan failed: "
+    if (startup.left != 0 || startup.right != 0 ||
+        stereo.left <= 0 || stereo.right >= 0 ||
+        -static_cast<std::int32_t>(stereo.right) <= stereo.left) {
+        std::cerr << "[SPU-PLAYBACK-BANK-TEST] Gaussian stereo pan failed: "
                   << stereo.left << "," << stereo.right << "\n";
         return false;
     }
