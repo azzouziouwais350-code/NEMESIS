@@ -105,6 +105,31 @@ auto test_disc_image_track_source() -> bool {
     std::error_code ec;
     std::filesystem::create_directories(root, ec);
     if (ec) return false;
+    auto valid_mode1 = make_raw_sector(2352U, 1U, 0x31U);
+    auto valid_mode2 = make_raw_sector(2352U, 2U, 0x42U);
+    if (nemesis::disc::validate_cdrom_sector(
+            valid_mode1, nemesis::disc::CdromSectorKind::mode1) !=
+            nemesis::disc::CdromSectorIntegrity::valid ||
+        nemesis::disc::validate_cdrom_sector(
+            valid_mode2, nemesis::disc::CdromSectorKind::mode2_form1) !=
+            nemesis::disc::CdromSectorIntegrity::valid) {
+        std::filesystem::remove_all(root, ec);
+        return false;
+    }
+    auto damaged_data = valid_mode1;
+    damaged_data[100U] ^= 0x01U;
+    auto damaged_parity = valid_mode2;
+    damaged_parity[2080U] ^= 0x01U;
+    if (nemesis::disc::validate_cdrom_sector(
+            damaged_data, nemesis::disc::CdromSectorKind::mode1) !=
+            nemesis::disc::CdromSectorIntegrity::edc_mismatch ||
+        nemesis::disc::validate_cdrom_sector(
+            damaged_parity, nemesis::disc::CdromSectorKind::mode2_form1) !=
+            nemesis::disc::CdromSectorIntegrity::ecc_mismatch) {
+        std::filesystem::remove_all(root, ec);
+        return false;
+    }
+
     const bool ok =
         check_track(root, "mode1_2048", "MODE1/2048", 2048U, 1U, false, true) &&
         check_track(root, "mode1_2352", "MODE1/2352", 2352U, 1U, false, true) &&
