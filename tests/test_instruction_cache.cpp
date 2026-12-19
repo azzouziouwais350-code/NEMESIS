@@ -127,5 +127,41 @@ auto test_instruction_cache() -> bool {
         !cache.isolated_read(0x00001104U, false, isolated_value) ||
         isolated_value != 0xDEADBEEFU) return false;
 
+    // Exercise the documented BIOS I-cache flush sequence: invalidate all
+    // tags first, clear code SRAM in a second IsC pass, then restore normal
+    // cached execution. A modified backing word must be observed after flush.
+    cache.reset();
+    std::array<std::uint32_t, 1024U> bios_memory{};
+    bios_memory[0] = 0x11112222U;
+    const auto bios_reader = [&bios_memory](
+        std::uint32_t address, std::uint32_t& result) {
+        if (address >= 0x1000U) return false;
+        result = bios_memory[address / 4U];
+        return true;
+    };
+    if (!cache.fetch(0x80000000U, bios_reader, value, cycles) ||
+        value != 0x11112222U) {
+        std::cerr << "[FAIL] BIOS flush setup cache fill\\n";
+        return false;
+    }
+    bios_memory[0] = 0x33334444U;
+    for (std::uint32_t offset = 0U; offset < 0x1000U; offset += 16U) {
+        if (!cache.isolated_write(offset, true, 0U)) {
+            std::cerr << "[FAIL] BIOS flush tag invalidation\\n";
+            return false;
+        }
+    }
+    for (std::uint32_t offset = 0U; offset < 0x1000U; offset += 4U) {
+        if (!cache.isolated_write(offset, false, 0U)) {
+            std::cerr << "[FAIL] BIOS flush code SRAM clear\\n";
+            return false;
+        }
+    }
+    if (!cache.fetch(0x80000000U, bios_reader, value, cycles) ||
+        value != 0x33334444U || cycles != InstructionCache::miss_cycles) {
+        std::cerr << "[FAIL] BIOS flush must force a fresh instruction refill\\n";
+        return false;
+    }
+
     return true;
 }
