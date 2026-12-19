@@ -50,3 +50,9 @@ This type does not yet implement the R3000A instruction set, branch-delay execut
 `nemesis::mips::decode` is a constexpr, allocation-free first-pass decoder for common MIPS-I integer instructions, branches, jumps, loads/stores and the basic COP0 transfer/RFE encodings. It extracts register fields, signed or zero-extended immediates, and the 26-bit jump index.
 
 This is not yet a complete R3000A decoder or executor. It does not validate every reserved-field constraint, implement branch-delay/load-delay behavior, model exceptions, or translate instructions into host code. Unknown primary/function encodings remain marked unsupported. Instruction coverage must be expanded against authoritative R3000A documentation and focused tests before recompilation is attempted.
+
+## Control-flow analysis primitives
+
+The first control-flow helper classifies conditional branches, direct jumps/calls and indirect jumps/calls, records the architectural delay-slot requirement, and computes static branch/jump destinations when they can be determined from the instruction encoding. Register-indirect destinations remain unresolved until runtime or data-flow analysis.
+
+This helper is not a complete basic-block builder or CFG. It does not resolve indirect targets, infer function boundaries, model branch-likely instructions, or prove reachability. Those tasks require executable-aware analysis and additional validation.
