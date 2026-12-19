@@ -160,8 +160,10 @@ auto test_psx_bus() -> bool {
         stereo_spu_bus.write16(spu_voice0 + 4U, 0x1000U) != MemoryAccess::success ||
         stereo_spu_bus.write16(spu_kon, 1U) != MemoryAccess::success)
         return false;
+    const auto stereo_startup = stereo_spu_bus.render_spu_stereo_sample();
     const auto stereo_sample = stereo_spu_bus.render_spu_stereo_sample();
-    if (stereo_sample.left <= 0 || stereo_sample.right != 0) return false;
+    if (stereo_startup.left != 0 || stereo_startup.right != 0 ||
+        stereo_sample.left <= 0 || stereo_sample.right != 0) return false;
 
     // SPU manual-write transfer: TSA is stored in 8-byte units while the
     // internal transfer pointer advances by one halfword per FIFO item.
