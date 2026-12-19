@@ -208,7 +208,7 @@ auto test_dma_controller() -> bool {
     constexpr std::uint32_t spu_dma_source = 0x00003000U;
     constexpr std::uint32_t spu_dma_destination = 0x00004000U;
     PsxBus spu_dma_bus{};
-    for (std::uint32_t i = 0U; i < 16U; ++i) {
+    for (std::uint32_t i = 0U; i < 32U; ++i) {
         if (spu_dma_bus.write32(spu_dma_source + i * 4U,
                 0xA5000000U | (i * 0x010101U)) != MemoryAccess::success)
             return false;
@@ -220,10 +220,43 @@ auto test_dma_controller() -> bool {
         spu_dma_bus.write32(0x1F8010F4U, (1U << 20U) | (1U << 23U)) !=
             MemoryAccess::success ||
         spu_dma_bus.write32(spu_dma_madr, spu_dma_source) != MemoryAccess::success ||
-        spu_dma_bus.write32(spu_dma_bcr, 0x00010010U) != MemoryAccess::success ||
+        spu_dma_bus.write32(spu_dma_bcr, 0x00020010U) != MemoryAccess::success ||
         spu_dma_bus.write32(spu_dma_chcr, 0x01000201U) != MemoryAccess::success)
         return false;
+
+    // DMA4 remains busy until the first block interval has elapsed.
+    if (spu_dma_bus.read32(spu_dma_chcr, word) != MemoryAccess::success ||
+        (word & (1U << 24U)) == 0U ||
+        spu_dma_bus.spu_ram().read16(16U) != 0U)
+        return false;
+    spu_dma_bus.advance_cpu_cycles(1023U);
+    if (spu_dma_bus.spu_ram().read16(16U) != 0U ||
+        spu_dma_bus.read32(spu_dma_bcr, word) != MemoryAccess::success ||
+        word != 0x00020010U)
+        return false;
+
+    // 32 clocks per halfword means 1024 clocks for a 16-word block.
+    spu_dma_bus.advance_cpu_cycles(1U);
+    if (spu_dma_bus.read32(spu_dma_chcr, word) != MemoryAccess::success ||
+        (word & (1U << 24U)) == 0U ||
+        spu_dma_bus.read32(spu_dma_madr, word) != MemoryAccess::success ||
+        word != spu_dma_source + 64U ||
+        spu_dma_bus.read32(spu_dma_bcr, word) != MemoryAccess::success ||
+        word != 0x00010010U)
+        return false;
     for (std::uint32_t i = 0U; i < 16U; ++i) {
+        const auto expected = 0xA5000000U | (i * 0x010101U);
+        if (spu_dma_bus.spu_ram().read16(16U + i * 4U) !=
+                static_cast<std::uint16_t>(expected) ||
+            spu_dma_bus.spu_ram().read16(18U + i * 4U) !=
+                static_cast<std::uint16_t>(expected >> 16U))
+            return false;
+    }
+    if (spu_dma_bus.spu_ram().read16(80U) != 0U) return false;
+
+    // The second block is a separate DREQ interval.
+    spu_dma_bus.advance_cpu_cycles(1024U);
+    for (std::uint32_t i = 0U; i < 32U; ++i) {
         const auto expected = 0xA5000000U | (i * 0x010101U);
         if (spu_dma_bus.spu_ram().read16(16U + i * 4U) !=
                 static_cast<std::uint16_t>(expected) ||
@@ -234,7 +267,7 @@ auto test_dma_controller() -> bool {
     if (spu_dma_bus.read32(spu_dma_chcr, word) != MemoryAccess::success ||
         (word & (1U << 24U)) != 0U ||
         spu_dma_bus.read32(spu_dma_madr, word) != MemoryAccess::success ||
-        word != spu_dma_source + 64U ||
+        word != spu_dma_source + 128U ||
         spu_dma_bus.read32(spu_dma_bcr, word) != MemoryAccess::success ||
         word != 0x00000010U ||
         spu_dma_bus.read32(dicr, word) != MemoryAccess::success ||
@@ -243,10 +276,11 @@ auto test_dma_controller() -> bool {
     if (spu_dma_bus.write16(spu_tsa, 2U) != MemoryAccess::success ||
         spu_dma_bus.write16(spu_cnt, 0x0030U) != MemoryAccess::success ||
         spu_dma_bus.write32(spu_dma_madr, spu_dma_destination) != MemoryAccess::success ||
-        spu_dma_bus.write32(spu_dma_bcr, 0x00010010U) != MemoryAccess::success ||
+        spu_dma_bus.write32(spu_dma_bcr, 0x00020010U) != MemoryAccess::success ||
         spu_dma_bus.write32(spu_dma_chcr, 0x01000200U) != MemoryAccess::success)
         return false;
-    for (std::uint32_t i = 0U; i < 16U; ++i) {
+    spu_dma_bus.advance_cpu_cycles(2048U);
+    for (std::uint32_t i = 0U; i < 32U; ++i) {
         if (spu_dma_bus.read32(spu_dma_destination + i * 4U, word) !=
                 MemoryAccess::success ||
             word != (0xA5000000U | (i * 0x010101U)))
@@ -254,6 +288,10 @@ auto test_dma_controller() -> bool {
     }
     if (spu_dma_bus.read32(spu_dma_chcr, word) != MemoryAccess::success ||
         (word & (1U << 24U)) != 0U ||
+        spu_dma_bus.read32(spu_dma_madr, word) != MemoryAccess::success ||
+        word != spu_dma_destination + 128U ||
+        spu_dma_bus.read32(spu_dma_bcr, word) != MemoryAccess::success ||
+        word != 0x00000010U ||
         spu_dma_bus.read32(dicr, word) != MemoryAccess::success ||
         (word & (1U << 28U)) == 0U)
         return false;
