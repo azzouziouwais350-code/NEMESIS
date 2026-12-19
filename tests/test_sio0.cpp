@@ -19,6 +19,7 @@ auto test_sio0() -> bool {
     if (bus.write16(mode, 0x000DU) != MemoryAccess::success ||
         bus.write16(baud, 0x0088U) != MemoryAccess::success ||
         bus.sio0().set_pressed_buttons(0U, (1U << 4U) | (1U << 14U)) == false ||
+        bus.sio0().port(0U) == nullptr ||
         bus.write16(control, 0x1003U) != MemoryAccess::success)
         return false;
 
@@ -58,6 +59,54 @@ auto test_sio0() -> bool {
         (status_value & (1U << 9U)) != 0U ||
         bus.read16(istat, interrupt_status) != MemoryAccess::success ||
         (interrupt_status & (1U << 7U)) != 0U)
+        return false;
+
+    // Configure the DualShock-compatible pad for analog mode.
+    auto* first_port = bus.sio0().port(0U);
+    if (first_port == nullptr) return false;
+    first_port->pad().set_analog_axes(0x12U, 0x34U, 0x56U, 0x78U);
+
+    if (!transfer(0x43U, received) || received != 0x41U ||
+        !transfer(0x00U, received) || received != 0x5AU ||
+        !transfer(0x01U, received) || received != 0xEFU ||
+        !transfer(0x00U, received) || received != 0xBFU ||
+        !transfer(0x44U, received) || received != 0xF3U ||
+        !transfer(0x00U, received) || received != 0x5AU ||
+        !transfer(0x01U, received) || received != 0x00U ||
+        !transfer(0x03U, received) || received != 0x00U)
+        return false;
+    for (std::size_t i = 0U; i < 4U; ++i) {
+        if (!transfer(0x00U, received) || received != 0x00U) return false;
+    }
+
+    if (!transfer(0x45U, received) || received != 0xF3U ||
+        !transfer(0x00U, received) || received != 0x5AU ||
+        !transfer(0x00U, received) || received != 0x03U ||
+        !transfer(0x00U, received) || received != 0x02U ||
+        !transfer(0x00U, received) || received != 0x01U ||
+        !transfer(0x00U, received) || received != 0x02U ||
+        !transfer(0x00U, received) || received != 0x01U ||
+        !transfer(0x00U, received) || received != 0x00U)
+        return false;
+
+    if (!transfer(0x43U, received) || received != 0xF3U ||
+        !transfer(0x00U, received) || received != 0x5AU ||
+        !transfer(0x00U, received) || received != 0x00U)
+        return false;
+    for (std::size_t i = 0U; i < 5U; ++i) {
+        if (!transfer(0x00U, received) || received != 0x00U) return false;
+    }
+
+    if (!transfer(0x42U, received) || received != 0x73U ||
+        !transfer(0x00U, received) || received != 0x5AU ||
+        !transfer(0x00U, received) || received != 0xEFU ||
+        !transfer(0x00U, received) || received != 0xBFU ||
+        !transfer(0x00U, received) || received != 0x12U ||
+        !transfer(0x00U, received) || received != 0x34U ||
+        !transfer(0x00U, received) || received != 0x56U ||
+        !transfer(0x00U, received) || received != 0x78U ||
+        !first_port->pad().analog_mode() ||
+        first_port->pad().configuration_mode())
         return false;
 
     // Release /CS and select the memory-card device on the same physical port.
