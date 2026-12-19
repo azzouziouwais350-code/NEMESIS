@@ -22,6 +22,7 @@ add_executable(nemesis_tests
     test_cdrom_sector_stream.cpp
     test_disc_image_track_source.cpp
     test_xa_adpcm_decoder.cpp
+    test_spu_cd_audio_input.cpp
 )
 target_link_libraries(nemesis_tests PRIVATE NEMESIS::Core nemesis_build_options)
 add_test(NAME nemesis_tests COMMAND nemesis_tests)
