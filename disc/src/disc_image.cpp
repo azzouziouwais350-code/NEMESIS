@@ -26,7 +26,7 @@ auto DiscImage::open(const std::filesystem::path& cue_path)
         return result;
     }
     std::string cue_text(
-        std::istreambuf_iterator<char>(cue_stream),
+        (std::istreambuf_iterator<char>(cue_stream)),
         std::istreambuf_iterator<char>());
     if (cue_stream.bad()) {
         result.error = DiscImageError::cue_read_failed;
