@@ -487,7 +487,7 @@ static auto execute_instruction_impl(
             access = write_word(address, rt_value);
             break;
         case Operation::swl:
-            access = memory->read32(aligned_address, word_value);
+            access = read_word(aligned_address, word_value);
             if (access != MemoryAccess::success) return StepResult::unmapped_memory;
             if (offset == 0U) word_value = (word_value & 0xFFFFFF00U) | (rt_value >> 24U);
             else if (offset == 1U) word_value = (word_value & 0xFFFF0000U) | (rt_value >> 16U);
@@ -496,7 +496,7 @@ static auto execute_instruction_impl(
             access = write_word(aligned_address, word_value);
             break;
         case Operation::swr:
-            access = memory->read32(aligned_address, word_value);
+            access = read_word(aligned_address, word_value);
             if (access != MemoryAccess::success) return StepResult::unmapped_memory;
             if (offset == 0U) word_value = rt_value;
             else if (offset == 1U) word_value = (word_value & 0x000000FFU) | (rt_value << 8U);
