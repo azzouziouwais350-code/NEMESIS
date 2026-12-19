@@ -22,6 +22,7 @@ auto test_sio1() -> bool {
     std::uint8_t byte = 0U;
     std::uint32_t status_value = 0U;
     std::uint16_t half = 0U;
+    std::uint8_t transmitted = 0U;
 
     if (bus.read8(data, byte) != MemoryAccess::unmapped ||
         bus.read32(status, status_value) != MemoryAccess::success ||
@@ -72,7 +73,6 @@ auto test_sio1() -> bool {
         (status_value & 0x0005U) != 0U)
         return fail(__LINE__);
     bus.sio1().set_cts(true, bus.interrupts());
-    std::uint8_t transmitted = 0U;
     // The start bit completes after one baud period; the full frame is
     // delivered only after the remaining data/parity/stop-bit time elapses.
     if (bus.sio1().pop_transmitted(transmitted) ||
