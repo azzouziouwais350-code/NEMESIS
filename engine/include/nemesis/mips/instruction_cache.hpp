@@ -38,8 +38,11 @@ public:
         -> bool {
         const auto& line = lines_[isolated_index(address)];
         if (tag_mode) {
-            const auto match = (line.tag & 0xFFFFF000U) == (address & 0xFFFFF000U);
-            value = static_cast<std::uint32_t>(line.valid_words & 0x0FU) |
+            std::uint32_t physical = 0U;
+            if (!to_physical(address, physical)) return false;
+            const auto match = (line.tag & 0xFFFFF000U) == (physical & 0xFFFFF000U);
+            const auto code = line.words[isolated_word_index(address)] & 0xFFFFFFE0U;
+            value = code | static_cast<std::uint32_t>(line.valid_words & 0x0FU) |
                 (match ? (1U << 4U) : 0U);
         } else {
             value = line.words[isolated_word_index(address)];
@@ -51,7 +54,9 @@ public:
         std::uint32_t address, bool tag_mode, std::uint32_t value) noexcept -> bool {
         auto& line = lines_[isolated_index(address)];
         if (tag_mode) {
-            line.tag = (address & 0xFFFFF000U) | (value & 0x0FU);
+            std::uint32_t physical = 0U;
+            if (!to_physical(address, physical)) return false;
+            line.tag = (physical & 0xFFFFF000U) | (value & 0x0FU);
             line.valid_words = static_cast<std::uint8_t>(value & 0x0FU);
         } else {
             line.words[isolated_word_index(address)] = value;
