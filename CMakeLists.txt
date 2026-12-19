@@ -1,0 +1,49 @@
+cmake_minimum_required(VERSION 3.21)
+project(NEMESIS VERSION 0.1.0 DESCRIPTION "Native reimplementation and recompilation research project" LANGUAGES C CXX)
+
+option(NEMESIS_BUILD_TESTS "Build NEMESIS tests" ON)
+option(NEMESIS_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(NEMESIS_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+include(cmake/NemesisCompilerOptions.cmake)
+add_library(nemesis_build_options INTERFACE)
+nemesis_apply_compiler_options(nemesis_build_options)
+
+add_library(nemesis_core STATIC engine/src/version.cpp)
+add_library(NEMESIS::Core ALIAS nemesis_core)
+target_include_directories(nemesis_core PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/engine/include>
+    $<INSTALL_INTERFACE:include>
+)
+target_link_libraries(nemesis_core PRIVATE nemesis_build_options)
+target_compile_definitions(nemesis_core PUBLIC
+    NEMESIS_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
+    NEMESIS_VERSION_MINOR=${PROJECT_VERSION_MINOR}
+    NEMESIS_VERSION_PATCH=${PROJECT_VERSION_PATCH}
+)
+
+if(NEMESIS_ENABLE_SANITIZERS)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+        target_compile_options(nemesis_build_options INTERFACE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(nemesis_build_options INTERFACE -fsanitize=address,undefined)
+    else()
+        message(WARNING "Sanitizers are not configured for this compiler.")
+    endif()
+endif()
+
+if(NEMESIS_BUILD_TESTS)
+    include(CTest)
+    if(BUILD_TESTING)
+        add_subdirectory(tests)
+    endif()
+endif()
+
+message(STATUS "NEMESIS ${PROJECT_VERSION}")
+message(STATUS "C++ standard: ${CMAKE_CXX_STANDARD}")
