@@ -69,7 +69,7 @@ It does not yet implement every MIPS-I instruction or every reserved-field const
 
 ## Initial guest memory and load-delay behavior
 
-The first guest-memory model provides 2 MiB of main RAM mirrored through the PlayStation's 8 MiB RAM window, plus the 1 KiB scratchpad. KUSEG-style physical addresses and KSEG0/KSEG1 direct aliases are translated. BIOS, MMIO, DMA, cache-control registers and TLB behavior are intentionally unmapped.
+The first guest-memory model provides 2 MiB of main RAM mirrored through the PlayStation's 8 MiB RAM window, plus the 1 KiB scratchpad. KUSEG-style physical addresses and KSEG0/KSEG1 direct aliases are translated. BIOS, MMIO, DMA, cache-control registers and TLB behavior are intentionally unmapped in `GuestMemory`; implemented MMIO devices are routed by `PsxBus`.
 
 The memory-aware interpreter now executes byte, halfword and word loads/stores, plus the little-endian LWL/LWR/SWL/SWR merge operations. Ordinary loads use a one-instruction delayed writeback: the immediately following instruction reads the previous register value, after which the loaded value becomes visible. Alignment faults and unmapped accesses are reported to the caller.
 
@@ -96,13 +96,13 @@ The interpreter implements MULT, MULTU, DIV and DIVU. Multiplication writes the 
 
 ## PlayStation interrupt controller register model
 
-The initial `InterruptController` models the PS1 I_STAT (0x1F801070) and I_MASK (0x1F801074) registers. It tracks the 11 defined interrupt request bits, applies write-zero-to-clear behavior to I_STAT, replaces I_MASK on writes, and exposes whether any enabled request is pending. This is a register-level component only: no device source wiring, bus decoder, interrupt timing, DMA, timers, or CPU delivery integration is claimed by this milestone.
+The initial `InterruptController` models the PS1 I_STAT (0x1F801070) and I_MASK (0x1F801074) registers. It tracks the 11 defined interrupt request bits, applies write-zero-to-clear behavior to I_STAT, replaces I_MASK on writes, and exposes whether any enabled request is pending. The bus routes the DMA controller's IRQ3 output into I_STAT; other device sources and interrupt timing remain unimplemented.
 
 ## Initial PS1 CPU bus
 
-`PsxBus` routes CPU-visible accesses to the existing main RAM/scratchpad model and the I_STAT/I_MASK interrupt-controller registers. It recognizes KUSEG, KSEG0 and KSEG1 direct physical aliases. The scratchpad is intentionally unavailable through KSEG1. The two implemented interrupt registers require aligned 16-bit accesses; other accesses within the 4 KiB I/O register aperture return an unmapped/bus-error result rather than fabricated data.
+`PsxBus` routes CPU-visible accesses to the existing main RAM/scratchpad model and the I_STAT/I_MASK interrupt-controller registers. It recognizes KUSEG, KSEG0 and KSEG1 direct physical aliases. The scratchpad is intentionally unavailable through KSEG1. I_STAT/I_MASK require aligned 16-bit accesses. DMA channel, DPCR and DICR registers currently require aligned 32-bit accesses; other accesses within the 4 KiB I/O register aperture return an unmapped/bus-error result rather than fabricated data.
 
-This is only the first bus slice. BIOS ROM, expansion devices, memory-control registers, timers, GPU, SPU, CD-ROM, cache-control registers, write-queue behavior, bus timing and CPU exception delivery are not yet mapped or integrated with the interpreter. DMA register access and the initial OTC transfer are described in the DMA section below. The current RAM model remains a separate storage component behind the bus.
+This is only the first bus slice. BIOS ROM, expansion devices, memory-control registers, timers, GPU, SPU, CD-ROM, cache-control registers, write-queue behavior and bus timing are not yet mapped. CPU execution can access the implemented RAM, interrupt and DMA register paths through the bus; device timing and full hardware behavior remain incomplete.
 
 ## CPU-to-bus integration
 

@@ -82,9 +82,9 @@ public:
             constexpr std::uint32_t control_mask = 0x00FF007FU;
             constexpr std::uint32_t flag_mask = 0x7F000000U;
             dicr_control_ = (dicr_control_ & ~control_mask) | (value & control_mask);
-            // DICR channel flags and the bus-error flag are acknowledged by writing 1.
+            // Channel flags are write-one-to-clear; bit 15 is the bus-error/force flag.
             dicr_flags_ &= ~(value & flag_mask);
-            dicr_force_irq_ = (value & (1U << 15U)) != 0U;
+            dicr_bus_error_ = (value & (1U << 15U)) != 0U;
             update_irq(old_master, interrupts);
             return MemoryAccess::success;
         }

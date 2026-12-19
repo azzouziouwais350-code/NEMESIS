@@ -13,8 +13,24 @@ auto test_dma_controller() -> bool {
     constexpr std::uint32_t dicr = 0x1F8010F4U;
     constexpr std::uint32_t destination = 0x00001000U;
 
-    PsxBus bus{};
+    // Hardware-observed register masks: MADR is 24-bit; OTC CHCR preserves
+    // bits 30/28/24 and always reads bit 1 as set.
+    PsxBus register_bus{};
     std::uint32_t word = 0U;
+    if (register_bus.write32(madr, 0xFFFFFFFFU) != MemoryAccess::success ||
+        register_bus.read32(madr, word) != MemoryAccess::success ||
+        word != 0x00FFFFFFU) return false;
+    if (register_bus.write32(bcr, 0xFFFFFFFFU) != MemoryAccess::success ||
+        register_bus.read32(bcr, word) != MemoryAccess::success ||
+        word != 0xFFFFFFFFU) return false;
+    if (register_bus.write32(chcr, 0xFFFFFFFFU) != MemoryAccess::success ||
+        register_bus.read32(chcr, word) != MemoryAccess::success ||
+        word != 0x51000002U) return false;
+    if (register_bus.write32(dicr, 1U << 15U) != MemoryAccess::success ||
+        register_bus.read32(dicr, word) != MemoryAccess::success ||
+        (word & 0x80008000U) != 0x80008000U) return false;
+
+    PsxBus bus{};
     if (bus.write32(destination, 0xDEADBEEFU) != MemoryAccess::success)
         return false;
     if (bus.write32(madr, destination) != MemoryAccess::success ||
@@ -70,7 +86,7 @@ auto test_dma_controller() -> bool {
     if (bus.write16(0x1F801070U, static_cast<std::uint16_t>(~(1U << 3U))) !=
         MemoryAccess::success) return false;
 
-    // DICR bit 15 can force the DMA master interrupt independently.
+    // DICR bit 15 can force the master interrupt independently.
     if (bus.write32(dicr, 1U << 15U) != MemoryAccess::success ||
         bus.read32(dicr, word) != MemoryAccess::success ||
         (word & (1U << 31U)) == 0U) return false;
