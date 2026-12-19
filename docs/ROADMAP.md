@@ -11,7 +11,8 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [x] Parse CUE FILE declarations, track modes, INDEX timestamps and explicit PREGAP metadata.
 - [x] Resolve CUE FILE paths relative to the CUE file and validate referenced BIN file sizes.
 - [x] Read raw BIN sectors by track-relative LBA, including stored INDEX 00 pregap sectors.
-- [ ] Add robust mixed-sector-size file layout mapping and full track-boundary validation.
+- [ ] Add robust mixed-sector-size file layout mapping within a single BIN.
+- [x] Resolve track boundaries when a CUE switches FILE declarations and later reuses an earlier BIN.
 - [x] Decode user data from MODE1/2048, MODE1/2352, MODE2/2336 and MODE2/2352 Form 1 sectors.
 - [ ] Implement CD-ROM EDC/ECC validation/correction and subchannel handling.
 - [ ] Implement disc TOC, lead-in/lead-out, multi-session and virtual pregap behavior.
@@ -65,7 +66,8 @@ A milestone is complete only when acceptance criteria, test evidence and known l
 
 ## CD-ROM transfer
 - [x] Single-sector CD-ROM DMA channel 3 in manual sync mode with force-start.
-- [ ] DMA cycle timing, automatic multi-sector DMA chaining and partial-block continuation.
+- [x] Time-stepped DMA3 word transfers, measured BIOS/game timing profiles, DEV5 DMA override and FIFO-starvation pause/resume.
+- [ ] Automatic multi-sector DMA chaining and CPU-visible partial-block/bus-arbitration behavior.
 
 
 ## CD-ROM streaming
