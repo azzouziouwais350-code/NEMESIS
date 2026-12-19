@@ -74,15 +74,15 @@ public:
     }
     auto dma_write_word(std::uint32_t value) noexcept -> bool {
         if (!dma_write_enabled()) return false;
-        ram_.write16(current_address_, static_cast<std::uint16_t>(value));
-        ram_.write16(current_address_ + 2U, static_cast<std::uint16_t>(value >> 16U));
+        ram_.write_spu16(current_address_, static_cast<std::uint16_t>(value));
+        ram_.write_spu16(current_address_ + 2U, static_cast<std::uint16_t>(value >> 16U));
         current_address_ = (current_address_ + 4U) & SpuRam::address_mask;
         return true;
     }
     [[nodiscard]] auto dma_read_word(std::uint32_t& value) const noexcept -> bool {
         if (!dma_read_enabled()) return false;
-        value = static_cast<std::uint32_t>(ram_.read16(current_address_)) |
-            (static_cast<std::uint32_t>(ram_.read16(current_address_ + 2U)) << 16U);
+        value = static_cast<std::uint32_t>(ram_.read_spu16(current_address_)) |
+            (static_cast<std::uint32_t>(ram_.read_spu16(current_address_ + 2U)) << 16U);
         return true;
     }
     auto advance_dma_read_address() noexcept -> void {
@@ -107,7 +107,7 @@ public:
 private:
     auto flush_fifo() noexcept -> void {
         for (std::size_t i = 0U; i < fifo_size_; ++i) {
-            ram_.write16(current_address_, fifo_[i]);
+            ram_.write_spu16(current_address_, fifo_[i]);
             current_address_ = (current_address_ + 2U) & SpuRam::address_mask;
         }
         fifo_size_ = 0U;
