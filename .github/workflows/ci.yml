@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  # Report source-line diagnostics for PS1 GPU assertions across every toolchain.
+  # Run updated GP0 opcode and blending assertions on all four compiler toolchains.
   build:
     strategy:
       fail-fast: false
