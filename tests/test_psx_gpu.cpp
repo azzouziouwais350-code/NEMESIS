@@ -47,6 +47,36 @@ auto test_psx_gpu() -> bool {
         empty_gpu.write_gp0(1U) != MemoryAccess::success ||
         empty_gpu.vram().read_pixel(0U, 0U) != 0U) return false;
 
+    // GP0(80h): VRAM-to-VRAM copy and E6 mask behavior.
+    PsxGpu copy_gpu{};
+    if (copy_gpu.write_gp0(0x020000FFU) != MemoryAccess::success ||
+        copy_gpu.write_gp0((4U << 16U) | 8U) != MemoryAccess::success ||
+        copy_gpu.write_gp0((2U << 16U) | 4U) != MemoryAccess::success)
+        return false;
+    if (copy_gpu.write_gp0(0x80000000U) != MemoryAccess::success ||
+        copy_gpu.write_gp0((4U << 16U) | 8U) != MemoryAccess::success ||
+        copy_gpu.write_gp0((5U << 16U) | 9U) != MemoryAccess::success ||
+        copy_gpu.write_gp0((2U << 16U) | 4U) != MemoryAccess::success)
+        return false;
+    if (copy_gpu.vram().read_pixel(9U, 5U) != 31U ||
+        copy_gpu.vram().read_pixel(12U, 6U) != 31U ||
+        copy_gpu.vram().read_pixel(13U, 5U) != 0U) return false;
+
+    if (copy_gpu.write_gp0(0xE6000001U) != MemoryAccess::success ||
+        copy_gpu.write_gp0(0x80000000U) != MemoryAccess::success ||
+        copy_gpu.write_gp0((4U << 16U) | 8U) != MemoryAccess::success ||
+        copy_gpu.write_gp0((8U << 16U) | 20U) != MemoryAccess::success ||
+        copy_gpu.write_gp0((1U << 16U) | 2U) != MemoryAccess::success)
+        return false;
+    if (copy_gpu.vram().read_pixel(20U, 8U) != 0x801FU) return false;
+    if (copy_gpu.write_gp0(0xE6000002U) != MemoryAccess::success ||
+        copy_gpu.write_gp0(0x80000000U) != MemoryAccess::success ||
+        copy_gpu.write_gp0((4U << 16U) | 8U) != MemoryAccess::success ||
+        copy_gpu.write_gp0((8U << 16U) | 20U) != MemoryAccess::success ||
+        copy_gpu.write_gp0((1U << 16U) | 2U) != MemoryAccess::success)
+        return false;
+    if (copy_gpu.vram().read_pixel(20U, 8U) != 0x801FU) return false;
+
     // Drawing-environment state and GPU IRQ1 command.
     nemesis::mips::InterruptController interrupts{};
     PsxGpu irq_gpu{&interrupts};
