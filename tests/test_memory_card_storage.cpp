@@ -62,6 +62,25 @@ auto test_memory_card_storage() -> bool {
             MemoryCardStorageStatus::invalid_size)
         return false;
 
+    PsxMemoryCardSaveSession session{session_path};
+    PsxMemoryCard session_card{};
+    if (session.load(session_card) != MemoryCardStorageStatus::not_found ||
+        session.flush_if_dirty(session_card) != MemoryCardStorageStatus::success ||
+        session.flush_if_dirty(session_card) != MemoryCardStorageStatus::success)
+        return false;
+
+    sector.fill(0x3CU);
+    if (!session_card.write_sector(23U, sector) ||
+        session.flush_if_dirty(session_card) != MemoryCardStorageStatus::success)
+        return false;
+
+    PsxMemoryCard session_reload{};
+    if (PsxMemoryCardStorage::load(session_path, session_reload) !=
+            MemoryCardStorageStatus::success ||
+        !std::equal(session_card.image().begin(), session_card.image().end(),
+            session_reload.image().begin()))
+        return false;
+
     std::filesystem::remove_all(directory, error);
     return !error;
 }
