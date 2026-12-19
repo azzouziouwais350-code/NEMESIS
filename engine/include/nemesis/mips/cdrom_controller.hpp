@@ -43,18 +43,10 @@ public:
             return true;
         }
         if (offset == 1U) {
-            if (index_ == 0U) {
-                value = pop(response_fifo_, response_head_, response_size_);
-                return true;
-            }
-            value = 0U;
+            value = pop(response_fifo_, response_head_, response_size_);
             return true;
         }
         if (offset == 2U) {
-            value = index_ == 1U ? interrupt_enable_ : interrupt_flags_;
-            return true;
-        }
-        if (index_ == 0U) {
             value = data_fifo_position_ < data_fifo_size_
                 ? data_fifo_[data_fifo_position_++] : 0U;
             if (data_fifo_position_ >= data_fifo_size_) {
@@ -63,7 +55,8 @@ public:
             }
             return true;
         }
-        value = 0U;
+        value = (index_ == 1U || index_ == 3U)
+            ? interrupt_flags_ : interrupt_enable_;
         return true;
     }
 
