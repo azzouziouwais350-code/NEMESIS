@@ -306,7 +306,8 @@ private:
         raise_interrupt(irq_code, interrupts);
     }
 
-    auto command_error(InterruptController& interrupts) noexcept -> void {
+    auto command_error(InterruptController& interrupts,
+                        std::uint8_t error_code = 0x20U) noexcept -> void {
         reading_ = false;
         single_sector_read_ = false;
         sector_cycle_accumulator_ = 0U;
@@ -318,7 +319,7 @@ private:
         data_fifo_size_ = 0U;
         clear_decoder_queue();
         (void)push(response_fifo_, response_head_, response_size_, status_);
-        (void)push(response_fifo_, response_head_, response_size_, 0x20U);
+        (void)push(response_fifo_, response_head_, response_size_, error_code);
         raise_interrupt(5U, interrupts);
     }
 
@@ -369,8 +370,12 @@ private:
             raise_interrupt(3U, interrupts);
             return;
         case command_getlocl:
-            if (parameter_size_ != 0U || !last_sector_header_valid_) {
+            if (parameter_size_ != 0U) {
                 command_error(interrupts);
+                return;
+            }
+            if (!last_sector_header_valid_) {
+                command_error(interrupts, 0x80U);
                 return;
             }
             for (const auto byte : last_sector_header_)
@@ -416,14 +421,11 @@ private:
                 return;
             }
             const auto seconds = (absolute_lba / 75U) % 60U;
-            const auto frames = absolute_lba % 75U;
             (void)push(response_fifo_, response_head_, response_size_, status_);
             (void)push(response_fifo_, response_head_, response_size_,
                        to_bcd(static_cast<std::uint8_t>(minutes)));
             (void)push(response_fifo_, response_head_, response_size_,
                        to_bcd(static_cast<std::uint8_t>(seconds)));
-            (void)push(response_fifo_, response_head_, response_size_,
-                       to_bcd(static_cast<std::uint8_t>(frames)));
             raise_interrupt(3U, interrupts);
             return;
         }
