@@ -94,9 +94,9 @@ public:
                 multiply_shift(read_relative(comb_source_d(channel)), volume(v_comb4), 14U);
 
             const auto fb_a = read_relative(mix_destination_a(channel),
-                -static_cast<std::int32_t>(static_cast<std::int16_t>(registers_[d_apf1])) * 4);
+                -static_cast<std::int32_t>(registers_[d_apf1]) * 4);
             const auto fb_b = read_relative(mix_destination_b(channel),
-                -static_cast<std::int32_t>(static_cast<std::int16_t>(registers_[d_apf2])) * 4);
+                -static_cast<std::int32_t>(registers_[d_apf2]) * 4);
             const auto mda = saturate(
                 (acc + multiply_shift(fb_a, negate_saturated(volume(v_apf1)), 14U)) >> 1U);
             const auto mdb = saturate(fb_a +
@@ -166,8 +166,7 @@ private:
         std::size_t index, std::int32_t extra_halfwords = 0) const noexcept
         -> std::uint32_t {
         static constexpr std::uint32_t halfword_mask = ram_end / 2U;
-        const auto displacement = static_cast<std::int32_t>(
-            static_cast<std::int16_t>(registers_[index]));
+        const auto displacement = static_cast<std::uint32_t>(registers_[index]);
         const auto relative = static_cast<std::uint32_t>(
             static_cast<std::int64_t>(displacement) * 4 + extra_halfwords) &
             halfword_mask;
