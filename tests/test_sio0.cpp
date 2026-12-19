@@ -103,10 +103,14 @@ auto test_sio0() -> bool {
         !transfer(0x00U, received) || received != 0x00U)
         return false;
 
-    if (!transfer(0x43U, received) || received != 0xF3U ||
+    if (!reselect_pad() ||
+        !transfer(0x43U, received) || received != 0xF3U ||
         !transfer(0x00U, received) || received != 0x5AU ||
-        !transfer(0x00U, received) || received != 0x00U)
+        !transfer(0x00U, received) || received != 0x00U) {
+        std::cerr << "[SIO0-TEST] DualShock configuration exit failed, byte="
+            << static_cast<unsigned>(received) << "\\n";
         return false;
+    }
     for (std::size_t i = 0U; i < 5U; ++i) {
         if (!transfer(0x00U, received) || received != 0x00U) return false;
     }
