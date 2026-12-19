@@ -58,6 +58,40 @@ public:
 
     [[nodiscard]] auto write_gp0(std::uint32_t value) noexcept
         -> MemoryAccess override {
+        if (gouraud_polyline_active_) {
+            if (gouraud_polyline_expect_vertex_) {
+                if (gouraud_polyline_vertices_.size() >= 4096U) {
+                    clear_gouraud_polyline();
+                    return MemoryAccess::unmapped;
+                }
+                try {
+                    gouraud_polyline_vertices_.push_back({
+                        decode_line_point(value), gouraud_polyline_pending_color_});
+                } catch (...) {
+                    clear_gouraud_polyline();
+                    return MemoryAccess::unmapped;
+                }
+                gouraud_polyline_expect_vertex_ = false;
+                return MemoryAccess::success;
+            }
+            if ((value & 0xF000F000U) == 0x50005000U) {
+                if (gouraud_polyline_vertices_.size() < 2U) {
+                    clear_gouraud_polyline();
+                    return MemoryAccess::unmapped;
+                }
+                for (std::size_t i = 1U; i < gouraud_polyline_vertices_.size(); ++i) {
+                    const auto& first = gouraud_polyline_vertices_[i - 1U];
+                    const auto& second = gouraud_polyline_vertices_[i];
+                    draw_gouraud_line(first.point, second.point,
+                                      first.color, second.color);
+                }
+                clear_gouraud_polyline();
+                return MemoryAccess::success;
+            }
+            gouraud_polyline_pending_color_ = value & 0x00FFFFFFU;
+            gouraud_polyline_expect_vertex_ = true;
+            return MemoryAccess::success;
+        }
         if (polyline_active_) {
             if ((value & 0xF000F000U) == 0x50005000U) {
                 if (polyline_points_.size() < 2U) {
@@ -131,7 +165,8 @@ public:
             opcode == 0xA0U || opcode == 0xC0U ||
             (opcode >= 0x20U && opcode <= 0x3FU) ||
             (opcode >= 0x60U && opcode <= 0x7FU) ||
-            opcode == 0x40U || opcode == 0x48U || opcode == 0x50U) {
+            opcode == 0x40U || opcode == 0x48U || opcode == 0x50U ||
+            opcode == 0x58U) {
             if (((opcode >= 0x20U && opcode <= 0x3FU) ||
                  (opcode >= 0x60U && opcode <= 0x7FU)) &&
                 (opcode & 0x06U) != 0U)
@@ -145,6 +180,13 @@ public:
                 polyline_active_ = true;
                 polyline_color_ = value & 0x00FFFFFFU;
                 polyline_points_.clear();
+                return MemoryAccess::success;
+            }
+            if (opcode == 0x58U) {
+                gouraud_polyline_active_ = true;
+                gouraud_polyline_expect_vertex_ = true;
+                gouraud_polyline_pending_color_ = value & 0x00FFFFFFU;
+                gouraud_polyline_vertices_.clear();
                 return MemoryAccess::success;
             }
             packet_[0] = value;
@@ -354,6 +396,7 @@ private:
         vram_to_cpu_active_ = false;
         polyline_active_ = false;
         polyline_points_.clear();
+        clear_gouraud_polyline();
         vram_to_cpu_x_ = 0U;
         vram_to_cpu_y_ = 0U;
         vram_to_cpu_width_ = 0U;
@@ -450,6 +493,18 @@ private:
         std::int32_t x{};
         std::int32_t y{};
     };
+
+    struct GouraudPolylineVertex final {
+        DrawPoint point{};
+        std::uint32_t color{};
+    };
+
+    auto clear_gouraud_polyline() noexcept -> void {
+        gouraud_polyline_active_ = false;
+        gouraud_polyline_expect_vertex_ = false;
+        gouraud_polyline_pending_color_ = 0U;
+        gouraud_polyline_vertices_.clear();
+    }
 
     [[nodiscard]] static auto sign_extend_11(std::uint32_t value) noexcept
         -> std::int16_t {
@@ -920,8 +975,12 @@ private:
     std::array<std::uint32_t, 8U> packet_{};
     std::array<std::uint32_t, 6U> environment_{};
     std::vector<DrawPoint> polyline_points_{};
+    std::vector<GouraudPolylineVertex> gouraud_polyline_vertices_{};
     std::uint32_t polyline_color_{};
+    std::uint32_t gouraud_polyline_pending_color_{};
     bool polyline_active_{};
+    bool gouraud_polyline_active_{};
+    bool gouraud_polyline_expect_vertex_{};
     std::uint8_t packet_size_{};
     std::uint8_t packet_expected_{};
     bool cpu_to_vram_active_{};
