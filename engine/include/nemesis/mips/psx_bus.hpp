@@ -280,8 +280,8 @@ public:
         cdrom_controller_.advance_cpu_cycles(cycles, interrupt_controller_);
         dma_controller_.service_cdrom_dma(
             memory_, interrupt_controller_, cdrom_controller_);
-        dma_controller_.service_spu_dma(
-            memory_, interrupt_controller_, spu_register_file_.transfer());
+        dma_controller_.advance_spu_dma(
+            memory_, interrupt_controller_, spu_register_file_.transfer(), cycles);
     }
 
     auto advance_timer_clock(TimerClock clock, std::uint32_t pulses) noexcept -> void {
