@@ -201,8 +201,8 @@ public:
         capture_index_ = static_cast<std::uint16_t>((capture_index_ + 1U) & 0x01FFU);
     }
 
-    [[nodiscard]] auto cd_volume_left() const noexcept -> std::uint16_t { return cd_volume_left_; }
-    [[nodiscard]] auto cd_volume_right() const noexcept -> std::uint16_t { return cd_volume_right_; }
+    [[nodiscard]] auto cd_volume_left_value() const noexcept -> std::uint16_t { return cd_volume_left_; }
+    [[nodiscard]] auto cd_volume_right_value() const noexcept -> std::uint16_t { return cd_volume_right_; }
 
     auto reset() noexcept -> void {
         transfer_.reset();
