@@ -16,6 +16,7 @@ auto test_psx_bus() -> bool;
 auto test_mips_bus_execution() -> bool;
 auto test_dma_controller() -> bool;
 auto test_psx_gpu() -> bool;
+auto test_timer_controller() -> bool;
 
 int main() {
     const bool version_ok = test_version();
@@ -33,6 +34,7 @@ int main() {
     const bool mips_bus_execution_ok = test_mips_bus_execution();
     const bool dma_controller_ok = test_dma_controller();
     const bool psx_gpu_ok = test_psx_gpu();
+    const bool timer_controller_ok = test_timer_controller();
 
     if (!version_ok) std::cerr << "[FAIL] version test\n";
     else std::cout << "[PASS] version test\n";
