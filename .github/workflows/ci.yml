@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  # Run the PS1 GPU blend and texture regression suite on every CI toolchain.
+  # Validate PS1 GP0 command decoding, blending and texture paths on every toolchain.
   build:
     strategy:
       fail-fast: false
