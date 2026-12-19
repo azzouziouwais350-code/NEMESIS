@@ -1,9 +1,11 @@
 #include <nemesis/disc/disc_image.hpp>
+#include <nemesis/disc/disc_image_track_source.hpp>
 
 #include <array>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <algorithm>
 #include <string>
 
 auto test_disc_image() -> bool {
@@ -76,6 +78,60 @@ auto test_disc_image() -> bool {
     opened = DiscImage::open(cue_path);
     if (!opened || opened.image.read_sector(1U, -1, sector) !=
             DiscImageError::none || sector[0] != std::byte{0U}) {
+        cleanup();
+        return false;
+    }
+
+    // Build a two-file, mixed-mode TOC with a synthetic virtual pregap.
+    const auto second_bin_path = root / "second.bin";
+    {
+        std::ofstream bin(second_bin_path, std::ios::binary);
+        if (!bin) { cleanup(); return false; }
+        for (unsigned sector_index = 0U; sector_index < 3U; ++sector_index) {
+            std::array<unsigned char, 2352U> raw{};
+            for (std::size_t i = 1U; i < 11U; ++i) raw[i] = 0xFFU;
+            raw[15] = 1U;
+            std::fill(raw.begin() + 16, raw.end(), 0x5AU);
+            bin.write(reinterpret_cast<const char*>(raw.data()),
+                      static_cast<std::streamsize>(raw.size()));
+        }
+    }
+    {
+        std::ofstream cue(cue_path, std::ios::binary | std::ios::trunc);
+        if (!cue) { cleanup(); return false; }
+        cue << "FILE \"tiny.bin\" BINARY\n"
+               "TRACK 01 MODE1/2048\nINDEX 01 00:00:00\n"
+               "FILE \"second.bin\" BINARY\n"
+               "TRACK 02 MODE1/2352\nPREGAP 00:00:02\n"
+               "INDEX 01 00:00:00\n";
+    }
+    opened = DiscImage::open(cue_path);
+    if (!opened) { cleanup(); return false; }
+    const auto* first_info = opened.image.track_info(1U);
+    const auto* second_info = opened.image.track_info(2U);
+    if (first_info == nullptr || second_info == nullptr ||
+        first_info->index01_lba != 150U || first_info->end_lba != 154U ||
+        second_info->index01_lba != 156U || second_info->end_lba != 159U ||
+        second_info->virtual_pregap_frames != 2U ||
+        opened.image.track_at_lba(154U) != nullptr ||
+        opened.image.track_at_lba(155U) != nullptr ||
+        opened.image.track_at_lba(156U) == nullptr ||
+        opened.image.read_disc_sector(154U, std::span<std::byte>(sector)) !=
+            DiscImageError::sector_out_of_range) {
+        cleanup();
+        return false;
+    }
+    std::array<std::byte, 2352U> raw_sector{};
+    if (opened.image.read_disc_sector(156U, raw_sector) != DiscImageError::none ||
+        raw_sector[15] != std::byte{1U} || raw_sector[16] != std::byte{0x5AU}) {
+        cleanup();
+        return false;
+    }
+    nemesis::disc::DiscImageTrackSource toc_source(opened.image);
+    std::array<std::uint8_t, 2048U> user_data{};
+    if (!toc_source.read_user_data_sector(156U, user_data) ||
+        user_data.front() != 0x5AU || user_data.back() != 0x5AU ||
+        toc_source.read_user_data_sector(154U, user_data)) {
         cleanup();
         return false;
     }
