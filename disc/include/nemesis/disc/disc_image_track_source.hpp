@@ -104,6 +104,33 @@ public:
         return true;
     }
 
+    [[nodiscard]] auto get_track_range(
+        std::uint8_t& first_track, std::uint8_t& last_track) const noexcept -> bool override {
+        if (image_ == nullptr || image_->cue_sheet().tracks.empty()) return false;
+        first_track = image_->cue_sheet().tracks.front().number;
+        last_track = image_->cue_sheet().tracks.back().number;
+        return true;
+    }
+
+    [[nodiscard]] auto get_track_start_lba(
+        std::uint8_t track_number, std::uint32_t& absolute_lba) const noexcept
+        -> bool override {
+        if (image_ == nullptr) return false;
+        const auto* info = image_->track_info(track_number);
+        if (info == nullptr) return false;
+        absolute_lba = info->index01_lba;
+        return true;
+    }
+
+    [[nodiscard]] auto get_lead_out_lba(
+        std::uint32_t& absolute_lba) const noexcept -> bool override {
+        if (image_ == nullptr || image_->cue_sheet().tracks.empty()) return false;
+        const auto* info = image_->track_info(image_->cue_sheet().tracks.back().number);
+        if (info == nullptr) return false;
+        absolute_lba = info->end_lba;
+        return true;
+    }
+
 private:
     static constexpr std::size_t user_sector_size = 2048U;
 
