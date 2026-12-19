@@ -81,5 +81,30 @@ auto test_instruction_cache() -> bool {
         return false;
     }
 
+    // IBLKSZ limits only fills starting at word zero. A miss at word one
+    // fills the remainder of the line even in two-word mode.
+    cache.reset();
+    reads = 0U;
+    if (!cache.fetch(0x80000004U, reader, value, cycles, 2U) ||
+        value != memory[1U] || reads != 3U) {
+        std::cerr << "[FAIL] IBLKSZ does not truncate word-one refill\\n";
+        return false;
+    }
+    if (!cache.fetch(0x8000000CU, reader, value, cycles, 2U) ||
+        value != memory[3U] || reads != 3U) {
+        std::cerr << "[FAIL] word-one refill covers end of line\\n";
+        return false;
+    }
+
+    // A word-zero miss in two-word mode fills only the first pair; a later
+    // miss at word two fills the remaining pair for the same tag.
+    cache.reset();
+    reads = 0U;
+    if (!cache.fetch(0x80000000U, reader, value, cycles, 2U) || reads != 2U ||
+        !cache.fetch(0x80000008U, reader, value, cycles, 2U) || reads != 4U) {
+        std::cerr << "[FAIL] IBLKSZ two-word progressive refill\\n";
+        return false;
+    }
+
     return true;
 }
