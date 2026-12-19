@@ -75,6 +75,8 @@ public:
                     execute_fill();
                 } else if (opcode == 0xA0U) {
                     result = begin_cpu_to_vram();
+                } else if (opcode == 0xC0U) {
+                    result = begin_vram_to_cpu();
                 } else {
                     result = execute_vram_copy();
                 }
@@ -87,10 +89,11 @@ public:
 
         const auto opcode = static_cast<std::uint8_t>(value >> 24U);
         if (opcode == 0x02U || (opcode & 0xE0U) == 0x80U ||
-            opcode == 0xA0U) {
+            opcode == 0xA0U || opcode == 0xC0U) {
             packet_[0] = value;
             packet_size_ = 1U;
-            packet_expected_ = (opcode == 0x02U || opcode == 0xA0U) ? 3U : 4U;
+            packet_expected_ = (opcode == 0x02U || opcode == 0xA0U ||
+                opcode == 0xC0U) ? 3U : 4U;
             return MemoryAccess::success;
         }
 
@@ -120,6 +123,31 @@ public:
         return MemoryAccess::unmapped;
     }
 
+    [[nodiscard]] auto read_gpuread(std::uint32_t& value) noexcept
+        -> MemoryAccess {
+        if (!vram_to_cpu_active_) return MemoryAccess::unmapped;
+
+        const auto read_pixel = [this]() noexcept -> std::uint16_t {
+            const auto consumed =
+                total_vram_to_cpu_pixels_ - vram_to_cpu_pixels_remaining_;
+            const auto column = consumed % vram_to_cpu_width_;
+            const auto row = consumed / vram_to_cpu_width_;
+            const auto x = (vram_to_cpu_x_ + column) & 0x3FFU;
+            const auto y = (vram_to_cpu_y_ + row) & 0x1FFU;
+            const auto pixel = vram_.read_pixel(x, y);
+            --vram_to_cpu_pixels_remaining_;
+            if (vram_to_cpu_pixels_remaining_ == 0U)
+                vram_to_cpu_active_ = false;
+            return pixel;
+        };
+
+        const auto low = read_pixel();
+        const auto high = vram_to_cpu_active_ ? read_pixel() : 0U;
+        value = static_cast<std::uint32_t>(low) |
+            (static_cast<std::uint32_t>(high) << 16U);
+        return MemoryAccess::success;
+    }
+
     [[nodiscard]] auto vram() noexcept -> GpuVram& { return vram_; }
     [[nodiscard]] auto vram() const noexcept -> const GpuVram& { return vram_; }
 
@@ -140,6 +168,12 @@ public:
         cpu_to_vram_width_ = 0U;
         cpu_to_vram_pixels_remaining_ = 0U;
         total_cpu_to_vram_pixels_ = 0U;
+        vram_to_cpu_active_ = false;
+        vram_to_cpu_x_ = 0U;
+        vram_to_cpu_y_ = 0U;
+        vram_to_cpu_width_ = 0U;
+        vram_to_cpu_pixels_remaining_ = 0U;
+        total_vram_to_cpu_pixels_ = 0U;
         vram_.clear();
     }
 
@@ -156,6 +190,21 @@ private:
         cpu_to_vram_pixels_remaining_ = cpu_to_vram_width_ * height;
         total_cpu_to_vram_pixels_ = cpu_to_vram_pixels_remaining_;
         cpu_to_vram_active_ = cpu_to_vram_pixels_remaining_ != 0U;
+        return MemoryAccess::success;
+    }
+
+    [[nodiscard]] auto begin_vram_to_cpu() noexcept -> MemoryAccess {
+        const auto source = packet_[1];
+        const auto dimensions = packet_[2];
+        vram_to_cpu_x_ = source & 0x3FFU;
+        vram_to_cpu_y_ = (source >> 16U) & 0x1FFU;
+        const auto raw_width = dimensions & 0x3FFU;
+        const auto raw_height = (dimensions >> 16U) & 0x1FFU;
+        vram_to_cpu_width_ = raw_width == 0U ? 1024U : raw_width;
+        const auto height = raw_height == 0U ? 512U : raw_height;
+        vram_to_cpu_pixels_remaining_ = vram_to_cpu_width_ * height;
+        total_vram_to_cpu_pixels_ = vram_to_cpu_pixels_remaining_;
+        vram_to_cpu_active_ = vram_to_cpu_pixels_remaining_ != 0U;
         return MemoryAccess::success;
     }
 
@@ -268,6 +317,12 @@ private:
     std::uint32_t cpu_to_vram_width_{};
     std::uint32_t cpu_to_vram_pixels_remaining_{};
     std::uint32_t total_cpu_to_vram_pixels_{};
+    bool vram_to_cpu_active_{};
+    std::uint32_t vram_to_cpu_x_{};
+    std::uint32_t vram_to_cpu_y_{};
+    std::uint32_t vram_to_cpu_width_{};
+    std::uint32_t vram_to_cpu_pixels_remaining_{};
+    std::uint32_t total_vram_to_cpu_pixels_{};
 };
 
 } // namespace nemesis::mips
