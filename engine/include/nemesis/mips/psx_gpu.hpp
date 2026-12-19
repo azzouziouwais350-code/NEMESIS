@@ -684,7 +684,7 @@ private:
                 const auto red = interpolate(0U);
                 const auto green = interpolate(8U);
                 const auto blue = interpolate(16U);
-                const auto pixel = dither_rgb888_to_rgb555(
+                auto pixel = dither_rgb888_to_rgb555(
                     red | (green << 8U) | (blue << 16U), x, y,
                     (environment_[0] & (1U << 9U)) != 0U);
                 if ((mask & 0x1U) != 0U)
