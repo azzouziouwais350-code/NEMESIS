@@ -35,7 +35,7 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [x] Add per-voice left/right sweep-volume state machines to the stereo mixer, using the documented 44.1 kHz shift/step accumulator and direct-mode seeding; high-shift quirks and exact hardware timing still require independent validation.
 - [x] Integrate per-voice sweep volume into the stereo mix and map MVOLL/MVOLR plus read-only MVOLXL/MVOLXR current-volume registers; timing and sweep edge cases still need hardware validation.
 - [x] Add IRQA address matching for voice ADPCM fetches and manual/DMA sound-RAM transfers, expose SPUSTAT.IRQ, and route the request to system IRQ9; capture/reverb IRQ sources remain open.
-- [x] Add four rotating SPU capture buffers for CD L/R and post-ADSR voice 1/3 samples; gate capture writes with RAM_CTRL bits 3-2 and route capture-address matches through IRQA to IRQ9. XA decoder/CD-input PCM is now consumed by the SPU render cadence and copied into CD L/R capture rings when the audio pipeline is attached; audible CD/SPU mixing and hardware cadence remain open.
+- [x] Add four rotating SPU capture buffers for CD L/R and post-ADSR voice 1/3 samples; gate capture writes with RAM_CTRL bits 3-2 and route capture-address matches through IRQA to IRQ9. XA decoder/CD-input PCM is consumed by the SPU render cadence, copied into CD L/R capture rings, and mixed with voice output through CD_VOL_L/R before main volume. Hardware reset/gain behavior, emphasis and cycle cadence remain open.
 - [ ] Controller and memory-card interfaces.
 - [ ] Complete MMIO map, BIOS services and device timing integration.
 
