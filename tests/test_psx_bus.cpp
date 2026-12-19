@@ -343,6 +343,8 @@ auto test_psx_bus() -> bool {
     constexpr std::uint32_t evolr = 0x1F801D86U;
     constexpr std::uint32_t rev = 0x1F801DC0U;
     if (reverb_bus.write16(0x1F801DACU, 0U) != MemoryAccess::success ||
+        reverb_bus.write16(0x1F801D80U, 0x2000U) != MemoryAccess::success ||
+        reverb_bus.write16(0x1F801D82U, 0x2000U) != MemoryAccess::success ||
         reverb_bus.write16(esa, 0x0100U) != MemoryAccess::success ||
         reverb_bus.write16(eon0, 0U) != MemoryAccess::success ||
         reverb_bus.write16(spu_control, 0x0004U) != MemoryAccess::success ||
@@ -367,8 +369,10 @@ auto test_psx_bus() -> bool {
     reverb_bus.spu_ram().write_spu16(0x0808U, static_cast<std::uint16_t>(-12000));
     const auto reverb_dry = reverb_bus.render_spu_stereo_sample(12000, -12000);
     const auto reverb_wet = reverb_bus.render_spu_stereo_sample(12000, -12000);
-    if (reverb_dry.left < 11980 || reverb_wet.left < 23000 ||
-        reverb_dry.right > -11980 || reverb_wet.right > -23000) {
+    if (reverb_dry.left < 5980 || reverb_dry.left > 6000 ||
+        reverb_wet.left < 11800 || reverb_wet.left > 12000 ||
+        reverb_dry.right > -5980 || reverb_dry.right < -6000 ||
+        reverb_wet.right > -11800 || reverb_wet.right < -12000) {
         std::uint16_t rev_vcomb1 = 0U, rev_mlcomb1 = 0U, rev_mrcomb1 = 0U;
         std::uint16_t rev_mlapf1 = 0U, rev_mlapf2 = 0U;
         (void)reverb_bus.read16(rev + 3U * 2U, rev_vcomb1);
