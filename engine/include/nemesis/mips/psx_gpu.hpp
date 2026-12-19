@@ -83,7 +83,8 @@ public:
                     const auto& first = gouraud_polyline_vertices_[i - 1U];
                     const auto& second = gouraud_polyline_vertices_[i];
                     draw_gouraud_line(first.point, second.point,
-                                      first.color, second.color);
+                                      first.color, second.color,
+                                      gouraud_polyline_semitransparent_);
                 }
                 clear_gouraud_polyline();
                 return MemoryAccess::success;
@@ -101,7 +102,8 @@ public:
                 }
                 for (std::size_t i = 1U; i < polyline_points_.size(); ++i)
                     draw_flat_line(polyline_points_[i - 1U],
-                                   polyline_points_[i], polyline_color_);
+                                   polyline_points_[i], polyline_color_,
+                                   polyline_semitransparent_);
                 polyline_active_ = false;
                 polyline_points_.clear();
                 return MemoryAccess::success;
@@ -141,14 +143,14 @@ public:
                 } else if (opcode == 0xC0U) {
                     result = begin_vram_to_cpu();
                 } else if (opcode >= 0x20U && opcode <= 0x3FU) {
-                    result = (opcode == 0x30U || opcode == 0x38U)
+                    result = (opcode == 0x30U || opcode == 0x31U || opcode == 0x38U || opcode == 0x39U)
                         ? execute_gouraud_polygon()
                         : execute_flat_polygon();
                 } else if (opcode >= 0x60U && opcode <= 0x7FU) {
                     result = execute_flat_rectangle();
-                } else if (opcode == 0x40U) {
+                } else if (opcode == 0x40U || opcode == 0x41U) {
                     result = execute_flat_line();
-                } else if (opcode == 0x50U) {
+                } else if (opcode == 0x50U || opcode == 0x51U) {
                     result = execute_gouraud_line();
                 } else {
                     result = execute_vram_copy();
@@ -165,8 +167,8 @@ public:
             opcode == 0xA0U || opcode == 0xC0U ||
             (opcode >= 0x20U && opcode <= 0x3FU) ||
             (opcode >= 0x60U && opcode <= 0x7FU) ||
-            opcode == 0x40U || opcode == 0x48U || opcode == 0x50U ||
-            opcode == 0x58U) {
+            opcode == 0x40U || opcode == 0x41U || opcode == 0x48U || opcode == 0x49U ||
+            opcode == 0x50U || opcode == 0x51U || opcode == 0x58U || opcode == 0x59U) {
             const bool textured_rectangle = opcode == 0x64U ||
                 opcode == 0x6CU || opcode == 0x74U || opcode == 0x7CU;
             const bool textured_polygon = opcode == 0x24U ||
@@ -182,14 +184,16 @@ public:
                 opcode != 0x30U && opcode != 0x38U &&
                 !textured_polygon)
                 return MemoryAccess::unmapped;
-            if (opcode == 0x48U) {
+            if (opcode == 0x48U || opcode == 0x49U) {
                 polyline_active_ = true;
+                polyline_semitransparent_ = (opcode & 1U) != 0U;
                 polyline_color_ = value & 0x00FFFFFFU;
                 polyline_points_.clear();
                 return MemoryAccess::success;
             }
-            if (opcode == 0x58U) {
+            if (opcode == 0x58U || opcode == 0x59U) {
                 gouraud_polyline_active_ = true;
+                gouraud_polyline_semitransparent_ = (opcode & 1U) != 0U;
                 gouraud_polyline_expect_vertex_ = true;
                 gouraud_polyline_pending_color_ = value & 0x00FFFFFFU;
                 gouraud_polyline_vertices_.clear();
@@ -200,11 +204,11 @@ public:
             if (opcode == 0x02U || opcode == 0xA0U || opcode == 0xC0U)
                 packet_expected_ = 3U;
             else if (opcode >= 0x20U && opcode <= 0x3FU) {
-                if (opcode == 0x30U) packet_expected_ = 6U;
-                else if (opcode == 0x38U) packet_expected_ = 8U;
-                else if (opcode == 0x24U || opcode == 0x26U)
+                if (opcode == 0x30U || opcode == 0x31U) packet_expected_ = 6U;
+                else if (opcode == 0x38U || opcode == 0x39U) packet_expected_ = 8U;
+                else if (opcode == 0x24U || opcode == 0x25U || opcode == 0x26U || opcode == 0x27U)
                     packet_expected_ = 7U;
-                else if (opcode == 0x2CU || opcode == 0x2EU)
+                else if (opcode == 0x2CU || opcode == 0x2DU || opcode == 0x2EU || opcode == 0x2FU)
                     packet_expected_ = 9U;
                 else packet_expected_ = (opcode & 0x08U) != 0U ? 5U : 4U;
             }
@@ -215,7 +219,7 @@ public:
                 else packet_expected_ =
                     ((opcode >> 3U) & 0x3U) == 0U ? 3U : 2U;
             }
-            else if (opcode == 0x40U)
+            else if (opcode == 0x40U || opcode == 0x41U)
                 packet_expected_ = 3U;
             else
                 packet_expected_ = 4U;
@@ -650,7 +654,8 @@ private:
         return static_cast<std::uint16_t>(red | (green << 5U) | (blue << 10U));
     }
 
-    auto draw_flat_line(DrawPoint a, DrawPoint b, std::uint32_t color) noexcept
+    auto draw_flat_line(DrawPoint a, DrawPoint b, std::uint32_t color,
+                        bool semitransparent = false) noexcept
         -> void {
         a.x += drawing_offset_x_;
         a.y += drawing_offset_y_;
@@ -675,6 +680,8 @@ private:
                 if ((mask & 0x2U) == 0U || (old_pixel & 0x8000U) == 0U) {
                     auto pixel = dither_rgb888_to_rgb555(
                         color, x, y, (environment_[0] & (1U << 9U)) != 0U);
+                    if (semitransparent)
+                        pixel = blend_rgb555(old_pixel, pixel, (environment_[0] >> 5U) & 0x3U);
                     if ((mask & 0x1U) != 0U)
                         pixel = static_cast<std::uint16_t>(pixel | 0x8000U);
                     vram_.write_pixel(static_cast<std::uint32_t>(x),
@@ -697,13 +704,15 @@ private:
     [[nodiscard]] auto execute_flat_line() noexcept -> MemoryAccess {
         const auto color = packet_[0] & 0x00FFFFFFU;
         draw_flat_line(decode_line_point(packet_[1]),
-                       decode_line_point(packet_[2]), color);
+                       decode_line_point(packet_[2]), color,
+                       (packet_[0] & 1U) != 0U);
         return MemoryAccess::success;
     }
 
     auto draw_gouraud_line(
         DrawPoint a, DrawPoint b,
-        std::uint32_t color_a, std::uint32_t color_b) noexcept -> void {
+        std::uint32_t color_a, std::uint32_t color_b,
+        bool semitransparent = false) noexcept -> void {
         a.x += drawing_offset_x_;
         a.y += drawing_offset_y_;
         b.x += drawing_offset_x_;
@@ -744,6 +753,8 @@ private:
                     auto pixel = dither_rgb888_to_rgb555(
                         red | (green << 8U) | (blue << 16U), x, y,
                         (environment_[0] & (1U << 9U)) != 0U);
+                    if (semitransparent)
+                        pixel = blend_rgb555(old_pixel, pixel, (environment_[0] >> 5U) & 0x3U);
                     if ((mask & 0x1U) != 0U)
                         pixel = static_cast<std::uint16_t>(pixel | 0x8000U);
                     vram_.write_pixel(static_cast<std::uint32_t>(x),
@@ -769,7 +780,8 @@ private:
             decode_line_point(packet_[1]),
             decode_line_point(packet_[3]),
             packet_[0] & 0x00FFFFFFU,
-            packet_[2] & 0x00FFFFFFU);
+            packet_[2] & 0x00FFFFFFU,
+            (packet_[0] & 1U) != 0U);
         return MemoryAccess::success;
     }
 
@@ -836,7 +848,8 @@ private:
 
     auto draw_gouraud_triangle(
         DrawPoint a, DrawPoint b, DrawPoint c,
-        std::array<std::uint32_t, 3U> colors) noexcept -> void {
+        std::array<std::uint32_t, 3U> colors,
+        bool semitransparent = false) noexcept -> void {
         a.x += drawing_offset_x_;
         a.y += drawing_offset_y_;
         b.x += drawing_offset_x_;
@@ -903,6 +916,8 @@ private:
                 auto pixel = dither_rgb888_to_rgb555(
                     red | (green << 8U) | (blue << 16U), x, y,
                     (environment_[0] & (1U << 9U)) != 0U);
+                if (semitransparent)
+                    pixel = blend_rgb555(old_pixel, pixel, (environment_[0] >> 5U) & 0x3U);
                 if ((mask & 0x1U) != 0U)
                     pixel = static_cast<std::uint16_t>(pixel | 0x8000U);
                 vram_.write_pixel(static_cast<std::uint32_t>(x),
@@ -1029,7 +1044,8 @@ private:
 
     [[nodiscard]] auto execute_gouraud_polygon() noexcept -> MemoryAccess {
         const auto opcode = static_cast<std::uint8_t>(packet_[0] >> 24U);
-        if (opcode != 0x30U && opcode != 0x38U)
+        if (opcode != 0x30U && opcode != 0x31U &&
+            opcode != 0x38U && opcode != 0x39U)
             return MemoryAccess::unmapped;
 
         const auto a = decode_draw_point(packet_[1]);
@@ -1040,16 +1056,17 @@ private:
             packet_[2] & 0x00FFFFFFU,
             packet_[4] & 0x00FFFFFFU
         };
-        draw_gouraud_triangle(a, b, c, colors);
+        const bool semitransparent = (opcode & 1U) != 0U;
+        draw_gouraud_triangle(a, b, c, colors, semitransparent);
 
-        if (opcode == 0x38U) {
+        if (opcode == 0x38U || opcode == 0x39U) {
             const auto d = decode_draw_point(packet_[7]);
             const std::array<std::uint32_t, 3U> second_colors{
                 packet_[2] & 0x00FFFFFFU,
                 packet_[4] & 0x00FFFFFFU,
                 packet_[6] & 0x00FFFFFFU
             };
-            draw_gouraud_triangle(b, c, d, second_colors);
+            draw_gouraud_triangle(b, c, d, second_colors, semitransparent);
         }
         return MemoryAccess::success;
     }
@@ -1267,6 +1284,8 @@ private:
     std::vector<GouraudPolylineVertex> gouraud_polyline_vertices_{};
     std::uint32_t polyline_color_{};
     std::uint32_t gouraud_polyline_pending_color_{};
+    bool polyline_semitransparent_{};
+    bool gouraud_polyline_semitransparent_{};
     bool polyline_active_{};
     bool gouraud_polyline_active_{};
     bool gouraud_polyline_expect_vertex_{};
