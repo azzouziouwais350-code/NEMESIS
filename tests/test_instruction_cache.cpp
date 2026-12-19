@@ -87,12 +87,12 @@ auto test_instruction_cache() -> bool {
     reads = 0U;
     if (!cache.fetch(0x80000004U, reader, value, cycles, 2U) ||
         value != memory[1U] || reads != 3U) {
-        std::cerr << "[FAIL] IBLKSZ does not truncate word-one refill\\n";
+        std::cerr << "[FAIL] IBLKSZ does not truncate word-one refill\n";
         return false;
     }
     if (!cache.fetch(0x8000000CU, reader, value, cycles, 2U) ||
         value != memory[3U] || reads != 3U) {
-        std::cerr << "[FAIL] word-one refill covers end of line\\n";
+        std::cerr << "[FAIL] word-one refill covers end of line\n";
         return false;
     }
 
@@ -102,7 +102,7 @@ auto test_instruction_cache() -> bool {
     reads = 0U;
     if (!cache.fetch(0x80000000U, reader, value, cycles, 2U) || reads != 2U ||
         !cache.fetch(0x80000008U, reader, value, cycles, 2U) || reads != 4U) {
-        std::cerr << "[FAIL] IBLKSZ two-word progressive refill\\n";
+        std::cerr << "[FAIL] IBLKSZ two-word progressive refill\n";
         return false;
     }
 
