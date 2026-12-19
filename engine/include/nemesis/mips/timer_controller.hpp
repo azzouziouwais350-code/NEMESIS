@@ -110,19 +110,15 @@ public:
             }
             if (!selected) continue;
 
-            if (i == 2U && clock == TimerClock::system_div8) {
-                // Caller supplies system/8 pulses; no second divider is applied.
-                tick(state, pulses, i, interrupts);
-            } else {
-                tick(state, pulses, i, interrupts);
-            }
+            // The caller supplies pulses in the selected timer clock domain.
+            tick(state, pulses, i, interrupts);
         }
     }
 
     auto advance_cpu_cycles(std::uint32_t cycles,
                             InterruptController& interrupts) noexcept -> void {
         advance(TimerClock::system, cycles, interrupts);
-        const auto accumulated = static_cast<std::uint32_t>(
+        const auto accumulated = static_cast<std::uint64_t>(
             timers_[2].divider_phase) + cycles;
         const auto divided = accumulated / 8U;
         timers_[2].divider_phase = static_cast<std::uint8_t>(accumulated & 7U);
