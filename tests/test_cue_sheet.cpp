@@ -23,6 +23,11 @@ auto test_cue_sheet() -> bool {
     if(bad.error!=CueError::invalid_timestamp||bad.line!=3)return false;
     const auto missing=parse_cue_sheet("FILE x.bin BINARY\nTRACK 01 MODE1/2048\nINDEX 00 00:00:00\n");
     if(missing.error!=CueError::missing_index_one)return false;
+    const auto duplicate_zero_pregap=parse_cue_sheet(
+        "FILE x.bin BINARY\nTRACK 01 MODE1/2048\nPREGAP 00:00:00\n"
+        "PREGAP 00:00:01\nINDEX 01 00:00:00\n");
+    if(duplicate_zero_pregap.error!=CueError::duplicate_pregap ||
+       duplicate_zero_pregap.line!=4)return false;
     const auto dup=parse_cue_sheet("FILE x.bin BINARY\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nTRACK 01 AUDIO\nINDEX 01 00:01:00\n");
     if(dup.error!=CueError::duplicate_track_number)return false;
     const auto unsupported=parse_cue_sheet("FILE x.bin MOTOROLA\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n");
