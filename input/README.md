@@ -13,4 +13,4 @@
 
 - Transfer/ACK timing and FIFO behavior are deterministic approximations.
 - Analog-button watchdog, physical rumble output, pressure-sensitive DualShock 2 reports, multitap, SIO1 and controller hot-plug behavior are not implemented.
-- Memory-card image persistence is provided as import/export spans; no host file backend or complete BIOS memory-card filesystem semantics are wired yet.
+- `PsxMemoryCardStorage` loads/saves exact 128 KiB `.mcd` images; `PsxMemoryCardSaveSession` tracks image generations and flushes only when modified. The frontend must call `flush_if_dirty` at a safe emulation boundary; no background worker or automatic frame-loop hook is installed.\n- Memory-card directory allocation, file-chain semantics, checksums beyond the current protocol model, and BIOS memory-card services are not implemented.
