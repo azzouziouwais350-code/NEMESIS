@@ -81,6 +81,7 @@ public:
                     channels_[channel].chcr |= 1U << 1U;
                     run_otc_if_ready(memory, interrupts);
                 } else {
+                    if (channel == 4U) spu_dma_active_ = false;
                     channels_[channel].chcr = value & 0x7FFFFFFFU;
                     if (channel == 2U) run_gpu_linked_list_if_ready(memory, interrupts);
                     if (channel == 3U)
