@@ -3,6 +3,7 @@
 #include <nemesis/mips/interpreter.hpp>
 
 #include <cstdint>
+#include <iostream>
 
 auto test_mips_exceptions() -> bool {
     using namespace nemesis::mips;
@@ -110,8 +111,18 @@ auto test_mips_exceptions() -> bool {
     state.write_cop0(cop0_status, cop0_status_ku_current);
     if (memory.write32(user_code, 0x40086000U) != MemoryAccess::success) return false;
     state.instruction_cache().invalidate(user_code);
-    if (step_instruction(state, memory) != StepResult::exception_taken ||
-        (state.read_cop0(cop0_cause) & 0x7CU) != (11U << 2U)) return false;
+    const auto user_cop0_result = step_instruction(state, memory);
+    if (user_cop0_result != StepResult::exception_taken ||
+        (state.read_cop0(cop0_cause) & 0x7CU) != (11U << 2U)) {
+        std::cerr << "[MIPS-EXCEPTION-TEST] user COP0 result="
+            << static_cast<unsigned>(user_cop0_result)
+            << " cause=0x" << std::hex << state.read_cop0(cop0_cause)
+            << " status=0x" << state.read_cop0(cop0_status)
+            << " pc=0x" << state.pc()
+            << " badvaddr=0x" << state.read_cop0(cop0_bad_vaddr)
+            << std::dec << "\\n";
+        return false;
+    }
 
     // Interrupts require global enable and an enabled pending Cause bit.
     state.reset();
