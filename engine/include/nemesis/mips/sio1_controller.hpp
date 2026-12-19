@@ -4,7 +4,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 
 #include <nemesis/mips/interrupt_controller.hpp>
 
@@ -22,13 +21,14 @@ public:
     static constexpr std::uint32_t misc_offset = 0x0CU;
     static constexpr std::uint32_t baud_offset = 0x0EU;
     static constexpr std::size_t fifo_capacity = 8U;
+    static constexpr std::size_t tx_queue_capacity = 256U;
     static constexpr std::uint32_t irq_line = 1U << 8U;
 
     [[nodiscard]] auto status() const noexcept -> std::uint32_t {
         std::uint32_t value = 0U;
-        if ((control_ & tx_enable) != 0U && cts_) value |= 1U << 0U;
+        if ((control_ & tx_enable) != 0U && cts_ && !pending_tx_) value |= 1U << 0U;
         if (rx_count_ != 0U) value |= 1U << 1U;
-        if ((control_ & tx_enable) != 0U && cts_) value |= 1U << 2U;
+        if ((control_ & tx_enable) != 0U && cts_ && !pending_tx_) value |= 1U << 2U;
         if (parity_error_) value |= 1U << 3U;
         if (overrun_error_) value |= 1U << 4U;
         if (framing_error_) value |= 1U << 5U;
@@ -132,9 +132,11 @@ public:
     }
 
     [[nodiscard]] auto pop_transmitted(std::uint8_t& value) noexcept -> bool {
-        if (tx_output_.empty()) return false;
-        value = tx_output_.front();
-        tx_output_.erase(tx_output_.begin());
+        if (tx_count_ == 0U) return false;
+        value = tx_output_[tx_head_];
+        tx_head_ = (tx_head_ + 1U) % tx_output_.size();
+        --tx_count_;
+        service_tx();
         return true;
     }
 
@@ -142,7 +144,9 @@ public:
         rx_fifo_.fill(0U);
         rx_head_ = 0U;
         rx_count_ = 0U;
-        tx_output_.clear();
+        tx_output_.fill(0U);
+        tx_head_ = 0U;
+        tx_count_ = 0U;
         mode_ = 0U;
         control_ = 0U;
         misc_ = 0U;
@@ -173,8 +177,11 @@ private:
     }
 
     auto service_tx() noexcept -> void {
-        if (!pending_tx_ || (control_ & tx_enable) == 0U || !cts_) return;
-        tx_output_.push_back(pending_tx_data_);
+        if (!pending_tx_ || (control_ & tx_enable) == 0U || !cts_ ||
+            tx_count_ == tx_output_.size()) return;
+        const auto tail = (tx_head_ + tx_count_) % tx_output_.size();
+        tx_output_[tail] = pending_tx_data_;
+        ++tx_count_;
         pending_tx_ = false;
     }
 
@@ -193,7 +200,9 @@ private:
     }
 
     std::array<std::uint8_t, fifo_capacity> rx_fifo_{};
-    std::vector<std::uint8_t> tx_output_{};
+    std::array<std::uint8_t, tx_queue_capacity> tx_output_{};
+    std::size_t tx_head_{};
+    std::size_t tx_count_{};
     std::size_t rx_head_{};
     std::size_t rx_count_{};
     std::uint16_t mode_{};
