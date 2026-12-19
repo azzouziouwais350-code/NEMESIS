@@ -421,9 +421,18 @@ Bus-level regression coverage also verifies that both DMA4 RAM-to-SPU writes and
 
 ## XA-to-SPU capture integration
 
-`PsxBus::set_audio_pipeline()` attaches the XA decoder/CD-input pipeline as one unit. At each stereo SPU render request, the bus consumes one resampled CD PCM frame and supplies its left/right values to the SPU CD capture rings. If no decoded frame is queued, capture receives silence. The CD PCM is not yet mixed into the audible SPU output path, and the interpolation/clock relationship remains an approximation.
+`PsxBus::set_audio_pipeline()` attaches the XA decoder/CD-input pipeline as one unit. At each stereo SPU render request, the bus consumes one resampled CD PCM frame and supplies its left/right values to the SPU CD capture rings. If no decoded frame is queued, capture receives silence. The CD PCM is mixed into the audible SPU output path through CD_VOL_L/R before the main MVOL stage. It can also be routed to the reverb send bus when ATTR bit 2 is set; the interpolation/clock relationship remains an approximation.
 
 
 ## CD audio mixing
 
 The SPU global CD input volume registers (CD_VOL_L/R at 1F801DB0h/1F801DB2h) are mapped as signed 15-bit direct volumes. The stereo renderer applies them to the resampled XA/CD input and adds the result to the voice mix before the main MVOL stage. CD capture buffers retain the incoming PCM samples before this volume stage. Reset initializes both CD input volume registers to zero. This is a functional sample-level mix path; hardware reset values, exact analog gain, emphasis and timing still require independent validation.
+
+
+## SPU reverb DSP and routing
+
+The SPU register file maps EVOLL/EVOLR (1F801D84h/86h), EON0/EON1 (1F801D98h/9Ah), ESA (1F801DA2h), and the 32 reverb configuration halfwords at 1F801DC0h..1F801DFEh. Reverb source/destination/displacement registers use eight-byte units relative to the current reverb work-area cursor; the cursor is bounded by ESA and 7FFFEh. Signed Q15 coefficients drive same-side and cross-side reflection stages, four comb taps, and two all-pass stages. The special VIIR=-8000h stored-result behavior is represented.
+
+The stereo voice mixer accumulates EON-enabled voice samples into a separate reverb send bus. CD input joins that bus when ATTR bit 2 is set. Reverb output is scaled by EVOLL/EVOLR and added after the dry main-volume stage. ATTR bit 7 gates writes to the reverb work area but does not suppress reads or wet output. The current bus integration uses a two-sample box decimator and holds each wet sample across two 44.1 kHz output frames; this is only a provisional 22.05 kHz cadence approximation. The documented 39-tap FIR conversion, exact alternating left/right scheduling, cycle timing and hardware validation remain outstanding.
+
+Reference: PSX-SPX / PSX Wiki SPU reverb formula and register map. These names are community reverse-engineered labels, not Sony-published register names.
