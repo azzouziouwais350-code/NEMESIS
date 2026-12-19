@@ -19,7 +19,7 @@ auto test_mips_exceptions() -> bool {
     CpuState state{};
     state.set_pc(base);
     state.set_next_pc(base + 4U);
-    state.write_cop0(cop0_status, cop0_status_bev | 0x3FU);
+    state.write_cop0(cop0_status, cop0_status_bev | 0x3DU); // Supervisor mode; KUc must be clear for KSEG execution.
     state.write_cop0(cop0_cause, 0x0000AB00U);
     if (memory.write32(base, 0x0000000CU) != MemoryAccess::success) return fail(__LINE__);
     if (step_instruction(state, memory) != StepResult::exception_taken) return fail(__LINE__);
@@ -27,7 +27,7 @@ auto test_mips_exceptions() -> bool {
         (state.read_cop0(cop0_cause) & 0x7CU) != (8U << 2U) ||
         (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) != 0U ||
         (state.read_cop0(cop0_cause) & 0x0000FF00U) != 0x0000AB00U ||
-        (state.read_cop0(cop0_status) & 0x3FU) != 0x3CU ||
+        (state.read_cop0(cop0_status) & 0x3FU) != 0x34U ||
         state.pc() != bev_vector || state.next_pc() != bev_vector + 4U ||
         state.in_delay_slot()) {
         std::cerr << "[MIPS-EXCEPTION-TEST] epc=0x" << std::hex
