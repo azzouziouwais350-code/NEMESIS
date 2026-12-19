@@ -77,6 +77,21 @@ auto test_memory_card_storage() -> bool {
             MemoryCardStorageStatus::invalid_size)
         return false;
 
+    // A failed replacement must preserve the existing destination and clean
+    // up its temporary sibling.
+    const auto blocked_path = directory / "blocked.mcd";
+    if (!std::filesystem::create_directory(blocked_path, error) || error)
+        return false;
+    if (PsxMemoryCardStorage::save(blocked_path, card) !=
+            MemoryCardStorageStatus::io_error ||
+        !std::filesystem::is_directory(blocked_path))
+        return false;
+    for (const auto& entry : std::filesystem::directory_iterator(directory)) {
+        if (entry.path().filename().string().find(
+                "blocked.mcd.nemesis-tmp-") == 0U)
+            return false;
+    }
+
     PsxMemoryCardSaveSession session{session_path};
     PsxMemoryCard session_card{};
     if (session.load(session_card) != MemoryCardStorageStatus::not_found ||
