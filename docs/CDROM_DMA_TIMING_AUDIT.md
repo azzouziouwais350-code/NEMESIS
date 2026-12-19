@@ -2,58 +2,60 @@
 
 ## Scope
 
-This note records the current DMA3 implementation boundary and the hardware timing target. It is an engineering audit, not a claim that cycle-accurate DMA3 is implemented.
+This audit distinguishes the implemented DMA3 timing baseline from hardware behavior that remains unmodeled. The scheduler is time-stepped, but it is not yet a cycle-accurate bus-arbitration model.
 
-## Verified in the current source
+## Hardware references
 
-- DMA channel 3 is accepted only in manual synchronization mode, with the expected device-to-RAM direction and manual trigger.
-- The controller waits until the CD-ROM data FIFO contains the complete requested transfer.
-- Once enough data is available, `run_cdrom_dma_if_ready()` copies every requested word in one synchronous call.
-- On successful SyncMode 0 completion, MADR is left at its start address, the CHCR busy bit is cleared, and channel completion/interrupt handling runs.
-- The bus calls the CD-ROM DMA service when CD-ROM registers or DMA control state change, and again while advancing CPU cycles. The actual word-copy loop is nevertheless synchronous.
+PSX-SPX and psx.wiki document two commonly observed DMA3 rates:
 
-## Hardware timing reference
-
-The PSX-SPX DMA channel documentation reports these measured/observed DMA3 rates:
-
-| Configuration | Reported transfer rate |
+| Configuration | Reported rate |
 |---|---:|
-| BIOS timing | 24 system clocks per word |
-| Common game timing | 40 system clocks per word |
+| BIOS timing | 24 system clocks per 32-bit word |
+| Common game timing | 40 system clocks per 32-bit word |
 
-The same documentation notes that CD-ROM sector-rate limits can add to the DMA transfer rate. These values are reference measurements, not a universal exact rate for every drive state or transfer.
+They also identify DEV5_DELAY at `0x1F801018` as the CD-ROM timing register, commonly initialized to `0x00020843` or `0x00020943`. DMA timing can be configured through memory-control registers. CD-ROM sector delivery can further limit the effective rate.
 
 References:
 - https://psx-spx.consoledev.net/dev/ps1/system/dmachannels/
+- https://psx-spx.consoledev.net/memorycontrol/
 - https://psx.wiki/hardware/dma/
+- https://psx.wiki/hardware/memory-control/
 
-## Gap
+## Implemented in the current branch
 
-The current synchronous implementation does not model the 24/40-clock word cadence. It also makes the whole RAM copy visible at once instead of advancing the transfer over elapsed system clocks. Therefore, a CPU step can observe completion earlier than real hardware would allow.
+- [V] DMA3 accepts device-to-RAM direction in manual SyncMode 0 with the manual trigger.
+- [V] The transfer starts when at least one 32-bit word is available in the CD-ROM data FIFO; it no longer waits for the entire BCR transfer to fit in the FIFO.
+- [V] The scheduler transfers words progressively at a 24-clock-per-word BIOS baseline.
+- [V] If BFRD/FIFO data becomes unavailable, DMA3 pauses without discarding the remaining word count. It resumes when software requests data again and the FIFO is replenished.
+- [V] CHCR busy remains set until the final requested word; DICR channel completion and IRQ handling occur after that final word.
+- [V] SyncMode 0 retains the starting MADR and BCR values.
+- [V] Rewriting channel 3 CHCR cancels the previous scheduler state. DPCR disable pauses an active transfer.
 
-## Recommended implementation sequence
+## Remaining gaps
 
-1. Add explicit DMA3 scheduler state: active flag, direction, current RAM address, remaining words, and cycles until the next word.
-2. Start or resume the scheduler only when CHCR/DPCR state and CD-ROM FIFO availability permit it.
-3. Advance the scheduler from the shared PS1 clock, copying no more than the words whose transfer intervals have elapsed.
-4. Preserve SyncMode 0 register semantics: do not decrement BCR or update MADR unless separate hardware evidence requires it.
-5. Keep the channel busy and defer DICR completion/IRQ until the final word has transferred.
-6. Define behavior when the CD-ROM FIFO runs dry mid-transfer; resume when data becomes available rather than partially completing early.
-7. Add tests for first-word timing, multiword cadence, FIFO starvation/resume, cancellation/reset, and final IRQ timing.
-8. Only after the scheduler is in place, model CPU bus ownership/stalls during DMA RAM access. A timer-only scheduler without bus arbitration would still be an approximation.
+- [H] The current implementation uses a fixed 24-clock baseline. It does not yet derive the 24-versus-40-clock rate from DEV5_DELAY/COM_DELAY configuration. The precise mapping from the documented register fields to the measured game rate needs a separate derivation and tests.
+- [V] DEV5_DELAY at `0x1F801018` is not yet mapped in `PsxBus`.
+- [V] CPU bus ownership, read stalls, write-queue behavior, and DMA chopping are not implemented for DMA3. A time-stepped DMA scheduler alone does not reproduce those bus interactions.
+- [V] The CD-ROM controller's sector/decoder buffering remains a deterministic approximation, not a physical drive model.
 
-## Acceptance criteria
+## Regression coverage added
 
-- A one-word transfer must not complete before its configured interval.
-- A multiword transfer must expose words progressively at the configured cadence.
-- CHCR busy remains set until the final word.
-- Completion IRQ is raised exactly once, after the final word.
-- FIFO starvation must not discard words or falsely complete the channel.
-- Existing CD-ROM register, DMA direction, and SyncMode 0 register semantics remain covered by regression tests.
+- One-word timing boundary: no transfer before 24 clocks; transfer at 24 clocks.
+- Multiword cadence: the first word becomes visible before the final word.
+- Completion ordering: CHCR busy and DICR completion remain pending until the last word.
+- FIFO starvation: a 513-word request transfers the first 512-word sector, remains busy while the FIFO is empty, then resumes after the next sector is requested.
+
+These are source-level test additions. Their CI result must be checked before calling them validated.
+
+## Next engineering steps
+
+1. Map DEV5_DELAY at `0x1F801018` and preserve its documented read/write behavior.
+2. Derive and test the 24/40-clock selection from the CD-ROM memory-control configuration, including DMA override behavior.
+3. Add reset and cancellation regression tests for DMA3.
+4. Implement DMA bus arbitration/stalls and chopping only after their interaction with the CPU's cycle model is specified.
 
 ## Status
 
-- [V] Current synchronous behavior confirmed by source inspection.
-- [V] 24/40 clocks-per-word reference values recorded from PSX-SPX documentation.
-- [R] Implement a time-stepped DMA3 scheduler before claiming cycle-accurate CD-ROM DMA.
-- [H] The exact mapping from memory-control timing fields to DMA3's 24/40-clock configurations still needs source-level verification and targeted hardware measurements.
+- [V] DMA3 is no longer an all-at-once synchronous copy; it advances progressively on the shared PS1 clock.
+- [V] FIFO starvation/resume is represented by scheduler state and regression tests.
+- [R] Do not describe DMA3 as cycle-accurate until DEV5 timing selection and CPU bus arbitration are modeled and validated.
