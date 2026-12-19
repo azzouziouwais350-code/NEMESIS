@@ -185,6 +185,50 @@ auto test_mips_interpreter() -> bool {
             timed_state.read_gpr(10U) == 14U,
             "MFLO stalls until division completes")) return false;
 
+    // A newer multiply/divide replaces an operation already in flight.
+    timed_state.reset();
+    timed_state.write_gpr(8U, 0x00100000U);
+    timed_state.write_gpr(9U, 3U);
+    if (!require(put_instruction(0U, 0x0109001BU) &&
+        put_instruction(4U, 0x01090019U) &&
+        put_instruction(8U, 0x00005012U),
+        "HI/LO replacement program setup")) return false;
+    timed_state.set_pc(timed_code);
+    timed_state.set_next_pc(timed_code + 4U);
+    if (!require(nemesis::mips::step_instruction(timed_state, timed_memory) ==
+            StepResult::executed && timed_state.hilo_busy_cycles() == 36U,
+            "first divide starts")) return false;
+    if (!require(nemesis::mips::step_instruction(timed_state, timed_memory) ==
+            StepResult::executed && timed_state.hilo_busy_cycles() == 6U,
+            "new multiply replaces busy divide")) return false;
+    if (!require(nemesis::mips::step_instruction(timed_state, timed_memory) ==
+            StepResult::executed && timed_state.read_gpr(10U) == 0x00300000U &&
+            timed_state.hilo_busy_cycles() == 0U,
+            "MFLO waits for replacement multiply result")) return false;
+
+    // MTHI/MTLO abort an in-flight operation; partial internal-result
+    // side effects documented on hardware are not approximated here.
+    timed_state.reset();
+    timed_state.write_gpr(8U, 0x00000123U);
+    if (!require(put_instruction(0U, 0x0109001BU) &&
+        put_instruction(4U, 0x01000011U) &&
+        put_instruction(8U, 0x01000013U),
+        "HI/LO write-abort program setup")) return false;
+    timed_state.write_gpr(9U, 7U);
+    timed_state.set_pc(timed_code);
+    timed_state.set_next_pc(timed_code + 4U);
+    if (!require(nemesis::mips::step_instruction(timed_state, timed_memory) ==
+            StepResult::executed && timed_state.hilo_busy_cycles() == 36U,
+            "divide starts before MTHI")) return false;
+    if (!require(nemesis::mips::step_instruction(timed_state, timed_memory) ==
+            StepResult::executed && timed_state.hilo_busy_cycles() == 0U &&
+            timed_state.hi() == 0x00000123U,
+            "MTHI aborts pending divide")) return false;
+    if (!require(nemesis::mips::step_instruction(timed_state, timed_memory) ==
+            StepResult::executed && timed_state.hilo_busy_cycles() == 0U &&
+            timed_state.lo() == 0x00000123U,
+            "MTLO writes LO without waiting")) return false;
+
     // step_instruction uses the CPU-owned I-cache. Writes to backing RAM
     // do not snoop/invalidate it; an explicit invalidation exposes new code.
     CpuState cached_state{};
