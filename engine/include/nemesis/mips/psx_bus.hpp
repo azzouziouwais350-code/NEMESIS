@@ -26,7 +26,7 @@ public:
     explicit PsxBus(PsxGpu* gpu) noexcept
         : dma_controller_(gpu), gpu_sink_(gpu), gpu_device_(gpu),
           spu_playback_bank_(spu_ram_),
-          spu_register_file_(spu_voice_registers_, spu_playback_bank_) {
+          spu_register_file_(spu_ram_, spu_voice_registers_, spu_playback_bank_) {
         if (gpu_device_ != nullptr)
             gpu_device_->set_interrupt_controller(&interrupt_controller_);
     }
