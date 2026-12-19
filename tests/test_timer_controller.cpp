@@ -14,6 +14,7 @@ auto test_timer_controller() -> bool {
 
     TimerController timers{};
     InterruptController irq{};
+    irq.write_mask(InterruptController::valid_lines);
     std::uint16_t value = 0U;
 
     if (timers.write16(timer0, 0xFFFFU) != MemoryAccess::success ||
