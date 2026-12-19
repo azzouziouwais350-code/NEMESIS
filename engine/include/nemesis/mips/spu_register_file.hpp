@@ -177,8 +177,21 @@ public:
     [[nodiscard]] auto transfer() noexcept -> SpuMemoryTransfer& { return transfer_; }
     [[nodiscard]] auto transfer() const noexcept -> const SpuMemoryTransfer& { return transfer_; }
 
+    auto capture_sample(
+        std::int16_t cd_left, std::int16_t cd_right,
+        const SpuCaptureVoiceSamples& voices) noexcept -> void {
+        if ((transfer_.transfer_control() & 0x000CU) == 0U) return;
+        const auto offset = static_cast<std::uint32_t>(capture_index_) * 2U;
+        ram_.write_spu16(offset, static_cast<std::uint16_t>(cd_left));
+        ram_.write_spu16(0x0400U + offset, static_cast<std::uint16_t>(cd_right));
+        ram_.write_spu16(0x0800U + offset, static_cast<std::uint16_t>(voices.voice1));
+        ram_.write_spu16(0x0C00U + offset, static_cast<std::uint16_t>(voices.voice3));
+        capture_index_ = static_cast<std::uint16_t>((capture_index_ + 1U) & 0x01FFU);
+    }
+
     auto reset() noexcept -> void {
         transfer_.reset();
+        capture_index_ = 0U;
         irq_address_ = 0U;
         main_volume_left_ = 0x3FFFU;
         main_volume_right_ = 0x3FFFU;
@@ -215,6 +228,7 @@ private:
     std::uint16_t main_volume_left_{0x3FFFU};
     std::uint16_t main_volume_right_{0x3FFFU};
     std::uint16_t irq_address_{};
+    std::uint16_t capture_index_{};
     InterruptController* interrupt_controller_{};
 };
 
