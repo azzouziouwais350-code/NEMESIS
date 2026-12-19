@@ -112,13 +112,21 @@ public:
         }
 
         const SpuReverbSample result{
-            saturate(multiply_shift(output[0],
-                static_cast<std::int16_t>(output_left_volume_), 15U)),
-            saturate(multiply_shift(output[1],
-                static_cast<std::int16_t>(output_right_volume_), 15U))
+            saturate(output[0]),
+            saturate(output[1])
         };
         advance();
         return result;
+    }
+
+    [[nodiscard]] auto apply_output_volume(SpuReverbSample sample) const noexcept
+        -> SpuReverbSample {
+        return {
+            saturate(multiply_shift(sample.left,
+                static_cast<std::int16_t>(output_left_volume_), 15U)),
+            saturate(multiply_shift(sample.right,
+                static_cast<std::int16_t>(output_right_volume_), 15U))
+        };
     }
     auto set_output_volumes(std::uint16_t left, std::uint16_t right) noexcept -> void {
         output_left_volume_ = left;
