@@ -72,25 +72,25 @@ public:
                 multiply_q15(read_relative(d_l_same), volume(v_wall)) -
                 left_previous;
             const auto right_reflection = right_in +
-                multiply_q15(read_relative(d_r_same), signed_register(v_wall)) -
+                multiply_q15(read_relative(d_r_same), volume(v_wall)) -
                 right_previous;
             write_relative(m_l_same, saturate(
                 multiply_q15(left_reflection, volume(v_iir)) + left_previous));
             write_relative(m_r_same, saturate(
-                multiply_q15(right_reflection, signed_register(v_iir)) + right_previous));
+                multiply_q15(right_reflection, volume(v_iir)) + right_previous));
 
             const auto left_cross_previous = read_relative(m_l_diff, -2);
             const auto right_cross_previous = read_relative(m_r_diff, -2);
             const auto left_cross = left_in +
-                multiply_q15(read_relative(d_r_diff), signed_register(v_wall)) -
+                multiply_q15(read_relative(d_r_diff), volume(v_wall)) -
                 left_cross_previous;
             const auto right_cross = right_in +
-                multiply_q15(read_relative(d_l_diff), signed_register(v_wall)) -
+                multiply_q15(read_relative(d_l_diff), volume(v_wall)) -
                 right_cross_previous;
             write_relative(m_l_diff, saturate(
-                multiply_q15(left_cross, signed_register(v_iir)) + left_cross_previous));
+                multiply_q15(left_cross, volume(v_iir)) + left_cross_previous));
             write_relative(m_r_diff, saturate(
-                multiply_q15(right_cross, signed_register(v_iir)) + right_cross_previous));
+                multiply_q15(right_cross, volume(v_iir)) + right_cross_previous));
         }
 
         auto left = comb_sum(m_l_comb1, m_l_comb2, m_l_comb3, m_l_comb4);
