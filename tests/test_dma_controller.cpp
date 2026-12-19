@@ -26,7 +26,16 @@ auto test_dma_controller() -> bool {
     constexpr std::uint32_t chcr = 0x1F8010E8U;
     constexpr std::uint32_t dpcr = 0x1F8010F0U;
     constexpr std::uint32_t dicr = 0x1F8010F4U;
+    constexpr std::uint32_t dev4_delay = 0x1F801014U;
     constexpr std::uint32_t destination = 0x00001000U;
+
+    // DEV4_DELAY is CPU-visible and defaults to the retail BIOS value.
+    PsxBus dev4_register_bus{};
+    if (dev4_register_bus.read32(dev4_delay, word) != MemoryAccess::success ||
+        word != 0x200931E1U ||
+        dev4_register_bus.write32(dev4_delay, 0x220931E1U) != MemoryAccess::success ||
+        dev4_register_bus.read32(dev4_delay, word) != MemoryAccess::success ||
+        word != 0x220931E1U) return false;
 
     // Hardware-observed register masks: MADR is 24-bit; OTC CHCR preserves
     // bits 30/28/24 and always reads bit 1 as set.
@@ -295,6 +304,30 @@ auto test_dma_controller() -> bool {
         spu_dma_bus.read32(dicr, word) != MemoryAccess::success ||
         (word & (1U << 28U)) == 0U)
         return false;
+
+    // DEV4 DMA override changes the bus component of subsequent SPU requests.
+    // 0x220931E1 selects 8 clocks/word instead of the default 4.
+    PsxBus override_bus{};
+    constexpr std::uint32_t override_source = 0x00005000U;
+    for (std::uint32_t i = 0U; i < 32U; ++i) {
+        if (override_bus.write32(override_source + i * 4U, 0x5A000000U + i) !=
+            MemoryAccess::success) return false;
+    }
+    if (override_bus.write32(dev4_delay, 0x220931E1U) != MemoryAccess::success ||
+        override_bus.write16(spu_tsa, 2U) != MemoryAccess::success ||
+        override_bus.write16(spu_ramctl, 0x0004U) != MemoryAccess::success ||
+        override_bus.write16(spu_cnt, 0x0020U) != MemoryAccess::success ||
+        override_bus.write32(dpcr, 1U << 19U) != MemoryAccess::success ||
+        override_bus.write32(spu_dma_madr, override_source) != MemoryAccess::success ||
+        override_bus.write32(spu_dma_bcr, 0x00020010U) != MemoryAccess::success ||
+        override_bus.write32(spu_dma_chcr, 0x01000201U) != MemoryAccess::success)
+        return false;
+    override_bus.advance_cpu_cycles(220U);
+    if (override_bus.spu_ram().read16(80U) != 0U) return false;
+    override_bus.advance_cpu_cycles(1223U);
+    if (override_bus.spu_ram().read16(80U) != 0U) return false;
+    override_bus.advance_cpu_cycles(1U);
+    if (override_bus.spu_ram().read16(80U) != 16U) return false;
 
     bus.reset_devices();
     if (bus.read32(dpcr, word) != MemoryAccess::success ||
