@@ -1,6 +1,9 @@
 #include <nemesis/mips/spu_reverb.hpp>
 #include <nemesis/mips/spu_reverb_resampler.hpp>
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <iostream>
 
@@ -99,6 +102,39 @@ auto test_spu_reverb() -> bool {
     resampler.reset();
     if (resampler.position() != 0U) {
         std::cerr << "[SPU-REVERB-TEST] resampler reset failed\\n";
+        return false;
+    }
+
+    // Golden impulse check: the center coefficient (0x4000) appears at
+    // FIR tap 19, producing half-scale after the >>15 downsample stage.
+    // The test also checks the documented 19-sample group delay.
+    SpuReverbResampler impulse_resampler;
+    std::array<SpuReverbSample, 32> impulse_inputs{};
+    std::size_t impulse_ticks = 0U;
+    for (std::size_t frame = 0U; frame < 64U; ++frame) {
+        const auto left = frame == 0U ? static_cast<std::int16_t>(10000) : 0;
+        const auto right = frame == 0U ? static_cast<std::int16_t>(-6000) : 0;
+        (void)impulse_resampler.process(left, right,
+            [&impulse_inputs, &impulse_ticks](
+                std::int16_t input_left, std::int16_t input_right) noexcept {
+                if (impulse_ticks < impulse_inputs.size()) {
+                    impulse_inputs[impulse_ticks] = {input_left, input_right};
+                }
+                ++impulse_ticks;
+                return SpuReverbSample{input_left, input_right};
+            });
+    }
+    const bool leading_samples_zero =
+        std::all_of(impulse_inputs.begin(), impulse_inputs.begin() + 9,
+            [](const SpuReverbSample& sample) noexcept {
+                return sample.left == 0 && sample.right == 0;
+            });
+    if (impulse_ticks != 32U || !leading_samples_zero ||
+        impulse_inputs[9].left != 5000 ||
+        impulse_inputs[9].right != -3000) {
+        std::cerr << "[SPU-REVERB-TEST] FIR impulse vector failed ticks="
+            << impulse_ticks << " tap19=" << impulse_inputs[9].left
+            << "," << impulse_inputs[9].right << "\\n";
         return false;
     }
 
