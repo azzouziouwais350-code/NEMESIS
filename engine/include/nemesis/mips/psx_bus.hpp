@@ -384,6 +384,8 @@ public:
         sio0_controller_.reset();
         sio1_controller_.reset();
         dma_controller_.reset();
+        dev4_delay_ = 0x200931E1U;
+        dma_controller_.set_spu_dev4_delay(dev4_delay_);
         spu_voice_registers_.reset();
         spu_playback_bank_.reset();
         spu_register_file_.reset();
