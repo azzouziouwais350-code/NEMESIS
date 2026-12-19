@@ -316,7 +316,7 @@ normal data INT1. Audio/realtime sectors rejected by an enabled XA filter are
 not exposed through the CPU data path. Non-XA sectors continue through the
 existing 2048-byte CPU path and raise INT1.
 
-A stateful 4-bit XA ADPCM decoder now consumes the 2304-byte sound payload.
+A stateful 4-bit/8-bit XA ADPCM decoder now consumes the 2304-byte sound payload.
 It decodes all 18 groups, supports mono/stereo and 37.8/18.9 kHz coding, and
 retains independent predictor history for each channel across groups and
 successive sectors. The decoder exposes signed 16-bit PCM samples through a
@@ -324,7 +324,7 @@ fixed-capacity result and can forward completed sectors to an XaPcmSink. Attach
 SpuCdAudioInput as that sink to stage and resample the decoded stream. The
 header-only PsxAudioPipeline owns both objects, implements XaAdpcmSectorSink,
 and can be attached directly to PsxBus::set_xa_adpcm_sink().
-Eight-bit coding and emphasis filtering remain unimplemented. Decoded PCM can
+Four-bit and eight-bit coding are decoded with four XA predictor filters and the documented reserved-shift handling. Emphasis filtering remains unimplemented. Decoded PCM can
 be forwarded to a bounded 8192-frame SPU CD-input staging FIFO. The FIFO accepts
 mono/stereo sectors, duplicates mono into both channels, applies independent
 Q15 channel volumes and uses linear interpolation to produce a 44.1 kHz output
