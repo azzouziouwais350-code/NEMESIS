@@ -138,6 +138,30 @@ auto test_spu_reverb() -> bool {
         return false;
     }
 
+    // Signed Q15 products must use an arithmetic shift, not C++ division
+    // (which truncates negative products toward zero). A -1 sample multiplied
+    // by the smallest positive coefficient remains -1 at the SPU boundary.
+    SpuReverb negative_q15_reverb(ram);
+    negative_q15_reverb.set_work_area_start(0x100U);
+    negative_q15_reverb.write_register(SpuReverb::m_l_comb1, 0U);
+    negative_q15_reverb.write_register(SpuReverb::m_r_comb1, 0U);
+    negative_q15_reverb.write_register(SpuReverb::v_comb1, 1U);
+    negative_q15_reverb.write_register(SpuReverb::m_l_apf1, 4U);
+    negative_q15_reverb.write_register(SpuReverb::m_r_apf1, 4U);
+    negative_q15_reverb.write_register(SpuReverb::d_apf1, 2U);
+    negative_q15_reverb.write_register(SpuReverb::m_l_apf2, 8U);
+    negative_q15_reverb.write_register(SpuReverb::m_r_apf2, 8U);
+    negative_q15_reverb.write_register(SpuReverb::d_apf2, 2U);
+    negative_q15_reverb.set_output_volumes(0x7FFFU, 0x7FFFU);
+    ram.write_spu16(0x800U, static_cast<std::uint16_t>(-1));
+    ram.write_spu16(0x808U, static_cast<std::uint16_t>(-1));
+    const auto negative_q15 = negative_q15_reverb.process(0, 0, false);
+    if (negative_q15.left != -1 || negative_q15.right != -1) {
+        std::cerr << "[SPU-REVERB-TEST] signed Q15 rounding failed output="
+            << negative_q15.left << "," << negative_q15.right << "\\n";
+        return false;
+    }
+
     // Reset restores deterministic register/cursor state.
     reverb.reset();
     if (reverb.read_register(SpuReverb::v_comb1) != 0U ||
