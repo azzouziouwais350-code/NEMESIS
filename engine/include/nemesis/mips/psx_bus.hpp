@@ -179,6 +179,8 @@ public:
             const auto result = spu_register_file_.write32(physical, value);
             if (result != SpuRegisterStatus::success) return MemoryAccess::unmapped;
             spu_playback_bank_.apply_key_commands(spu_voice_registers_);
+            dma_controller_.service_spu_dma(memory_, interrupt_controller_,
+                spu_register_file_.transfer());
             return MemoryAccess::success;
         }
         if (physical >= DmaController::channel_base &&
