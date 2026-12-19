@@ -86,6 +86,31 @@ auto test_psx_gpu() -> bool {
         return false;
     }
 
+    PsxGpu semi_flat_triangle_gpu{};
+    semi_flat_triangle_gpu.vram().write_pixel(51U, 51U, 0x7C00U);
+    if (semi_flat_triangle_gpu.write_gp0(0x220000F8U) != MemoryAccess::success ||
+        semi_flat_triangle_gpu.write_gp0((50U << 16U) | 50U) != MemoryAccess::success ||
+        semi_flat_triangle_gpu.write_gp0((50U << 16U) | 54U) != MemoryAccess::success ||
+        semi_flat_triangle_gpu.write_gp0((54U << 16U) | 50U) != MemoryAccess::success ||
+        semi_flat_triangle_gpu.vram().read_pixel(51U, 51U) != 0x3C0FU) {
+        std::cerr << "Semitransparent flat triangle failed\\n";
+        return false;
+    }
+
+    PsxGpu semi_gouraud_polyline_gpu{};
+    semi_gouraud_polyline_gpu.vram().write_pixel(40U, 40U, 0x7C00U);
+    semi_gouraud_polyline_gpu.vram().write_pixel(41U, 40U, 0x7C00U);
+    semi_gouraud_polyline_gpu.vram().write_pixel(42U, 40U, 0x7C00U);
+    if (semi_gouraud_polyline_gpu.write_gp0(0x5A0000F8U) != MemoryAccess::success ||
+        semi_gouraud_polyline_gpu.write_gp0((40U << 16U) | 40U) != MemoryAccess::success ||
+        semi_gouraud_polyline_gpu.write_gp0(0x000000F8U) != MemoryAccess::success ||
+        semi_gouraud_polyline_gpu.write_gp0((40U << 16U) | 42U) != MemoryAccess::success ||
+        semi_gouraud_polyline_gpu.write_gp0(0x50005000U) != MemoryAccess::success ||
+        semi_gouraud_polyline_gpu.vram().read_pixel(41U, 40U) != 0x3C0FU) {
+        std::cerr << "Semitransparent Gouraud polyline failed\\n";
+        return false;
+    }
+
     // Textured semi-transparency is gated by the source texel STP bit.
     PsxGpu stp_rectangle_gpu{};
     stp_rectangle_gpu.vram().write_pixel(5U, 5U, 0x801FU); // STP + red.
