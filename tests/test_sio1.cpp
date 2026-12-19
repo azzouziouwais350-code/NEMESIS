@@ -100,31 +100,49 @@ auto test_sio1() -> bool {
         bus.sio1().pop_transmitted(transmitted))
         return fail(__LINE__);
 
-    // The pending TX FIFO accepts eight bytes and rejects the ninth without
-    // changing the order of the bytes already accepted.
-    if (bus.write8(data, 0x40U) != MemoryAccess::success)
+    // Before the start bit is sent, a new DR write replaces the byte being staged.
+    if (bus.write8(data, 0x40U) != MemoryAccess::success ||
+        bus.write8(data, 0x41U) != MemoryAccess::success)
         return fail(__LINE__);
-    for (std::uint8_t i = 0U; i < 8U; ++i) {
-        if (bus.write8(data, static_cast<std::uint8_t>(0x60U + i)) !=
-            MemoryAccess::success)
-            return fail(__LINE__);
-    }
-    if (bus.write8(data, 0x7FU) != MemoryAccess::success)
+    bus.advance_cpu_cycles(2880U);
+    if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0x41U ||
+        bus.sio1().pop_transmitted(transmitted))
+        return fail(__LINE__);
+
+    // After the start bit, SIO1 has one holding byte; repeated writes replace it.
+    if (bus.write8(data, 0x50U) != MemoryAccess::success)
         return fail(__LINE__);
     bus.advance_cpu_cycles(288U);
-    if (bus.read32(status, status_value) != MemoryAccess::success ||
-        (status_value & 0x0011U) != 0x0010U)
+    if (bus.write8(data, 0x60U) != MemoryAccess::success ||
+        bus.write8(data, 0x61U) != MemoryAccess::success ||
+        bus.read32(status, status_value) != MemoryAccess::success ||
+        (status_value & (1U << 4U)) != 0U)
         return fail(__LINE__);
     bus.advance_cpu_cycles(2592U);
-    if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0x40U)
+    if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0x50U)
         return fail(__LINE__);
-    for (std::uint8_t i = 0U; i < 8U; ++i) {
-        bus.advance_cpu_cycles(2880U);
-        if (!bus.sio1().pop_transmitted(transmitted) ||
-            transmitted != static_cast<std::uint8_t>(0x60U + i))
-            return fail(__LINE__);
-    }
-    if (bus.sio1().pop_transmitted(transmitted))
+    bus.advance_cpu_cycles(2880U);
+    if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0x61U ||
+        bus.sio1().pop_transmitted(transmitted))
+        return fail(__LINE__);
+
+    // TXEN is latched when DR is written: clearing TXEN does not cancel that byte.
+    if (bus.write8(data, 0x70U) != MemoryAccess::success ||
+        bus.write16(control, 0x0826U) != MemoryAccess::success)
+        return fail(__LINE__);
+    bus.advance_cpu_cycles(2880U);
+    if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0x70U ||
+        bus.write16(control, 0x0827U) != MemoryAccess::success)
+        return fail(__LINE__);
+
+    // A byte written with TXEN clear waits until TXEN is enabled.
+    if (bus.write16(control, 0x0826U) != MemoryAccess::success ||
+        bus.write8(data, 0x72U) != MemoryAccess::success ||
+        bus.sio1().pop_transmitted(transmitted) ||
+        bus.write16(control, 0x0827U) != MemoryAccess::success)
+        return fail(__LINE__);
+    bus.advance_cpu_cycles(2880U);
+    if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0x72U)
         return fail(__LINE__);
 
     // A full host-output queue must apply backpressure without losing the
