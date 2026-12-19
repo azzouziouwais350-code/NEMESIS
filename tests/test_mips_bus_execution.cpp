@@ -57,9 +57,8 @@ auto test_mips_bus_execution() -> bool {
         state.read_cop0(cop0_epc) != code + 12U ||
         state.read_gpr(4U) != 0U) return false;
 
-    // The interpreter advances the PS1 device clock once per instruction.
-    // A one-word DMA4 transfer should therefore finish after the measured
-    // 220-cycle initial request interval without a direct bus clock call.
+    // The interpreter advances device clocks by the modeled CPU access cost.
+    // 215 cached/base issue cycles plus one five-cycle I/O load reach 220.
     constexpr std::uint32_t spu_dma_madr = 0x1F8010C0U;
     constexpr std::uint32_t spu_dma_bcr = 0x1F8010C4U;
     constexpr std::uint32_t spu_dma_chcr = 0x1F8010C8U;
@@ -85,10 +84,16 @@ auto test_mips_bus_execution() -> bool {
         return false;
     timed_cpu.set_pc(instruction_stream);
     timed_cpu.set_next_pc(instruction_stream + 4U);
-    for (std::uint32_t i = 0U; i < 220U; ++i) {
+    timed_cpu.write_gpr(1U, i_stat);
+    if (timed_bus.write32(instruction_stream + 215U * 4U,
+            i_type(0x23U, 1U, 2U, 0U)) != MemoryAccess::success)
+        return false;
+    for (std::uint32_t i = 0U; i < 215U; ++i) {
         if (step_instruction(timed_cpu, timed_bus) != StepResult::executed)
             return false;
     }
+    if (step_instruction(timed_cpu, timed_bus) != StepResult::executed)
+        return false;
     if (timed_bus.spu_ram().read16(16U) != 0xC3D4U ||
         timed_bus.spu_ram().read16(18U) != 0xA1B2U)
         return false;
