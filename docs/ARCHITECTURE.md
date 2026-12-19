@@ -181,7 +181,7 @@ The GPU exposes a standalone texture lookup helper for the three standard textur
 
 ## Initial PS1 CD-ROM controller register model
 
-The CPU bus maps byte accesses to 1F801800h..1F801803h. The initial controller implements index selection, parameter and response FIFOs, interrupt enable/flag registers, I_STAT CD-ROM IRQ2 signaling, and synchronous command handling for GetStat, Setloc (validated BCD MSF), SetMode, SetFilter, GetParam, Init, Pause, Stop, Mute and Demute. ReadN/ReadS are explicitly rejected until a sector source and timed data path are connected. This is not a complete CD-ROM controller: command latency, sector streaming, data FIFO, DMA, drive state, seek/read timing, XA/CD audio, subchannel and TOC commands remain unimplemented.
+The CPU bus maps byte accesses to 1F801800h..1F801803h. The controller implements index selection, parameter/response FIFOs, interrupt enable/flag registers, I_STAT CD-ROM IRQ2 signaling, and command handling for GetStat, Setloc (validated BCD MSF), SetMode, SetFilter, GetParam, Init, Pause, Stop, Mute and Demute. ReadN/ReadS use the configured sector source and the cycle-paced 2048-byte stream described below. DMA3 supports one manual-mode buffer transfer at a time. This remains a partial CD-ROM model: seek/command latency, multi-sector buffering and dropped-sector behavior, automatic DMA chaining, XA/CD audio, subchannel, full TOC commands, and exact drive timing are not implemented.
 
 ## CD-ROM sector stream and DMA path
 

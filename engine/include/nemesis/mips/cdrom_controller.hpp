@@ -133,6 +133,9 @@ public:
 
     auto advance_cpu_cycles(
         std::uint32_t cycles, InterruptController& interrupts) noexcept -> void {
+        // This baseline intentionally back-pressures the stream: unlike the
+        // physical drive's small sector queue, it does not overwrite/drop
+        // unread sectors while software is late.
         if (!reading_ || data_fifo_size_ != 0U ||
             (interrupt_flags_ & 0x01U) != 0U)
             return;
