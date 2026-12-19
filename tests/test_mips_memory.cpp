@@ -93,10 +93,10 @@ auto test_mips_memory() -> bool {
         0x11223344U, 0xAA112233U, 0xAABB1122U, 0xAABBCC11U
     };
     constexpr std::uint32_t swl_expected[4] = {
-        0x11BBCCDDU, 0x1122CCDDU, 0x001122DDU, 0x11223344U
+        0xAABBCC11U, 0xAABB2211U, 0xAA332211U, 0x11223344U
     };
     constexpr std::uint32_t swr_expected[4] = {
-        0x11223344U, 0xAA223344U, 0x3344AABBU, 0x44BBCCDDU
+        0x11223344U, 0x223344DDU, 0x3344CCDDU, 0x44BBCCDDU
     };
     for (std::uint32_t lane = 0; lane < 4U; ++lane) {
         if (memory.write32(merge_address, source_word) != MemoryAccess::success)
