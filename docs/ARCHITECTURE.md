@@ -56,3 +56,9 @@ This is not yet a complete R3000A decoder or executor. It does not validate ever
 The first control-flow helper classifies conditional branches, direct jumps/calls and indirect jumps/calls, records the architectural delay-slot requirement, and computes static branch/jump destinations when they can be determined from the instruction encoding. Register-indirect destinations remain unresolved until runtime or data-flow analysis.
 
 This helper is not a complete basic-block builder or CFG. It does not resolve indirect targets, infer function boundaries, model branch-likely instructions, or prove reachability. Those tasks require executable-aware analysis and additional validation.
+
+## Initial basic-block graph
+
+The header-only `build_control_flow_graph` partitions a supplied linear word span into basic-block candidates, identifies direct branch/jump targets within that span, and emits typed edges for conditional branches, direct jumps/calls, indirect transfers and call continuations. Delay-slot instructions are included in the terminating block for the ordinary supported case.
+
+Known limitations are explicit: this is a bounded linear-sweep analysis, not a whole-program disassembler. Indirect destinations remain unresolved; external targets have no local block index; targets into delay slots are flagged as ambiguous; and truncated delay slots are reported. It does not infer function boundaries or prove code/data separation.
