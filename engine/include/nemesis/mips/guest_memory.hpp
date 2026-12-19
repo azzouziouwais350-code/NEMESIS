@@ -25,9 +25,9 @@ public:
     [[nodiscard]] auto can_write(std::uint32_t address, std::size_t size) const noexcept
         -> bool {
         if (size == 0U) return true;
-        const auto last = static_cast<std::uint64_t>(address) +
-            static_cast<std::uint64_t>(size) - 1U;
-        if (last > 0xFFFFFFFFULL) return false;
+        constexpr std::uint64_t address_space_size = 0x100000000ULL;
+        if (static_cast<std::uint64_t>(size) >
+            address_space_size - static_cast<std::uint64_t>(address)) return false;
         for (std::size_t i = 0; i < size; ++i) {
             std::size_t offset = 0;
             if (translate(static_cast<std::uint32_t>(
