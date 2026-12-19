@@ -1,0 +1,57 @@
+#include <nemesis/mips/spu_reverb.hpp>
+
+#include <cstdint>
+#include <iostream>
+
+auto test_spu_reverb() -> bool {
+    using namespace nemesis::mips;
+    SpuRam ram;
+    SpuReverb reverb(ram);
+
+    if (reverb.write_register(SpuReverb::v_l_in, 0x7FFFU) == false ||
+        reverb.write_register(SpuReverb::v_r_in, 0x7FFFU) == false ||
+        reverb.read_register(SpuReverb::v_l_in) != 0x7FFFU ||
+        reverb.write_register(SpuReverb::register_count, 1U) ||
+        reverb.write_register(SpuReverb::v_comb1, 0x7FFFU)) {
+        std::cerr << "[SPU-REVERB-TEST] configuration register access failed\n";
+        return false;
+    }
+
+    // Address registers are expressed in eight-byte units; the current
+    // reverb cursor advances by one 16-bit sample per reverb tick.
+    reverb.set_work_area_start(0x100U);
+    if (reverb.work_area_start() != 0x100U ||
+        reverb.current_address() != 0x800U) {
+        std::cerr << "[SPU-REVERB-TEST] work-area base mapping failed\n";
+        return false;
+    }
+
+    // A configured comb tap reads the value in SPU RAM and applies its
+    // signed Q15 coefficient. This checks the wet path without requiring
+    // an unverified Sony preset or a host audio device.
+    reverb.write_register(SpuReverb::m_l_comb1, 0U);
+    reverb.write_register(SpuReverb::m_r_comb1, 0U);
+    reverb.write_register(SpuReverb::v_comb1, 0x7FFFU);
+    reverb.write_register(SpuReverb::v_comb2, 0U);
+    reverb.write_register(SpuReverb::v_comb3, 0U);
+    reverb.write_register(SpuReverb::v_comb4, 0U);
+    reverb.set_output_volumes(0x7FFFU, 0x7FFFU);
+    ram.write_spu16(0x800U, 12000U);
+    ram.write_spu16(0x802U, static_cast<std::uint16_t>(-9000));
+    const auto wet = reverb.process(0, 0, false);
+    if (wet.left != 11999 || wet.right != -8999 ||
+        reverb.current_address() != 0x802U) {
+        std::cerr << "[SPU-REVERB-TEST] comb mix, output gain, or cursor failed\n";
+        return false;
+    }
+
+    // Reset restores deterministic register/cursor state.
+    reverb.reset();
+    if (reverb.read_register(SpuReverb::v_comb1) != 0U ||
+        reverb.work_area_start() != 0U || reverb.current_address() != 0U ||
+        reverb.output_left_volume() != 0U) {
+        std::cerr << "[SPU-REVERB-TEST] reset failed\n";
+        return false;
+    }
+    return true;
+}
