@@ -598,9 +598,18 @@ static auto step_instruction_impl(
         std::uint32_t address, std::uint32_t& value) noexcept {
         return memory.read32(address, value) == MemoryAccess::success;
     };
+    auto refill_words = state.instruction_cache_refill_words();
+    bool instruction_cache_enabled = true;
+    if constexpr (requires(const Memory& candidate) {
+        candidate.instruction_cache_enabled();
+        candidate.instruction_cache_refill_words();
+    }) {
+        instruction_cache_enabled = memory.instruction_cache_enabled();
+        refill_words = memory.instruction_cache_refill_words();
+    }
     if (!state.instruction_cache().fetch(
             instruction_address, instruction_reader, word, fetch_cycles,
-            state.instruction_cache_refill_words())) {
+            refill_words, instruction_cache_enabled)) {
         raise_exception(state, ExceptionCode::instruction_bus_error);
         return StepResult::exception_taken;
     }
