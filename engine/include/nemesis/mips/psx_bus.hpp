@@ -91,6 +91,9 @@ public:
         -> MemoryAccess {
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
+        if (physical == Sio0Controller::base_address)
+            return sio0_controller_.read_data16(value)
+                ? MemoryAccess::success : MemoryAccess::unmapped;
         if (physical == InterruptController::status_address) {
             value = static_cast<std::uint16_t>(interrupt_controller_.status());
             return MemoryAccess::success;
@@ -135,6 +138,9 @@ public:
             value = gpu_device_->read_gp1_status();
             return MemoryAccess::success;
         }
+        if (physical == Sio0Controller::base_address)
+            return sio0_controller_.read_data32(value)
+                ? MemoryAccess::success : MemoryAccess::unmapped;
         if (physical == Sio1Controller::base_address)
             return sio1_controller_.read_data32(value)
                 ? MemoryAccess::success : MemoryAccess::unmapped;
