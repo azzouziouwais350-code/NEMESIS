@@ -15,8 +15,8 @@ enum class StepResult : unsigned char {
     unmapped_memory
 };
 
-// Executes one already-fetched instruction. Instruction fetch, memory access,
-// load-delay behavior, exceptions, interrupts and COP0 are not implemented yet.
+// Executes one already-fetched instruction. This overload has no guest bus;
+// memory instructions report unsupported. Fetch, exceptions, interrupts and COP0 remain external.
 [[nodiscard]] auto execute_instruction(
     CpuState& state,
     const DecodedInstruction& instruction) noexcept -> StepResult;
