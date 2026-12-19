@@ -84,6 +84,7 @@ public:
     auto set_enabled(bool enabled) noexcept -> void { enabled_ = enabled; }
     auto set_muted(bool muted) noexcept -> void override { muted_ = muted; }
     [[nodiscard]] auto enabled() const noexcept -> bool { return enabled_; }
+    [[nodiscard]] auto muted() const noexcept -> bool { return muted_; }
 
     auto set_volume(std::uint16_t left_q15, std::uint16_t right_q15) noexcept -> void {
         left_volume_ = static_cast<std::uint16_t>(std::min<std::uint16_t>(left_q15, 0x7FFFU));
@@ -99,6 +100,10 @@ public:
         accepted_sectors_ = 0U;
         rejected_sectors_ = 0U;
         dropped_frames_ = 0U;
+        left_volume_ = 0x7FFFU;
+        right_volume_ = 0x7FFFU;
+        enabled_ = true;
+        muted_ = false;
     }
 
     [[nodiscard]] auto queued_frames() const noexcept -> std::size_t { return size_; }
