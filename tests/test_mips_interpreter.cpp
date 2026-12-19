@@ -187,7 +187,7 @@ auto test_mips_interpreter() -> bool {
 
     // A newer multiply/divide replaces an operation already in flight.
     timed_state.reset();
-    timed_state.write_gpr(8U, 0x00100000U);
+    timed_state.write_gpr(8U, 0x00000123U);
     timed_state.write_gpr(9U, 3U);
     if (!require(put_instruction(0U, 0x0109001BU) &&
         put_instruction(4U, 0x01090019U) &&
@@ -202,7 +202,7 @@ auto test_mips_interpreter() -> bool {
             StepResult::executed && timed_state.hilo_busy_cycles() == 6U,
             "new multiply replaces busy divide")) return false;
     if (!require(nemesis::mips::step_instruction(timed_state, timed_memory) ==
-            StepResult::executed && timed_state.read_gpr(10U) == 0x00300000U &&
+            StepResult::executed && timed_state.read_gpr(10U) == 0x00000369U &&
             timed_state.hilo_busy_cycles() == 0U,
             "MFLO waits for replacement multiply result")) return false;
 
