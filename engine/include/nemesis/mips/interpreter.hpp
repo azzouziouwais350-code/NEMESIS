@@ -12,11 +12,15 @@ enum class StepResult : unsigned char {
     arithmetic_overflow,
     reserved_instruction,
     address_error,
-    unmapped_memory
+    unmapped_memory,
+    syscall_exception,
+    breakpoint_exception,
+    coprocessor_unusable,
+    exception_taken
 };
 
 // Executes one already-fetched instruction. This overload has no guest bus;
-// memory instructions report unsupported. Fetch, exceptions, interrupts and COP0 remain external.
+// memory instructions report unsupported. Exceptions are entered by step_instruction.
 [[nodiscard]] auto execute_instruction(
     CpuState& state,
     const DecodedInstruction& instruction) noexcept -> StepResult;
