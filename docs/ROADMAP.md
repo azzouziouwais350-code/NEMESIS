@@ -54,3 +54,10 @@ A milestone is complete only when acceptance criteria, test evidence and known l
 ## CD-ROM transfer
 - [x] Single-sector CD-ROM DMA channel 3 in manual sync mode with force-start.
 - [ ] DMA cycle timing, multi-sector streaming and partial-block continuation.
+
+
+## CD-ROM streaming
+- [x] Add CPU-cycle-paced 75 Hz sector delivery and double-speed mode interval.
+- [x] Require FIFO drain and INT1 acknowledgement before the next sector interval.
+- [x] Advance the CD-ROM stream and service pending DMA3 from the PS1 bus cycle tick.
+- [ ] Add automatic DMA3 sector chaining, CD-ROM interrupt/command timing and multi-track TOC mapping.

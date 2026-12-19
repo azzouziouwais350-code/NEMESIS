@@ -9,14 +9,16 @@
 
 namespace nemesis::mips {
 
-// Initial byte-register and command/response model for the PS1 CD-ROM
-// controller. Commands and one-sector reads are synchronous; continuous
-// sector pacing, CD-ROM DMA, drive timing and subchannel/audio remain absent.
+// Functional PS1 CD-ROM register model with CPU-cycle-paced sector delivery.
+// Drive seek/rotation latency and exact hardware command timing are approximated.
 class CdromController final {
 public:
     static constexpr std::uint32_t base_address = 0x1F801800U;
     static constexpr std::uint32_t irq_line = 1U << 2U;
     static constexpr std::size_t fifo_capacity = 16U;
+    // 33.8688 MHz / 75 sectors per second. Double-speed mode halves this
+    // interval. This is a deterministic baseline, not a full spindle model.
+    static constexpr std::uint32_t normal_sector_period_cycles = 451584U;
 
     static constexpr std::uint8_t command_getstat = 0x01U;
     static constexpr std::uint8_t command_setloc = 0x02U;
@@ -47,7 +49,11 @@ public:
             (static_cast<std::uint32_t>(data_fifo_[data_fifo_position_ + 2U]) << 16U) |
             (static_cast<std::uint32_t>(data_fifo_[data_fifo_position_ + 3U]) << 24U);
         data_fifo_position_ += sizeof(std::uint32_t);
-        if (data_fifo_position_ >= data_fifo_size_) request_data_ = false;
+        if (data_fifo_position_ >= data_fifo_size_) {
+            request_data_ = false;
+            data_fifo_position_ = 0U;
+            data_fifo_size_ = 0U;
+        }
         return true;
     }
 
@@ -67,7 +73,11 @@ public:
                 value = 0U;
             } else if (data_fifo_position_ < data_fifo_size_) {
                 value = data_fifo_[data_fifo_position_++];
-                if (data_fifo_position_ >= data_fifo_size_) request_data_ = false;
+                if (data_fifo_position_ >= data_fifo_size_) {
+                    request_data_ = false;
+                    data_fifo_position_ = 0U;
+                    data_fifo_size_ = 0U;
+                }
             }
             return true;
         }
@@ -121,6 +131,36 @@ public:
         return status_register();
     }
 
+    auto advance_cpu_cycles(
+        std::uint32_t cycles, InterruptController& interrupts) noexcept -> void {
+        if (!reading_ || data_fifo_size_ != 0U ||
+            (interrupt_flags_ & 0x01U) != 0U)
+            return;
+
+        const auto period = (mode_ & 0x80U) != 0U
+            ? normal_sector_period_cycles / 2U
+            : normal_sector_period_cycles;
+        const auto accumulated = static_cast<std::uint64_t>(sector_cycle_accumulator_) +
+            cycles;
+        if (accumulated < period) {
+            sector_cycle_accumulator_ = static_cast<std::uint32_t>(accumulated);
+            return;
+        }
+
+        sector_cycle_accumulator_ = 0U;
+        if (sector_source_ == nullptr ||
+            !sector_source_->read_user_data_sector(target_lba_, data_fifo_)) {
+            reading_ = false;
+            status_ &= static_cast<std::uint8_t>(~(1U << 5U));
+            command_error(interrupts);
+            return;
+        }
+        ++target_lba_;
+        data_fifo_position_ = 0U;
+        data_fifo_size_ = data_fifo_.size();
+        raise_interrupt(1U, interrupts);
+    }
+
     [[nodiscard]] auto interrupt_flags() const noexcept -> std::uint8_t {
         return interrupt_flags_;
     }
@@ -145,6 +185,8 @@ public:
         interrupt_enable_ = 0U;
         interrupt_flags_ = 0U;
         request_data_ = false;
+        reading_ = false;
+        sector_cycle_accumulator_ = 0U;
         target_msf_ = {};
         target_lba_ = 0U;
         target_valid_ = false;
@@ -279,6 +321,8 @@ private:
         case command_init:
             if (parameter_size_ != 0U) { command_error(interrupts); return; }
             status_ = 0U;
+            reading_ = false;
+            sector_cycle_accumulator_ = 0U;
             mode_ = 0U;
             filter_file_ = 0U;
             filter_channel_ = 0U;
@@ -293,6 +337,8 @@ private:
         case command_pause:
         case command_stop:
             if (parameter_size_ != 0U) { command_error(interrupts); return; }
+            reading_ = false;
+            sector_cycle_accumulator_ = 0U;
             status_ &= static_cast<std::uint8_t>(~(1U << 5U));
             respond_status(3U, interrupts);
             return;
@@ -304,16 +350,19 @@ private:
         case command_read_n:
         case command_read_s:
             if (parameter_size_ != 0U || sector_source_ == nullptr ||
-                !target_valid_ || target_lba_ < 150U ||
-                !sector_source_->read_user_data_sector(
-                    target_lba_, data_fifo_)) {
+                !target_valid_ || target_lba_ < 150U) {
                 command_error(interrupts);
                 return;
             }
+            reading_ = true;
+            status_ |= 1U << 5U;
+            sector_cycle_accumulator_ = 0U;
             data_fifo_position_ = 0U;
-            data_fifo_size_ = data_fifo_.size();
+            data_fifo_size_ = 0U;
             (void)push(response_fifo_, response_head_, response_size_, status_);
-            raise_interrupt(1U, interrupts); // INT1: data ready.
+            // The first sector arrives after one sector period, just like
+            // subsequent sectors; software acknowledges each INT1 before
+            // the next sector interval begins.
             return;
         default:
             command_error(interrupts);
@@ -328,6 +377,7 @@ private:
     std::size_t data_fifo_position_{};
     std::size_t data_fifo_size_{};
     std::uint32_t target_lba_{};
+    std::uint32_t sector_cycle_accumulator_{};
     CdromSectorSource* sector_source_{};
     bool target_valid_{};
     std::size_t response_head_{};
@@ -342,6 +392,7 @@ private:
     std::uint8_t interrupt_enable_{};
     std::uint8_t interrupt_flags_{};
     bool request_data_{};
+    bool reading_{};
 };
 
 } // namespace nemesis::mips

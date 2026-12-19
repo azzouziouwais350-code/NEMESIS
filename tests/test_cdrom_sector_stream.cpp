@@ -74,6 +74,7 @@ auto test_cdrom_sector_stream() -> bool {
         dma_bus.write8(dma_cdrom_base + 1U, CdromController::command_read_n) != MemoryAccess::success ||
         dma_bus.write8(dma_cdrom_base, 0U) != MemoryAccess::success)
         return fail();
+    dma_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     if (dma_bus.write32(dma_dpcr, 1U << 15U) != MemoryAccess::success ||
         dma_bus.write32(dma_dicr, (1U << 19U) | (1U << 23U)) != MemoryAccess::success ||
         dma_bus.write32(dma_madr, dma_destination) != MemoryAccess::success ||

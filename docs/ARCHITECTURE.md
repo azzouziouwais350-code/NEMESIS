@@ -183,24 +183,31 @@ The GPU exposes a standalone texture lookup helper for the three standard textur
 
 The CPU bus maps byte accesses to 1F801800h..1F801803h. The initial controller implements index selection, parameter and response FIFOs, interrupt enable/flag registers, I_STAT CD-ROM IRQ2 signaling, and synchronous command handling for GetStat, Setloc (validated BCD MSF), SetMode, SetFilter, GetParam, Init, Pause, Stop, Mute and Demute. ReadN/ReadS are explicitly rejected until a sector source and timed data path are connected. This is not a complete CD-ROM controller: command latency, sector streaming, data FIFO, DMA, drive state, seek/read timing, XA/CD audio, subchannel and TOC commands remain unimplemented.
 
-## CD-ROM single-sector data path
+## CD-ROM sector stream and DMA path
 
-The CD-ROM controller can be connected to a `CdromSectorSource` that supplies
-one 2048-byte user-data sector for an absolute disc LBA. `SETLOC` validates
-BCD MSF and converts it to an absolute frame count; `ReadN` and `ReadS`
-subtract the standard 150-frame lead-in and synchronously request one sector.
-A successful request fills the 2048-byte data FIFO, raises CD-ROM INT1, and
-exposes bytes through the byte register at 1F801803h. The data-ready status bit
-clears when the sector is drained.
+The CD-ROM controller accepts a `CdromSectorSource` for 2048-byte user-data
+sectors addressed by absolute disc LBA. `SETLOC` validates BCD MSF and keeps
+the absolute frame address (including the 150-frame lead-in). `ReadN` starts
+a stream; the first sector and each subsequent sector are delivered after a
+CPU-cycle interval of 451,584 cycles (75 sectors/s), halved when mode bit 7
+selects double speed. Each sector raises CD-ROM INT1. The next interval starts
+only after the current 2048-byte FIFO is drained and INT1 is acknowledged.
+This is a deterministic cadence model; seek latency, spindle phase, command
+response timing and subchannel/audio timing are not modeled.
 
-The disc module provides `DiscImageTrackSource` for one explicitly selected
-MODE1/2048 track. Its absolute INDEX 01 LBA is caller-configured (default 150
-only for a single-track image starting at file frame zero). This is not a
-general TOC/track mapper. MODE1/2352 header extraction, MODE2 Form 1/2,
-audio sectors, multi-sector read pacing, seek latency, CD-ROM DMA, XA/audio,
-subchannel, error correction and cycle-accurate command timing remain
-unimplemented. The synchronous one-sector path is a deterministic integration
-test seam, not a claim of full drive hardware compatibility.
+The data FIFO is available through the byte register at 1F801802h when BFRD
+is enabled, or through the single-buffer DMA3 path. `PsxBus::advance_cpu_cycles`
+advances both timers and the CD-ROM stream and services a pending DMA3 request.
+DMA3 currently transfers one configured buffer at a time; the guest must arm
+the next transfer for each sector. There is no automatic DMA block chaining.
+
+`DiscImageTrackSource` supports an explicitly selected track and extracts
+2048-byte payloads from MODE1/2048, MODE1/2352, MODE2/2336 and MODE2/2352
+Form 1 sectors. The caller supplies the absolute INDEX 01 LBA (default 150
+only for a conventional single-track image beginning at file frame zero).
+This is not yet a general TOC/track mapper. Form 2 payloads, XA filtering,
+audio sectors, EDC/ECC validation/correction, full multi-track pregap mapping,
+seek latency and cycle-accurate drive behavior remain unimplemented.
 
 
 ## CD-ROM host-register read map correction

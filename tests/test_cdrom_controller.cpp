@@ -71,7 +71,7 @@ auto test_cdrom_controller() -> bool {
         bus.read8(base + 1U, value) != MemoryAccess::success || value != 0x20U)
         return false;
 
-    // ReadN is explicitly rejected until the sector transport is attached.
+    // ReadN requires a configured sector source and a cycle tick before INT1.
     if (bus.write8(base, 0x00U) != MemoryAccess::success ||
         bus.write8(base + 1U, CdromController::command_read_n) != MemoryAccess::success ||
         bus.write8(base, 0x01U) != MemoryAccess::success ||

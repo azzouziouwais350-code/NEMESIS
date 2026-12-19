@@ -161,6 +161,9 @@ public:
 
     auto advance_cpu_cycles(std::uint32_t cycles) noexcept -> void {
         timer_controller_.advance_cpu_cycles(cycles, interrupt_controller_);
+        cdrom_controller_.advance_cpu_cycles(cycles, interrupt_controller_);
+        dma_controller_.service_cdrom_dma(
+            memory_, interrupt_controller_, cdrom_controller_);
     }
 
     auto advance_timer_clock(TimerClock clock, std::uint32_t pulses) noexcept -> void {
