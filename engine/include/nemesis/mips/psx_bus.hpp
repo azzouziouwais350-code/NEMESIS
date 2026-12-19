@@ -230,7 +230,7 @@ public:
         return spu_playback_bank_;
     }
     [[nodiscard]] auto render_spu_sample() noexcept -> std::int16_t {
-        return spu_playback_bank_.render_mono();
+        return spu_playback_bank_.render_mono(spu_voice_registers_);
     }
 
     [[nodiscard]] auto memory() noexcept -> GuestMemory& { return memory_; }
