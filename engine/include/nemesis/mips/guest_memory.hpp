@@ -1,0 +1,134 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace nemesis::mips {
+
+enum class MemoryAccess : unsigned char {
+    success,
+    unmapped
+};
+
+// PS1 main RAM and scratchpad model. Main RAM is mirrored across its
+// 8 MiB physical window. BIOS, MMIO, DMA and cache control are not mapped.
+class GuestMemory final {
+public:
+    static constexpr std::size_t ram_size = 2U * 1024U * 1024U;
+    static constexpr std::size_t scratchpad_size = 1024U;
+
+    GuestMemory() : ram_(ram_size) {}
+
+    [[nodiscard]] auto read8(std::uint32_t address, std::uint8_t& value) const noexcept
+        -> MemoryAccess {
+        std::size_t offset = 0;
+        const auto region = translate(address, offset);
+        if (region == Region::ram) {
+            value = static_cast<std::uint8_t>(ram_[offset]);
+            return MemoryAccess::success;
+        }
+        if (region == Region::scratchpad) {
+            value = static_cast<std::uint8_t>(scratchpad_[offset]);
+            return MemoryAccess::success;
+        }
+        return MemoryAccess::unmapped;
+    }
+
+    [[nodiscard]] auto read16(std::uint32_t address, std::uint16_t& value) const noexcept
+        -> MemoryAccess {
+        if ((address & 1U) != 0U) return MemoryAccess::unmapped;
+        std::uint8_t b0 = 0, b1 = 0;
+        if (read8(address, b0) != MemoryAccess::success ||
+            read8(address + 1U, b1) != MemoryAccess::success) return MemoryAccess::unmapped;
+        value = static_cast<std::uint16_t>(b0) |
+            static_cast<std::uint16_t>(static_cast<std::uint16_t>(b1) << 8U);
+        return MemoryAccess::success;
+    }
+
+    [[nodiscard]] auto read32(std::uint32_t address, std::uint32_t& value) const noexcept
+        -> MemoryAccess {
+        if ((address & 3U) != 0U) return MemoryAccess::unmapped;
+        std::uint8_t b0 = 0, b1 = 0, b2 = 0, b3 = 0;
+        if (read8(address, b0) != MemoryAccess::success ||
+            read8(address + 1U, b1) != MemoryAccess::success ||
+            read8(address + 2U, b2) != MemoryAccess::success ||
+            read8(address + 3U, b3) != MemoryAccess::success) return MemoryAccess::unmapped;
+        value = static_cast<std::uint32_t>(b0) |
+            (static_cast<std::uint32_t>(b1) << 8U) |
+            (static_cast<std::uint32_t>(b2) << 16U) |
+            (static_cast<std::uint32_t>(b3) << 24U);
+        return MemoryAccess::success;
+    }
+
+    [[nodiscard]] auto write8(std::uint32_t address, std::uint8_t value) noexcept
+        -> MemoryAccess {
+        std::size_t offset = 0;
+        const auto region = translate(address, offset);
+        if (region == Region::ram) {
+            ram_[offset] = static_cast<std::byte>(value);
+            return MemoryAccess::success;
+        }
+        if (region == Region::scratchpad) {
+            scratchpad_[offset] = static_cast<std::byte>(value);
+            return MemoryAccess::success;
+        }
+        return MemoryAccess::unmapped;
+    }
+
+    [[nodiscard]] auto write16(std::uint32_t address, std::uint16_t value) noexcept
+        -> MemoryAccess {
+        if ((address & 1U) != 0U) return MemoryAccess::unmapped;
+        if (write8(address, static_cast<std::uint8_t>(value)) != MemoryAccess::success ||
+            write8(address + 1U, static_cast<std::uint8_t>(value >> 8U)) != MemoryAccess::success)
+            return MemoryAccess::unmapped;
+        return MemoryAccess::success;
+    }
+
+    [[nodiscard]] auto write32(std::uint32_t address, std::uint32_t value) noexcept
+        -> MemoryAccess {
+        if ((address & 3U) != 0U) return MemoryAccess::unmapped;
+        for (std::uint32_t i = 0; i < 4U; ++i) {
+            if (write8(address + i, static_cast<std::uint8_t>(value >> (i * 8U))) !=
+                MemoryAccess::success) return MemoryAccess::unmapped;
+        }
+        return MemoryAccess::success;
+    }
+
+private:
+    enum class Region : unsigned char { unmapped, ram, scratchpad };
+
+    [[nodiscard]] static auto physical_address(std::uint32_t address, std::uint32_t& physical)
+        noexcept -> bool {
+        if (address <= 0x1FFFFFFFU) {
+            physical = address;
+            return true;
+        }
+        if (address >= 0x80000000U && address <= 0xBFFFFFFFU) {
+            physical = address & 0x1FFFFFFFU;
+            return true;
+        }
+        return false;
+    }
+
+    [[nodiscard]] static auto translate(std::uint32_t address, std::size_t& offset)
+        noexcept -> Region {
+        std::uint32_t physical = 0;
+        if (!physical_address(address, physical)) return Region::unmapped;
+        if (physical < 0x00800000U) {
+            offset = static_cast<std::size_t>(physical & 0x001FFFFFU);
+            return Region::ram;
+        }
+        if (physical >= 0x1F800000U && physical < 0x1F800400U) {
+            offset = static_cast<std::size_t>(physical - 0x1F800000U);
+            return Region::scratchpad;
+        }
+        return Region::unmapped;
+    }
+
+    std::vector<std::byte> ram_;
+    std::array<std::byte, scratchpad_size> scratchpad_{};
+};
+
+} // namespace nemesis::mips
