@@ -62,14 +62,14 @@ public:
     [[nodiscard]] auto exchange(std::uint8_t value) noexcept -> Sio0Exchange {
         if (!selected_) return {};
         if (stage_ == Stage::command) return begin_command(value);
-        if (stage_ != Stage::payload || response_index_ >= response_.size())
+        if (stage_ != Stage::payload || response_index_ >= response_length_)
             return {};
 
         process_payload(value);
         const auto response = response_[response_index_++];
         ++payload_index_;
-        if (response_index_ >= response_.size()) stage_ = Stage::idle;
-        return {response, response_index_ < response_.size()};
+        if (response_index_ >= response_length_) stage_ = Stage::idle;
+        return {response, response_index_ < response_length_};
     }
 
 private:
@@ -93,12 +93,21 @@ private:
         command_ = command;
         response_index_ = 1U;
         payload_index_ = 0U;
+        response_length_ = 8U;
         response_.fill(0x00U);
 
         if (command == 0x42U) {
             prepare_poll(config_mode_);
+            response_length_ = (config_mode_ || analog_mode_) ? 8U : 4U;
         } else if (command == 0x43U) {
-            prepare_poll(config_mode_);
+            if (config_mode_) {
+                response_[0] = 0xF3U;
+                response_[1] = 0x5AU;
+                response_length_ = 8U;
+            } else {
+                prepare_poll(false);
+                response_length_ = analog_mode_ ? 8U : 4U;
+            }
         } else {
             if (!config_mode_) {
                 stage_ = Stage::idle;
@@ -201,6 +210,7 @@ private:
     std::array<std::uint8_t, 4U> axes_{0x80U, 0x80U, 0x80U, 0x80U};
     std::uint16_t pressed_buttons_{};
     std::size_t response_index_{};
+    std::size_t response_length_{};
     std::size_t payload_index_{};
     std::uint8_t command_{};
     std::uint8_t rumble_small_offset_{0xFFU};
