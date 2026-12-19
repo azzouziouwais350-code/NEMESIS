@@ -138,6 +138,7 @@ public:
         cpu_to_vram_y_ = 0U;
         cpu_to_vram_width_ = 0U;
         cpu_to_vram_pixels_remaining_ = 0U;
+        total_cpu_to_vram_pixels_ = 0U;
         vram_.clear();
     }
 
@@ -160,13 +161,10 @@ private:
     auto consume_cpu_to_vram_word(std::uint32_t value) noexcept -> void {
         const auto write_pixel = [this](std::uint16_t pixel) noexcept {
             if (!cpu_to_vram_active_) return;
-            const auto pixel_index =
-                cpu_to_vram_width_ * ((total_cpu_to_vram_pixels_ -
-                    cpu_to_vram_pixels_remaining_) / cpu_to_vram_width_);
-            const auto column =
-                (total_cpu_to_vram_pixels_ - cpu_to_vram_pixels_remaining_) %
-                cpu_to_vram_width_;
-            const auto row = pixel_index / cpu_to_vram_width_;
+            const auto consumed =
+                total_cpu_to_vram_pixels_ - cpu_to_vram_pixels_remaining_;
+            const auto column = consumed % cpu_to_vram_width_;
+            const auto row = consumed / cpu_to_vram_width_;
             const auto x = (cpu_to_vram_x_ + column) & 0x3FFU;
             const auto y = (cpu_to_vram_y_ + row) & 0x1FFU;
             const auto mask = environment_[5] & 0x3U;
