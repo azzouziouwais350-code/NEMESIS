@@ -629,6 +629,27 @@ private:
         };
     }
 
+    [[nodiscard]] static auto blend_rgb555(
+        std::uint16_t background, std::uint16_t foreground,
+        std::uint32_t mode) noexcept -> std::uint16_t {
+        const auto blend_channel = [mode](std::uint32_t back,
+                                           std::uint32_t front) noexcept {
+            switch (mode & 0x3U) {
+            case 0U: return (back + front) >> 1U;
+            case 1U: return std::min(31U, back + front);
+            case 2U: return back > front ? back - front : 0U;
+            case 3U: return std::min(31U, back + (front >> 2U));
+            default: return 0U;
+            }
+        };
+        const auto red = blend_channel(background & 0x1FU, foreground & 0x1FU);
+        const auto green = blend_channel((background >> 5U) & 0x1FU,
+                                         (foreground >> 5U) & 0x1FU);
+        const auto blue = blend_channel((background >> 10U) & 0x1FU,
+                                        (foreground >> 10U) & 0x1FU);
+        return static_cast<std::uint16_t>(red | (green << 5U) | (blue << 10U));
+    }
+
     auto draw_flat_line(DrawPoint a, DrawPoint b, std::uint32_t color) noexcept
         -> void {
         a.x += drawing_offset_x_;
@@ -754,7 +775,7 @@ private:
 
     auto draw_flat_triangle(
         DrawPoint a, DrawPoint b, DrawPoint c,
-        std::uint16_t color) noexcept -> void {
+        std::uint16_t color, bool semitransparent = false) noexcept -> void {
         a.x += drawing_offset_x_;
         a.y += drawing_offset_y_;
         b.x += drawing_offset_x_;
@@ -1045,10 +1066,11 @@ private:
         const auto a = decode_draw_point(packet_[1]);
         const auto b = decode_draw_point(packet_[2]);
         const auto c = decode_draw_point(packet_[3]);
-        draw_flat_triangle(a, b, c, color);
+        const bool semitransparent = (opcode & 0x01U) != 0U;
+        draw_flat_triangle(a, b, c, color, semitransparent);
         if ((opcode & 0x08U) != 0U) {
             const auto d = decode_draw_point(packet_[4]);
-            draw_flat_triangle(b, c, d, color);
+            draw_flat_triangle(b, c, d, color, semitransparent);
         }
         return MemoryAccess::success;
     }
@@ -1177,7 +1199,9 @@ private:
                     static_cast<std::uint32_t>(y));
                 if ((mask & 0x2U) != 0U && (old_pixel & 0x8000U) != 0U)
                     continue;
-                auto pixel = color;
+                auto pixel = (opcode & 0x01U) != 0U
+                    ? blend_rgb555(old_pixel, color, (environment_[0] >> 5U) & 0x3U)
+                    : color;
                 if ((mask & 0x1U) != 0U)
                     pixel = static_cast<std::uint16_t>(pixel | 0x8000U);
                 vram_.write_pixel(static_cast<std::uint32_t>(x),
