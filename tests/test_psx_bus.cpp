@@ -366,8 +366,12 @@ auto test_psx_bus() -> bool {
     const auto reverb_dry = reverb_bus.render_spu_stereo_sample(12000, -12000);
     const auto reverb_wet = reverb_bus.render_spu_stereo_sample(12000, -12000);
     if (reverb_dry.left < 11980 || reverb_wet.left < 23000 ||
-        reverb_dry.right > -11980 || reverb_wet.right > -23000)
+        reverb_dry.right > -11980 || reverb_wet.right > -23000) {
+        std::cerr << "[PSX-BUS-TEST] reverb mix values dry="
+            << reverb_dry.left << "," << reverb_dry.right
+            << " wet=" << reverb_wet.left << "," << reverb_wet.right << "\\n";
         return false;
+    }
 
     // Without an attached GPU, GP0 and GPUREAD remain explicitly unmapped.
     if (bus.write32(gp0, 0U) != MemoryAccess::unmapped ||
