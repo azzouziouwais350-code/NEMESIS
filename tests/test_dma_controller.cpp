@@ -335,9 +335,9 @@ auto test_dma_controller() -> bool {
     override_bus.advance_cpu_cycles(1U);
     if (override_bus.spu_ram().read16(80U) != 16U) return false;
 
-    // With DEV4 bit 29 cleared, normal write timing uses the DEV4 write
-    // delay plus selected COM phases. BIOS DEV4=000931E1 and COM_DELAY=1325
-    // produce approximately 227 bus clocks for a 16-word write block.
+    // With DEV4 bit 29 cleared, normal write timing uses 1ST + 31*SEQ.
+    // DEV4=000931E1 and COM_DELAY=1325 produce 257 timing clocks plus the
+    // three-cycle write-side bus overhead for a 16-word block.
     PsxBus normal_timing_bus{};
     constexpr std::uint32_t normal_source = 0x00006000U;
     for (std::uint32_t i = 0U; i < 32U; ++i) {
@@ -356,13 +356,13 @@ auto test_dma_controller() -> bool {
         return false;
     normal_timing_bus.advance_cpu_cycles(220U);
     if (normal_timing_bus.spu_ram().read16(80U) != 0U) return false;
-    normal_timing_bus.advance_cpu_cycles(1319U);
+    normal_timing_bus.advance_cpu_cycles(1352U);
     if (normal_timing_bus.spu_ram().read16(80U) != 0U) return false;
     normal_timing_bus.advance_cpu_cycles(1U);
     if (normal_timing_bus.spu_ram().read16(80U) != 16U) return false;
 
-    // Normal DEV4 read timing uses the read-delay nibble rather than the
-    // write-delay nibble. With 000931E1/00001325, 16 words take ~640 bus clocks.
+    // Normal DEV4 read timing uses the read-delay nibble and COM0 recovery.
+    // The documented 1ST/SEQ model gives 673 clocks for this 16-word block.
     constexpr std::uint32_t normal_read_destination = 0x00007000U;
     for (std::uint32_t i = 0U; i < 32U; ++i) {
         if (normal_timing_bus.write32(normal_read_destination + i * 4U, 0xDEADBEEFU) !=
@@ -378,7 +378,7 @@ auto test_dma_controller() -> bool {
     normal_timing_bus.advance_cpu_cycles(220U);
     if (normal_timing_bus.read32(normal_read_destination + 64U, word) !=
             MemoryAccess::success || word != 0xDEADBEEFU) return false;
-    normal_timing_bus.advance_cpu_cycles(1735U);
+    normal_timing_bus.advance_cpu_cycles(1768U);
     if (normal_timing_bus.read32(normal_read_destination + 64U, word) !=
             MemoryAccess::success || word != 0xDEADBEEFU) return false;
     normal_timing_bus.advance_cpu_cycles(1U);
