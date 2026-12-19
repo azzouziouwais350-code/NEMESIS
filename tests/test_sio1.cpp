@@ -83,6 +83,33 @@ auto test_sio1() -> bool {
         bus.sio1().pop_transmitted(transmitted))
         return false;
 
+    // The pending TX FIFO accepts eight bytes and rejects the ninth without
+    // changing the order of the bytes already accepted.
+    if (bus.write8(data, 0x40U) != MemoryAccess::success)
+        return false;
+    for (std::uint8_t i = 0U; i < 8U; ++i) {
+        if (bus.write8(data, static_cast<std::uint8_t>(0x60U + i)) !=
+            MemoryAccess::success)
+            return false;
+    }
+    if (bus.write8(data, 0x7FU) != MemoryAccess::success ||
+        bus.advance_cpu_cycles(288U), false)
+        return false;
+    if (bus.read32(status, status_value) != MemoryAccess::success ||
+        (status_value & 0x0011U) != 0x0010U)
+        return false;
+    bus.advance_cpu_cycles(3168U);
+    if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0x40U)
+        return false;
+    for (std::uint8_t i = 0U; i < 8U; ++i) {
+        bus.advance_cpu_cycles(3456U);
+        if (!bus.sio1().pop_transmitted(transmitted) ||
+            transmitted != static_cast<std::uint8_t>(0x60U + i))
+            return false;
+    }
+    if (bus.sio1().pop_transmitted(transmitted))
+        return false;
+
     // RX interrupt at one byte, with IRQ8 routed into I_STAT.
     bus.sio1().receive_byte(0x31U, bus.interrupts());
     if (bus.read32(status, status_value) != MemoryAccess::success ||
