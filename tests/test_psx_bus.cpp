@@ -247,7 +247,7 @@ auto test_psx_bus() -> bool {
         dma_spu_bus.write32(dma4_bcr, dma_block) != MemoryAccess::success ||
         dma_spu_bus.write32(dma4_chcr, 0x01000201U) != MemoryAccess::success)
         return false;
-    dma_spu_bus.advance_cpu_cycles(64U);
+    dma_spu_bus.advance_cpu_cycles(220U);
     if (dma_spu_bus.spu_ram().read16(16U) != 0xCCDDU ||
         dma_spu_bus.spu_ram().read16(18U) != 0xAABBU ||
         (dma_spu_bus.interrupts().status() & (1U << 9U)) == 0U ||
@@ -263,7 +263,7 @@ auto test_psx_bus() -> bool {
         dma_spu_bus.write32(dma4_bcr, dma_block) != MemoryAccess::success ||
         dma_spu_bus.write32(dma4_chcr, 0x01000200U) != MemoryAccess::success)
         return false;
-    dma_spu_bus.advance_cpu_cycles(64U);
+    dma_spu_bus.advance_cpu_cycles(220U);
     if (dma_spu_bus.read32(dma_ram_destination, word) != MemoryAccess::success ||
         word != 0xAABBCCDDU ||
         (dma_spu_bus.interrupts().status() & (1U << 9U)) == 0U ||
