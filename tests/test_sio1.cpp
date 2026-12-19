@@ -16,7 +16,7 @@ auto test_sio1() -> bool {
 
     const auto fail = [](int stage) noexcept -> bool {
         std::fprintf(stderr, "[SIO1 diagnostic] stage %d failed\\n", stage);
-        return fail(1);
+        return false;
     };
     PsxBus bus{};
     std::uint8_t byte = 0U;
