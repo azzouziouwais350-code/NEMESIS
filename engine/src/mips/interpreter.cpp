@@ -426,4 +426,15 @@ auto execute_instruction(
     return execute_instruction_impl(state, instruction, &memory);
 }
 
+auto step_instruction(CpuState& state, GuestMemory& memory) noexcept -> StepResult {
+    const auto instruction_address = state.pc();
+    if ((instruction_address & 3U) != 0U) return StepResult::address_error;
+
+    std::uint32_t word = 0U;
+    if (memory.read32(instruction_address, word) != MemoryAccess::success) {
+        return StepResult::unmapped_memory;
+    }
+    return execute_instruction(state, decode(word), memory);
+}
+
 } // namespace nemesis::mips
