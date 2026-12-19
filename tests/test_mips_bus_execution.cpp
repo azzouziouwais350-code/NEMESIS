@@ -64,6 +64,16 @@ auto test_mips_bus_execution() -> bool {
         state.read_cop0(cop0_epc) != code + 12U ||
         state.read_gpr(4U) != 0U) return false;
 
+    // Clearing I_STAT deasserts the wired COP0 Cause.IP2 line on the
+    // next CPU boundary; execution then continues at the exception vector.
+    if (bus.write16(i_stat, 0U) != MemoryAccess::success ||
+        bus.interrupts().pending() ||
+        bus.write32(0x80000080U, i_type(0x09U, 0U, 5U, 9U)) !=
+            MemoryAccess::success) return false;
+    if (step_instruction(state, bus) != StepResult::executed ||
+        (state.read_cop0(cop0_cause) & (1U << 10U)) != 0U ||
+        state.read_gpr(5U) != 9U) return false;
+
     // The interpreter advances device clocks by the modeled CPU access cost.
     // 215 base issue cycles plus one five-cycle I/O load reach 220; I-cache
     // refill and hit timing are not yet modeled.
