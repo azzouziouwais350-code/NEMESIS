@@ -101,9 +101,13 @@ public:
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
         if (physical >= CdromController::base_address &&
             physical < CdromController::base_address + 4U)
-            return cdrom_controller_.write_register(
-                physical - CdromController::base_address, value, interrupt_controller_)
-                ? MemoryAccess::success : MemoryAccess::unmapped;
+            if (!cdrom_controller_.write_register(
+                    physical - CdromController::base_address, value,
+                    interrupt_controller_))
+                return MemoryAccess::unmapped;
+            dma_controller_.service_cdrom_dma(
+                memory_, interrupt_controller_, cdrom_controller_);
+            return MemoryAccess::success;
         if (is_io_physical(physical)) return MemoryAccess::unmapped;
         return memory_.write8(address, value);
     }
@@ -140,7 +144,7 @@ public:
         if (physical >= DmaController::channel_base &&
             physical <= DmaController::dicr_address)
             return dma_controller_.write32(
-                physical, value, memory_, interrupt_controller_);
+                physical, value, memory_, interrupt_controller_, cdrom_controller_);
         // I_STAT and I_MASK are 16-bit registers; 32-bit accesses are invalid.
         if (is_io_physical(physical)) return MemoryAccess::unmapped;
         return memory_.write32(address, value);

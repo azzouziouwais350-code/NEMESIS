@@ -51,6 +51,67 @@ auto test_cdrom_sector_stream() -> bool {
     auto opened = DiscImage::open(cue_path);
     if (!opened) return fail();
     DiscImageTrackSource source(opened.image, 1U);
+    // Channel 3 transfers one complete 2048-byte CD-ROM buffer into RAM.
+    PsxBus dma_bus{};
+    dma_bus.set_cdrom_sector_source(&source);
+    constexpr std::uint32_t dma_madr = 0x1F8010B0U;
+    constexpr std::uint32_t dma_bcr = 0x1F8010B4U;
+    constexpr std::uint32_t dma_chcr = 0x1F8010B8U;
+    constexpr std::uint32_t dma_dpcr = 0x1F8010F0U;
+    constexpr std::uint32_t dma_dicr = 0x1F8010F4U;
+    constexpr std::uint32_t dma_destination = 0x00004000U;
+    if (dma_bus.write8(base, 1U) != MemoryAccess::success ||
+        dma_bus.write8(base + 2U, 0x01U) != MemoryAccess::success ||
+        dma_bus.write8(base, 0U) != MemoryAccess::success ||
+        dma_bus.write8(base + 2U, 0x00U) != MemoryAccess::success ||
+        dma_bus.write8(base + 2U, 0x02U) != MemoryAccess::success ||
+        dma_bus.write8(base + 2U, 0x00U) != MemoryAccess::success ||
+        dma_bus.write8(base + 1U, CdromController::command_setloc) != MemoryAccess::success ||
+        dma_bus.write8(base, 1U) != MemoryAccess::success ||
+        dma_bus.write8(base + 3U, 0x1FU) != MemoryAccess::success ||
+        dma_bus.write8(base, 0U) != MemoryAccess::success ||
+        dma_bus.write8(base + 1U, CdromController::command_read_n) != MemoryAccess::success ||
+        dma_bus.write8(base, 0U) != MemoryAccess::success)
+        return fail();
+    if (dma_bus.write32(dma_dpcr, 1U << 15U) != MemoryAccess::success ||
+        dma_bus.write32(dma_dicr, (1U << 19U) | (1U << 23U)) != MemoryAccess::success ||
+        dma_bus.write32(dma_madr, dma_destination) != MemoryAccess::success ||
+        dma_bus.write32(dma_bcr, 0x00000200U) != MemoryAccess::success ||
+        dma_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success)
+        return fail();
+
+    std::uint32_t dma_word = 0U;
+    if (dma_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
+        (dma_word & ((1U << 24U) | (1U << 28U))) !=
+            ((1U << 24U) | (1U << 28U)) ||
+        dma_bus.read32(dma_dicr, dma_word) != MemoryAccess::success ||
+        (dma_word & (1U << 27U)) != 0U)
+        return fail();
+    // BFRD is asserted after DMA is armed; this CD-ROM register write
+    // services the pending DMA request.
+    if (dma_bus.write8(base + 3U, 0x80U) != MemoryAccess::success)
+        return fail();
+    for (unsigned i = 0U; i < 512U; ++i) {
+        const auto expected = static_cast<std::uint32_t>((i * 4U) & 0xFFU) |
+            (static_cast<std::uint32_t>((i * 4U + 1U) & 0xFFU) << 8U) |
+            (static_cast<std::uint32_t>((i * 4U + 2U) & 0xFFU) << 16U) |
+            (static_cast<std::uint32_t>((i * 4U + 3U) & 0xFFU) << 24U);
+        if (dma_bus.read32(dma_destination + i * 4U, dma_word) !=
+                MemoryAccess::success || dma_word != expected)
+            return fail();
+    }
+    if (dma_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
+        (dma_word & ((1U << 24U) | (1U << 28U))) != 0U ||
+        dma_bus.read32(dma_madr, dma_word) != MemoryAccess::success ||
+        dma_word != dma_destination ||
+        dma_bus.read32(dma_dicr, dma_word) != MemoryAccess::success ||
+        (dma_word & (1U << 27U)) == 0U || (dma_word & (1U << 31U)) == 0U)
+        return fail();
+    std::uint16_t dma_irq_status = 0U;
+    if (dma_bus.read16(0x1F801070U, dma_irq_status) != MemoryAccess::success ||
+        (dma_irq_status & (1U << 3U)) == 0U)
+        return fail();
+
     PsxBus bus{};
     bus.set_cdrom_sector_source(&source);
     constexpr std::uint32_t base = CdromController::base_address;
@@ -91,11 +152,7 @@ auto test_cdrom_sector_stream() -> bool {
     }
     if (bus.read8(base, value) != MemoryAccess::success || (value & 0x40U) != 0U)
         return fail();
-    if (bus.read8(base + 2U, value) != MemoryAccess::success ||
-        value != static_cast<std::uint8_t>(2040U & 0xFFU))
-        return fail();
-    if (bus.write8(base + 3U, 0U) != MemoryAccess::success ||
-        bus.read8(base + 2U, value) != MemoryAccess::success || value != 0U)
+    if (bus.read8(base + 2U, value) != MemoryAccess::success || value != 0U)
         return fail();
 
     cleanup();

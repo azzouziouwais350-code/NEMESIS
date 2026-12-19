@@ -225,3 +225,18 @@ buffer. The current implementation gates byte reads and DRQSTS on BFRD and
 models the documented 2048-byte padding behavior by repeating the byte at
 offset 0x7F8 after the payload. This remains a synchronous single-sector
 model; it does not yet model sector cadence or the larger 2340/2328-byte modes.
+
+
+## CD-ROM DMA channel 3
+
+The PS1 DMA controller implements a synchronous, single-buffer channel 3 path
+for manual sync mode (CHCR=11000000h), device-to-RAM direction, force-start,
+and DPCR channel enable. CD-ROM does not assert DREQ for DMA3; the BFRD data
+request must be active and the requested word count (BCR low 16 bits, with
+zero meaning 65536) must fit in the currently buffered 2048-byte sector.
+Data is transferred as little-endian 32-bit words to guest RAM. In this
+sync mode MADR retains its programmed start address after completion.
+Completion sets DICR channel flag 3 when its channel mask is enabled and
+raises the shared DMA IRQ when enabled. This is a deterministic functional
+transfer model, not a cycle-accurate DMA arbiter: no bus contention, chopping
+timing, multi-sector streaming, or partial-block continuation is modeled.

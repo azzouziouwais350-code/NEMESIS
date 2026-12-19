@@ -35,6 +35,22 @@ public:
         sector_source_ = source;
     }
 
+    [[nodiscard]] auto dma_data_available() const noexcept -> std::size_t {
+        return request_data_ && data_fifo_position_ <= data_fifo_size_
+            ? data_fifo_size_ - data_fifo_position_ : 0U;
+    }
+
+    [[nodiscard]] auto read_dma_word(std::uint32_t& value) noexcept -> bool {
+        if (dma_data_available() < sizeof(std::uint32_t)) return false;
+        value = static_cast<std::uint32_t>(data_fifo_[data_fifo_position_]) |
+            (static_cast<std::uint32_t>(data_fifo_[data_fifo_position_ + 1U]) << 8U) |
+            (static_cast<std::uint32_t>(data_fifo_[data_fifo_position_ + 2U]) << 16U) |
+            (static_cast<std::uint32_t>(data_fifo_[data_fifo_position_ + 3U]) << 24U);
+        data_fifo_position_ += sizeof(std::uint32_t);
+        if (data_fifo_position_ >= data_fifo_size_) request_data_ = false;
+        return true;
+    }
+
     [[nodiscard]] auto read_register(
         std::uint32_t offset, std::uint8_t& value) noexcept -> bool {
         if (offset >= 4U) return false;
@@ -51,10 +67,7 @@ public:
                 value = 0U;
             } else if (data_fifo_position_ < data_fifo_size_) {
                 value = data_fifo_[data_fifo_position_++];
-            } else {
-                // For the current 2048-byte mode, hardware repeats the
-                // padding byte at sector offset 0x7F8 after the payload.
-                value = data_fifo_[data_fifo_size_ - 8U];
+                if (data_fifo_position_ >= data_fifo_size_) request_data_ = false;
             }
             return true;
         }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nemesis/mips/gpu_dma_sink.hpp>
+#include <nemesis/mips/cdrom_controller.hpp>
 #include <nemesis/mips/guest_memory.hpp>
 #include <nemesis/mips/interrupt_controller.hpp>
 
@@ -10,8 +11,8 @@
 namespace nemesis::mips {
 
 // Register model for the seven PS1 DMA channels, DPCR and DICR.
-// Executable transfers currently cover channel 2 (GPU linked-list) and
-// channel 6 (OTC); other channels retain register storage only.
+// Executable transfers currently cover channel 2 (GPU linked-list),
+ // channel 3 (single-buffer CD-ROM manual mode) and channel 6 (OTC).
 class DmaController final {
 public:
     static constexpr std::uint32_t channel_base = 0x1F801080U;
@@ -22,6 +23,7 @@ public:
     // Defensive host-side limits; these are not PS1 hardware timing values.
     static constexpr std::uint32_t max_gpu_linked_list_nodes = 65536U;
     static constexpr std::uint32_t max_gpu_linked_list_words = 1U << 20U;
+    static constexpr std::uint32_t max_cdrom_dma_words = 1U << 20U;
 
     explicit DmaController(GpuDmaSink* gpu_sink = nullptr) noexcept
         : gpu_sink_(gpu_sink) { reset(); }
@@ -58,7 +60,8 @@ public:
         std::uint32_t address,
         std::uint32_t value,
         GuestMemory& memory,
-        InterruptController& interrupts) noexcept -> MemoryAccess {
+        InterruptController& interrupts,
+        CdromController& cdrom) noexcept -> MemoryAccess {
         if (address >= channel_base && address < channel_base + 7U * 0x10U) {
             const auto offset = address - channel_base;
             if ((offset & 3U) != 0U) return MemoryAccess::unmapped;
@@ -76,6 +79,8 @@ public:
                 } else {
                     channels_[channel].chcr = value & 0x7FFFFFFFU;
                     if (channel == 2U) run_gpu_linked_list_if_ready(memory, interrupts);
+                    if (channel == 3U)
+                        run_cdrom_dma_if_ready(memory, interrupts, cdrom);
                 }
             } else {
                 return MemoryAccess::unmapped;
@@ -86,6 +91,7 @@ public:
             dpcr_ = value;
             run_otc_if_ready(memory, interrupts);
             run_gpu_linked_list_if_ready(memory, interrupts);
+            run_cdrom_dma_if_ready(memory, interrupts, cdrom);
             return MemoryAccess::success;
         }
         if (address == dicr_address) {
@@ -100,6 +106,12 @@ public:
             return MemoryAccess::success;
         }
         return MemoryAccess::unmapped;
+    }
+
+    auto service_cdrom_dma(
+        GuestMemory& memory, InterruptController& interrupts,
+        CdromController& cdrom) noexcept -> void {
+        run_cdrom_dma_if_ready(memory, interrupts, cdrom);
     }
 
     auto reset() noexcept -> void {
@@ -179,6 +191,70 @@ private:
 
         otc.chcr &= ~(busy | force_start);
         complete_channel(6U, interrupts);
+    }
+
+    auto run_cdrom_dma_if_ready(
+        GuestMemory& memory, InterruptController& interrupts,
+        CdromController& cdrom) noexcept -> void {
+        auto& channel = channels_[3];
+        constexpr std::uint32_t start_busy = 1U << 24U;
+        constexpr std::uint32_t decrement_step = 1U << 1U;
+        constexpr std::uint32_t sync_mode_mask = 3U << 9U;
+        constexpr std::uint32_t manual_mode = 0U;
+        constexpr std::uint32_t force_start = 1U << 28U;
+        constexpr std::uint32_t cdrom_enable = 1U << 15U;
+
+        if ((channel.chcr & start_busy) == 0U ||
+            (dpcr_ & cdrom_enable) == 0U) return;
+
+        if ((channel.chcr & 1U) != 0U ||
+            (channel.chcr & sync_mode_mask) != manual_mode) {
+            fail_transfer(interrupts);
+            channel.chcr &= ~start_busy;
+            return;
+        }
+        // CD-ROM does not assert DMA DREQ. The normal channel-3 setup is
+        // manual sync mode with bit 28 forcing the transfer to begin.
+        if ((channel.chcr & force_start) == 0U) return;
+
+        const auto count_field = channel.bcr & 0xFFFFU;
+        const std::uint64_t words =
+            count_field == 0U ? 0x10000U : count_field;
+        if (words > max_cdrom_dma_words) {
+            fail_transfer(interrupts);
+            channel.chcr &= ~(start_busy | force_start);
+            return;
+        }
+
+        const auto bytes = words * sizeof(std::uint32_t);
+        if (cdrom.dma_data_available() < bytes) return;
+        channel.chcr &= ~force_start;
+
+        auto address = channel.madr & 0x00FFFFFFU;
+        const auto decrement = (channel.chcr & decrement_step) != 0U;
+        for (std::uint64_t i = 0U; i < words; ++i) {
+            std::uint32_t previous = 0U;
+            if (memory.read32(address, previous) != MemoryAccess::success) {
+                fail_transfer(interrupts);
+                channel.chcr &= ~start_busy;
+                return;
+            }
+
+            std::uint32_t data = 0U;
+            if (!cdrom.read_dma_word(data) ||
+                memory.write32(address, data) != MemoryAccess::success) {
+                fail_transfer(interrupts);
+                channel.chcr &= ~start_busy;
+                return;
+            }
+            address = decrement
+                ? ((address - 4U) & 0x00FFFFFFU)
+                : ((address + 4U) & 0x00FFFFFFU);
+        }
+
+        // SyncMode 0 does not update MADR after completion.
+        channel.chcr &= ~start_busy;
+        complete_channel(3U, interrupts);
     }
 
     auto run_gpu_linked_list_if_ready(

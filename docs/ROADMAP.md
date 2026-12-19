@@ -49,3 +49,8 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 
 ## Release rule
 A milestone is complete only when acceptance criteria, test evidence and known limitations are recorded.
+
+
+## CD-ROM transfer
+- [x] Single-sector CD-ROM DMA channel 3 in manual sync mode with force-start.
+- [ ] DMA cycle timing, multi-sector streaming and partial-block continuation.
