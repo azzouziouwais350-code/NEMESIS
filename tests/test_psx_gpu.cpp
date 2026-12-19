@@ -34,7 +34,7 @@ auto test_psx_gpu() -> bool {
             std::cerr << "PS1 blend mode " << mode << " failed: pixel="
                       << blend_pixel << " expected=" << expected_blends[mode]
                       << "\\n";
-            return false;
+            return fail(__LINE__);
         }
     }
 
@@ -56,7 +56,7 @@ auto test_psx_gpu() -> bool {
                   << static_cast<int>(semi_line_start) << ", "
                   << static_cast<int>(semi_line_end) << ", pixel="
                   << semi_line_pixel << "\\n";
-        return false;
+        return fail(__LINE__);
     }
 
     PsxGpu semi_polyline_gpu{};
@@ -69,7 +69,7 @@ auto test_psx_gpu() -> bool {
         semi_polyline_gpu.write_gp0(0x50005000U) != MemoryAccess::success ||
         semi_polyline_gpu.vram().read_pixel(11U, 10U) != 0x3C0FU) {
         std::cerr << "Semitransparent flat polyline failed\\n";
-        return false;
+        return fail(__LINE__);
     }
 
     PsxGpu semi_gouraud_line_gpu{};
@@ -82,7 +82,7 @@ auto test_psx_gpu() -> bool {
         semi_gouraud_line_gpu.write_gp0((20U << 16U) | 22U) != MemoryAccess::success ||
         semi_gouraud_line_gpu.vram().read_pixel(21U, 20U) != 0x3C0FU) {
         std::cerr << "Semitransparent Gouraud line failed\\n";
-        return false;
+        return fail(__LINE__);
     }
 
     PsxGpu semi_gouraud_triangle_gpu{};
@@ -95,7 +95,7 @@ auto test_psx_gpu() -> bool {
         semi_gouraud_triangle_gpu.write_gp0((34U << 16U) | 30U) != MemoryAccess::success ||
         semi_gouraud_triangle_gpu.vram().read_pixel(31U, 31U) != 0x3C0FU) {
         std::cerr << "Semitransparent Gouraud triangle failed\\n";
-        return false;
+        return fail(__LINE__);
     }
 
     PsxGpu semi_flat_triangle_gpu{};
@@ -106,7 +106,7 @@ auto test_psx_gpu() -> bool {
         semi_flat_triangle_gpu.write_gp0((54U << 16U) | 50U) != MemoryAccess::success ||
         semi_flat_triangle_gpu.vram().read_pixel(51U, 51U) != 0x3C0FU) {
         std::cerr << "Semitransparent flat triangle failed\\n";
-        return false;
+        return fail(__LINE__);
     }
 
     PsxGpu semi_gouraud_polyline_gpu{};
@@ -120,7 +120,7 @@ auto test_psx_gpu() -> bool {
         semi_gouraud_polyline_gpu.write_gp0(0x50005000U) != MemoryAccess::success ||
         semi_gouraud_polyline_gpu.vram().read_pixel(41U, 40U) != 0x3C0FU) {
         std::cerr << "Semitransparent Gouraud polyline failed\\n";
-        return false;
+        return fail(__LINE__);
     }
 
     // Textured semi-transparency is gated by the source texel STP bit.
@@ -134,7 +134,7 @@ auto test_psx_gpu() -> bool {
         stp_rectangle_gpu.vram().read_pixel(0U, 0U) != 0xBC0FU) {
         std::cerr << "Textured rectangle STP blend failed: "
                   << stp_rectangle_gpu.vram().read_pixel(0U, 0U) << "\\n";
-        return false;
+        return fail(__LINE__);
     }
 
     PsxGpu no_stp_rectangle_gpu{};
@@ -147,7 +147,7 @@ auto test_psx_gpu() -> bool {
         no_stp_rectangle_gpu.vram().read_pixel(0U, 0U) != 0x001FU) {
         std::cerr << "Textured rectangle STP-clear opaque path failed: "
                   << no_stp_rectangle_gpu.vram().read_pixel(0U, 0U) << "\\n";
-        return false;
+        return fail(__LINE__);
     }
 
     PsxGpu stp_polygon_gpu{};
@@ -162,25 +162,25 @@ auto test_psx_gpu() -> bool {
         if (stp_polygon_gpu.write_gp0(word) != MemoryAccess::success) {
             std::cerr << "Textured polygon STP packet rejected at word "
                       << word << "\\n";
-            return false;
+            return fail(__LINE__);
         }
     }
     if (stp_polygon_gpu.vram().read_pixel(12U, 12U) != 0xBC0FU) {
         std::cerr << "Textured polygon STP blend failed: "
                   << stp_polygon_gpu.vram().read_pixel(12U, 12U) << "\\n";
-        return false;
+        return fail(__LINE__);
     }
 
     PsxGpu gpu{};
     // GP0(02h): red=0x33, green=0x22, blue=0x11.
     // X=31 rounds down to 16; width=17 rounds up to 32 pixels.
     if (gpu.write_gp0(0x02112233U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     if (gpu.write_gp0((31U << 16U) | 31U) != MemoryAccess::success)
-        return false;
-    if (gpu.vram().read_pixel(16U, 31U) != 0U) return false;
+        return fail(__LINE__);
+    if (gpu.vram().read_pixel(16U, 31U) != 0U) return fail(__LINE__);
     if (gpu.write_gp0((2U << 16U) | 17U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
 
     constexpr std::uint16_t color =
         static_cast<std::uint16_t>(0x33U / 8U) |
@@ -189,26 +189,26 @@ auto test_psx_gpu() -> bool {
     if (gpu.vram().read_pixel(16U, 31U) != color ||
         gpu.vram().read_pixel(47U, 32U) != color ||
         gpu.vram().read_pixel(48U, 31U) != 0U ||
-        gpu.vram().read_pixel(16U, 33U) != 0U) return false;
+        gpu.vram().read_pixel(16U, 33U) != 0U) return fail(__LINE__);
 
     // Fill wraps at the 1024x512 VRAM edges.
     PsxGpu wrap_gpu{};
     if (wrap_gpu.write_gp0(0x020000FFU) != MemoryAccess::success ||
         wrap_gpu.write_gp0((511U << 16U) | 1008U) != MemoryAccess::success ||
         wrap_gpu.write_gp0((2U << 16U) | 17U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     const auto wrap_color = static_cast<std::uint16_t>(31U);
     if (wrap_gpu.vram().read_pixel(1008U, 511U) != wrap_color ||
         wrap_gpu.vram().read_pixel(0U, 511U) != wrap_color ||
         wrap_gpu.vram().read_pixel(15U, 0U) != wrap_color ||
-        wrap_gpu.vram().read_pixel(16U, 0U) != 0U) return false;
+        wrap_gpu.vram().read_pixel(16U, 0U) != 0U) return fail(__LINE__);
 
     // Zero width and zero height are no-op fills.
     PsxGpu empty_gpu{};
     if (empty_gpu.write_gp0(0x020000FFU) != MemoryAccess::success ||
         empty_gpu.write_gp0(0U) != MemoryAccess::success ||
         empty_gpu.write_gp0(1U) != MemoryAccess::success ||
-        empty_gpu.vram().read_pixel(0U, 0U) != 0U) return false;
+        empty_gpu.vram().read_pixel(0U, 0U) != 0U) return fail(__LINE__);
 
     // GP0(80h): VRAM-to-VRAM copy and E6 mask behavior.
     PsxGpu copy_gpu{};
@@ -216,14 +216,14 @@ auto test_psx_gpu() -> bool {
         copy_gpu.write_gp0((4U << 16U) | 32U) != MemoryAccess::success ||
         copy_gpu.write_gp0((2U << 16U) | 4U) != MemoryAccess::success) {
         std::cerr << "GPU copy source fill setup failed\n";
-        return false;
+        return fail(__LINE__);
     }
     if (copy_gpu.write_gp0(0x80000000U) != MemoryAccess::success ||
         copy_gpu.write_gp0((4U << 16U) | 32U) != MemoryAccess::success ||
         copy_gpu.write_gp0((5U << 16U) | 100U) != MemoryAccess::success ||
         copy_gpu.write_gp0((2U << 16U) | 4U) != MemoryAccess::success) {
         std::cerr << "GPU VRAM copy packet failed\n";
-        return false;
+        return fail(__LINE__);
     }
     if (copy_gpu.vram().read_pixel(101U, 5U) != 31U ||
         copy_gpu.vram().read_pixel(103U, 6U) != 31U ||
@@ -232,7 +232,7 @@ auto test_psx_gpu() -> bool {
                   << copy_gpu.vram().read_pixel(101U, 5U) << ", "
                   << copy_gpu.vram().read_pixel(103U, 6U) << ", "
                   << copy_gpu.vram().read_pixel(104U, 5U) << "\n";
-        return false;
+        return fail(__LINE__);
     }
 
     if (copy_gpu.write_gp0(0xE6000001U) != MemoryAccess::success ||
@@ -241,12 +241,12 @@ auto test_psx_gpu() -> bool {
         copy_gpu.write_gp0((8U << 16U) | 120U) != MemoryAccess::success ||
         copy_gpu.write_gp0((1U << 16U) | 2U) != MemoryAccess::success) {
         std::cerr << "GPU E6 set-mask copy packet failed\n";
-        return false;
+        return fail(__LINE__);
     }
     if (copy_gpu.vram().read_pixel(120U, 8U) != 0x801FU) {
         std::cerr << "GPU E6 set-mask pixel mismatch: "
                   << copy_gpu.vram().read_pixel(120U, 8U) << "\n";
-        return false;
+        return fail(__LINE__);
     }
     if (copy_gpu.write_gp0(0xE6000002U) != MemoryAccess::success ||
         copy_gpu.write_gp0(0x80000000U) != MemoryAccess::success ||
@@ -254,11 +254,11 @@ auto test_psx_gpu() -> bool {
         copy_gpu.write_gp0((8U << 16U) | 120U) != MemoryAccess::success ||
         copy_gpu.write_gp0((1U << 16U) | 2U) != MemoryAccess::success) {
         std::cerr << "GPU E6 check-mask copy packet failed\n";
-        return false;
+        return fail(__LINE__);
     }
     if (copy_gpu.vram().read_pixel(120U, 8U) != 0x801FU) {
         std::cerr << "GPU E6 check-mask overwrite mismatch\n";
-        return false;
+        return fail(__LINE__);
     }
 
     // GP0(A0h): streamed CPU-to-VRAM upload, packed low/high halfwords,
@@ -270,13 +270,13 @@ auto test_psx_gpu() -> bool {
         upload_gpu.write_gp0(0x22221111U) != MemoryAccess::success ||
         upload_gpu.write_gp0(0xDEAD3333U) != MemoryAccess::success) {
         std::cerr << "GPU CPU-to-VRAM upload packet failed\n";
-        return false;
+        return fail(__LINE__);
     }
     if (upload_gpu.vram().read_pixel(200U, 10U) != 0x1111U ||
         upload_gpu.vram().read_pixel(201U, 10U) != 0x2222U ||
         upload_gpu.vram().read_pixel(202U, 10U) != 0x3333U) {
         std::cerr << "GPU CPU-to-VRAM pixel order/padding mismatch\n";
-        return false;
+        return fail(__LINE__);
     }
 
     // The odd high-halfword padding must not consume the next GP0 command.
@@ -285,7 +285,7 @@ auto test_psx_gpu() -> bool {
         upload_gpu.write_gp0((1U << 16U) | 1U) != MemoryAccess::success ||
         upload_gpu.vram().read_pixel(192U, 20U) != 31U) {
         std::cerr << "GPU CPU-to-VRAM stream termination failed\n";
-        return false;
+        return fail(__LINE__);
     }
 
     // Transfers wrap X/Y independently and obey GP0(E6h) mask bits.
@@ -297,7 +297,7 @@ auto test_psx_gpu() -> bool {
         upload_gpu.vram().read_pixel(1023U, 511U) != 0x1111U ||
         upload_gpu.vram().read_pixel(0U, 511U) != 0x2222U) {
         std::cerr << "GPU CPU-to-VRAM wrap mismatch\n";
-        return false;
+        return fail(__LINE__);
     }
 
     if (upload_gpu.write_gp0(0xE6000001U) != MemoryAccess::success ||
@@ -307,7 +307,7 @@ auto test_psx_gpu() -> bool {
         upload_gpu.write_gp0(0x00001234U) != MemoryAccess::success ||
         upload_gpu.vram().read_pixel(400U, 30U) != 0x9234U) {
         std::cerr << "GPU CPU-to-VRAM set-mask mismatch\n";
-        return false;
+        return fail(__LINE__);
     }
     if (upload_gpu.write_gp0(0xE6000002U) != MemoryAccess::success ||
         upload_gpu.write_gp0(0xA0000000U) != MemoryAccess::success ||
@@ -316,7 +316,7 @@ auto test_psx_gpu() -> bool {
         upload_gpu.write_gp0(0x00005678U) != MemoryAccess::success ||
         upload_gpu.vram().read_pixel(400U, 30U) != 0x9234U) {
         std::cerr << "GPU CPU-to-VRAM check-mask mismatch\n";
-        return false;
+        return fail(__LINE__);
     }
 
     // Texture sampling: 4-bit and 8-bit indexed CLUT lookup, 15-bit direct
@@ -332,17 +332,17 @@ auto test_psx_gpu() -> bool {
     if (texture_gpu.sample_texture(0x0000U, clut, 0U, 0U) != 0x1234U ||
         texture_gpu.sample_texture(0x0000U, clut, 4U, 0U) != 0x5678U ||
         texture_gpu.sample_texture(0x0000U, clut, 1U, 0U) != 0U)
-        return false;
+        return fail(__LINE__);
 
     texture_gpu.vram().write_pixel(64U, 0U, 0x00000201U);
     if (texture_gpu.sample_texture(0x0081U, clut, 0U, 0U) != 0x1234U ||
         texture_gpu.sample_texture(0x0081U, clut, 1U, 0U) != 0x5678U)
-        return false;
+        return fail(__LINE__);
 
     texture_gpu.vram().write_pixel(64U + 7U, 256U + 9U, 0x6B4DU);
     if (texture_gpu.sample_texture(0x0111U, clut, 7U, 9U) != 0x6B4DU ||
         texture_gpu.sample_texture(0x0191U, clut, 7U, 9U) != 0U)
-        return false;
+        return fail(__LINE__);
 
     // GP0(E2h) texture window applies 8-texel mask/offset fields to U and V.
     PsxGpu window_gpu{};
@@ -352,7 +352,7 @@ auto test_psx_gpu() -> bool {
                             (1U << 10U) | (1U << 15U)) != MemoryAccess::success ||
         window_gpu.sample_texture(0x0000U, clut, 0U, 0U) != 0x9ABCU ||
         window_gpu.sample_texture(0x0000U, clut, 8U, 8U) != 0x9ABCU)
-        return false;
+        return fail(__LINE__);
 
     // Opaque textured rectangles use the E1 texture page and UV/CLUT packet.
     PsxGpu textured_rect_gpu{};
@@ -382,7 +382,7 @@ auto test_psx_gpu() -> bool {
                   << static_cast<int>(tex_uv) << ","
                   << static_cast<int>(tex_wh) << ", pixels="
                   << tex_red << "," << tex_transparent << "\\n";
-        return false;
+        return fail(__LINE__);
     }
 
     // Fixed-size 1x1 textured rectangle command.
@@ -397,7 +397,7 @@ auto test_psx_gpu() -> bool {
                   << static_cast<int>(fixed_xy) << ","
                   << static_cast<int>(fixed_uv) << ", pixel="
                   << fixed_pixel << "\\n";
-        return false;
+        return fail(__LINE__);
     }
 
     // Fixed 8x8 and 16x16 textured rectangle variants advance UVs per pixel.
@@ -411,7 +411,7 @@ auto test_psx_gpu() -> bool {
         textured_rect_gpu.write_gp0(rect_xy(140U, 140U)) != MemoryAccess::success ||
         textured_rect_gpu.write_gp0((20U << 8U) | 10U) != MemoryAccess::success ||
         textured_rect_gpu.vram().read_pixel(155U, 155U) != 0x7C00U)
-        return false;
+        return fail(__LINE__);
 
     // E6 mask-check prevents a textured rectangle from overwriting a masked pixel.
     textured_rect_gpu.vram().write_pixel(300U, 300U, 0x83E0U);
@@ -420,7 +420,7 @@ auto test_psx_gpu() -> bool {
         textured_rect_gpu.write_gp0(rect_xy(300U, 300U)) != MemoryAccess::success ||
         textured_rect_gpu.write_gp0((20U << 8U) | 10U) != MemoryAccess::success ||
         textured_rect_gpu.vram().read_pixel(300U, 300U) != 0x83E0U)
-        return false;
+        return fail(__LINE__);
 
     // Indexed 4-bit texture rectangle resolves through its packet CLUT.
     PsxGpu indexed_rect_gpu{};
@@ -435,7 +435,7 @@ auto test_psx_gpu() -> bool {
             (static_cast<std::uint32_t>(indexed_clut) << 16U)) != MemoryAccess::success ||
         indexed_rect_gpu.write_gp0((1U << 16U) | 1U) != MemoryAccess::success ||
         indexed_rect_gpu.vram().read_pixel(200U, 200U) != 0x03E0U)
-        return false;
+        return fail(__LINE__);
 
     // Opaque textured triangle: UV interpolation, texture-page decode,
     // modulation and transparent texel preservation.
@@ -463,7 +463,7 @@ auto test_psx_gpu() -> bool {
         std::cerr << "Textured triangle failed: ok=" << triangle_ok
                   << " red=" << triangle_red
                   << " transparent=" << triangle_transparent << "\\n";
-        return false;
+        return fail(__LINE__);
     }
 
     // Opaque raw-textured quad consumes all nine packet words and rasterizes
@@ -486,7 +486,7 @@ auto test_psx_gpu() -> bool {
     if (!quad_ok || quad_pixel != 0x7C00U) {
         std::cerr << "Textured quad failed: ok=" << quad_ok
                   << " pixel=" << quad_pixel << "\\n";
-        return false;
+        return fail(__LINE__);
     }
 
     // Drawing-environment state and GPU IRQ1 command.
@@ -495,10 +495,10 @@ auto test_psx_gpu() -> bool {
     if (irq_gpu.write_gp0(0xE1000400U) != MemoryAccess::success ||
         irq_gpu.drawing_environment(0xE1U) != 0xE1000400U ||
         irq_gpu.write_gp0(0x1F000000U) != MemoryAccess::success ||
-        (interrupts.status() & (1U << 1U)) == 0U) return false;
+        (interrupts.status() & (1U << 1U)) == 0U) return fail(__LINE__);
 
     // GPU IRQ1 is I_STAT bit 1, distinct from VBlank bit 0.
-    if ((interrupts.status() & 1U) != 0U) return false;
+    if ((interrupts.status() & 1U) != 0U) return fail(__LINE__);
 
     // Unsupported textured polygons remain rejected until their rasterizer exists.
     if (irq_gpu.write_gp0(0x03000000U) != MemoryAccess::success ||
@@ -507,7 +507,7 @@ auto test_psx_gpu() -> bool {
         irq_gpu.write_gp0(0x37000000U) != MemoryAccess::unmapped ||
         irq_gpu.write_gp0(0x3D000000U) != MemoryAccess::unmapped ||
         irq_gpu.write_gp0(0x3F000000U) != MemoryAccess::unmapped)
-        return false;
+        return fail(__LINE__);
 
     // Flat opaque untextured triangle: E3/E4 clip rectangle and E5 offset.
     PsxGpu triangle_gpu{};
@@ -522,7 +522,7 @@ auto test_psx_gpu() -> bool {
         triangle_gpu.write_gp0(xy(30U, 10U)) != MemoryAccess::success ||
         triangle_gpu.write_gp0(xy(10U, 30U)) != MemoryAccess::success) {
         std::cerr << "GPU flat triangle packet failed\\n";
-        return false;
+        return fail(__LINE__);
     }
     if (triangle_gpu.vram().read_pixel(16U, 17U) != 31U ||
         triangle_gpu.vram().read_pixel(26U, 20U) != 0U ||
@@ -531,7 +531,7 @@ auto test_psx_gpu() -> bool {
                   << triangle_gpu.vram().read_pixel(16U, 17U) << ", "
                   << triangle_gpu.vram().read_pixel(26U, 20U) << ", "
                   << triangle_gpu.vram().read_pixel(14U, 20U) << "\\n";
-        return false;
+        return fail(__LINE__);
     }
 
     // Opaque Gouraud triangle interpolates RGB888 vertex colors into RGB555.
@@ -543,10 +543,10 @@ auto test_psx_gpu() -> bool {
         gouraud_gpu.write_gp0(0x00FF0000U) != MemoryAccess::success ||
         gouraud_gpu.write_gp0(xy(100U, 110U)) != MemoryAccess::success ||
         gouraud_gpu.vram().read_pixel(102U, 102U) != 0x1CEFU)
-        return false;
+        return fail(__LINE__);
     if (gouraud_gpu.write_gp0(0x320000FFU) != MemoryAccess::unmapped ||
         gouraud_gpu.write_gp0(0x340000FFU) != MemoryAccess::unmapped)
-        return false;
+        return fail(__LINE__);
 
     // GP0(E1h) bit 9 enables the documented 4x4 ordered dither matrix.
     PsxGpu dither_gouraud_gpu{};
@@ -564,7 +564,7 @@ auto test_psx_gpu() -> bool {
                   << ", "
                   << (dither_gouraud_gpu.vram().read_pixel(103U, 100U) & 0x1FU)
                   << "\n";
-        return false;
+        return fail(__LINE__);
     }
 
     // Lines are dithered even when flat shaded; coordinates select matrix cells.
@@ -585,7 +585,7 @@ auto test_psx_gpu() -> bool {
                   << (dither_line_gpu.vram().read_pixel(3U, 0U) & 0x1FU) << ", "
                   << (dither_line_gpu.vram().read_pixel(0U, 1U) & 0x1FU) << ", "
                   << (dither_line_gpu.vram().read_pixel(1U, 1U) & 0x1FU) << "\n";
-        return false;
+        return fail(__LINE__);
     }
 
     // Gouraud quad consumes four color/vertex pairs and rasterizes both halves.
@@ -599,7 +599,7 @@ auto test_psx_gpu() -> bool {
         gouraud_quad_gpu.write_gp0(0x00FFFFFFU) != MemoryAccess::success ||
         gouraud_quad_gpu.write_gp0(xy(200U, 210U)) != MemoryAccess::success ||
         gouraud_quad_gpu.vram().read_pixel(205U, 205U) == 0U)
-        return false;
+        return fail(__LINE__);
 
     // GP0(50h): opaque Gouraud line interpolates between RGB888 endpoint colors.
     PsxGpu gouraud_line_gpu{};
@@ -610,9 +610,9 @@ auto test_psx_gpu() -> bool {
         gouraud_line_gpu.vram().read_pixel(300U, 300U) != 31U ||
         gouraud_line_gpu.vram().read_pixel(302U, 300U) != 0x01EFU ||
         gouraud_line_gpu.vram().read_pixel(304U, 300U) != 0x03E0U)
-        return false;
+        return fail(__LINE__);
     if (gouraud_line_gpu.write_gp0(0x540000FFU) != MemoryAccess::unmapped)
-        return false;
+        return fail(__LINE__);
 
     // GP0(58h): Gouraud polyline alternates vertex colors and coordinates,
     // then terminates with 50005000h. Shared vertices retain their endpoint color.
@@ -624,15 +624,15 @@ auto test_psx_gpu() -> bool {
         gouraud_polyline_gpu.write_gp0(0x00FF0000U) != MemoryAccess::success ||
         gouraud_polyline_gpu.write_gp0(xy(408U, 400U)) != MemoryAccess::success ||
         gouraud_polyline_gpu.write_gp0(0x50005000U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     if (gouraud_polyline_gpu.vram().read_pixel(400U, 400U) != 31U ||
         gouraud_polyline_gpu.vram().read_pixel(402U, 400U) != 0x01EFU ||
         gouraud_polyline_gpu.vram().read_pixel(404U, 400U) != 0x03E0U ||
         gouraud_polyline_gpu.vram().read_pixel(406U, 400U) != 0x3DE0U ||
         gouraud_polyline_gpu.vram().read_pixel(408U, 400U) != 0x7C00U)
-        return false;
+        return fail(__LINE__);
     if (gouraud_polyline_gpu.write_gp0(0x5C0000FFU) != MemoryAccess::unmapped)
-        return false;
+        return fail(__LINE__);
 
     // Flat opaque quad is split into two triangles and honors E6 mask bits.
     PsxGpu quad_gpu{};
@@ -643,7 +643,7 @@ auto test_psx_gpu() -> bool {
         quad_gpu.write_gp0(xy(50U, 50U)) != MemoryAccess::success ||
         quad_gpu.write_gp0(xy(40U, 50U)) != MemoryAccess::success) {
         std::cerr << "GPU flat quad packet failed\\n";
-        return false;
+        return fail(__LINE__);
     }
     if (quad_gpu.vram().read_pixel(45U, 45U) != 0x801FU ||
         quad_gpu.vram().read_pixel(39U, 45U) != 0U ||
@@ -652,7 +652,7 @@ auto test_psx_gpu() -> bool {
                   << quad_gpu.vram().read_pixel(45U, 45U) << ", "
                   << quad_gpu.vram().read_pixel(39U, 45U) << ", "
                   << quad_gpu.vram().read_pixel(51U, 45U) << "\\n";
-        return false;
+        return fail(__LINE__);
     }
     if (quad_gpu.write_gp0(0xE6000002U) != MemoryAccess::success ||
         quad_gpu.write_gp0(0x20000000U) != MemoryAccess::success ||
@@ -660,7 +660,7 @@ auto test_psx_gpu() -> bool {
         quad_gpu.write_gp0(xy(50U, 40U)) != MemoryAccess::success ||
         quad_gpu.write_gp0(xy(40U, 50U)) != MemoryAccess::success ||
         quad_gpu.vram().read_pixel(45U, 45U) != 0x801FU)
-        return false;
+        return fail(__LINE__);
 
     // Flat rectangles: variable-size and fixed 8x8 modes, clipped to VRAM.
     PsxGpu rectangle_gpu{};
@@ -670,14 +670,14 @@ auto test_psx_gpu() -> bool {
         rectangle_gpu.vram().read_pixel(60U, 60U) != 31U ||
         rectangle_gpu.vram().read_pixel(64U, 63U) != 31U ||
         rectangle_gpu.vram().read_pixel(65U, 63U) != 0U)
-        return false;
+        return fail(__LINE__);
     if (rectangle_gpu.write_gp0(0x700000FFU) != MemoryAccess::success ||
         rectangle_gpu.write_gp0(xy(80U, 80U)) != MemoryAccess::success ||
         rectangle_gpu.vram().read_pixel(87U, 87U) != 31U ||
         rectangle_gpu.vram().read_pixel(88U, 87U) != 0U)
-        return false;
+        return fail(__LINE__);
     if (rectangle_gpu.write_gp0(0x660000FFU) != MemoryAccess::unmapped)
-        return false;
+        return fail(__LINE__);
 
     // Opaque flat line includes both endpoints and obeys drawing-area clipping.
     PsxGpu line_gpu{};
@@ -686,11 +686,11 @@ auto test_psx_gpu() -> bool {
         line_gpu.write_gp0(0x400000FFU) != MemoryAccess::success ||
         line_gpu.write_gp0(xy(8U, 15U)) != MemoryAccess::success ||
         line_gpu.write_gp0(xy(25U, 15U)) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     if (line_gpu.vram().read_pixel(10U, 15U) != 31U ||
         line_gpu.vram().read_pixel(20U, 15U) != 31U ||
         line_gpu.vram().read_pixel(21U, 15U) != 0U)
-        return false;
+        return fail(__LINE__);
 
     // Flat polyline: multiple joined segments terminated by 50005000h.
     PsxGpu polyline_gpu{};
@@ -699,13 +699,13 @@ auto test_psx_gpu() -> bool {
         polyline_gpu.write_gp0(xy(34U, 30U)) != MemoryAccess::success ||
         polyline_gpu.write_gp0(xy(34U, 34U)) != MemoryAccess::success ||
         polyline_gpu.write_gp0(0x50005000U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     if (polyline_gpu.vram().read_pixel(32U, 30U) != 0x3E0U ||
         polyline_gpu.vram().read_pixel(34U, 32U) != 0x3E0U ||
         polyline_gpu.vram().read_pixel(30U, 34U) != 0U)
-        return false;
+        return fail(__LINE__);
     if (polyline_gpu.write_gp0(0x440000FFU) != MemoryAccess::unmapped)
-        return false;
+        return fail(__LINE__);
 
     // GP0 line vertices use signed 16-bit X/Y coordinate fields.
     PsxGpu signed_line_gpu{};
@@ -715,23 +715,23 @@ auto test_psx_gpu() -> bool {
         signed_line_gpu.vram().read_pixel(0U, 25U) != 31U ||
         signed_line_gpu.vram().read_pixel(4U, 25U) != 31U ||
         signed_line_gpu.vram().read_pixel(1022U, 25U) != 0U)
-        return false;
+        return fail(__LINE__);
 
     // Oversized polylines abort cleanly and do not consume the next GP0 command.
     PsxGpu bounded_polyline_gpu{};
     if (bounded_polyline_gpu.write_gp0(0x480000FFU) != MemoryAccess::success ||
         bounded_polyline_gpu.write_gp0(xy(1U, 1U)) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     for (std::uint32_t i = 0U; i < 4095U; ++i) {
         if (bounded_polyline_gpu.write_gp0(xy(2U, 2U)) != MemoryAccess::success)
-            return false;
+            return fail(__LINE__);
     }
     if (bounded_polyline_gpu.write_gp0(xy(3U, 3U)) != MemoryAccess::unmapped ||
         bounded_polyline_gpu.write_gp0(0x020000FFU) != MemoryAccess::success ||
         bounded_polyline_gpu.write_gp0(xy(16U, 16U)) != MemoryAccess::success ||
         bounded_polyline_gpu.write_gp0((1U << 16U) | 1U) != MemoryAccess::success ||
         bounded_polyline_gpu.vram().read_pixel(16U, 16U) != 31U)
-        return false;
+        return fail(__LINE__);
 
     // End-to-end: DMA2 linked-list delivers a GP0 fill packet to the GPU sink.
     PsxGpu dma_gpu{};
@@ -747,7 +747,7 @@ auto test_psx_gpu() -> bool {
         bus.write32(dma_madr, node) != MemoryAccess::success ||
         bus.write32(dpcr, 1U << 11U) != MemoryAccess::success ||
         bus.write32(dma_chcr, 0x01000401U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     return dma_gpu.vram().read_pixel(16U, 2U) == 31U &&
         dma_gpu.vram().read_pixel(31U, 3U) == 31U &&
         dma_gpu.vram().read_pixel(48U, 2U) == 0U;
