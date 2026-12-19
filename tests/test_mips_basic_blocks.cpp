@@ -49,5 +49,25 @@ auto test_mips_basic_blocks() -> bool {
         std::array<std::uint32_t, 1>{0x08000000U}, 0x80000000U);
     if (!truncated.truncated_delay_slot) return false;
 
-    return branch_taken && branch_fallthrough && direct_jump;
+    const auto indirect = build_control_flow_graph(
+        std::array<std::uint32_t, 2>{0x0120F809U, 0x00000000U},
+        0x80000020U);
+    bool indirect_call = false;
+    bool call_return = false;
+    for (const auto& edge : indirect.edges) {
+        if (edge.kind == EdgeKind::indirect_call &&
+            edge.target_block == nemesis::mips::no_block_index) {
+            indirect_call = true;
+        }
+        if (edge.kind == EdgeKind::call_return &&
+            edge.target_pc == 0x80000028U) {
+            call_return = true;
+        }
+    }
+
+    const auto misaligned = build_control_flow_graph(program, 0x80000002U);
+    if (!misaligned.blocks.empty()) return false;
+
+    return branch_taken && branch_fallthrough && direct_jump &&
+           indirect_call && call_return;
 }
