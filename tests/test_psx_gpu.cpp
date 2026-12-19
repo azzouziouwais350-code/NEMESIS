@@ -107,13 +107,13 @@ auto test_psx_gpu() -> bool {
         upload_gpu.write_gp0((1U << 16U) | 3U) != MemoryAccess::success ||
         upload_gpu.write_gp0(0x22221111U) != MemoryAccess::success ||
         upload_gpu.write_gp0(0xDEAD3333U) != MemoryAccess::success) {
-        std::cerr << "GPU CPU-to-VRAM upload packet failed\\n";
+        std::cerr << "GPU CPU-to-VRAM upload packet failed\n";
         return false;
     }
     if (upload_gpu.vram().read_pixel(200U, 10U) != 0x1111U ||
         upload_gpu.vram().read_pixel(201U, 10U) != 0x2222U ||
         upload_gpu.vram().read_pixel(202U, 10U) != 0x3333U) {
-        std::cerr << "GPU CPU-to-VRAM pixel order/padding mismatch\\n";
+        std::cerr << "GPU CPU-to-VRAM pixel order/padding mismatch\n";
         return false;
     }
 
@@ -122,7 +122,7 @@ auto test_psx_gpu() -> bool {
         upload_gpu.write_gp0((20U << 16U) | 200U) != MemoryAccess::success ||
         upload_gpu.write_gp0((1U << 16U) | 1U) != MemoryAccess::success ||
         upload_gpu.vram().read_pixel(192U, 20U) != 31U) {
-        std::cerr << "GPU CPU-to-VRAM stream termination failed\\n";
+        std::cerr << "GPU CPU-to-VRAM stream termination failed\n";
         return false;
     }
 
@@ -134,7 +134,7 @@ auto test_psx_gpu() -> bool {
         upload_gpu.write_gp0(0x22221111U) != MemoryAccess::success ||
         upload_gpu.vram().read_pixel(1023U, 511U) != 0x1111U ||
         upload_gpu.vram().read_pixel(0U, 511U) != 0x2222U) {
-        std::cerr << "GPU CPU-to-VRAM wrap mismatch\\n";
+        std::cerr << "GPU CPU-to-VRAM wrap mismatch\n";
         return false;
     }
 
@@ -144,7 +144,7 @@ auto test_psx_gpu() -> bool {
         upload_gpu.write_gp0((1U << 16U) | 1U) != MemoryAccess::success ||
         upload_gpu.write_gp0(0x00001234U) != MemoryAccess::success ||
         upload_gpu.vram().read_pixel(400U, 30U) != 0x9234U) {
-        std::cerr << "GPU CPU-to-VRAM set-mask mismatch\\n";
+        std::cerr << "GPU CPU-to-VRAM set-mask mismatch\n";
         return false;
     }
     if (upload_gpu.write_gp0(0xE6000002U) != MemoryAccess::success ||
@@ -153,7 +153,7 @@ auto test_psx_gpu() -> bool {
         upload_gpu.write_gp0((1U << 16U) | 1U) != MemoryAccess::success ||
         upload_gpu.write_gp0(0x00005678U) != MemoryAccess::success ||
         upload_gpu.vram().read_pixel(400U, 30U) != 0x9234U) {
-        std::cerr << "GPU CPU-to-VRAM check-mask mismatch\\n";
+        std::cerr << "GPU CPU-to-VRAM check-mask mismatch\n";
         return false;
     }
 
