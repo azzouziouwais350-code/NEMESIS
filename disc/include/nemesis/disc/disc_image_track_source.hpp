@@ -107,6 +107,53 @@ public:
         return true;
     }
 
+    [[nodiscard]] auto read_sector_header(
+        std::uint32_t absolute_lba,
+        std::span<std::uint8_t> destination) noexcept -> bool override {
+        if (destination.size() != 8U) return false;
+        std::array<std::uint8_t, user_sector_size> decoded{};
+        if (!read_user_data_sector(absolute_lba, decoded)) return false;
+
+        const DiscTrackInfo* info = nullptr;
+        auto selected_track_number = track_number_;
+        if (track_number_ == 0U) {
+            info = image_->track_at_lba(absolute_lba);
+            if (info == nullptr) return false;
+            selected_track_number = info->number;
+        }
+        const CueTrack* track = nullptr;
+        for (const auto& candidate : image_->cue_sheet().tracks) {
+            if (candidate.number == selected_track_number) {
+                track = &candidate;
+                break;
+            }
+        }
+        if (track == nullptr) return false;
+
+        if (track->mode == CueTrackMode::mode1_2048) {
+            const auto minutes = absolute_lba / 4500U;
+            if (minutes > 99U) return false;
+            destination[0] = to_bcd(static_cast<std::uint8_t>(minutes));
+            destination[1] = to_bcd(static_cast<std::uint8_t>((absolute_lba / 75U) % 60U));
+            destination[2] = to_bcd(static_cast<std::uint8_t>(absolute_lba % 75U));
+            destination[3] = 1U;
+            std::copy_n(decoded.begin(), 4U, destination.begin() + 4);
+            return true;
+        }
+        if (track->mode == CueTrackMode::mode2_2336) {
+            const auto minutes = absolute_lba / 4500U;
+            if (minutes > 99U) return false;
+            destination[0] = to_bcd(static_cast<std::uint8_t>(minutes));
+            destination[1] = to_bcd(static_cast<std::uint8_t>((absolute_lba / 75U) % 60U));
+            destination[2] = to_bcd(static_cast<std::uint8_t>(absolute_lba % 75U));
+            destination[3] = 2U;
+            std::copy_n(raw_sector_.begin(), 4U, destination.begin() + 4);
+            return true;
+        }
+        std::copy_n(raw_sector_.begin() + 12, 8U, destination.begin());
+        return true;
+    }
+
     [[nodiscard]] auto get_track_range(
         std::uint8_t& first_track, std::uint8_t& last_track) const noexcept -> bool override {
         if (image_ == nullptr || image_->cue_sheet().tracks.empty()) return false;
@@ -136,6 +183,11 @@ public:
 
 private:
     static constexpr std::size_t user_sector_size = 2048U;
+
+    [[nodiscard]] static constexpr auto to_bcd(std::uint8_t value) noexcept
+        -> std::uint8_t {
+        return static_cast<std::uint8_t>(((value / 10U) << 4U) | (value % 10U));
+    }
 
     const DiscImage* image_{};
     std::uint8_t track_number_{};
