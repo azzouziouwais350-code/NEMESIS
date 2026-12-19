@@ -64,4 +64,5 @@ auto test_mips_decoder() -> bool {
     if (decode(0x40886001U).supported()) return false; // MTC0 low reserved bits
     if (decode(0x42000011U).supported()) return false; // malformed RFE
     if (decode(0xFC000000U).supported()) return false;
+    return true;
 }
