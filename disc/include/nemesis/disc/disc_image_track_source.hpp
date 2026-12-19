@@ -32,6 +32,7 @@ public:
     [[nodiscard]] auto read_user_data_sector(
         std::uint32_t absolute_lba,
         std::span<std::uint8_t> destination) noexcept -> bool override {
+        last_read_valid_ = false;
         if (image_ == nullptr || destination.size() != user_sector_size)
             return false;
 
@@ -104,15 +105,17 @@ public:
 
         std::copy_n(raw_sector_.begin() + static_cast<std::ptrdiff_t>(data_offset),
                     user_sector_size, destination.begin());
+        last_read_absolute_lba_ = absolute_lba;
+        last_read_valid_ = true;
         return true;
     }
 
     [[nodiscard]] auto read_sector_header(
         std::uint32_t absolute_lba,
         std::span<std::uint8_t> destination) noexcept -> bool override {
-        if (destination.size() != 8U) return false;
-        std::array<std::uint8_t, user_sector_size> decoded{};
-        if (!read_user_data_sector(absolute_lba, decoded)) return false;
+        if (destination.size() != 8U || !last_read_valid_ ||
+            last_read_absolute_lba_ != absolute_lba || image_ == nullptr)
+            return false;
 
         const DiscTrackInfo* info = nullptr;
         auto selected_track_number = track_number_;
@@ -137,7 +140,7 @@ public:
             destination[1] = to_bcd(static_cast<std::uint8_t>((absolute_lba / 75U) % 60U));
             destination[2] = to_bcd(static_cast<std::uint8_t>(absolute_lba % 75U));
             destination[3] = 1U;
-            std::copy_n(decoded.begin(), 4U, destination.begin() + 4);
+            std::copy_n(raw_sector_.begin(), 4U, destination.begin() + 4);
             return true;
         }
         if (track->mode == CueTrackMode::mode2_2336) {
@@ -193,6 +196,8 @@ private:
     std::uint8_t track_number_{};
     std::uint32_t absolute_index_one_lba_{};
     std::array<std::uint8_t, 2352U> raw_sector_{};
+    std::uint32_t last_read_absolute_lba_{};
+    bool last_read_valid_{};
 };
 
 } // namespace nemesis::disc
