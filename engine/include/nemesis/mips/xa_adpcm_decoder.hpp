@@ -51,7 +51,6 @@ public:
             const auto* bytes = payload.data() + group * sound_group_size;
             std::array<std::array<std::int16_t, samples_per_unit>, 8U> decoded{};
             for (std::size_t unit = 0U; unit < 8U; ++unit) {
-                if (stereo && unit >= 4U) continue;
                 const auto header_index = unit;
                 const auto header = bytes[4U + header_index];
                 const auto shift_code = static_cast<std::uint8_t>(header & 0x0FU);
@@ -77,7 +76,7 @@ public:
             }
 
             if (stereo) {
-                for (std::size_t unit = 0U; unit < 4U; unit += 2U)
+                for (std::size_t unit = 0U; unit < 8U; unit += 2U)
                     for (std::size_t sample = 0U; sample < samples_per_unit; ++sample) {
                         output_.samples[output_position++] = decoded[unit][sample];
                         output_.samples[output_position++] = decoded[unit + 1U][sample];
