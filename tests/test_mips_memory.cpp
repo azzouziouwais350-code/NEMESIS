@@ -43,7 +43,7 @@ auto test_mips_memory() -> bool {
     // Signed and unsigned byte loads.
     if (memory.write8(base + 8U, 0x80U) != MemoryAccess::success) return false;
     if (execute_instruction(state, decode(0x80220008U), memory) != StepResult::executed ||
-        state.has_pending_load()) return false;
+        !state.has_pending_load()) return false;
     if (execute_instruction(state, decode(0x00000000U), memory) != StepResult::executed ||
         state.read_gpr(2U) != 0xFFFFFF80U) return false;
     if (execute_instruction(state, decode(0x90220008U), memory) != StepResult::executed)
