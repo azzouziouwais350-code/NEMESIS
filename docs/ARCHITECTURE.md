@@ -297,3 +297,29 @@ The implementation does not model the full physical 32 KiB decoder SRAM, undocum
 Regression coverage now exercises delayed INT1 acknowledgement, three arrivals before BFRD, two more arrivals while a sector is locked, immutability of the locked sector, and stale-sector eviction from the unrequested queue. Existing stream tests continue to cover normal/double-speed cadence, ReadS, sequential ReadN delivery, and end-of-source behavior. These tests establish software-model behavior only; hardware trace validation remains outstanding.
 
 References used for the constraints: PSX-SPX CD-ROM data queueing and incoming-data/overrun timing notes; PSX-Wiki CD-ROM system description. These sources disagree on exact accessible buffer capacity, so the chosen queue depth and oldest-entry eviction policy remain documented approximations.
+
+
+## CD-ROM XA sector routing boundary
+
+The sector-source interface exposes validated Mode 2 Form 2 XA sectors as
+subheader metadata (file, channel, submode, coding) plus the first 0x900
+(2304) bytes of the 0x914-byte Form 2 user-data area. Both Mode 2/2352 and
+Mode 2/2336 layouts are supported by this extraction hook. The raw-sector
+validator checks duplicated subheaders, Form 2 selection and EDC; the final
+20 payload bytes are not sent to the XA sink.
+
+With SetMode bit 6 enabled, sectors whose submode has both Audio (bit 2) and
+Real-time (bit 6) set are sent to the optional XaAdpcmSectorSink when the
+XA filter is disabled or SetFilter's file/channel pair matches. SetMode bit 3
+enables that file/channel filter. Accepted XA sectors do not generate the
+normal data INT1. Audio/realtime sectors rejected by an enabled XA filter are
+not exposed through the CPU data path. Non-XA sectors continue through the
+existing 2048-byte CPU path and raise INT1.
+
+This is only the routing boundary. It does not decode XA ADPCM, feed the SPU
+CD-input FIFO, clock samples, mix audio or produce sound. If no sink is
+attached, accepted XA sectors are consumed and dropped rather than falsely
+reported as CPU data. Mode 2 Form 2 non-XA CPU delivery and SetMode bit-5
+full-sector reads remain unsupported. Synthetic controller tests cover
+matching and mismatching filters plus CPU/XA separation; real-disc fixtures
+and hardware trace validation remain outstanding.
