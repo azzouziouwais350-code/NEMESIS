@@ -54,9 +54,20 @@ public:
     }
 
     [[nodiscard]] auto cdrom_dma_word_cycles() const noexcept -> std::uint32_t {
-        // These are the two widely documented retail configurations. Other
-        // DEV5 bit patterns retain the BIOS baseline until their exact DMA
-        // timing semantics are characterized rather than guessed.
+        // DEV5 bit 29 selects the DMA-specific strobe width. A 32-bit word
+        // spans four 8-bit or two 16-bit strobes; adjacent strobes are
+        // separated by one system clock while /CS remains asserted.
+        if ((cdrom_dev5_delay_ & (1U << 29U)) != 0U) {
+            const auto strobes = (cdrom_dev5_delay_ & (1U << 12U)) != 0U
+                ? 2U : 4U;
+            const auto active_cycles =
+                ((cdrom_dev5_delay_ >> 24U) & 0x0FU) + 1U;
+            return strobes * active_cycles + (strobes - 1U);
+        }
+
+        // Retail BIOS and common-game profiles have independently measured
+        // 24/40-clock word rates. Arbitrary normal-timing field combinations
+        // remain uncalibrated and conservatively use the BIOS baseline.
         return cdrom_dev5_delay_ == cdrom_dev5_game
             ? cdrom_dma_game_cycles_per_word : cdrom_dma_cycles_per_word;
     }
