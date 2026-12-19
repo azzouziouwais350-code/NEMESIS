@@ -270,11 +270,14 @@ public:
 
         // Convert the 44.1 kHz mixer stream to the 22.05 kHz reverb clock
         // and interpolate the wet return with the documented 39-tap FIR.
-        const auto reverb_output = reverb_resampler_.process(
+        const auto raw_reverb_output = reverb_resampler_.process(
             reverb_input.left, reverb_input.right,
             [this](std::int16_t left, std::int16_t right) noexcept {
                 return spu_register_file_.process_reverb(left, right);
             });
+        // EVOL is applied after the 22.05-to-44.1 kHz wet-return FIR.
+        const auto reverb_output =
+            spu_register_file_.apply_reverb_output_volume(raw_reverb_output);
         // PS1 output gain is applied after dry and wet paths are summed.
         // The main-volume generators were advanced by render_stereo() above.
         const auto mixed_left = (static_cast<std::int64_t>(
