@@ -950,8 +950,8 @@ private:
                         unsigned texture_shift, unsigned color_shift) noexcept {
                         const auto t = static_cast<std::uint32_t>(
                             (texel >> texture_shift) & 0x1FU) * 8U;
-                        const auto c = (modulation_color >> color_shift) & 0xFFU;
-                        return std::min(255U, (t * c) >> 7U);
+                        const auto color_channel = (modulation_color >> color_shift) & 0xFFU;
+                        return std::min(255U, (t * color_channel) >> 7U);
                     };
                     const auto red = channel(0U, 0U);
                     const auto green = channel(5U, 8U);
