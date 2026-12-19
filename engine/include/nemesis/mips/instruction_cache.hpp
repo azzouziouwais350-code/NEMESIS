@@ -38,12 +38,13 @@ public:
         Reader&& reader,
         std::uint32_t& instruction,
         std::uint32_t& elapsed_cycles,
-        std::size_t refill_words = words_per_line) noexcept -> bool {
+        std::size_t refill_words = words_per_line,
+        bool cache_enabled = true) noexcept -> bool {
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical) || (address & 3U) != 0U) return false;
 
-        // KSEG1 is the uncached mirror. Do not populate or consult I-cache.
-        if (is_uncached(address)) {
+        // KSEG1 is the uncached mirror. IS1=0 also bypasses the I-cache.
+        if (is_uncached(address) || !cache_enabled) {
             elapsed_cycles = 1U;
             return reader(physical, instruction);
         }
