@@ -102,12 +102,14 @@ auto test_mips_exceptions() -> bool {
     if (step_instruction(state, memory) != StepResult::executed ||
         (state.read_cop0(cop0_status) & 0x0FU) != 0x0FU) return false;
 
-    // COP0 access from user mode raises Coprocessor Unusable.
-    state.set_pc(base + 40U);
-    state.set_next_pc(base + 44U);
+    // COP0 access from user mode raises Coprocessor Unusable. Execute
+    // from KUSEG so the segment privilege check does not take precedence.
+    constexpr std::uint32_t user_code = 0x00010028U;
+    state.set_pc(user_code);
+    state.set_next_pc(user_code + 4U);
     state.write_cop0(cop0_status, cop0_status_ku_current);
-    if (memory.write32(base + 40U, 0x40086000U) != MemoryAccess::success) return false;
-    state.instruction_cache().invalidate(base + 40U);
+    if (memory.write32(user_code, 0x40086000U) != MemoryAccess::success) return false;
+    state.instruction_cache().invalidate(user_code);
     if (step_instruction(state, memory) != StepResult::exception_taken ||
         (state.read_cop0(cop0_cause) & 0x7CU) != (11U << 2U)) return false;
 
