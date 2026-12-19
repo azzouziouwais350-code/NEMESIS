@@ -127,6 +127,9 @@ public:
             (static_cast<std::uint32_t>(high.value) << 16U)};
     }
 
+    [[nodiscard]] auto transfer() noexcept -> SpuMemoryTransfer& { return transfer_; }
+    [[nodiscard]] auto transfer() const noexcept -> const SpuMemoryTransfer& { return transfer_; }
+
     auto reset() noexcept -> void { transfer_.reset(); }
 
     auto write32(std::uint32_t address, std::uint32_t value) noexcept
