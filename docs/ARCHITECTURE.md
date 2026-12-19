@@ -62,3 +62,9 @@ This helper is not a complete basic-block builder or CFG. It does not resolve in
 The header-only `build_control_flow_graph` partitions a supplied linear word span into basic-block candidates, identifies direct branch/jump targets within that span, and emits typed edges for conditional branches, direct jumps/calls, indirect transfers and call continuations. Delay-slot instructions are included in the terminating block for the ordinary supported case.
 
 Known limitations are explicit: this is a bounded linear-sweep analysis, not a whole-program disassembler. Indirect destinations remain unresolved; external targets have no local block index; targets into delay slots are flagged as ambiguous; and truncated delay slots are reported. It does not infer function boundaries or prove code/data separation.
+
+## Initial MIPS interpreter
+
+The initial interpreter executes a bounded integer subset from an already-decoded instruction: shifts, register/immediate arithmetic and logic, comparisons, HI/LO transfers, conditional branches, direct jumps and register-indirect jumps. It advances PC/next-PC so the instruction after a control transfer is executed as its delay slot.
+
+It deliberately does not yet execute loads/stores, multiply/divide, syscall/break, COP0, or memory-mapped hardware. Load-delay behavior, exception entry/return, interrupt delivery and instruction fetch remain unimplemented. Arithmetic overflow and unsupported/reserved encodings are reported to the caller; this is not yet a complete R3000A CPU.
