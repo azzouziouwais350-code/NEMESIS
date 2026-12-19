@@ -42,12 +42,12 @@ auto parse_psx_exe(std::span<const std::byte> file) noexcept -> PsxExeParseResul
     header.global_pointer = read_u32_le(file, 0x14);
     header.load_address = read_u32_le(file, 0x18);
     header.load_size = read_u32_le(file, 0x1C);
-    header.data_address = read_u32_le(file, 0x20);
-    header.data_size = read_u32_le(file, 0x24);
+    header.reserved_address = read_u32_le(file, 0x20);
+    header.reserved_size = read_u32_le(file, 0x24);
     header.bss_address = read_u32_le(file, 0x28);
     header.bss_size = read_u32_le(file, 0x2C);
     header.stack_address = read_u32_le(file, 0x30);
-    header.stack_size = read_u32_le(file, 0x34);
+    header.stack_offset = read_u32_le(file, 0x34);
 
     const auto payload = file.subspan(psx_exe_header_size);
     if (header.load_size > payload.size()) {
