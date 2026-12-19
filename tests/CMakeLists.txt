@@ -24,6 +24,7 @@ add_executable(nemesis_tests
     test_xa_adpcm_decoder.cpp
     test_spu_cd_audio_input.cpp
     test_spu_adpcm_decoder.cpp
+    test_spu_adsr.cpp
     test_spu_ram.cpp
     test_spu_voice_registers.cpp
     test_spu_voice_playback.cpp
