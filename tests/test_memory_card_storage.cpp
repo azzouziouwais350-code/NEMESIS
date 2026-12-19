@@ -16,7 +16,7 @@ auto test_memory_card_storage() -> bool {
         "nemesis_memory_card_storage_test";
     const auto path = directory / "card.mcd";
     const auto short_path = directory / "short.mcd";
-    const auto long_path = directory / "long.mcd";
+    const auto long_path = directory / "long.mcd";\n    const auto session_path = directory / "session.mcd";
     std::error_code error;
     std::filesystem::remove_all(directory, error);
     error.clear();
