@@ -68,6 +68,43 @@ auto test_spu_reverb() -> bool {
         return false;
     }
 
+    // Golden IIR input/reflection vector, including the previous-halfword
+    // feedback sample and the documented Q14 intermediate shifts.
+    SpuReverb iir_reference(ram);
+    iir_reference.set_work_area_start(0x100U);
+    iir_reference.write_register(SpuReverb::v_iir, 0x2000U);
+    iir_reference.write_register(SpuReverb::v_wall, 0U);
+    iir_reference.write_register(SpuReverb::v_l_in, 0x4000U);
+    iir_reference.write_register(SpuReverb::v_r_in, 0x4000U);
+    iir_reference.write_register(SpuReverb::d_l_same, 1U);
+    iir_reference.write_register(SpuReverb::d_r_same, 2U);
+    iir_reference.write_register(SpuReverb::d_l_diff, 3U);
+    iir_reference.write_register(SpuReverb::d_r_diff, 4U);
+    iir_reference.write_register(SpuReverb::m_l_same, 5U);
+    iir_reference.write_register(SpuReverb::m_r_same, 6U);
+    iir_reference.write_register(SpuReverb::m_l_diff, 7U);
+    iir_reference.write_register(SpuReverb::m_r_diff, 8U);
+    ram.write_spu16(0x808U, 0U);
+    ram.write_spu16(0x810U, 4000U);
+    ram.write_spu16(0x818U, 2000U);
+    ram.write_spu16(0x820U, 6000U);
+    ram.write_spu16(0x826U, 4000U);
+    ram.write_spu16(0x82EU, 1000U);
+    ram.write_spu16(0x836U, 2000U);
+    ram.write_spu16(0x83EU, 3000U);
+    (void)iir_reference.process(8000, 6000, true);
+    if (static_cast<std::int16_t>(ram.read_spu16(0x828U)) != 4000 ||
+        static_cast<std::int16_t>(ram.read_spu16(0x830U)) != 1500 ||
+        static_cast<std::int16_t>(ram.read_spu16(0x838U)) != 2500 ||
+        static_cast<std::int16_t>(ram.read_spu16(0x840U)) != 3000) {
+        std::cerr << "[SPU-REVERB-TEST] IIR reference vector failed A/B destinations="
+            << static_cast<std::int16_t>(ram.read_spu16(0x828U)) << ","
+            << static_cast<std::int16_t>(ram.read_spu16(0x830U)) << ","
+            << static_cast<std::int16_t>(ram.read_spu16(0x838U)) << ","
+            << static_cast<std::int16_t>(ram.read_spu16(0x840U)) << "\\n";
+        return false;
+    }
+
     // ESA bounds the circular work area. Advancing past the final halfword
     // wraps to ESA rather than exposing the lower part of sound RAM.
     reverb.set_work_area_start(0xFFFFU);
