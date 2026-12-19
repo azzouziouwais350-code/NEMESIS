@@ -430,6 +430,68 @@ auto test_mips_interpreter() -> bool {
             StepResult::executed && bcc_cpu.read_gpr(8U) == 2U,
             "isolated TAG write invalidates cached instruction")) return false;
 
+    // DMA writes to RAM do not snoop the CPU I-cache. A BIOS-style
+    // isolated TAG write is required before newly transferred code is visible.
+    nemesis::mips::PsxBus dma_cache_bus{};
+    CpuState dma_cache_cpu{};
+    if (!require(dma_cache_bus.memory().write32(0x00040000U, 0x24080001U) ==
+            nemesis::mips::MemoryAccess::success &&
+        dma_cache_bus.memory().write32(0x00040030U, 0xAD200000U) ==
+            nemesis::mips::MemoryAccess::success,
+        "DMA/I-cache coherence test setup")) return false;
+    dma_cache_cpu.set_pc(0x80040000U);
+    dma_cache_cpu.set_next_pc(0x80040004U);
+    if (!require(nemesis::mips::step_instruction(dma_cache_cpu, dma_cache_bus) ==
+            StepResult::executed && dma_cache_cpu.read_gpr(8U) == 1U,
+            "DMA/I-cache test primes cached instruction")) return false;
+
+    std::uint32_t dma_dpcr = 0U;
+    if (!require(dma_cache_bus.read32(nemesis::mips::DmaController::dpcr_address,
+            dma_dpcr) == nemesis::mips::MemoryAccess::success &&
+        dma_cache_bus.write32(nemesis::mips::DmaController::dpcr_address,
+            dma_dpcr | (1U << 27U)) == nemesis::mips::MemoryAccess::success &&
+        dma_cache_bus.write32(nemesis::mips::DmaController::channel_base + 0x60U,
+            0x00040000U) == nemesis::mips::MemoryAccess::success &&
+        dma_cache_bus.write32(nemesis::mips::DmaController::channel_base + 0x64U,
+            1U) == nemesis::mips::MemoryAccess::success &&
+        dma_cache_bus.write32(nemesis::mips::DmaController::channel_base + 0x68U,
+            (1U << 24U) | (1U << 28U)) == nemesis::mips::MemoryAccess::success,
+        "OTC DMA starts over cached instruction")) return false;
+    std::uint32_t dma_written_instruction = 0U;
+    if (!require(dma_cache_bus.memory().read32(0x00040000U,
+            dma_written_instruction) == nemesis::mips::MemoryAccess::success &&
+        dma_written_instruction == 0x00FFFFFFU,
+        "OTC DMA updates instruction backing RAM")) return false;
+    dma_cache_cpu.set_pc(0x80040000U);
+    dma_cache_cpu.set_next_pc(0x80040004U);
+    if (!require(nemesis::mips::step_instruction(dma_cache_cpu, dma_cache_bus) ==
+            StepResult::executed && dma_cache_cpu.read_gpr(8U) == 1U,
+            "DMA write leaves resident I-cache line stale")) return false;
+
+    std::uint32_t dma_bcc = 0U;
+    if (!require(dma_cache_bus.read32(0xFFFE0130U, dma_bcc) ==
+            nemesis::mips::MemoryAccess::success &&
+        dma_cache_bus.write32(0xFFFE0130U, dma_bcc | (1U << 2U)) ==
+            nemesis::mips::MemoryAccess::success,
+        "DMA/I-cache test enables TAG mode")) return false;
+    dma_cache_cpu.write_cop0(12U, 1U << 16U);
+    dma_cache_cpu.write_gpr(9U, 0x00040000U);
+    dma_cache_cpu.set_pc(0xA0040030U);
+    dma_cache_cpu.set_next_pc(0xA0040034U);
+    if (!require(nemesis::mips::step_instruction(dma_cache_cpu, dma_cache_bus) ==
+            StepResult::executed,
+            "BIOS isolated store invalidates DMA-updated cache line")) return false;
+    dma_cache_cpu.write_cop0(12U, 0U);
+    if (!require(dma_cache_bus.write32(0xFFFE0130U, dma_bcc & ~(1U << 2U)) ==
+            nemesis::mips::MemoryAccess::success,
+        "DMA/I-cache test disables TAG mode")) return false;
+    dma_cache_cpu.set_pc(0x80040000U);
+    dma_cache_cpu.set_next_pc(0x80040004U);
+    if (!require(nemesis::mips::step_instruction(dma_cache_cpu, dma_cache_bus) ==
+            StepResult::exception_taken &&
+        ((dma_cache_cpu.read_cop0(13U) >> 2U) & 0x1FU) == 10U,
+        "invalidated cache fetch observes DMA-written reserved instruction")) return false;
+
     // Exercise the complete BIOS-style I-cache flush through real interpreted SW
     // instructions: first clear all 256 TAG entries, then clear all 1024 code words.
     nemesis::mips::PsxBus flush_bus{};
