@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  # Report precise PS1 GPU assertion failures across GCC, Clang, MSVC and AppleClang.
+  # Report source-line diagnostics for PS1 GPU assertions across every toolchain.
   build:
     strategy:
       fail-fast: false
