@@ -21,6 +21,11 @@ auto test_mips_bus_execution() -> bool {
 
     PsxBus bus{};
     CpuState state{};
+    if (bus.cpu_load_cycles(0x80000000U) != 7U ||
+        bus.cpu_load_cycles(0xA0000000U) != 7U ||
+        bus.cpu_load_cycles(i_stat) != 5U ||
+        bus.cpu_load_cycles(0x1F800000U) != 1U)
+        return false;
     state.set_pc(code);
     state.set_next_pc(code + 4U);
     state.write_gpr(1U, i_stat);
@@ -58,7 +63,8 @@ auto test_mips_bus_execution() -> bool {
         state.read_gpr(4U) != 0U) return false;
 
     // The interpreter advances device clocks by the modeled CPU access cost.
-    // 215 cached/base issue cycles plus one five-cycle I/O load reach 220.
+    // 215 base issue cycles plus one five-cycle I/O load reach 220; I-cache
+    // refill and hit timing are not yet modeled.
     constexpr std::uint32_t spu_dma_madr = 0x1F8010C0U;
     constexpr std::uint32_t spu_dma_bcr = 0x1F8010C4U;
     constexpr std::uint32_t spu_dma_chcr = 0x1F8010C8U;
