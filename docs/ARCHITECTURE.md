@@ -247,3 +247,19 @@ Completion sets DICR channel flag 3 when its channel mask is enabled and
 raises the shared DMA IRQ when enabled. This is a deterministic functional
 transfer model, not a cycle-accurate DMA arbiter: no bus contention, chopping
 timing, multi-sector streaming, or partial-block continuation is modeled.
+
+
+### CD-ROM sector buffering — implementation constraints
+
+The current CD-ROM controller is deliberately a one-sector, back-pressured model. It does not yet emulate the physical decoder's read-ahead buffer or sector-loss behavior. Do not describe this as hardware-accurate buffering.
+
+The available PS1 hardware references describe a 32 KiB decoder SRAM and a multi-sector buffering path, but disagree on the number of sectors software can reliably retrieve. The practical behavior documented by PSX-SPX is that pending INT1 notifications are not an unbounded queue: sectors can be skipped when software falls behind, without a dedicated overrun interrupt. A sector whose data request has already been accepted is locked and remains readable even if later sectors arrive. The implementation must therefore distinguish (1) sectors not yet requested, which may be overwritten or skipped, from (2) a BFRD-accepted sector, which must remain stable until its bytes are consumed.
+
+Implementation requirements before marking this area complete:
+- Keep sector arrival cadence independent of CPU servicing delays; do not pause the spindle clock merely because the data FIFO is occupied or INT1 is pending.
+- Model a bounded decoder queue and the observed oldest/newest delivery behavior only where supported by deterministic tests; document any approximation.
+- Do not invent an overrun status bit or INT code. If a sector is lost, expose only behavior supported by the hardware model (for example, a later sector being delivered).
+- Once BFRD accepts a sector, keep that sector immutable until the CPU/DMA consumes it; later arrivals must not corrupt the locked transfer.
+- Test delayed INT1 acknowledgement, delayed BFRD, delayed FIFO/DMA consumption, normal and double speed, and recovery after a skipped sector.
+
+References used for this model: PSX-SPX CD-ROM data queueing and incoming-data/overrun timing notes; PSX-Wiki CD-ROM system description. These references document observations and some conflicting interpretations, so the exact internal queue policy remains an approximation until validated against hardware traces.
