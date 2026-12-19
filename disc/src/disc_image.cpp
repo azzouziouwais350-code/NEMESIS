@@ -74,7 +74,7 @@ auto DiscImage::open(const std::filesystem::path& cue_path)
             file_index_map.push_back(result.image.files_.size());
             result.image.files_.push_back({
                 normalized_path, static_cast<std::uint64_t>(byte_size), 0U, 0U});
-            unique_cue_files.push_back({normalized_path.string()});
+            unique_cue_files.push_back(cue_file);
         }
     }
     for (auto& track : result.image.sheet_.tracks) {
