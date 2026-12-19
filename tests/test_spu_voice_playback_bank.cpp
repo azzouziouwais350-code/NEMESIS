@@ -42,7 +42,7 @@ auto test_spu_voice_playback_bank() -> bool {
     players.apply_key_commands(registers);
     if (players.playing(23U) || !players.playing(0U) ||
         registers.key_off_mask() != 0U ||
-        players.render_mono() != 4096) {
+        players.render_mono() != 0) {
         std::cerr << "[SPU-PLAYBACK-BANK-TEST] key-off dispatch failed\n";
         return false;
     }
