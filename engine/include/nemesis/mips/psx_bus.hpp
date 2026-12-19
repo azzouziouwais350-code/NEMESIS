@@ -287,8 +287,13 @@ public:
             return MemoryAccess::success;
         }
         if (physical == dev5_delay_address) {
-            dev5_delay_ = value;
-            dma_controller_.set_cdrom_dev5_delay(value);
+            // PS1 DEV5 bits 21-23 and bit 30 read as zero. Bit 28 is a
+            // write-one-to-clear address-error flag; no external CD-ROM
+            // address-error source is currently modeled, so it remains clear.
+            constexpr std::uint32_t read_as_zero =
+                (7U << 21U) | (1U << 28U) | (1U << 30U);
+            dev5_delay_ = value & ~read_as_zero;
+            dma_controller_.set_cdrom_dev5_delay(dev5_delay_);
             return MemoryAccess::success;
         }
         if (physical == com_delay_address) {
