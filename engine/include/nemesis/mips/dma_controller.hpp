@@ -190,6 +190,7 @@ public:
         spu_dma_block_words_ = 0U;
         spu_dma_blocks_remaining_ = 0U;
         spu_dma_cycles_until_block_ = 0U;
+        spu_dev4_delay_ = 0x200931E1U;
     }
 
 private:
