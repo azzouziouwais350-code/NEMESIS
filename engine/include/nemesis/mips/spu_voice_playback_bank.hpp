@@ -9,6 +9,7 @@
 #include <nemesis/mips/spu_ram.hpp>
 #include <nemesis/mips/spu_voice_playback.hpp>
 #include <nemesis/mips/spu_voice_registers.hpp>
+#include <nemesis/mips/spu_volume_sweep.hpp>
 
 namespace nemesis::mips {
 
@@ -108,6 +109,8 @@ private:
     }
 
     std::array<SpuVoicePlayback, voice_count> players_;
+    std::array<SpuVolumeSweep, voice_count> left_sweeps_{};
+    std::array<SpuVolumeSweep, voice_count> right_sweeps_{};
 };
 
 } // namespace nemesis::mips
