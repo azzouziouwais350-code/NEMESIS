@@ -21,14 +21,14 @@ namespace nemesis::mips {
 // deliberately return MemoryAccess::unmapped instead of fabricated values.
 class PsxBus final {
 public:
-    explicit PsxBus(GpuDmaSink* gpu_sink = nullptr) noexcept
+    explicit PsxBus(GpuDmaSink* gpu_sink = nullptr)
         : dma_controller_(gpu_sink), gpu_sink_(gpu_sink),
           spu_playback_bank_(spu_ram_),
           spu_register_file_(spu_ram_, spu_voice_registers_, spu_playback_bank_) {
         spu_register_file_.set_interrupt_controller(&interrupt_controller_);
     }
 
-    explicit PsxBus(PsxGpu* gpu) noexcept
+    explicit PsxBus(PsxGpu* gpu)
         : dma_controller_(gpu), gpu_sink_(gpu), gpu_device_(gpu),
           spu_playback_bank_(spu_ram_),
           spu_register_file_(spu_ram_, spu_voice_registers_, spu_playback_bank_) {
