@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nemesis/mips/interrupt_controller.hpp>
+#include <nemesis/mips/cdrom_sector_source.hpp>
 
 #include <array>
 #include <cstddef>
@@ -30,6 +31,10 @@ public:
     static constexpr std::uint8_t command_getparam = 0x0FU;
     static constexpr std::uint8_t command_read_s = 0x1BU;
 
+    auto set_sector_source(CdromSectorSource* source) noexcept -> void {
+        sector_source_ = source;
+    }
+
     [[nodiscard]] auto read_register(
         std::uint32_t offset, std::uint8_t& value) noexcept -> bool {
         if (offset >= 4U) return false;
@@ -50,7 +55,12 @@ public:
             return true;
         }
         if (index_ == 0U) {
-            value = 0U; // Data FIFO is not connected until sector streaming exists.
+            value = data_fifo_position_ < data_fifo_size_
+                ? data_fifo_[data_fifo_position_++] : 0U;
+            if (data_fifo_position_ >= data_fifo_size_) {
+                data_fifo_position_ = 0U;
+                data_fifo_size_ = 0U;
+            }
             return true;
         }
         value = 0U;
@@ -123,6 +133,11 @@ public:
         interrupt_flags_ = 0U;
         request_data_ = false;
         target_msf_ = {};
+        target_lba_ = 0U;
+        target_valid_ = false;
+        data_fifo_position_ = 0U;
+        data_fifo_size_ = 0U;
+        data_fifo_ = {};
         response_head_ = 0U;
         response_size_ = 0U;
         parameter_head_ = 0U;
@@ -159,7 +174,7 @@ private:
         if (parameter_size_ == 0U) value |= 1U << 3U;
         if (parameter_size_ >= fifo_capacity) value |= 1U << 4U;
         if (response_size_ != 0U) value |= 1U << 5U;
-        // Bit 6 reports data FIFO non-empty; no sector data FIFO exists yet.
+        if (data_fifo_position_ < data_fifo_size_) value |= 1U << 6U;
         return value;
     }
 
@@ -195,6 +210,8 @@ private:
         status_ |= 0x01U;
         parameter_head_ = 0U;
         parameter_size_ = 0U;
+        data_fifo_position_ = 0U;
+        data_fifo_size_ = 0U;
         (void)push(response_fifo_, response_head_, response_size_, status_);
         (void)push(response_fifo_, response_head_, response_size_, 0x20U);
         raise_interrupt(5U, interrupts);
@@ -221,6 +238,9 @@ private:
                 }
             }
             target_msf_ = encoded;
+            target_lba_ = static_cast<std::uint32_t>(decoded[0]) * 4500U +
+                static_cast<std::uint32_t>(decoded[1]) * 75U + decoded[2];
+            target_valid_ = true;
             respond_status(3U, interrupts);
             return;
         }
@@ -250,6 +270,10 @@ private:
             filter_file_ = 0U;
             filter_channel_ = 0U;
             target_msf_ = {};
+            target_lba_ = 0U;
+            target_valid_ = false;
+            data_fifo_position_ = 0U;
+            data_fifo_size_ = 0U;
             respond_status(3U, interrupts);
             return;
         case command_pause:
@@ -265,8 +289,17 @@ private:
             return;
         case command_read_n:
         case command_read_s:
-            // No drive/sector transport is attached yet; fail explicitly.
-            command_error(interrupts);
+            if (parameter_size_ != 0U || sector_source_ == nullptr ||
+                !target_valid_ || target_lba_ < 150U ||
+                !sector_source_->read_user_data_sector(
+                    target_lba_ - 150U, data_fifo_)) {
+                command_error(interrupts);
+                return;
+            }
+            data_fifo_position_ = 0U;
+            data_fifo_size_ = data_fifo_.size();
+            (void)push(response_fifo_, response_head_, response_size_, status_);
+            raise_interrupt(1U, interrupts); // INT1: data ready.
             return;
         default:
             command_error(interrupts);
@@ -277,6 +310,12 @@ private:
     std::array<std::uint8_t, fifo_capacity> response_fifo_{};
     std::array<std::uint8_t, fifo_capacity> parameter_fifo_{};
     std::array<std::uint8_t, 3> target_msf_{};
+    std::array<std::uint8_t, 2048> data_fifo_{};
+    std::size_t data_fifo_position_{};
+    std::size_t data_fifo_size_{};
+    std::uint32_t target_lba_{};
+    CdromSectorSource* sector_source_{};
+    bool target_valid_{};
     std::size_t response_head_{};
     std::size_t response_size_{};
     std::size_t parameter_head_{};

@@ -40,6 +40,10 @@ public:
             gpu_device_->set_interrupt_controller(&interrupt_controller_);
     }
 
+    auto set_cdrom_sector_source(CdromSectorSource* source) noexcept -> void {
+        cdrom_controller_.set_sector_source(source);
+    }
+
     [[nodiscard]] auto read8(std::uint32_t address, std::uint8_t& value) const noexcept
         -> MemoryAccess {
         std::uint32_t physical = 0U;

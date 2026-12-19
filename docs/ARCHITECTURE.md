@@ -182,3 +182,22 @@ The GPU exposes a standalone texture lookup helper for the three standard textur
 ## Initial PS1 CD-ROM controller register model
 
 The CPU bus maps byte accesses to 1F801800h..1F801803h. The initial controller implements index selection, parameter and response FIFOs, interrupt enable/flag registers, I_STAT CD-ROM IRQ2 signaling, and synchronous command handling for GetStat, Setloc (validated BCD MSF), SetMode, SetFilter, GetParam, Init, Pause, Stop, Mute and Demute. ReadN/ReadS are explicitly rejected until a sector source and timed data path are connected. This is not a complete CD-ROM controller: command latency, sector streaming, data FIFO, DMA, drive state, seek/read timing, XA/CD audio, subchannel and TOC commands remain unimplemented.
+
+## CD-ROM single-sector data path
+
+The CD-ROM controller can be connected to a `CdromSectorSource` that supplies
+one 2048-byte user-data sector for an absolute disc LBA. `SETLOC` validates
+BCD MSF and converts it to an absolute frame count; `ReadN` and `ReadS`
+subtract the standard 150-frame lead-in and synchronously request one sector.
+A successful request fills the 2048-byte data FIFO, raises CD-ROM INT1, and
+exposes bytes through the byte register at 1F801803h. The data-ready status bit
+clears when the sector is drained.
+
+The disc module provides `DiscImageTrackSource` for one explicitly selected
+MODE1/2048 track. Its absolute INDEX 01 LBA is caller-configured (default 150
+only for a single-track image starting at file frame zero). This is not a
+general TOC/track mapper. MODE1/2352 header extraction, MODE2 Form 1/2,
+audio sectors, multi-sector read pacing, seek latency, CD-ROM DMA, XA/audio,
+subchannel, error correction and cycle-accurate command timing remain
+unimplemented. The synchronous one-sector path is a deterministic integration
+test seam, not a claim of full drive hardware compatibility.
