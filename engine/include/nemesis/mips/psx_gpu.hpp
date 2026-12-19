@@ -169,15 +169,18 @@ public:
             opcode == 0x58U) {
             const bool textured_rectangle = opcode == 0x64U ||
                 opcode == 0x6CU || opcode == 0x74U || opcode == 0x7CU;
+            const bool textured_polygon = opcode == 0x24U ||
+                opcode == 0x26U || opcode == 0x2CU || opcode == 0x2EU;
             if (((opcode >= 0x20U && opcode <= 0x3FU) ||
                  (opcode >= 0x60U && opcode <= 0x7FU)) &&
                 (opcode & 0x06U) != 0U &&
-                !textured_rectangle)
+                !textured_rectangle && !textured_polygon)
                 return MemoryAccess::unmapped;
             if (opcode >= 0x20U && opcode <= 0x3FU &&
                 opcode != 0x20U && opcode != 0x21U &&
                 opcode != 0x28U && opcode != 0x29U &&
-                opcode != 0x30U && opcode != 0x38U)
+                opcode != 0x30U && opcode != 0x38U &&
+                !textured_polygon)
                 return MemoryAccess::unmapped;
             if (opcode == 0x48U) {
                 polyline_active_ = true;
@@ -199,6 +202,10 @@ public:
             else if (opcode >= 0x20U && opcode <= 0x3FU) {
                 if (opcode == 0x30U) packet_expected_ = 6U;
                 else if (opcode == 0x38U) packet_expected_ = 8U;
+                else if (opcode == 0x24U || opcode == 0x26U)
+                    packet_expected_ = 7U;
+                else if (opcode == 0x2CU || opcode == 0x2EU)
+                    packet_expected_ = 9U;
                 else packet_expected_ = (opcode & 0x08U) != 0U ? 5U : 4U;
             }
             else if (opcode >= 0x60U && opcode <= 0x7FU) {
@@ -881,6 +888,122 @@ private:
         }
     }
 
+    auto draw_textured_triangle(
+        DrawPoint a, DrawPoint b, DrawPoint c,
+        std::array<std::uint16_t, 3U> u,
+        std::array<std::uint16_t, 3U> v,
+        std::uint16_t clut, std::uint16_t texture_page,
+        std::uint32_t modulation_color, bool raw_texture) noexcept -> void {
+        a.x += drawing_offset_x_; a.y += drawing_offset_y_;
+        b.x += drawing_offset_x_; b.y += drawing_offset_y_;
+        c.x += drawing_offset_x_; c.y += drawing_offset_y_;
+        const auto edge = [](const DrawPoint& p0, const DrawPoint& p1,
+                             std::int64_t px, std::int64_t py) noexcept {
+            return (static_cast<std::int64_t>(p1.x) - p0.x) *
+                       (py - static_cast<std::int64_t>(p0.y) * 2) -
+                   (static_cast<std::int64_t>(p1.y) - p0.y) *
+                       (px - static_cast<std::int64_t>(p0.x) * 2);
+        };
+        auto area = edge(a, b, static_cast<std::int64_t>(c.x) * 2,
+                         static_cast<std::int64_t>(c.y) * 2);
+        if (area == 0) return;
+        if (area < 0) {
+            std::swap(b, c); std::swap(u[1], u[2]); std::swap(v[1], v[2]);
+            area = -area;
+        }
+        const auto min_x = std::max<std::int32_t>(
+            std::min({a.x, b.x, c.x}), draw_area_left_);
+        const auto max_x = std::min<std::int32_t>(
+            std::max({a.x, b.x, c.x}), draw_area_right_);
+        const auto min_y = std::max<std::int32_t>(
+            std::min({a.y, b.y, c.y}), draw_area_top_);
+        const auto max_y = std::min<std::int32_t>(
+            std::max({a.y, b.y, c.y}), draw_area_bottom_);
+        if (min_x > max_x || min_y > max_y) return;
+        const auto mask = environment_[5] & 0x3U;
+        const auto interpolate = [area](
+            std::int64_t w0, std::int64_t w1, std::int64_t w2,
+            const std::array<std::uint16_t, 3U>& values) noexcept {
+            const auto result = w0 * values[0] + w1 * values[1] + w2 * values[2];
+            return static_cast<std::uint8_t>(
+                std::clamp<std::int64_t>(result / area, 0, 255));
+        };
+        for (auto y = min_y; y <= max_y; ++y) {
+            for (auto x = min_x; x <= max_x; ++x) {
+                const auto px = static_cast<std::int64_t>(x) * 2 + 1;
+                const auto py = static_cast<std::int64_t>(y) * 2 + 1;
+                const auto w0 = edge(b, c, px, py);
+                const auto w1 = edge(c, a, px, py);
+                const auto w2 = edge(a, b, px, py);
+                if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+                const auto old_pixel = vram_.read_pixel(
+                    static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+                if ((mask & 0x2U) != 0U && (old_pixel & 0x8000U) != 0U)
+                    continue;
+                const auto texel = sample_texture(
+                    texture_page, clut,
+                    interpolate(w0, w1, w2, u), interpolate(w0, w1, w2, v));
+                if (texel == 0U) continue;
+                std::uint16_t pixel = texel;
+                if (!raw_texture) {
+                    const auto channel = [modulation_color, texel](
+                        unsigned texture_shift, unsigned color_shift) noexcept {
+                        const auto t = static_cast<std::uint32_t>(
+                            (texel >> texture_shift) & 0x1FU) * 8U;
+                        const auto c = (modulation_color >> color_shift) & 0xFFU;
+                        return std::min(255U, (t * c) >> 7U);
+                    };
+                    const auto red = channel(0U, 0U);
+                    const auto green = channel(5U, 8U);
+                    const auto blue = channel(10U, 16U);
+                    pixel = dither_rgb888_to_rgb555(
+                        red | (green << 8U) | (blue << 16U), x, y,
+                        (environment_[0] & (1U << 9U)) != 0U);
+                }
+                if ((texel & 0x8000U) != 0U || (mask & 0x1U) != 0U)
+                    pixel = static_cast<std::uint16_t>(pixel | 0x8000U);
+                vram_.write_pixel(static_cast<std::uint32_t>(x),
+                                  static_cast<std::uint32_t>(y), pixel);
+            }
+        }
+    }
+
+    [[nodiscard]] auto execute_textured_polygon() noexcept -> MemoryAccess {
+        const auto opcode = static_cast<std::uint8_t>(packet_[0] >> 24U);
+        if (opcode != 0x24U && opcode != 0x26U &&
+            opcode != 0x2CU && opcode != 0x2EU)
+            return MemoryAccess::unmapped;
+        const auto a = decode_draw_point(packet_[1]);
+        const auto b = decode_draw_point(packet_[3]);
+        const auto c = decode_draw_point(packet_[5]);
+        const std::array<std::uint16_t, 3U> u{
+            static_cast<std::uint16_t>(packet_[2] & 0xFFU),
+            static_cast<std::uint16_t>(packet_[4] & 0xFFU),
+            static_cast<std::uint16_t>(packet_[6] & 0xFFU)};
+        const std::array<std::uint16_t, 3U> v{
+            static_cast<std::uint16_t>((packet_[2] >> 8U) & 0xFFU),
+            static_cast<std::uint16_t>((packet_[4] >> 8U) & 0xFFU),
+            static_cast<std::uint16_t>((packet_[6] >> 8U) & 0xFFU)};
+        const auto clut = static_cast<std::uint16_t>(packet_[2] >> 16U);
+        const auto texture_page = static_cast<std::uint16_t>(
+            (packet_[4] >> 16U) & 0x1FFU);
+        const auto modulation = packet_[0] & 0x00FFFFFFU;
+        const bool raw_texture = (opcode & 0x02U) != 0U;
+        draw_textured_triangle(a, b, c, u, v, clut, texture_page,
+                               modulation, raw_texture);
+        if (opcode == 0x2CU || opcode == 0x2EU) {
+            const auto d = decode_draw_point(packet_[7]);
+            const std::array<std::uint16_t, 3U> second_u{
+                u[1], u[2], static_cast<std::uint16_t>(packet_[8] & 0xFFU)};
+            const std::array<std::uint16_t, 3U> second_v{
+                v[1], v[2], static_cast<std::uint16_t>(
+                    (packet_[8] >> 8U) & 0xFFU)};
+            draw_textured_triangle(b, c, d, second_u, second_v, clut,
+                                   texture_page, modulation, raw_texture);
+        }
+        return MemoryAccess::success;
+    }
+
     [[nodiscard]] auto execute_gouraud_polygon() noexcept -> MemoryAccess {
         const auto opcode = static_cast<std::uint8_t>(packet_[0] >> 24U);
         if (opcode != 0x30U && opcode != 0x38U)
@@ -910,6 +1033,9 @@ private:
 
     [[nodiscard]] auto execute_flat_polygon() noexcept -> MemoryAccess {
         const auto opcode = static_cast<std::uint8_t>(packet_[0] >> 24U);
+        if (opcode == 0x24U || opcode == 0x26U ||
+            opcode == 0x2CU || opcode == 0x2EU)
+            return execute_textured_polygon();
         if ((opcode & 0x16U) != 0U) return MemoryAccess::unmapped;
         const auto red = (packet_[0] >> 3U) & 0x1FU;
         const auto green = (packet_[0] >> 11U) & 0x1FU;
@@ -1109,7 +1235,7 @@ private:
 
     GpuVram vram_{};
     InterruptController* interrupts_{};
-    std::array<std::uint32_t, 8U> packet_{};
+    std::array<std::uint32_t, 9U> packet_{};
     std::array<std::uint32_t, 6U> environment_{};
     std::vector<DrawPoint> polyline_points_{};
     std::vector<GouraudPolylineVertex> gouraud_polyline_vertices_{};
