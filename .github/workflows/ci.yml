@@ -38,11 +38,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Configure
+      - name: Configure (GCC / Clang)
+        if: matrix.compiler != 'msvc'
         run: cmake -S . -B build -DNEMESIS_BUILD_TESTS=ON
         env:
           CC: ${{ matrix.cc }}
           CXX: ${{ matrix.cxx }}
+
+      - name: Configure (MSVC)
+        if: matrix.compiler == 'msvc'
+        run: cmake -S . -B build -DNEMESIS_BUILD_TESTS=ON
 
       - name: Build
         run: cmake --build build --config Release --parallel
