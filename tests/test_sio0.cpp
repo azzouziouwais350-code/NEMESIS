@@ -5,6 +5,13 @@
 #include <cstdint>
 #include <iostream>
 
+namespace {
+auto sio0_test_failure(int line) noexcept -> bool {
+    std::cerr << "[SIO0-TEST] failure at line " << line << "\\n";
+    return sio0_test_failure(__LINE__);
+}
+} // namespace
+
 auto test_sio0() -> bool {
     using nemesis::mips::MemoryAccess;
     using nemesis::mips::PsxBus;
@@ -21,10 +28,10 @@ auto test_sio0() -> bool {
         bus.sio0().set_pressed_buttons(0U, (1U << 4U) | (1U << 14U)) == false ||
         bus.sio0().port(0U) == nullptr ||
         bus.write16(control, 0x1003U) != MemoryAccess::success)
-        return false;
+        return sio0_test_failure(__LINE__);
 
     const auto transfer = [&bus](std::uint8_t sent, std::uint8_t& received) noexcept {
-        if (bus.write8(data, sent) != MemoryAccess::success) return false;
+        if (bus.write8(data, sent) != MemoryAccess::success) return sio0_test_failure(__LINE__);
         bus.advance_cpu_cycles(2000U);
         return bus.read8(data, received) == MemoryAccess::success;
     };
@@ -32,7 +39,7 @@ auto test_sio0() -> bool {
     const auto reselect_pad = [&bus, &transfer]() noexcept {
         if (bus.write16(control, 0x1001U) != MemoryAccess::success ||
             bus.write16(control, 0x1003U) != MemoryAccess::success)
-            return false;
+            return sio0_test_failure(__LINE__);
         std::uint8_t select_response = 0U;
         return transfer(0x01U, select_response) && select_response == 0xFFU;
     };
@@ -45,7 +52,7 @@ auto test_sio0() -> bool {
         !transfer(0x00U, received) || received != 0xBFU) {
         std::cerr << "[SIO0-TEST] digital pad poll sequence failed, last="
             << static_cast<unsigned>(received) << "\n";
-        return false;
+        return sio0_test_failure(__LINE__);
     }
 
     std::uint32_t status_value = 0U;
@@ -58,7 +65,7 @@ auto test_sio0() -> bool {
         (interrupt_status & (1U << 7U)) == 0U) {
         std::cerr << "[SIO0-TEST] FIFO/status/IRQ7 state failed status="
             << status_value << " I_STAT=" << interrupt_status << "\n";
-        return false;
+        return sio0_test_failure(__LINE__);
     }
 
     // CTRL.4 acknowledges SIO's sticky IRQ and the system IRQ7 latch.
@@ -67,11 +74,11 @@ auto test_sio0() -> bool {
         (status_value & (1U << 9U)) != 0U ||
         bus.read16(istat, interrupt_status) != MemoryAccess::success ||
         (interrupt_status & (1U << 7U)) != 0U)
-        return false;
+        return sio0_test_failure(__LINE__);
 
     // Configure the DualShock-compatible pad for analog mode.
     auto* first_port = bus.sio0().port(0U);
-    if (first_port == nullptr) return false;
+    if (first_port == nullptr) return sio0_test_failure(__LINE__);
     first_port->pad().set_analog_axes(0x12U, 0x34U, 0x56U, 0x78U);
 
     if (!reselect_pad() ||
@@ -86,10 +93,10 @@ auto test_sio0() -> bool {
         !transfer(0x03U, received) || received != 0x00U) {
         std::cerr << "[SIO0-TEST] DualShock 43h/44h config entry failed, byte="
             << static_cast<unsigned>(received) << "\\n";
-        return false;
+        return sio0_test_failure(__LINE__);
     }
     for (std::size_t i = 0U; i < 4U; ++i) {
-        if (!transfer(0x00U, received) || received != 0x00U) return false;
+        if (!transfer(0x00U, received) || received != 0x00U) return sio0_test_failure(__LINE__);
     }
 
     if (!reselect_pad() ||
@@ -101,7 +108,7 @@ auto test_sio0() -> bool {
         !transfer(0x00U, received) || received != 0x02U ||
         !transfer(0x00U, received) || received != 0x01U ||
         !transfer(0x00U, received) || received != 0x00U)
-        return false;
+        return sio0_test_failure(__LINE__);
 
     if (!reselect_pad() ||
         !transfer(0x43U, received) || received != 0xF3U ||
@@ -109,10 +116,10 @@ auto test_sio0() -> bool {
         !transfer(0x00U, received) || received != 0x00U) {
         std::cerr << "[SIO0-TEST] DualShock configuration exit failed, byte="
             << static_cast<unsigned>(received) << "\\n";
-        return false;
+        return sio0_test_failure(__LINE__);
     }
     for (std::size_t i = 0U; i < 5U; ++i) {
-        if (!transfer(0x00U, received) || received != 0x00U) return false;
+        if (!transfer(0x00U, received) || received != 0x00U) return sio0_test_failure(__LINE__);
     }
 
     if (!reselect_pad() ||
@@ -126,12 +133,12 @@ auto test_sio0() -> bool {
         !transfer(0x00U, received) || received != 0x78U ||
         !first_port->pad().analog_mode() ||
         first_port->pad().configuration_mode())
-        return false;
+        return sio0_test_failure(__LINE__);
 
     // Release /CS and select the memory-card device on the same physical port.
     if (bus.write16(control, 0x1001U) != MemoryAccess::success ||
         bus.write16(control, 0x1003U) != MemoryAccess::success)
-        return false;
+        return sio0_test_failure(__LINE__);
 
     if (!transfer(0x81U, received) || received != 0xFFU ||
         !transfer(0x52U, received) || received != 0x08U ||
@@ -145,13 +152,13 @@ auto test_sio0() -> bool {
         !transfer(0x00U, received) || received != 0x00U) {
         std::cerr << "[SIO0-TEST] memory-card read header failed, last="
             << static_cast<unsigned>(received) << "\n";
-        return false;
+        return sio0_test_failure(__LINE__);
     }
 
     std::array<std::uint8_t, 128U> sector_zero{};
     std::uint8_t expected_checksum = 0U;
     for (auto& byte : sector_zero) {
-        if (!transfer(0x00U, received)) return false;
+        if (!transfer(0x00U, received)) return sio0_test_failure(__LINE__);
         byte = received;
         if (&byte != &sector_zero.back()) expected_checksum ^= byte;
     }
@@ -162,12 +169,12 @@ auto test_sio0() -> bool {
         !transfer(0x00U, received) || received != 0x47U) {
         std::cerr << "[SIO0-TEST] memory-card sector 0 data/checksum failed checksum="
             << static_cast<unsigned>(received) << "\n";
-        return false;
+        return sio0_test_failure(__LINE__);
     }
 
     if (bus.write16(control, 0x1001U) != MemoryAccess::success ||
         bus.write16(control, 0x1003U) != MemoryAccess::success)
-        return false;
+        return sio0_test_failure(__LINE__);
 
     // Write a complete 128-byte sector, including the address in the checksum.
     if (!transfer(0x81U, received) || received != 0xFFU ||
@@ -176,32 +183,31 @@ auto test_sio0() -> bool {
         !transfer(0x00U, received) || received != 0x5DU ||
         !transfer(0x00U, received) || received != 0x00U ||
         !transfer(0x01U, received) || received != 0x00U)
-        return false;
-
+        return sio0_test_failure(__LINE__);
     std::array<std::uint8_t, 128U> written{};
     std::uint8_t write_checksum = 0x01U;
     for (std::size_t i = 0U; i < written.size(); ++i) {
         written[i] = static_cast<std::uint8_t>(i ^ 0xA5U);
         write_checksum ^= written[i];
-        if (!transfer(written[i], received)) return false;
+        if (!transfer(written[i], received)) return sio0_test_failure(__LINE__);
     }
     if (!transfer(write_checksum, received) ||
         !transfer(0x00U, received) || received != 0x5CU ||
         !transfer(0x00U, received) || received != 0x5DU ||
         !transfer(0x00U, received) || received != 0x47U)
-        return false;
+        return sio0_test_failure(__LINE__);
 
     std::array<std::uint8_t, 128U> readback{};
     auto* card = bus.sio0().memory_card(0U);
     if (card == nullptr || !card->read_sector(1U, readback) ||
         readback != written)
-        return false;
+        return sio0_test_failure(__LINE__);
 
     // Invalid card reads still return both confirmation address bytes,
     // with FFh in the invalid low-address confirmation before terminating.
     if (bus.write16(control, 0x1001U) != MemoryAccess::success ||
         bus.write16(control, 0x1003U) != MemoryAccess::success)
-        return false;
+        return sio0_test_failure(__LINE__);
     constexpr std::array<std::uint8_t, 10U> invalid_read_tx{
         0x81U, 0x52U, 0x00U, 0x00U, 0x04U,
         0x00U, 0x00U, 0x00U, 0x00U, 0x00U};
@@ -213,7 +219,7 @@ auto test_sio0() -> bool {
             std::cerr << "[SIO0-TEST] invalid memory-card read byte " << i
                 << " expected " << static_cast<unsigned>(invalid_read_rx[i])
                 << " got " << static_cast<unsigned>(received) << "\\n";
-            return false;
+            return sio0_test_failure(__LINE__);
         }
     }
 
@@ -226,12 +232,12 @@ auto test_sio0() -> bool {
         !transfer(0x00U, received) || received != 0x5AU ||
         !transfer(0x00U, received) || received != 0xFFU ||
         !transfer(0x00U, received) || received != 0x7FU)
-        return false;
+        return sio0_test_failure(__LINE__);
 
     bus.reset_devices();
     if (bus.read32(status, status_value) != MemoryAccess::success ||
         status_value != 0x00000005U)
-        return false;
+        return sio0_test_failure(__LINE__);
 
     // SIO0 wide reads expose FIFO previews: a 16-bit read consumes one
     // entry, while a 32-bit read consumes up to four entries.
@@ -239,10 +245,10 @@ auto test_sio0() -> bool {
         bus.write16(baud, 0x0088U) != MemoryAccess::success ||
         bus.write16(control, 0x1003U) != MemoryAccess::success ||
         bus.write8(data, 0x01U) != MemoryAccess::success)
-        return false;
+        return sio0_test_failure(__LINE__);
     bus.advance_cpu_cycles(1088U);
     if (bus.write8(data, 0x42U) != MemoryAccess::success)
-        return false;
+        return sio0_test_failure(__LINE__);
     bus.advance_cpu_cycles(1088U);
     std::uint16_t sio0_preview16 = 0U;
     if (bus.read16(data, sio0_preview16) != MemoryAccess::success ||
@@ -251,17 +257,17 @@ auto test_sio0() -> bool {
         received != 0x41U ||
         bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & (1U << 1U)) != 0U)
-        return false;
+        return sio0_test_failure(__LINE__);
 
     bus.reset_devices();
     if (bus.write16(mode, 0x0000U) != MemoryAccess::success ||
         bus.write16(baud, 0x0088U) != MemoryAccess::success ||
         bus.write16(control, 0x1003U) != MemoryAccess::success)
-        return false;
+        return sio0_test_failure(__LINE__);
     constexpr std::array<std::uint8_t, 4U> wide_read_tx{0x01U, 0x42U, 0x00U, 0x00U};
     for (const auto byte : wide_read_tx) {
         if (bus.write8(data, byte) != MemoryAccess::success)
-            return false;
+            return sio0_test_failure(__LINE__);
         bus.advance_cpu_cycles(1088U);
     }
     std::uint32_t sio0_preview32 = 0U;
@@ -269,7 +275,7 @@ auto test_sio0() -> bool {
         sio0_preview32 != 0xEF5A41FFU ||
         bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & (1U << 1U)) != 0U)
-        return false;
+        return sio0_test_failure(__LINE__);
 
     bus.reset_devices();
     // DSR is a 100-cycle pulse. It must expire inside a large advance call
@@ -278,13 +284,13 @@ auto test_sio0() -> bool {
         bus.write16(baud, 0x0088U) != MemoryAccess::success ||
         bus.write16(control, 0x1003U) != MemoryAccess::success ||
         bus.write8(data, 0x01U) != MemoryAccess::success)
-        return false;
+        return sio0_test_failure(__LINE__);
     // 8 synchronous data bits at 0x88 reload: 8 * 136 CPU cycles.
     bus.advance_cpu_cycles(1088U);
     if (bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & (1U << 7U)) == 0U) {
         std::cerr << "[SIO0-TEST] DSR not active at transfer completion: " << status_value << "\\n";
-        return false;
+        return sio0_test_failure(__LINE__);
     }
     // IRQ7 is edge-latched in I_STAT, while the SIO0 ACK source remains
     // active for the rest of the 100-cycle DSR pulse. Acknowledge the system
@@ -295,19 +301,19 @@ auto test_sio0() -> bool {
         (status_value & (1U << 9U)) == 0U ||
         bus.read16(istat, interrupt_status) != MemoryAccess::success ||
         (interrupt_status & (1U << 7U)) == 0U)
-        return false;
+        return sio0_test_failure(__LINE__);
 
     bus.advance_cpu_cycles(99U);
     if (bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & (1U << 7U)) == 0U) {
         std::cerr << "[SIO0-TEST] DSR expired before 100 cycles: " << status_value << "\\n";
-        return false;
+        return sio0_test_failure(__LINE__);
     }
     bus.advance_cpu_cycles(1U);
     if (bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & (1U << 7U)) != 0U) {
         std::cerr << "[SIO0-TEST] DSR remained active after 100 cycles: " << status_value << "\\n";
-        return false;
+        return sio0_test_failure(__LINE__);
     }
     // Once DSR is inactive, the same acknowledgement sequence must stay
     // cleared rather than spuriously reasserting IRQ7.
@@ -317,21 +323,21 @@ auto test_sio0() -> bool {
         (status_value & (1U << 9U)) != 0U ||
         bus.read16(istat, interrupt_status) != MemoryAccess::success ||
         (interrupt_status & (1U << 7U)) != 0U)
-        return false;
+        return sio0_test_failure(__LINE__);
 
     std::uint8_t dsr_received = 0U;
     if (bus.read8(data, dsr_received) != MemoryAccess::success ||
         dsr_received != 0xFFU)
-        return false;
+        return sio0_test_failure(__LINE__);
 
     // Arm the multitap with TAP=01, then read the next transaction's
     // 5A80 header and four fixed eight-byte controller slots.
     auto* multitap_port = bus.sio0().port(0U);
     if (multitap_port == nullptr ||
         !multitap_port->set_multitap_slot_present(1U, true))
-        return false;
+        return sio0_test_failure(__LINE__);
     auto* second_pad = multitap_port->multitap_pad(1U);
-    if (second_pad == nullptr) return false;
+    if (second_pad == nullptr) return sio0_test_failure(__LINE__);
     multitap_port->pad().set_pressed_buttons(1U << 4U);
     second_pad->set_pressed_buttons(1U << 5U);
 
@@ -345,24 +351,23 @@ auto test_sio0() -> bool {
         !transfer(0x01U, received) || received != 0x5AU) {
         std::cerr << "[SIO0-TEST] multitap arming header failed, last="
             << static_cast<unsigned>(received) << "\\n";
-        return false;
+        return sio0_test_failure(__LINE__);
     }
     for (std::size_t i = 1U; i < pad_zero_payload_bytes; ++i) {
         if (!transfer(0x00U, received)) {
             std::cerr << "[SIO0-TEST] multitap arming payload failed at " << i << "\\n";
-            return false;
+            return sio0_test_failure(__LINE__);
         }
     }
     if (!multitap_port->multitap_armed()) {
         std::cerr << "[SIO0-TEST] TAP=01 did not arm multitap\\n";
-        return false;
+        return sio0_test_failure(__LINE__);
     }
-
     if (!reselect_pad() ||
         !transfer(0x42U, received) || received != 0x80U ||
         !transfer(0x00U, received) || received != 0x5AU) {
         std::cerr << "[SIO0-TEST] multitap header failed, last=" << static_cast<unsigned>(received) << "\\n";
-        return false;
+        return sio0_test_failure(__LINE__);
     }
 
     constexpr std::array<std::uint8_t, 32U> expected_multitap_slots{
@@ -375,7 +380,7 @@ auto test_sio0() -> bool {
             std::cerr << "[SIO0-TEST] multitap payload byte " << i << " expected "
                 << static_cast<unsigned>(expected_multitap_slots[i]) << " got "
                 << static_cast<unsigned>(received) << "\\n";
-            return false;
+            return sio0_test_failure(__LINE__);
         }
     }
 
@@ -387,23 +392,23 @@ auto test_sio0() -> bool {
         !transfer(0x00U, received) || received != 0x5AU ||
         !transfer(0x00U, received) || received != 0xDFU ||
         !transfer(0x00U, received) || received != 0xFFU)
-        return false;
+        return sio0_test_failure(__LINE__);
 
     if (bus.write16(control, 0x1001U) != MemoryAccess::success ||
         bus.write16(control, 0x1003U) != MemoryAccess::success ||
         !transfer(0x03U, received) || received != 0xFFU ||
         !transfer(0x42U, received) || received != 0xFFU)
-        return false;
+        return sio0_test_failure(__LINE__);
 
     // Multitap memory cards use addresses 81h..84h independently of pads.
     if (!multitap_port->set_multitap_card_slot_present(1U, true))
-        return false;
+        return sio0_test_failure(__LINE__);
     auto* second_card = multitap_port->memory_card_slot(1U);
-    if (second_card == nullptr) return false;
+    if (second_card == nullptr) return sio0_test_failure(__LINE__);
     std::array<std::uint8_t, 128U> second_card_sector{};
     second_card_sector.fill(0xC3U);
     if (!second_card->write_sector(7U, second_card_sector))
-        return false;
+        return sio0_test_failure(__LINE__);
 
     if (bus.write16(control, 0x1001U) != MemoryAccess::success ||
         bus.write16(control, 0x1003U) != MemoryAccess::success ||
@@ -417,23 +422,23 @@ auto test_sio0() -> bool {
         !transfer(0x00U, received) || received != 0x5DU ||
         !transfer(0x00U, received) || received != 0x00U ||
         !transfer(0x00U, received) || received != 0x07U)
-        return false;
+        return sio0_test_failure(__LINE__);
     std::uint8_t second_card_checksum = 0x07U;
     for (std::size_t i = 0U; i < second_card_sector.size(); ++i) {
         if (!transfer(0x00U, received) || received != 0xC3U)
-            return false;
+            return sio0_test_failure(__LINE__);
         second_card_checksum ^= received;
     }
     if (!transfer(0x00U, received) || received != second_card_checksum ||
         !transfer(0x00U, received) || received != 0x47U)
-        return false;
+        return sio0_test_failure(__LINE__);
 
     // Slot C has no inserted card by default and must not acknowledge 83h.
     if (bus.write16(control, 0x1001U) != MemoryAccess::success ||
         bus.write16(control, 0x1003U) != MemoryAccess::success ||
         !transfer(0x83U, received) || received != 0xFFU ||
         !transfer(0x52U, received) || received != 0xFFU)
-        return false;
+        return sio0_test_failure(__LINE__);
 
     return true;
 }
