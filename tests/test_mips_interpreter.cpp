@@ -340,6 +340,23 @@ auto test_mips_interpreter() -> bool {
     if (!require(nemesis::mips::step_instruction(bcc_cpu, bcc_bus) ==
             StepResult::executed && bcc_cpu.read_gpr(8U) == 1U,
             "BCC-enabled fetch retains cached instruction")) return false;
+    // LOCK and INV are cache-maintenance controls only while IsC is set.
+    // With normal execution they must not disturb a resident I-cache line.
+    if (!require(bcc_bus.write32(0xFFFE0130U, bcc_value | 0x3U) ==
+            nemesis::mips::MemoryAccess::success,
+            "set BCC LOCK/INV outside cache isolation")) return false;
+    if (!require(bcc_bus.memory().write32(0x00020000U, 0x24080005U) ==
+            nemesis::mips::MemoryAccess::success,
+            "modify instruction while LOCK/INV are set")) return false;
+    bcc_cpu.set_pc(0x80020000U);
+    bcc_cpu.set_next_pc(0x80020004U);
+    if (!require(nemesis::mips::step_instruction(bcc_cpu, bcc_bus) ==
+            StepResult::executed && bcc_cpu.read_gpr(8U) == 1U,
+            "LOCK/INV are inert outside cache isolation")) return false;
+    if (!require(bcc_bus.write32(0xFFFE0130U, bcc_value) ==
+            nemesis::mips::MemoryAccess::success,
+            "restore BCC after LOCK/INV check")) return false;
+
     std::uint32_t bcc_value = 0U;
     if (!require(bcc_bus.read32(0xFFFE0130U, bcc_value) ==
             nemesis::mips::MemoryAccess::success &&
