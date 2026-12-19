@@ -293,7 +293,7 @@ auto test_psx_gpu() -> bool {
     if (gouraud_polyline_gpu.vram().read_pixel(400U, 400U) != 31U ||
         gouraud_polyline_gpu.vram().read_pixel(402U, 400U) != 0x01EFU ||
         gouraud_polyline_gpu.vram().read_pixel(404U, 400U) != 0x03E0U ||
-        gouraud_polyline_gpu.vram().read_pixel(406U, 400U) != 0x03EFU ||
+        gouraud_polyline_gpu.vram().read_pixel(406U, 400U) != 0x3DE0U ||
         gouraud_polyline_gpu.vram().read_pixel(408U, 400U) != 0x7C00U)
         return false;
     if (gouraud_polyline_gpu.write_gp0(0x5C0000FFU) != MemoryAccess::unmapped)
