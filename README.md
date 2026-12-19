@@ -1,1 +1,55 @@
 # NEMESIS
+
+**Native reimplementation and recompilation research project for Resident Evil 3: Nemesis (original PlayStation release).**
+
+> This repository contains project code and documentation only. It does not include the original game, game executable, disc image, copyrighted assets, or extracted proprietary data. Users are responsible for obtaining and using any game copy lawfully.
+
+## Project goals
+
+NEMESIS investigates a native implementation of the original PlayStation release. Desktop platforms are the initial development target; mobile platforms may be considered later.
+
+The goal is not to wrap an emulator. The project aims to reconstruct the required runtime systems and translate supported MIPS code into host-native code where technically and legally appropriate.
+
+## Planned architecture
+
+| Component | Responsibility |
+| --- | --- |
+| `recompiler/` | MIPS analysis, translation and generated host code |
+| `engine/` | Runtime, memory model and game-facing systems |
+| `disc/` | Disc-image access, tracks and filesystem abstraction |
+| `graphics/` | PlayStation GPU command processing and host renderer |
+| `audio/` | SPU, XA and CD-audio pipeline |
+| `input/` | Controller and keyboard input |
+| `assets/` | Resource identification and optional replacement-asset pipeline |
+| `platform/` | OS, filesystem, timing and platform services |
+| `launcher/` | Application entry point and configuration |
+| `tests/` | Unit, integration and compatibility tests |
+| `tools/` | Development and validation utilities |
+| `third_party/` | External dependencies with their original notices and licenses |
+
+This is a planned architecture, not a claim that every subsystem is implemented.
+
+## Development principles
+
+- Keep original game data separate from source code and generated build output.
+- Never commit disc images, executables, extracted proprietary assets, or personal save data.
+- Preserve third-party license files, copyright notices and provenance.
+- Prefer reproducible builds and automated tests.
+- Record platform compatibility only after it has been tested.
+- Clearly distinguish verified behavior, recommendations and hypotheses.
+
+## Current status
+
+The repository is at its initial setup stage. No playable build or complete native port is claimed.
+
+Build instructions will be added when the initial CMake project and its dependencies are in place.
+
+## Licensing
+
+Original NEMESIS project contributions are licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE).
+
+This license does not relicense third-party dependencies or grant rights to the original game, its code, trademarks, disc images, music, or other copyrighted content. Each dependency retains its own license and notices. No original game content is distributed by this repository.
+
+## Disclaimer
+
+NEMESIS is an independent fan research project and is not affiliated with, endorsed by, or sponsored by Capcom. All third-party names and marks belong to their respective owners.
