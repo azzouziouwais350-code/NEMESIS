@@ -12,6 +12,7 @@ auto test_memory_card_storage() -> bool {
     using nemesis::mips::PsxMemoryCard;
     using nemesis::mips::PsxMemoryCardStorage;
     using nemesis::mips::PsxMemoryCardSaveSession;
+    using nemesis::mips::PsxMultitapMemoryCardSaveSessions;
 
     const auto directory = std::filesystem::temp_directory_path() /
         "nemesis_memory_card_storage_test";
@@ -23,42 +24,6 @@ auto test_memory_card_storage() -> bool {
         directory / "slot-a.mcd", directory / "slot-b.mcd",
         directory / "slot-c.mcd", directory / "slot-d.mcd"};
     std::error_code error;
-
-    // Four multitap sockets retain independent files and dirty generations.
-    std::array<PsxMemoryCard, 4U> multitap_cards{};
-    std::array<PsxMemoryCard*, 4U> multitap_ptrs{
-        &multitap_cards[0], &multitap_cards[1],
-        &multitap_cards[2], &multitap_cards[3]};
-    PsxMultitapMemoryCardSaveSessions multitap_sessions{multitap_paths};
-    const auto initial_load = multitap_sessions.load_all(multitap_ptrs);
-    for (const auto status : initial_load)
-        if (status != MemoryCardStorageStatus::not_found) return false;
-
-    for (std::size_t slot = 0U; slot < multitap_cards.size(); ++slot) {
-        sector.fill(static_cast<std::uint8_t>(0x40U + slot));
-        if (!multitap_cards[slot].write_sector(
-                static_cast<std::uint16_t>(slot + 30U), sector)) return false;
-    }
-    const auto saved = multitap_sessions.flush_all(multitap_ptrs);
-    for (const auto status : saved)
-        if (status != MemoryCardStorageStatus::success) return false;
-
-    std::array<PsxMemoryCard, 4U> restored_cards{};
-    std::array<PsxMemoryCard*, 4U> restored_ptrs{
-        &restored_cards[0], &restored_cards[1],
-        &restored_cards[2], &restored_cards[3]};
-    PsxMultitapMemoryCardSaveSessions restored_sessions{multitap_paths};
-    const auto restored = restored_sessions.load_all(restored_ptrs);
-    for (std::size_t slot = 0U; slot < restored.size(); ++slot) {
-        if (restored[slot] != MemoryCardStorageStatus::success ||
-            !std::equal(multitap_cards[slot].image().begin(),
-                multitap_cards[slot].image().end(),
-                restored_cards[slot].image().begin())) return false;
-    }
-    const std::array<PsxMemoryCard*, 4U> one_missing{
-        &restored_cards[0], nullptr, &restored_cards[2], &restored_cards[3]};
-    if (restored_sessions.flush_all(one_missing)[1] !=
-        MemoryCardStorageStatus::invalid_slot) return false;
 
     std::filesystem::remove_all(directory, error);
     error.clear();
@@ -120,6 +85,43 @@ auto test_memory_card_storage() -> bool {
         !std::equal(session_card.image().begin(), session_card.image().end(),
             session_reload.image().begin()))
         return false;
+
+    // Four multitap sockets retain independent files and dirty generations.
+    std::array<PsxMemoryCard, 4U> multitap_cards{};
+    std::array<PsxMemoryCard*, 4U> multitap_ptrs{
+        &multitap_cards[0], &multitap_cards[1],
+        &multitap_cards[2], &multitap_cards[3]};
+    PsxMultitapMemoryCardSaveSessions multitap_sessions{multitap_paths};
+    const auto initial_load = multitap_sessions.load_all(multitap_ptrs);
+    for (const auto status : initial_load)
+        if (status != MemoryCardStorageStatus::not_found) return false;
+
+    for (std::size_t slot = 0U; slot < multitap_cards.size(); ++slot) {
+        sector.fill(static_cast<std::uint8_t>(0x40U + slot));
+        if (!multitap_cards[slot].write_sector(
+                static_cast<std::uint16_t>(slot + 30U), sector)) return false;
+    }
+    const auto saved = multitap_sessions.flush_all(multitap_ptrs);
+    for (const auto status : saved)
+        if (status != MemoryCardStorageStatus::success) return false;
+
+    std::array<PsxMemoryCard, 4U> restored_cards{};
+    std::array<PsxMemoryCard*, 4U> restored_ptrs{
+        &restored_cards[0], &restored_cards[1],
+        &restored_cards[2], &restored_cards[3]};
+    PsxMultitapMemoryCardSaveSessions restored_sessions{multitap_paths};
+    const auto restored = restored_sessions.load_all(restored_ptrs);
+    for (std::size_t slot = 0U; slot < restored.size(); ++slot) {
+        if (restored[slot] != MemoryCardStorageStatus::success ||
+            !std::equal(multitap_cards[slot].image().begin(),
+                multitap_cards[slot].image().end(),
+                restored_cards[slot].image().begin())) return false;
+    }
+    const std::array<PsxMemoryCard*, 4U> one_missing{
+        &restored_cards[0], nullptr, &restored_cards[2], &restored_cards[3]};
+    if (restored_sessions.flush_all(one_missing)[1] !=
+        MemoryCardStorageStatus::invalid_slot) return false;
+
 
     std::filesystem::remove_all(directory, error);
     return !error;
