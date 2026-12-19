@@ -104,7 +104,7 @@ auto test_mips_memory() -> bool {
         if (memory.write32(merge_address, source_word) != MemoryAccess::success)
             return fail(__LINE__);
         state.write_gpr(2U, original_register);
-        if (execute_instruction(state, decode(0x88220000U | lane), memory) !=
+        if (execute_instruction(state, decode(0x88220010U | lane), memory) !=
                 StepResult::executed ||
             execute_instruction(state, decode(0x00000000U), memory) != StepResult::executed) {
             std::cerr << "LWL execution failed at lane " << lane << std::endl;
@@ -118,7 +118,7 @@ auto test_mips_memory() -> bool {
         }
 
         state.write_gpr(2U, original_register);
-        if (execute_instruction(state, decode(0x98220000U | lane), memory) !=
+        if (execute_instruction(state, decode(0x98220010U | lane), memory) !=
                 StepResult::executed ||
             execute_instruction(state, decode(0x00000000U), memory) != StepResult::executed ||
             state.read_gpr(2U) != lwr_expected[lane]) return fail(__LINE__);
@@ -126,14 +126,14 @@ auto test_mips_memory() -> bool {
         if (memory.write32(merge_address, 0xAABBCCDDU) != MemoryAccess::success)
             return fail(__LINE__);
         state.write_gpr(2U, source_word);
-        if (execute_instruction(state, decode(0xA8220000U | lane), memory) !=
+        if (execute_instruction(state, decode(0xA8220010U | lane), memory) !=
                 StepResult::executed ||
             memory.read32(merge_address, word) != MemoryAccess::success ||
             word != swl_expected[lane]) return fail(__LINE__);
 
         if (memory.write32(merge_address, 0xAABBCCDDU) != MemoryAccess::success)
             return fail(__LINE__);
-        if (execute_instruction(state, decode(0xB8220000U | lane), memory) !=
+        if (execute_instruction(state, decode(0xB8220010U | lane), memory) !=
                 StepResult::executed ||
             memory.read32(merge_address, word) != MemoryAccess::success ||
             word != swr_expected[lane]) return fail(__LINE__);
