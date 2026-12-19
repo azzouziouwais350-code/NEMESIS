@@ -52,6 +52,16 @@ auto test_memory_card_storage() -> bool {
         !std::equal(card.image().begin(), card.image().end(), loaded.image().begin()))
         return false;
 
+    // Replacing an existing image must expose the complete newer image.
+    sector.fill(0x5BU);
+    if (!card.write_sector(18U, sector) ||
+        PsxMemoryCardStorage::save(path, card) !=
+            MemoryCardStorageStatus::success ||
+        PsxMemoryCardStorage::load(path, loaded) !=
+            MemoryCardStorageStatus::success ||
+        !std::equal(card.image().begin(), card.image().end(), loaded.image().begin()))
+        return false;
+
     {
         std::ofstream output(short_path, std::ios::binary);
         output.put('x');
