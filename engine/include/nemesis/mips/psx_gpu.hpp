@@ -336,6 +336,10 @@ public:
             display_mode_ = parameter & 0x7FFU;
             return MemoryAccess::success;
         default:
+            if (command >= 0x10U && command <= 0x1FU) {
+                latch_gpu_info(parameter);
+                return MemoryAccess::success;
+            }
             return MemoryAccess::unmapped;
         }
     }
@@ -374,7 +378,11 @@ public:
 
     [[nodiscard]] auto read_gpuread(std::uint32_t& value) noexcept
         -> MemoryAccess {
-        if (!vram_to_cpu_active_) return MemoryAccess::unmapped;
+        if (!vram_to_cpu_active_) {
+            if (!gpuread_latch_valid_) return MemoryAccess::unmapped;
+            value = gpuread_latch_;
+            return MemoryAccess::success;
+        }
 
         const auto read_pixel = [this]() noexcept -> std::uint16_t {
             const auto consumed =
@@ -394,6 +402,8 @@ public:
         const auto high = vram_to_cpu_active_ ? read_pixel() : 0U;
         value = static_cast<std::uint32_t>(low) |
             (static_cast<std::uint32_t>(high) << 16U);
+        gpuread_latch_ = value;
+        gpuread_latch_valid_ = true;
         return MemoryAccess::success;
     }
 
@@ -494,6 +504,41 @@ private:
         vram_to_cpu_width_ = 0U;
         vram_to_cpu_pixels_remaining_ = 0U;
         total_vram_to_cpu_pixels_ = 0U;
+    }
+
+    auto latch_gpu_info(std::uint32_t index) noexcept -> void {
+        // Retail PS1 consoles use the v2 GPU. GP1(10h..1Fh) select an
+        // internal register through the GPUREAD latch; indices mirror every
+        // 16 entries on this GPU generation.
+        switch (index & 0x0FU) {
+        case 0x02U:
+            gpuread_latch_ = environment_[1] & 0x000FFFFFU;
+            gpuread_latch_valid_ = true;
+            break;
+        case 0x03U:
+            gpuread_latch_ = environment_[2] & 0x000FFFFFU;
+            gpuread_latch_valid_ = true;
+            break;
+        case 0x04U:
+            gpuread_latch_ = environment_[3] & 0x000FFFFFU;
+            gpuread_latch_valid_ = true;
+            break;
+        case 0x05U:
+            gpuread_latch_ = environment_[4] & 0x003FFFFFU;
+            gpuread_latch_valid_ = true;
+            break;
+        case 0x07U:
+            gpuread_latch_ = 2U;
+            gpuread_latch_valid_ = true;
+            break;
+        case 0x08U:
+            gpuread_latch_ = 0U;
+            gpuread_latch_valid_ = true;
+            break;
+        default:
+            // Reserved indices preserve the previous GPUREAD value.
+            break;
+        }
     }
 
     auto acknowledge_gpu_irq() noexcept -> void {
@@ -1399,6 +1444,8 @@ private:
     std::uint32_t cpu_to_vram_pixels_remaining_{};
     std::uint32_t total_cpu_to_vram_pixels_{};
     bool vram_to_cpu_active_{};
+    std::uint32_t gpuread_latch_{};
+    bool gpuread_latch_valid_{};
     std::uint32_t vram_to_cpu_x_{};
     std::uint32_t vram_to_cpu_y_{};
     std::uint32_t vram_to_cpu_width_{};
