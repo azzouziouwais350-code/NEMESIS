@@ -4,7 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>\n#include <utility>
+#include <fstream>
+#include <utility>
 
 #include <nemesis/mips/sio0_controller.hpp>
 
@@ -61,6 +62,44 @@ public:
         return output ? MemoryCardStorageStatus::success
                       : MemoryCardStorageStatus::io_error;
     }
+};
+
+class PsxMemoryCardSaveSession final {
+public:
+    explicit PsxMemoryCardSaveSession(std::filesystem::path path)
+        : path_(std::move(path)) {}
+
+    [[nodiscard]] auto load(PsxMemoryCard& card) -> MemoryCardStorageStatus {
+        const auto result = PsxMemoryCardStorage::load(path_, card);
+        if (result == MemoryCardStorageStatus::success) {
+            persisted_generation_ = card.generation();
+            has_persisted_generation_ = true;
+        } else {
+            has_persisted_generation_ = false;
+        }
+        return result;
+    }
+
+    // Call at a safe frontend/emulation boundary. A successful card write
+    // changes the generation; unchanged images are not rewritten.
+    [[nodiscard]] auto flush_if_dirty(const PsxMemoryCard& card)
+        -> MemoryCardStorageStatus {
+        if (has_persisted_generation_ &&
+            persisted_generation_ == card.generation())
+            return MemoryCardStorageStatus::success;
+
+        const auto result = PsxMemoryCardStorage::save(path_, card);
+        if (result == MemoryCardStorageStatus::success) {
+            persisted_generation_ = card.generation();
+            has_persisted_generation_ = true;
+        }
+        return result;
+    }
+
+private:
+    std::filesystem::path path_;
+    std::uint64_t persisted_generation_{};
+    bool has_persisted_generation_{};
 };
 
 } // namespace nemesis::mips
