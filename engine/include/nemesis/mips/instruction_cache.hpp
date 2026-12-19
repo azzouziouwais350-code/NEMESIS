@@ -6,10 +6,10 @@
 
 namespace nemesis::mips {
 
-// 4 KiB direct-mapped R3000A instruction cache with 16-byte lines.
-// The caller supplies the physical memory reader and applies the returned
-// miss cost to the system clock. This component deliberately does not decide
-// cache-isolation or bus-arbitration policy.
+// PlayStation R3000A 4 KiB direct-mapped instruction cache.
+// Physical tags make KUSEG and KSEG0 aliases share entries. KSEG1 bypasses
+// the cache. Refill timing is deliberately provisional until bus timing is
+// calibrated against hardware measurements.
 class InstructionCache final {
 public:
     static constexpr std::size_t capacity_bytes = 4U * 1024U;
@@ -21,11 +21,13 @@ public:
     InstructionCache() = default;
 
     auto reset() noexcept -> void {
-        for (auto& line : lines_) line.valid = false;
+        for (auto& line : lines_) line.valid_words = 0U;
     }
 
     auto invalidate(std::uint32_t address) noexcept -> void {
-        lines_[index(address)].valid = false;
+        std::uint32_t physical = 0U;
+        if (!to_physical(address, physical)) return;
+        lines_[index(physical)].valid_words = 0U;
     }
 
     auto invalidate_all() noexcept -> void { reset(); }
@@ -36,26 +38,45 @@ public:
         Reader&& reader,
         std::uint32_t& instruction,
         std::uint32_t& elapsed_cycles) noexcept -> bool {
-        if ((address & 3U) != 0U) return false;
+        std::uint32_t physical = 0U;
+        if (!to_physical(address, physical) || (address & 3U) != 0U) return false;
 
-        auto& line = lines_[index(address)];
-        const auto line_address = address & ~static_cast<std::uint32_t>(line_bytes - 1U);
-        const auto word_index = static_cast<std::size_t>((address & (line_bytes - 1U)) / 4U);
-        if (line.valid && line.tag == line_address) {
+        // KSEG1 is the uncached mirror. Do not populate or consult I-cache.
+        if (is_uncached(address)) {
+            elapsed_cycles = 1U;
+            return reader(physical, instruction);
+        }
+
+        auto& line = lines_[index(physical)];
+        const auto line_address =
+            physical & ~static_cast<std::uint32_t>(line_bytes - 1U);
+        const auto word_index =
+            static_cast<std::size_t>((physical & (line_bytes - 1U)) / 4U);
+        const auto word_bit = static_cast<std::uint8_t>(1U << word_index);
+
+        if (line.tag == line_address && (line.valid_words & word_bit) != 0U) {
             instruction = line.words[word_index];
             elapsed_cycles = 1U;
             return true;
         }
 
-        std::array<std::uint32_t, words_per_line> fetched{};
-        for (std::size_t i = 0; i < words_per_line; ++i) {
-            const auto word_address = line_address + static_cast<std::uint32_t>(i * 4U);
-            if (!reader(word_address, fetched[i])) return false;
+        if (line.tag != line_address) {
+            line.tag = line_address;
+            line.valid_words = 0U;
         }
 
-        line.words = fetched;
-        line.tag = line_address;
-        line.valid = true;
+        // Refill begins at the requested word and continues to the end of
+        // this line. Previously valid words in the same line are retained.
+        for (std::size_t i = word_index; i < words_per_line; ++i) {
+            const auto word_address =
+                line_address + static_cast<std::uint32_t>(i * sizeof(std::uint32_t));
+            std::uint32_t fetched = 0U;
+            if (!reader(word_address, fetched)) return false;
+            line.words[i] = fetched;
+            line.valid_words = static_cast<std::uint8_t>(
+                line.valid_words | static_cast<std::uint8_t>(1U << i));
+        }
+
         instruction = line.words[word_index];
         elapsed_cycles = miss_cycles;
         return true;
@@ -65,12 +86,30 @@ private:
     struct Line final {
         std::array<std::uint32_t, words_per_line> words{};
         std::uint32_t tag{};
-        bool valid{};
+        std::uint8_t valid_words{};
     };
 
-    [[nodiscard]] static constexpr auto index(std::uint32_t address) noexcept
+    [[nodiscard]] static constexpr auto is_uncached(std::uint32_t address) noexcept
+        -> bool {
+        return address >= 0xA0000000U && address <= 0xBFFFFFFFU;
+    }
+
+    [[nodiscard]] static constexpr auto to_physical(
+        std::uint32_t address, std::uint32_t& physical) noexcept -> bool {
+        if (address <= 0x7FFFFFFFU) {
+            physical = address;
+            return true;
+        }
+        if (address >= 0x80000000U && address <= 0xBFFFFFFFU) {
+            physical = address & 0x1FFFFFFFU;
+            return true;
+        }
+        return false;
+    }
+
+    [[nodiscard]] static constexpr auto index(std::uint32_t physical) noexcept
         -> std::size_t {
-        return static_cast<std::size_t>((address >> 4U) & (line_count - 1U));
+        return static_cast<std::size_t>((physical >> 4U) & (line_count - 1U));
     }
 
     std::array<Line, line_count> lines_{};
