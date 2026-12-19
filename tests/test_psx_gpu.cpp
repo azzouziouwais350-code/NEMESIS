@@ -31,11 +31,19 @@ auto test_psx_gpu() -> bool {
     semi_line_gpu.vram().write_pixel(0U, 0U, 0x7C00U);
     semi_line_gpu.vram().write_pixel(1U, 0U, 0x7C00U);
     semi_line_gpu.vram().write_pixel(2U, 0U, 0x7C00U);
-    if (semi_line_gpu.write_gp0(0x410000F8U) != MemoryAccess::success ||
-        semi_line_gpu.write_gp0(0U) != MemoryAccess::success ||
-        semi_line_gpu.write_gp0(2U) != MemoryAccess::success ||
-        semi_line_gpu.vram().read_pixel(1U, 0U) != 0x3C0FU) {
-        std::cerr << "Semitransparent flat line failed\\n";
+    const auto semi_line_command = semi_line_gpu.write_gp0(0x410000F8U);
+    const auto semi_line_start = semi_line_gpu.write_gp0(0U);
+    const auto semi_line_end = semi_line_gpu.write_gp0(2U);
+    const auto semi_line_pixel = semi_line_gpu.vram().read_pixel(1U, 0U);
+    if (semi_line_command != MemoryAccess::success ||
+        semi_line_start != MemoryAccess::success ||
+        semi_line_end != MemoryAccess::success ||
+        semi_line_pixel != 0x3C0FU) {
+        std::cerr << "Semitransparent flat line failed: "
+                  << static_cast<int>(semi_line_command) << ", "
+                  << static_cast<int>(semi_line_start) << ", "
+                  << static_cast<int>(semi_line_end) << ", pixel="
+                  << semi_line_pixel << "\\n";
         return false;
     }
 
