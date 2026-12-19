@@ -19,7 +19,10 @@ public:
         : dma_controller_(gpu_sink), gpu_sink_(gpu_sink) {}
 
     explicit PsxBus(PsxGpu* gpu) noexcept
-        : dma_controller_(gpu), gpu_sink_(gpu), gpu_device_(gpu) {}
+        : dma_controller_(gpu), gpu_sink_(gpu), gpu_device_(gpu) {
+        if (gpu_device_ != nullptr)
+            gpu_device_->set_interrupt_controller(&interrupt_controller_);
+    }
 
     auto set_gpu_dma_sink(GpuDmaSink* sink) noexcept -> void {
         dma_controller_.set_gpu_sink(sink);
@@ -31,6 +34,8 @@ public:
         dma_controller_.set_gpu_sink(gpu);
         gpu_sink_ = gpu;
         gpu_device_ = gpu;
+        if (gpu_device_ != nullptr)
+            gpu_device_->set_interrupt_controller(&interrupt_controller_);
     }
 
     [[nodiscard]] auto read8(std::uint32_t address, std::uint8_t& value) const noexcept
@@ -64,6 +69,11 @@ public:
         if (physical == 0x1F801810U)
             return gpu_device_ != nullptr
                 ? gpu_device_->read_gpuread(value) : MemoryAccess::unmapped;
+        if (physical == 0x1F801814U) {
+            if (gpu_device_ == nullptr) return MemoryAccess::unmapped;
+            value = gpu_device_->read_gp1_status();
+            return MemoryAccess::success;
+        }
         if (physical >= DmaController::channel_base &&
             physical <= DmaController::dicr_address)
             return dma_controller_.read32(physical, value);
@@ -102,6 +112,9 @@ public:
         if (physical == 0x1F801810U)
             return gpu_sink_ != nullptr
                 ? gpu_sink_->write_gp0(value) : MemoryAccess::unmapped;
+        if (physical == 0x1F801814U)
+            return gpu_device_ != nullptr
+                ? gpu_device_->write_gp1(value) : MemoryAccess::unmapped;
         if (physical >= DmaController::channel_base &&
             physical <= DmaController::dicr_address)
             return dma_controller_.write32(
