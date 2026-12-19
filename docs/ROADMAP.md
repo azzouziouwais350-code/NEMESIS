@@ -32,6 +32,7 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [x] Opaque untextured Gouraud triangles and quadrilaterals with integer RGB interpolation (precision/coverage approximation).
 - [x] GP0(E1h) ordered 4x4 dithering for Gouraud polygons and opaque lines.
 - [x] Opaque single Gouraud line with RGB888 endpoint interpolation.
+- [x] Opaque Gouraud polylines with per-vertex RGB888 interpolation, shared-vertex continuity and bounded packet state (coverage approximation).
 - [ ] SPU, XA and CD-audio behavior.
 - [ ] Controller and memory-card interfaces.
 
