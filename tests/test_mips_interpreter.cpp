@@ -430,6 +430,74 @@ auto test_mips_interpreter() -> bool {
             StepResult::executed && bcc_cpu.read_gpr(8U) == 2U,
             "isolated TAG write invalidates cached instruction")) return false;
 
+    // Exercise the complete BIOS-style I-cache flush through real interpreted SW
+    // instructions: first clear all 256 TAG entries, then clear all 1024 code words.
+    nemesis::mips::PsxBus flush_bus{};
+    CpuState flush_cpu{};
+    constexpr std::uint32_t flush_code = 0xA0030030U; // KSEG1: never fetched from I-cache
+    if (!require(flush_bus.memory().write32(0x00030000U, 0x24080001U) ==
+            nemesis::mips::MemoryAccess::success &&
+        flush_bus.memory().write32(0x00030030U, 0xAD200000U) ==
+            nemesis::mips::MemoryAccess::success,
+        "BIOS flush interpreter program setup")) return false;
+    flush_cpu.set_pc(0x80030000U);
+    flush_cpu.set_next_pc(0x80030004U);
+    if (!require(nemesis::mips::step_instruction(flush_cpu, flush_bus) ==
+            StepResult::executed && flush_cpu.read_gpr(8U) == 1U,
+            "BIOS flush test primes I-cache")) return false;
+    if (!require(flush_bus.memory().write32(0x00030000U, 0x24080002U) ==
+            nemesis::mips::MemoryAccess::success,
+        "BIOS flush test modifies backing RAM")) return false;
+    flush_cpu.set_pc(0x80030000U);
+    flush_cpu.set_next_pc(0x80030004U);
+    if (!require(nemesis::mips::step_instruction(flush_cpu, flush_bus) ==
+            StepResult::executed && flush_cpu.read_gpr(8U) == 1U,
+            "BIOS flush test confirms stale cached instruction")) return false;
+
+    std::uint32_t flush_bcc = 0U;
+    if (!require(flush_bus.read32(0xFFFE0130U, flush_bcc) ==
+            nemesis::mips::MemoryAccess::success &&
+        flush_bus.write32(0xFFFE0130U, flush_bcc | (1U << 2U)) ==
+            nemesis::mips::MemoryAccess::success,
+        "BIOS flush enables TAG mode")) return false;
+    flush_cpu.write_cop0(12U, 1U << 16U); // Status.IsC
+    for (std::uint32_t address = 0U; address < 0x1000U; address += 16U) {
+        flush_cpu.write_gpr(9U, address);
+        flush_cpu.set_pc(flush_code);
+        flush_cpu.set_next_pc(flush_code + 4U);
+        if (nemesis::mips::step_instruction(flush_cpu, flush_bus) !=
+                StepResult::executed) {
+            std::cerr << "[FAIL] MIPS interpreter: BIOS TAG sweep at 0x"
+                << std::hex << address << std::dec << std::endl;
+            return false;
+        }
+    }
+
+    if (!require(flush_bus.write32(0xFFFE0130U, flush_bcc & ~(1U << 2U)) ==
+            nemesis::mips::MemoryAccess::success,
+            "BIOS flush switches from TAG to code SRAM")) return false;
+    for (std::uint32_t address = 0U; address < 0x1000U; address += 4U) {
+        flush_cpu.write_gpr(9U, address);
+        flush_cpu.set_pc(flush_code);
+        flush_cpu.set_next_pc(flush_code + 4U);
+        if (nemesis::mips::step_instruction(flush_cpu, flush_bus) !=
+                StepResult::executed) {
+            std::cerr << "[FAIL] MIPS interpreter: BIOS code sweep at 0x"
+                << std::hex << address << std::dec << std::endl;
+            return false;
+        }
+    }
+    std::uint32_t cleared_code_word = 1U;
+    if (!require(flush_cpu.instruction_cache().isolated_read(
+            0x00030000U, false, cleared_code_word) && cleared_code_word == 0U,
+            "BIOS code sweep clears isolated code SRAM")) return false;
+    flush_cpu.write_cop0(12U, 0U);
+    flush_cpu.set_pc(0x80030000U);
+    flush_cpu.set_next_pc(0x80030004U);
+    if (!require(nemesis::mips::step_instruction(flush_cpu, flush_bus) ==
+            StepResult::executed && flush_cpu.read_gpr(8U) == 2U,
+            "interpreted BIOS flush reloads modified RAM instruction")) return false;
+
     // User mode may execute and access data only in KUSEG. KSEG0
     // instruction fetch and KSEG2 BCC loads/stores raise address errors.
     CpuState user_cpu{};
