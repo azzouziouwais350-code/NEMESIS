@@ -104,6 +104,11 @@ public:
             return sio0_controller_.read16(
                 physical - Sio0Controller::base_address, value)
                 ? MemoryAccess::success : MemoryAccess::unmapped;
+        if (physical >= Sio1Controller::base_address + Sio1Controller::mode_offset &&
+            physical <= Sio1Controller::base_address + Sio1Controller::baud_offset)
+            return sio1_controller_.read16(
+                physical - Sio1Controller::base_address, value)
+                ? MemoryAccess::success : MemoryAccess::unmapped;
         if (physical >= SpuRegisterFile::voice_base &&
             physical < SpuRegisterFile::implemented_end) {
             const auto result = spu_register_file_.read16(physical);
