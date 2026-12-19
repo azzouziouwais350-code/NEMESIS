@@ -71,7 +71,9 @@ auto test_psx_bus() -> bool {
         word != 0xBEEFCAFEU) return false;
     if (gpu_bus.read32(gp0, word) != MemoryAccess::success ||
         (word & 0xFFFFU) != 0x1234U) return false;
-    if (gpu_bus.read32(gp0, word) != MemoryAccess::unmapped) return false;
+    // GPUREAD retains the last transferred word after the VRAM read ends.
+    if (gpu_bus.read32(gp0, word) != MemoryAccess::success ||
+        word != 0x00001234U) return false;
     if (gpu_bus.read32(gp1, word) != MemoryAccess::success ||
         (word & (1U << 27U)) != 0U || (word & (1U << 26U)) == 0U)
         return false;
