@@ -8,8 +8,8 @@
 
 namespace nemesis::mips {
 
-// Conservative manual-write path for the SPU sound-RAM transfer port.
-// Transfer timing, DMA modes and non-normal transfer patterns are not modeled.
+// SPU sound-RAM transfer endpoint: manual CPU writes and synchronous DMA4
+// block reads/writes. Transfer timing and FIFO/DREQ backpressure are not modeled.
 class SpuMemoryTransfer final {
 public:
     static constexpr std::size_t fifo_capacity = 32U;
