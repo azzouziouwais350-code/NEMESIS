@@ -1,0 +1,40 @@
+# NEMESIS Architecture
+
+## Scope
+NEMESIS targets a native implementation/recompilation of the original PlayStation version of Resident Evil 3: Nemesis. It is not an emulator frontend. Desktop platforms are the initial engineering target; mobile platforms remain future compatibility goals.
+
+This document defines planned boundaries. A module is not implemented until source code, tests and compatibility evidence exist.
+
+## Modules
+- **recompiler** — executable analysis, MIPS decoding, control-flow analysis, translation and generated-code validation.
+- **engine** — runtime orchestration, guest memory model, CPU state and game-facing services.
+- **disc** — image/container access, track metadata, sector reads and filesystem extraction.
+- **graphics** — PS1 GPU command processing, VRAM model, rasterization and host presentation.
+- **audio** — SPU voice processing, XA decoding, CD audio and resampling.
+- **input** — controller mapping, keyboard support and device abstraction.
+- **assets** — resource identification, metadata and optional replacement-resource pipeline.
+- **platform** — filesystem, timing, threading, windowing and OS integration.
+- **launcher** — configuration and application startup.
+- **tests** — unit, integration, regression and compatibility tests.
+- **tools** — inspection, conversion and validation utilities.
+
+## Recompilation boundary
+Static recompilation translates supported guest instructions into host code. It does not remove the need to model guest-visible behavior. Delay slots, exceptions, interrupts, memory-mapped I/O, DMA, self-modifying code and hardware register effects require explicit handling. Unsupported regions need a documented fallback strategy.
+
+## Disc boundary
+Disc support must preserve track layout, sector format, pregaps, subchannel data where relevant, and CD-audio behavior. A filename extension alone is not evidence of compatibility. Each supported container and representative layout must have tests.
+
+## Graphics boundary
+The host renderer must consume a PS1 GPU command/VRAM model. A generic OpenGL or Vulkan presenter is not itself a PS1 GPU implementation.
+
+## Audio boundary
+A resampler or audio output queue is not an SPU implementation. Voice state, ADPCM decoding, envelopes, mixing, XA and CD audio require separate implementations and tests.
+
+## Dependency policy
+- Pin dependencies to immutable commits or release tags.
+- Record upstream URL, revision, license and local modifications.
+- Preserve upstream notices; do not assume one top-level license covers every vendored file.
+- Keep optional features out of the minimal boot path until their value and platform compatibility are demonstrated.
+
+## Evidence standard
+Every milestone must identify what was built, toolchain, test results, supported inputs and known limitations. Never label the game playable based only on successful compilation.
