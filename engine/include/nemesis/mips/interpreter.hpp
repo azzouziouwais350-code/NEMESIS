@@ -10,7 +10,9 @@ enum class StepResult : unsigned char {
     unsupported_instruction,
     control_transfer_in_delay_slot,
     arithmetic_overflow,
-    reserved_instruction
+    reserved_instruction,
+    address_error,
+    unmapped_memory
 };
 
 // Executes one already-fetched instruction. Instruction fetch, memory access,
@@ -18,5 +20,11 @@ enum class StepResult : unsigned char {
 [[nodiscard]] auto execute_instruction(
     CpuState& state,
     const DecodedInstruction& instruction) noexcept -> StepResult;
+
+class GuestMemory;
+[[nodiscard]] auto execute_instruction(
+    CpuState& state,
+    const DecodedInstruction& instruction,
+    GuestMemory& memory) noexcept -> StepResult;
 
 } // namespace nemesis::mips
