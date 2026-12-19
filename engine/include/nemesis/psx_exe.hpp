@@ -21,12 +21,12 @@ struct PsxExeHeader {
     std::uint32_t global_pointer{};
     std::uint32_t load_address{};
     std::uint32_t load_size{};
-    std::uint32_t reserved_address{};
-    std::uint32_t reserved_size{};
+    std::uint32_t reserved_address{}; // Header field at 0x20; system-reserved.
+    std::uint32_t reserved_size{};    // Header field at 0x24; system-reserved.
     std::uint32_t bss_address{};
     std::uint32_t bss_size{};
-    std::uint32_t stack_address{};
-    std::uint32_t stack_offset{};
+    std::uint32_t stack_address{}; // Initial SP/FP base; zero preserves caller values.
+    std::uint32_t stack_offset{};  // Added to the base when it is nonzero.
 };
 
 struct PsxExeView {
