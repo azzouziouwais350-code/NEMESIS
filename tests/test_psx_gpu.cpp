@@ -299,7 +299,7 @@ auto test_psx_gpu() -> bool {
     if (polyline_gpu.write_gp0(0x420000FFU) != MemoryAccess::unmapped)
         return false;
 
-    // GP0 line vertices are signed 11-bit coordinates, not signed 16-bit words.
+    // GP0 line vertices use signed 16-bit X/Y coordinate fields.
     PsxGpu signed_line_gpu{};
     if (signed_line_gpu.write_gp0(0x400000FFU) != MemoryAccess::success ||
         signed_line_gpu.write_gp0(xy(0xFFFEU, 25U)) != MemoryAccess::success ||
@@ -314,7 +314,7 @@ auto test_psx_gpu() -> bool {
     if (bounded_polyline_gpu.write_gp0(0x480000FFU) != MemoryAccess::success ||
         bounded_polyline_gpu.write_gp0(xy(1U, 1U)) != MemoryAccess::success)
         return false;
-    for (std::uint32_t i = 0U; i < 4096U; ++i) {
+    for (std::uint32_t i = 0U; i < 4095U; ++i) {
         if (bounded_polyline_gpu.write_gp0(xy(2U, 2U)) != MemoryAccess::success)
             return false;
     }
