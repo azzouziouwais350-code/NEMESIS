@@ -90,7 +90,7 @@ auto test_mips_bus_execution() -> bool {
         return false;
     timed_cpu.set_pc(instruction_stream);
     timed_cpu.set_next_pc(instruction_stream + 4U);
-    timed_cpu.write_gpr(1U, i_stat);
+    timed_cpu.write_gpr(1U, spu_dma_madr);
     if (timed_bus.write32(instruction_stream + 215U * 4U,
             i_type(0x23U, 1U, 2U, 0U)) != MemoryAccess::success)
         return false;
