@@ -46,8 +46,11 @@ auto test_psx_bus() -> bool {
     if (bus.write8(0x1F801070U, 0U) != MemoryAccess::unmapped) return false;
     if (bus.write32(0x1F801070U, 0U) != MemoryAccess::unmapped) return false;
 
-    // Unknown I/O registers and BIOS are not fabricated.
-    if (bus.read32(0x1F801080U, word) != MemoryAccess::unmapped) return false;
+    // DMA registers are mapped as aligned 32-bit registers; unrelated I/O
+    // registers and BIOS remain unmapped rather than returning fabricated data.
+    if (bus.read32(0x1F801080U, word) != MemoryAccess::success || word != 0U)
+        return false;
+    if (bus.read32(0x1F801100U, word) != MemoryAccess::unmapped) return false;
     if (bus.read32(0xBFC00000U, word) != MemoryAccess::unmapped) return false;
 
     bus.reset_devices();
