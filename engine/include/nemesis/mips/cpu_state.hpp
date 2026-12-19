@@ -26,6 +26,7 @@ public:
         in_delay_slot_ = false;
         clear_pending_load();
         instruction_cache_.reset();
+        instruction_cache_refill_words_ = 2U;
         cancel_hilo_operation();
     }
 
@@ -52,6 +53,15 @@ public:
 
     [[nodiscard]] auto instruction_cache() noexcept -> InstructionCache& {
         return instruction_cache_;
+    }
+
+    // PS1 BCC IBLKSZ reset/default mode (0) refills two words.
+    [[nodiscard]] auto instruction_cache_refill_words() const noexcept -> std::size_t {
+        return instruction_cache_refill_words_;
+    }
+
+    auto set_instruction_cache_refill_words(std::size_t words) noexcept -> void {
+        instruction_cache_refill_words_ = words == 0U ? 1U : words;
     }
 
     [[nodiscard]] auto instruction_cache() const noexcept -> const InstructionCache& {
@@ -139,6 +149,7 @@ private:
     std::uint8_t pending_load_register_{};
     std::uint32_t pending_load_value_{};
     InstructionCache instruction_cache_{};
+    std::size_t instruction_cache_refill_words_{2U};
 };
 
 } // namespace nemesis::mips
