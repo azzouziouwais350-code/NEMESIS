@@ -23,8 +23,11 @@ public:
 
     // Defensive host-side limits; these are not PS1 hardware timing values.
     static constexpr std::uint32_t max_gpu_linked_list_nodes = 65536U;
-    // DuckStation's measured SPU request cadence: 32 PS1 clocks per halfword.
+    // PSX-SPX timing measurements: first SyncMode 1 block is about 220 clocks;
+    // later requests recur after FIFO drain plus DMA bus overhead.
     static constexpr std::uint32_t spu_cycles_per_halfword = 32U;
+    static constexpr std::uint32_t spu_initial_request_cycles = 220U;
+    static constexpr std::uint32_t spu_request_bus_overhead_cycles = 136U;
     static constexpr std::uint32_t max_gpu_linked_list_words = 1U << 20U;
     static constexpr std::uint32_t max_cdrom_dma_words = 1U << 20U;
 
@@ -153,7 +156,8 @@ public:
             // The SPU reasserts DREQ between blocks. A 32-bit DMA word
             // contains two halfwords; each halfword consumes 32 system clocks.
             spu_dma_cycles_until_block_ =
-                spu_dma_block_words_ * 2U * spu_cycles_per_halfword;
+                spu_dma_block_words_ * 2U * spu_cycles_per_halfword +
+                spu_request_bus_overhead_cycles;
         }
         if (spu_dma_active_ && remaining_cycles != 0U)
             spu_dma_cycles_until_block_ -= static_cast<std::uint32_t>(remaining_cycles);
@@ -357,10 +361,10 @@ private:
         spu_dma_decrement_ = (channel.chcr & decrement_step) != 0U;
         spu_dma_block_words_ = static_cast<std::uint32_t>(block_words);
         spu_dma_blocks_remaining_ = static_cast<std::uint32_t>(block_count);
-        // First block and subsequent DREQ intervals use the same measured
-        // 32-clock-per-halfword baseline; DEV4 timing overrides are not yet modeled.
-        spu_dma_cycles_until_block_ =
-            spu_dma_block_words_ * 2U * spu_cycles_per_halfword;
+        // Hardware measurements put the initial 16-word request near 220 clocks.
+        // Subsequent requests include FIFO drain (32 clocks/halfword) and about
+        // 136 clocks of bus/request overhead. DEV4 timing overrides remain TODO.
+        spu_dma_cycles_until_block_ = spu_initial_request_cycles;
     }
 
     auto transfer_spu_dma_block(
