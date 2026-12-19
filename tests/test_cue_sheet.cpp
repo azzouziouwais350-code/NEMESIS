@@ -19,6 +19,13 @@ auto test_cue_sheet() -> bool {
         "FILE second.bin BINARY\nTRACK 02 MODE2/2336\nINDEX 01 00:00:00\n");
     if(!multi||multi.sheet.files.size()!=2||multi.sheet.tracks[1].file_index!=1||
        multi.sheet.tracks[1].sector_size!=2336)return false;
+    const auto reused=parse_cue_sheet(
+        "FILE first.bin BINARY\nTRACK 01 MODE1/2048\nINDEX 01 00:00:00\n"
+        "FILE second.bin BINARY\nTRACK 02 MODE1/2352\nINDEX 01 00:00:00\n"
+        "FILE first.bin BINARY\nTRACK 03 MODE1/2048\nINDEX 01 00:00:02\n");
+    if(!reused||reused.sheet.files.size()!=2||
+       reused.sheet.tracks[0].file_index!=reused.sheet.tracks[2].file_index||
+       reused.sheet.tracks[2].file_index!=0U)return false;
     const auto bad=parse_cue_sheet("FILE x.bin BINARY\nTRACK 01 MODE1/2352\nINDEX 01 00:60:00\n");
     if(bad.error!=CueError::invalid_timestamp||bad.line!=3)return false;
     const auto missing=parse_cue_sheet("FILE x.bin BINARY\nTRACK 01 MODE1/2048\nINDEX 00 00:00:00\n");
