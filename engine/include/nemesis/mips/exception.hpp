@@ -1,0 +1,62 @@
+#pragma once
+
+#include <nemesis/mips/cpu_state.hpp>
+
+#include <cstdint>
+
+namespace nemesis::mips {
+
+inline constexpr std::uint8_t cop0_bad_vaddr = 8U;
+inline constexpr std::uint8_t cop0_status = 12U;
+inline constexpr std::uint8_t cop0_cause = 13U;
+inline constexpr std::uint8_t cop0_epc = 14U;
+inline constexpr std::uint32_t cop0_status_bev = 1U << 22U;
+inline constexpr std::uint32_t cop0_status_ku_current = 1U << 1U;
+inline constexpr std::uint32_t cop0_cause_branch_delay = 1U << 31U;
+
+enum class ExceptionCode : std::uint8_t {
+    interrupt = 0,
+    address_error_load = 4,
+    address_error_store = 5,
+    instruction_bus_error = 6,
+    data_bus_error = 7,
+    syscall = 8,
+    breakpoint = 9,
+    reserved_instruction = 10,
+    coprocessor_unusable = 11,
+    overflow = 12
+};
+
+// Enters the R3000A general exception vector and records EPC/Cause/Status.
+// BadVAddr is updated only for address-error exceptions.
+[[nodiscard]] inline auto raise_exception(
+    CpuState& state,
+    ExceptionCode code,
+    std::uint32_t bad_vaddr = 0U,
+    bool update_bad_vaddr = false) noexcept -> void {
+    const auto old_status = state.read_cop0(cop0_status);
+    const auto old_cause = state.read_cop0(cop0_cause);
+    const auto was_delay_slot = state.in_delay_slot();
+
+    state.write_cop0(cop0_epc, was_delay_slot ? state.pc() - 4U : state.pc());
+    auto cause = old_cause & 0x0000FF00U;
+    cause |= static_cast<std::uint32_t>(code) << 2U;
+    if (was_delay_slot) cause |= cop0_cause_branch_delay;
+    state.write_cop0(cop0_cause, cause);
+
+    if (update_bad_vaddr) state.write_cop0(cop0_bad_vaddr, bad_vaddr);
+
+    const auto stacked_status = (old_status & ~0x3FU) |
+        ((old_status << 2U) & 0x3FU);
+    state.write_cop0(cop0_status, stacked_status);
+
+    const auto vector = (old_status & cop0_status_bev) != 0U
+        ? 0xBFC00180U
+        : 0x80000080U;
+    state.set_pc(vector);
+    state.set_next_pc(vector + 4U);
+    state.set_in_delay_slot(false);
+    state.clear_pending_load();
+}
+
+} // namespace nemesis::mips
