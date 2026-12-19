@@ -391,7 +391,7 @@ Synthetic tests cover initialization, attack progression, decay-to-sustain trans
 
 ## SPU voice-register address decoder
 
-`SpuRegisterFile` maps the 24 voice-register windows at 0x1F801C00..0x1F801D7F, key-on/key-off halfwords, and the read-only ENDX status into the voice-register bank and playback coordinator. It provides explicit access statuses for unaligned, unmapped, read-only and write-only operations, plus split 32-bit access for adjacent 16-bit ports. This is a partial SPU register window only. The voice/KON/KOFF/ENDX path is attached to `PsxBus`; the manual sound-RAM transfer ports are described below. Global volume, ATTR, IRQ, DMA4, reverb and the remaining control/status registers are not mapped.
+`SpuRegisterFile` maps the 24 voice-register windows at 0x1F801C00..0x1F801D7F, key-on/key-off halfwords, and the read-only ENDX status into the voice-register bank and playback coordinator. It provides explicit access statuses for unaligned, unmapped, read-only and write-only operations, plus split 32-bit access for adjacent 16-bit ports. This is a partial SPU register window only. The voice/KON/KOFF/ENDX path is attached to `PsxBus`; the manual sound-RAM transfer ports are described below. Global volume, IRQ, reverb and the remaining control/status registers are not mapped.
 
 Synthetic tests cover voice 23 addressing, 32-bit KON split into low/high masks, key-on dispatch, ENDX aggregation, access permissions and unmapped/unaligned addresses.
 
@@ -400,7 +400,7 @@ Synthetic tests cover voice 23 addressing, 32-bit KON split into low/high masks,
 
 The partial SPU register file is now owned by `PsxBus`. Aligned 16-bit accesses in the implemented voice/KON/KOFF/ENDX window are dispatched to the SPU register decoder; 32-bit accesses are split into adjacent halfwords. KON/KOFF writes are dispatched to the 24 voice playback cursors. The bus exposes the 512 KiB SPU RAM, voice-register bank, playback bank and a deterministic mono sample pull for tests/host integration. Device reset clears the voice registers, playback cursors and ENDX state.
 
-This remains a deliberately partial SPU: byte accesses, global registers, DMA4, IRQ, per-voice volume, ADSR-to-voice wiring, Gaussian interpolation, stereo output and reverb are not implemented. Synthetic bus tests cover voice setup, KON dispatch, ADPCM playback completion, ENDX readback, write protection, byte-access rejection and reset. The sample pull is not connected to a host audio device.
+This remains a deliberately partial SPU: byte accesses, global registers, IRQ, per-voice volume, ADSR-to-voice wiring, Gaussian interpolation, stereo output and reverb are not implemented. Synthetic bus tests cover voice setup, KON dispatch, ADPCM playback completion, ENDX readback, write protection, byte-access rejection and reset. The sample pull is not connected to a host audio device.
 
 
 ## SPU manual sound-RAM transfer FIFO
@@ -408,3 +408,12 @@ This remains a deliberately partial SPU: byte accesses, global registers, DMA4, 
 `SpuMemoryTransfer` implements the conservative CPU manual-write path described in the PSX-SPX SPU Memory Access notes. TSA (1F801DA6h) is stored in units of eight bytes and initializes a separate byte-addressed transfer cursor; TSA itself does not increment. DATA (1F801DA8h) accepts up to 32 queued halfwords. With RAM transfer control set to 0004h (normal transfer type) and SPUCNT bits 5-4 set to Manual Write (01b), queued halfwords are copied little-endian into SPU RAM and the internal cursor advances by two bytes per halfword. SPUSTAT currently mirrors the low six SPUCNT bits; busy, delayed mode application, DMA request timing, readback FIFO behavior, and transfer modes other than normal are not modeled.
 
 The bus maps TSA, DATA, SPUCNT, RAM transfer control and read-only SPUSTAT at their documented halfword addresses. Synthetic tests verify queuing before Manual Write, TSA scaling by eight, halfword cursor advancement, SPUSTAT mode reflection and bus reset. This is a functional manual-write foundation, not a timing-accurate SPU memory controller. Reference: PSX-SPX, sections 7.7–7.8, Sound RAM Data Transfer Address/FIFO/Control.
+
+
+## SPU DMA4 block transfers
+
+DMA channel 4 is connected to the SPU memory-transfer endpoint for the documented SyncMode=1 block path. The channel requires DPCR channel-4 enable, a block-mode CHCR, a matching SPUCNT transfer direction (DMA Write for RAM-to-SPU or DMA Read for SPU-to-RAM), and the normal SPU RAM transfer control value 0004h. BCR block size is limited to the documented 16-word SPU FIFO capacity; block count and block size use the PS1 zero-means-65536 encoding, with a defensive total-word cap. Transfers update MADR by the completed word count, clear BA on completion, clear CHCR busy, and set DICR channel-4 completion status.
+
+The implementation currently performs the complete transfer synchronously when the channel is armed or when SPUCNT is updated; it does not model per-word DREQ, FIFO backpressure, DMA arbitration, chopping windows, CPU stalls or cycle-accurate timing. Both directions are covered by synthetic tests, including SPU RAM contents, guest RAM readback, register completion state and DICR completion. This does not yet validate the DMA4 implementation against a physical console.
+
+Reference: PSX-SPX DMA Channels and SPU Registers (DMA Write/Read sequence).
