@@ -669,22 +669,25 @@ public:
 
     auto advance_cpu_cycles(
         std::uint32_t cycles, InterruptController& interrupts) noexcept -> void {
-        if (dsr_remaining_ != 0U) {
-            if (cycles >= dsr_remaining_) {
-                dsr_remaining_ = 0U;
-                dsr_active_ = false;
-            } else {
-                dsr_remaining_ -= cycles;
-            }
-        }
+        // Process transfer completion and DSR expiry in chronological order.
+        // A DSR pulse created during this call must consume the remainder of
+        // the same cycle interval rather than surviving until the next call.
+        while (cycles != 0U) {
+            auto step = cycles;
+            if (busy_) step = std::min(step, transfer_remaining_);
+            if (dsr_remaining_ != 0U)
+                step = std::min(step, dsr_remaining_);
 
-        while (busy_ && cycles >= transfer_remaining_) {
-            cycles -= transfer_remaining_;
-            complete_transfer(interrupts);
-            start_transfer();
-        }
-        if (busy_ && cycles != 0U) {
-            transfer_remaining_ -= cycles;
+            if (step == 0U) break;
+            cycles -= step;
+            if (busy_) transfer_remaining_ -= step;
+            if (dsr_remaining_ != 0U) dsr_remaining_ -= step;
+
+            if (dsr_remaining_ == 0U) dsr_active_ = false;
+            if (busy_ && transfer_remaining_ == 0U) {
+                complete_transfer(interrupts);
+                start_transfer();
+            }
         }
     }
 
