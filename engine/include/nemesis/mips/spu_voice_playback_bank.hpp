@@ -58,13 +58,19 @@ public:
         return static_cast<std::int16_t>(std::clamp(mixed, -32768, 32767));
     }
 
-    // Fixed-volume mode only. Sweep mode is deliberately not approximated.
-    [[nodiscard]] static auto fixed_volume_q15(std::uint16_t value) noexcept
-        -> std::int32_t {
-        if ((value & 0x8000U) != 0U) return 0;
-        auto signed_value = static_cast<std::int32_t>(value & 0x7FFFU);
-        if ((signed_value & 0x4000) != 0) signed_value -= 0x8000;
-        return signed_value * 2;
+    // Main-volume registers are independent left/right volume envelopes.
+    auto set_main_volume_registers(
+        std::uint16_t left, std::uint16_t right) noexcept -> void {
+        main_volume_left_register_ = left;
+        main_volume_right_register_ = right;
+    }
+
+    [[nodiscard]] auto main_volume_left_level() const noexcept -> std::int32_t {
+        return main_volume_left_sweep_.level();
+    }
+
+    [[nodiscard]] auto main_volume_right_level() const noexcept -> std::int32_t {
+        return main_volume_right_sweep_.level();
     }
 
     [[nodiscard]] auto render_stereo(SpuVoiceRegisterBank& registers) noexcept
@@ -76,9 +82,16 @@ public:
             registers.set_current_envelope(i, players_[i].envelope_level());
             const auto* voice = registers.voice(i);
             if (voice == nullptr) continue;
-            left += sample * fixed_volume_q15(voice->volume_left) / 32768;
-            right += sample * fixed_volume_q15(voice->volume_right) / 32768;
+            const auto left_volume = left_sweeps_[i].tick(voice->volume_left);
+            const auto right_volume = right_sweeps_[i].tick(voice->volume_right);
+            left += sample * left_volume / 32768;
+            right += sample * right_volume / 32768;
         }
+
+        const auto main_left = main_volume_left_sweep_.tick(main_volume_left_register_);
+        const auto main_right = main_volume_right_sweep_.tick(main_volume_right_register_);
+        left = left * main_left / 32768;
+        right = right * main_right / 32768;
         return {
             static_cast<std::int16_t>(std::clamp(left, -32768, 32767)),
             static_cast<std::int16_t>(std::clamp(right, -32768, 32767))
@@ -98,6 +111,12 @@ public:
 
     auto reset() noexcept -> void {
         for (auto& player : players_) player.reset();
+        for (auto& sweep : left_sweeps_) sweep.reset();
+        for (auto& sweep : right_sweeps_) sweep.reset();
+        main_volume_left_register_ = 0x3FFFU;
+        main_volume_right_register_ = 0x3FFFU;
+        main_volume_left_sweep_.reset();
+        main_volume_right_sweep_.reset();
     }
 
 private:
@@ -111,6 +130,10 @@ private:
     std::array<SpuVoicePlayback, voice_count> players_;
     std::array<SpuVolumeSweep, voice_count> left_sweeps_{};
     std::array<SpuVolumeSweep, voice_count> right_sweeps_{};
+    std::uint16_t main_volume_left_register_{0x3FFFU};
+    std::uint16_t main_volume_right_register_{0x3FFFU};
+    SpuVolumeSweep main_volume_left_sweep_{};
+    SpuVolumeSweep main_volume_right_sweep_{};
 };
 
 } // namespace nemesis::mips
