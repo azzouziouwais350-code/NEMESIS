@@ -181,7 +181,7 @@ private:
 
     GuestMemory memory_{};
     InterruptController interrupt_controller_{};
-    TimerController timer_controller_{};
+    mutable TimerController timer_controller_{};
     DmaController dma_controller_{};
     GpuDmaSink* gpu_sink_{};
     PsxGpu* gpu_device_{};
