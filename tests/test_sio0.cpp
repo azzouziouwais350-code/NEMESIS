@@ -334,5 +334,45 @@ auto test_sio0() -> bool {
         !transfer(0x42U, received) || received != 0xFFU)
         return false;
 
+    // Multitap memory cards use addresses 81h..84h independently of pads.
+    if (!multitap_port->set_multitap_card_slot_present(1U, true))
+        return false;
+    auto* second_card = multitap_port->memory_card_slot(1U);
+    if (second_card == nullptr) return false;
+    std::array<std::uint8_t, 128U> second_card_sector{};
+    second_card_sector.fill(0xC3U);
+    if (!second_card->write_sector(7U, second_card_sector))
+        return false;
+
+    if (bus.write16(control, 0x1001U) != MemoryAccess::success ||
+        bus.write16(control, 0x1003U) != MemoryAccess::success ||
+        !transfer(0x82U, received) || received != 0xFFU ||
+        !transfer(0x52U, received) || received != 0x08U ||
+        !transfer(0x00U, received) || received != 0x5AU ||
+        !transfer(0x00U, received) || received != 0x5DU ||
+        !transfer(0x00U, received) || received != 0x00U ||
+        !transfer(0x07U, received) || received != 0x00U ||
+        !transfer(0x00U, received) || received != 0x5CU ||
+        !transfer(0x00U, received) || received != 0x5DU ||
+        !transfer(0x00U, received) || received != 0x00U ||
+        !transfer(0x00U, received) || received != 0x07U)
+        return false;
+    std::uint8_t second_card_checksum = 0x07U;
+    for (std::size_t i = 0U; i < second_card_sector.size(); ++i) {
+        if (!transfer(0x00U, received) || received != 0xC3U)
+            return false;
+        second_card_checksum ^= received;
+    }
+    if (!transfer(0x00U, received) || received != second_card_checksum ||
+        !transfer(0x00U, received) || received != 0x47U)
+        return false;
+
+    // Slot C has no inserted card by default and must not acknowledge 83h.
+    if (bus.write16(control, 0x1001U) != MemoryAccess::success ||
+        bus.write16(control, 0x1003U) != MemoryAccess::success ||
+        !transfer(0x83U, received) || received != 0xFFU ||
+        !transfer(0x52U, received) || received != 0xFFU)
+        return false;
+
     return true;
 }
