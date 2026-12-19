@@ -191,6 +191,7 @@ public:
             sector_ = static_cast<std::uint16_t>(
                 (static_cast<std::uint16_t>(address_high_) << 8U) | address_low_);
             sector_valid_ = sector_ < sector_count;
+            checksum_ = static_cast<std::uint8_t>(address_high_ ^ address_low_);
             stage_ = Stage::read_ack_first;
             return {address_high_, true};
 
@@ -257,11 +258,13 @@ public:
             return {response, true};
         }
 
-        case Stage::write_checksum:
+        case Stage::write_checksum: {
+            const auto response = previous_tx_;
             checksum_valid_ = value == checksum_;
             previous_tx_ = value;
             stage_ = Stage::write_ack_first;
-            return {value, true};
+            return {response, true};
+        }
 
         case Stage::write_ack_first:
             stage_ = Stage::write_ack_second;
@@ -453,11 +456,11 @@ public:
         return true;
     }
 
-    auto write_data(std::uint8_t value) noexcept -> void {
+    auto write_data(std::uint8_t value, InterruptController& interrupts) noexcept -> void {
         pending_tx_ = value;
         tx_pending_ = true;
         start_transfer();
-        update_transmit_interrupt();
+        update_transmit_interrupt(interrupts);
     }
 
     [[nodiscard]] auto status() const noexcept -> std::uint32_t {
@@ -529,6 +532,7 @@ public:
         control_ = 0U;
         baud_ = 0x0088U;
         pending_tx_ = 0U;
+        active_tx_ = 0U;
         tx_pending_ = false;
         busy_ = false;
         transfer_remaining_ = 0U;
@@ -575,8 +579,8 @@ private:
             ports_[selected_port_].select();
         }
         start_transfer();
-        update_receive_interrupt();
-        update_transmit_interrupt();
+        update_receive_interrupt(interrupts);
+        update_transmit_interrupt(interrupts);
     }
 
     [[nodiscard]] auto transfer_cycles() const noexcept -> std::uint32_t {
@@ -596,13 +600,14 @@ private:
         if (!tx_enabled || (!selected && !force_receive)) return;
         busy_ = true;
         transfer_remaining_ = transfer_cycles();
+        active_tx_ = pending_tx_;
         tx_pending_ = false;
     }
 
     auto complete_transfer(InterruptController& interrupts) noexcept -> void {
         const bool selected = (control_ & (1U << 1U)) != 0U;
         const auto result = selected
-            ? ports_[selected_port_].exchange(pending_tx_)
+            ? ports_[selected_port_].exchange(active_tx_)
             : Sio0Exchange{};
         last_rx_ = result.data;
         if (rx_count_ < rx_fifo_.size()) {
@@ -626,21 +631,26 @@ private:
         }
         if ((control_ & (1U << 2U)) != 0U)
             control_ = static_cast<std::uint16_t>(control_ & ~(1U << 2U));
-        update_receive_interrupt();
-        update_transmit_interrupt();
+        update_receive_interrupt(interrupts);
+        update_transmit_interrupt(interrupts);
     }
 
-    auto update_receive_interrupt() noexcept -> void {
+    auto update_receive_interrupt(InterruptController& interrupts) noexcept -> void {
         if ((control_ & (1U << 11U)) == 0U || rx_count_ == 0U) return;
         const auto mode = static_cast<std::uint32_t>((control_ >> 8U) & 0x03U);
         const std::size_t threshold = mode == 0U ? 1U :
             (mode == 1U ? 2U : (mode == 2U ? 4U : 8U));
-        if (rx_count_ >= threshold) irq_flag_ = true;
+        if (rx_count_ >= threshold) {
+            irq_flag_ = true;
+            interrupts.request(1U << 7U);
+        }
     }
 
-    auto update_transmit_interrupt() noexcept -> void {
-        if ((control_ & (1U << 10U)) != 0U && !tx_pending_)
+    auto update_transmit_interrupt(InterruptController& interrupts) noexcept -> void {
+        if ((control_ & (1U << 10U)) != 0U && !tx_pending_) {
             irq_flag_ = true;
+            interrupts.request(1U << 7U);
+        }
     }
 
     std::array<Sio0Port, 2> ports_{};
@@ -652,6 +662,7 @@ private:
     std::uint16_t control_{};
     std::uint16_t baud_{0x0088U};
     std::uint8_t pending_tx_{};
+    std::uint8_t active_tx_{};
     std::uint32_t transfer_remaining_{};
     std::uint32_t dsr_remaining_{};
     std::size_t selected_port_{};
