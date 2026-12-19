@@ -1,4 +1,5 @@
 #include <nemesis/mips/spu_reverb.hpp>
+#include <nemesis/mips/spu_reverb_resampler.hpp>
 
 #include <cstdint>
 #include <iostream>
@@ -65,6 +66,39 @@ auto test_spu_reverb() -> bool {
     if (reverb.current_address() != 0x7FFF8U) {
         std::cerr << "[SPU-REVERB-TEST] work-area wrap failed address="
             << reverb.current_address() << " base=" << reverb.work_area_start() << "\\n";
+        return false;
+    }
+
+    // The 39-tap rate converter consumes one reverb tick per two mixer
+    // samples, preserves both stereo channels, and resets its phase/history.
+    SpuReverbResampler resampler;
+    std::size_t reverb_ticks = 0U;
+    std::int16_t last_left = 0;
+    std::int16_t last_right = 0;
+    SpuReverbSample converted{};
+    for (std::size_t frame = 0U; frame < 128U; ++frame) {
+        converted = resampler.process(4000, -4000,
+            [&reverb_ticks, &last_left, &last_right](
+                std::int16_t left, std::int16_t right) noexcept {
+                ++reverb_ticks;
+                last_left = left;
+                last_right = right;
+                return SpuReverbSample{left, right};
+            });
+    }
+    if (reverb_ticks != 64U || last_left < 3990 || last_left > 4000 ||
+        last_right > -3990 || last_right < -4000 ||
+        converted.left == 0 || converted.right == 0 ||
+        resampler.position() != 0U) {
+        std::cerr << "[SPU-REVERB-TEST] 39-tap rate conversion failed ticks="
+            << reverb_ticks << " input=" << last_left << "," << last_right
+            << " output=" << converted.left << "," << converted.right
+            << " phase=" << resampler.position() << "\\n";
+        return false;
+    }
+    resampler.reset();
+    if (resampler.position() != 0U) {
+        std::cerr << "[SPU-REVERB-TEST] resampler reset failed\\n";
         return false;
     }
 
