@@ -47,10 +47,29 @@ auto test_mips_interpreter() -> bool {
             StepResult::control_transfer_in_delay_slot ||
         state.pc() != 0x80020000U || state.next_pc() != 0x80020004U) return false;
 
+    // A non-taken branch still executes its delay slot before falling through.
+    state.set_pc(0x80030000U);
+    state.set_next_pc(0x80030004U);
+    if (execute_instruction(state, decode(0x14000002U)) != StepResult::executed ||
+        !state.in_delay_slot() || state.next_pc() != 0x80030008U) return false;
+    if (execute_instruction(state, decode(0x00000000U)) != StepResult::executed ||
+        state.pc() != 0x80030008U || state.in_delay_slot()) return false;
+
+    // JAL writes the return address and transfers after its delay slot.
+    state.set_pc(0x80020000U);
+    state.set_next_pc(0x80020004U);
+    if (execute_instruction(state, decode(0x0C001234U)) != StepResult::executed ||
+        state.read_gpr(31U) != 0x80020008U ||
+        state.next_pc() != 0x800048D0U || !state.in_delay_slot()) return false;
+    if (execute_instruction(state, decode(0x00000000U)) != StepResult::executed ||
+        state.pc() != 0x800048D0U || state.next_pc() != 0x800048D4U) return false;
+
     // Memory instructions are decoded but not yet executable in this stage.
-    state.set_in_delay_slot(false);
+    const auto unsupported_pc = state.pc();
+    const auto unsupported_next_pc = state.next_pc();
     if (execute_instruction(state, decode(0x8FA80010U)) !=
-        StepResult::unsupported_instruction) return false;
+        StepResult::unsupported_instruction ||
+        state.pc() != unsupported_pc || state.next_pc() != unsupported_next_pc) return false;
 
     return true;
 }
