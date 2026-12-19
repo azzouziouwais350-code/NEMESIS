@@ -18,8 +18,8 @@ struct SpuVoiceRegisters {
     std::uint16_t repeat_address{};
 };
 
-// Register storage for the 24 PS1 SPU voices. This class deliberately models
-// raw register values and key masks only; it does not yet synthesize voices.
+// Raw storage for the 24 voice register slots and key masks. ENVX is updated
+// by the playback coordinator after each synthesized output tick.
 class SpuVoiceRegisterBank final {
 public:
     static constexpr std::size_t voice_count = 24U;
@@ -28,21 +28,15 @@ public:
     static constexpr std::uint32_t key_mask = 0x00FFFFFFU;
 
     enum class Register : std::uint8_t {
-        volume_left = 0x0U,
-        volume_right = 0x2U,
-        pitch = 0x4U,
-        start_address = 0x6U,
-        adsr1 = 0x8U,
-        adsr2 = 0xAU,
-        current_envelope = 0xCU,
-        repeat_address = 0xEU
+        volume_left = 0x0U, volume_right = 0x2U, pitch = 0x4U,
+        start_address = 0x6U, adsr1 = 0x8U, adsr2 = 0xAU,
+        current_envelope = 0xCU, repeat_address = 0xEU
     };
 
     [[nodiscard]] auto read(std::size_t voice, std::uint32_t offset) const noexcept
         -> std::optional<std::uint16_t> {
-        if (voice >= voice_count || offset > 0x0EU || (offset & 1U) != 0U) {
+        if (voice >= voice_count || offset > 0x0EU || (offset & 1U) != 0U)
             return std::nullopt;
-        }
         const auto& r = voices_[voice];
         switch (static_cast<Register>(offset)) {
         case Register::volume_left: return r.volume_left;
@@ -59,9 +53,8 @@ public:
 
     auto write(std::size_t voice, std::uint32_t offset, std::uint16_t value) noexcept
         -> bool {
-        if (voice >= voice_count || offset > 0x0EU || (offset & 1U) != 0U) {
+        if (voice >= voice_count || offset > 0x0EU || (offset & 1U) != 0U)
             return false;
-        }
         auto& r = voices_[voice];
         switch (static_cast<Register>(offset)) {
         case Register::volume_left: r.volume_left = value; break;
@@ -76,8 +69,11 @@ public:
         return true;
     }
 
-    [[nodiscard]] auto voice(std::size_t index) const noexcept
-        -> const SpuVoiceRegisters* {
+    auto set_current_envelope(std::size_t voice, std::uint16_t value) noexcept -> void {
+        if (voice < voice_count) voices_[voice].current_envelope = value;
+    }
+
+    [[nodiscard]] auto voice(std::size_t index) const noexcept -> const SpuVoiceRegisters* {
         return index < voice_count ? &voices_[index] : nullptr;
     }
 
