@@ -105,6 +105,17 @@ auto test_psx_bus() -> bool {
         word != 0x14802000U ||
         gpu_device.vram().read_pixel(300U, 12U) != 0xCAFEU) return false;
 
+    // Timer 0 is mapped through the PS1 bus and raises IRQ4 on target.
+    constexpr std::uint32_t timer0 = 0x1F801100U;
+    if (bus.write16(timer0 + 8U, 2U) != MemoryAccess::success ||
+        bus.write16(timer0 + 4U, (1U << 3U) | (1U << 4U) | (1U << 6U)) !=
+            MemoryAccess::success)
+        return false;
+    bus.advance_cpu_cycles(2U);
+    if (bus.read16(timer0, half) != MemoryAccess::success || half != 0U ||
+        (bus.interrupts().status() & (1U << 4U)) == 0U)
+        return false;
+
     // Without an attached GPU, GP0 and GPUREAD remain explicitly unmapped.
     if (bus.write32(gp0, 0U) != MemoryAccess::unmapped ||
         bus.read32(gp0, word) != MemoryAccess::unmapped) return false;
