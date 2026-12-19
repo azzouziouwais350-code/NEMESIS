@@ -49,6 +49,27 @@ auto test_xa_adpcm_decoder() -> bool {
     if (continued.status != XaDecodeStatus::success || continued.samples[0U] != 3840)
         return false;
 
+    // XA filter 4 is valid and uses the fifth predictor coefficient pair.
+    decoder.reset_predictors();
+    payload.fill(0U);
+    info.coding = 0x00U;
+    payload[4U] = 0x40U;
+    payload[16U] = 0x01U;
+    const auto& filter4 = decoder.decode_sector(info, payload);
+    if (filter4.status != XaDecodeStatus::success ||
+        filter4.samples[0U] != 4096 || filter4.samples[1U] != 7808)
+        return false;
+
+    // The four-bit shift field is used as-is, including values above twelve.
+    decoder.reset_predictors();
+    payload.fill(0U);
+    payload[4U] = 0x0FU;
+    payload[16U] = 0xF1U;
+    const auto& largeShift = decoder.decode_sector(info, payload);
+    if (largeShift.status != XaDecodeStatus::success ||
+        largeShift.samples[0U] != 0 || largeShift.samples[1U] != -1)
+        return false;
+
     info.coding = 0x10U; // 8-bit coding is not implemented.
     if (decoder.decode_sector(info, payload).status != XaDecodeStatus::unsupported_coding)
         return false;
