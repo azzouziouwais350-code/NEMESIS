@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  # Re-run GPU blend-mode and STP fixtures across GCC, Clang, MSVC and AppleClang.
+  # Report precise PS1 GPU assertion failures across GCC, Clang, MSVC and AppleClang.
   build:
     strategy:
       fail-fast: false
