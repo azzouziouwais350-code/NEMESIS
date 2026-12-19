@@ -377,9 +377,9 @@ private:
         spu_dma_decrement_ = (channel.chcr & decrement_step) != 0U;
         spu_dma_block_words_ = static_cast<std::uint32_t>(block_words);
         spu_dma_blocks_remaining_ = static_cast<std::uint32_t>(block_count);
-        // Hardware measurements put the initial 16-word request near 220 clocks.
-        // Subsequent requests include FIFO drain (32 clocks/halfword) and about
-        // 136 clocks of bus/request overhead. DEV4 timing overrides remain TODO.
+        // The initial SyncMode 1 request is calibrated to approximately
+        // 220 clocks. Subsequent intervals below include SPU FIFO drain and
+        // DEV4-dependent bus timing. The model remains approximate.
         spu_dma_cycles_until_block_ = spu_initial_request_cycles;
     }
 
