@@ -1,4 +1,4 @@
-#include <nemesis/mips/xa_adpcm_decoder.hpp>
+#include <nemesis/mips/spu_cd_audio_input.hpp>
 
 #include <algorithm>
 #include <array>
@@ -78,7 +78,13 @@ auto test_xa_adpcm_decoder() -> bool {
         return false;
 
     info.coding = 0x00U;
+    SpuCdAudioInput cd_input;
+    decoder.set_pcm_sink(&cd_input);
+    payload.fill(0U);
     decoder.submit_xa_sector(1234U, info, payload);
     return decoder.last_lba() == 1234U &&
-        decoder.output().status == XaDecodeStatus::success;
+        decoder.output().status == XaDecodeStatus::success &&
+        cd_input.accepted_sectors() == 1U &&
+        cd_input.queued_frames() == 4032U &&
+        cd_input.input_sample_rate() == 37800U;
 }
