@@ -128,3 +128,6 @@ The current FillVRAM implementation uses the console 1 MiB layout (1024x512 RGB5
 
 
 GPU interrupt mapping: GP0(1Fh) requests the GPU interrupt on I_STAT bit 1 (IRQ1). Bit 0 remains VBlank (IRQ0). Only GP0(00h), GP0(01h), GP0(1Fh), GP0(02h) FillVRAM, and E1h-E6h drawing-environment writes are accepted by the current command subset; unsupported/reserved command groups fail explicitly.
+
+
+GP0(80h..9Fh) VRAM-to-VRAM copy is implemented as a four-word packet. Source/destination coordinates wrap independently across the 1024x512 VRAM bounds; zero width/height encode the maximum dimensions. The source rectangle is snapshotted before writing, making overlapping copies deterministic. GP0(E6h) mask bits are honored: bit 0 sets the destination mask bit and bit 1 skips destination pixels whose mask bit is already set. CPU↔VRAM transfers and GP1 remain unsupported.
