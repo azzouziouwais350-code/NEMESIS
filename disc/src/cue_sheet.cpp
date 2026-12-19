@@ -61,8 +61,19 @@ auto parse_cue_sheet(std::string_view text) -> CueParseResult {
             if(name.empty()||type!="BINARY"||!trim(line).empty()){
                 out.error=CueError::unsupported_file_type;out.line=line_no;return out;
             }
-            out.sheet.files.push_back({std::string(name)});
-            file=out.sheet.files.size()-1;have_file=true;
+            const auto existing = std::find_if(
+                out.sheet.files.begin(), out.sheet.files.end(),
+                [name](const CueFile& candidate) {
+                    return candidate.name == name;
+                });
+            if (existing == out.sheet.files.end()) {
+                out.sheet.files.push_back({std::string(name)});
+                file = out.sheet.files.size() - 1U;
+            } else {
+                file = static_cast<std::size_t>(
+                    std::distance(out.sheet.files.begin(), existing));
+            }
+            have_file=true;
         }else if(cmd=="TRACK"){
             if(!have_file){out.error=CueError::track_without_file;out.line=line_no;return out;}
             unsigned n=0;const auto nt=token(line);const auto mt=token(line);
