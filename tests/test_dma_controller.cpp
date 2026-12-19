@@ -19,7 +19,7 @@ auto test_dma_controller() -> bool {
         return false;
     if (bus.write32(madr, destination) != MemoryAccess::success ||
         bus.write32(bcr, 3U) != MemoryAccess::success ||
-        bus.write32(dicr, (1U << 23U) | (1U << 22U)) != MemoryAccess::success)
+        bus.write32(dicr, (1U << 22U)) != MemoryAccess::success)
         return false;
 
     // OTC can be armed while its DPCR master-enable is off; it must wait.
@@ -44,21 +44,40 @@ auto test_dma_controller() -> bool {
     if (bus.read32(destination - 8U, word) != MemoryAccess::success ||
         word != 0x00FFFFFFU) return false;
 
-    // Channel 6 completion sets DICR flag 30 and master flag 31, then IRQ3.
+    // Channel flag 30 is latched by its channel mask even with master IRQ disabled.
     if (bus.read32(dicr, word) != MemoryAccess::success ||
-        (word & (1U << 30U)) == 0U || (word & (1U << 31U)) == 0U)
+        (word & (1U << 30U)) == 0U || (word & (1U << 31U)) != 0U)
         return false;
     std::uint16_t irq_status = 0U;
+    if (bus.read16(0x1F801070U, irq_status) != MemoryAccess::success ||
+        (irq_status & (1U << 3U)) != 0U) return false;
+
+    // Enabling the DICR master bit raises IRQ3 on the 0-to-1 transition.
+    if (bus.write32(dicr, (1U << 23U)) != MemoryAccess::success ||
+        bus.read32(dicr, word) != MemoryAccess::success ||
+        (word & (1U << 30U)) == 0U || (word & (1U << 31U)) == 0U)
+        return false;
     if (bus.read16(0x1F801070U, irq_status) != MemoryAccess::success ||
         (irq_status & (1U << 3U)) == 0U) return false;
 
     // DICR flag acknowledgement does not itself clear the I_STAT latch.
     if (bus.write32(dicr, (1U << 30U)) != MemoryAccess::success ||
         bus.read32(dicr, word) != MemoryAccess::success ||
-        (word & (1U << 30U)) != 0U) return false;
+        (word & (1U << 30U)) != 0U || (word & (1U << 31U)) != 0U)
+        return false;
     if (bus.read16(0x1F801070U, irq_status) != MemoryAccess::success ||
         (irq_status & (1U << 3U)) == 0U) return false;
     if (bus.write16(0x1F801070U, static_cast<std::uint16_t>(~(1U << 3U))) !=
+        MemoryAccess::success) return false;
+
+    // DICR bit 15 can force the DMA master interrupt independently.
+    if (bus.write32(dicr, 1U << 15U) != MemoryAccess::success ||
+        bus.read32(dicr, word) != MemoryAccess::success ||
+        (word & (1U << 31U)) == 0U) return false;
+    if (bus.read16(0x1F801070U, irq_status) != MemoryAccess::success ||
+        (irq_status & (1U << 3U)) == 0U) return false;
+    if (bus.write32(dicr, 0U) != MemoryAccess::success ||
+        bus.write16(0x1F801070U, static_cast<std::uint16_t>(~(1U << 3U))) !=
         MemoryAccess::success) return false;
 
     // Invalid RAM destination raises DICR bus-error flag and the DMA IRQ.

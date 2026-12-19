@@ -84,7 +84,7 @@ public:
             dicr_control_ = (dicr_control_ & ~control_mask) | (value & control_mask);
             // DICR channel flags and the bus-error flag are acknowledged by writing 1.
             dicr_flags_ &= ~(value & flag_mask);
-            if ((value & (1U << 15U)) != 0U) dicr_bus_error_ = false;
+            dicr_force_irq_ = (value & (1U << 15U)) != 0U;
             update_irq(old_master, interrupts);
             return MemoryAccess::success;
         }
@@ -96,7 +96,7 @@ public:
         dpcr_ = 0x07654321U;
         dicr_control_ = 0U;
         dicr_flags_ = 0U;
-        dicr_bus_error_ = false;
+        dicr_force_irq_ = false;
     }
 
 private:
@@ -110,13 +110,13 @@ private:
         (1U << 24U) | (1U << 28U) | (1U << 30U);
 
     [[nodiscard]] auto master_irq() const noexcept -> bool {
-        return dicr_bus_error_ ||
+        return dicr_force_irq_ ||
             (((dicr_control_ & (1U << 23U)) != 0U) && dicr_flags_ != 0U);
     }
 
     [[nodiscard]] auto dicr_value() const noexcept -> std::uint32_t {
         return dicr_control_ | dicr_flags_ |
-            (dicr_bus_error_ ? (1U << 15U) : 0U) |
+            (dicr_force_irq_ ? (1U << 15U) : 0U) |
             (master_irq() ? (1U << 31U) : 0U);
     }
 
@@ -130,8 +130,7 @@ private:
         const auto old_master = master_irq();
         const auto channel_mask = 1U << (16U + static_cast<unsigned>(channel));
         const auto channel_flag = 1U << (24U + static_cast<unsigned>(channel));
-        if ((dicr_control_ & channel_mask) != 0U &&
-            (dicr_control_ & (1U << 23U)) != 0U) {
+        if ((dicr_control_ & channel_mask) != 0U) {
             dicr_flags_ |= channel_flag;
         }
         update_irq(old_master, interrupts);
@@ -139,7 +138,7 @@ private:
 
     auto fail_transfer(InterruptController& interrupts) noexcept -> void {
         const auto old_master = master_irq();
-        dicr_bus_error_ = true;
+        dicr_force_irq_ = true;
         update_irq(old_master, interrupts);
     }
 
@@ -175,7 +174,7 @@ private:
     std::uint32_t dpcr_{0x07654321U};
     std::uint32_t dicr_control_{};
     std::uint32_t dicr_flags_{};
-    bool dicr_bus_error_{};
+    bool dicr_force_irq_{};
 };
 
 } // namespace nemesis::mips
