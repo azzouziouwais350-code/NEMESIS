@@ -135,7 +135,8 @@ auto test_psx_bus() -> bool {
         spu_bus.read16(spu_voice0 + 4U, half) != MemoryAccess::success ||
         half != 0x1000U) return false;
     (void)spu_bus.render_spu_sample();
-    if (spu_bus.read16(spu_envx, half) != MemoryAccess::success || half == 0U)
+    if (spu_bus.read16(spu_envx, half) != MemoryAccess::success || half == 0U ||
+        spu_bus.write16(spu_envx, 0x7FFFU) != MemoryAccess::unmapped)
         return false;
     for (std::size_t i = 0U; i < 35U; ++i) (void)spu_bus.render_spu_sample();
     if (spu_bus.spu_playback().playing(0U) ||
@@ -145,7 +146,8 @@ auto test_psx_bus() -> bool {
     if (spu_bus.read8(spu_voice0, byte) != MemoryAccess::unmapped) return false;
     spu_bus.reset_devices();
     if (spu_bus.spu_playback().playing(0U) ||
-        spu_bus.read16(spu_endx, half) != MemoryAccess::success || half != 0U)
+        spu_bus.read16(spu_endx, half) != MemoryAccess::success || half != 0U ||
+        spu_bus.read16(spu_envx, half) != MemoryAccess::success || half != 0U)
         return false;
 
     // SPU manual-write transfer: TSA is stored in 8-byte units while the
