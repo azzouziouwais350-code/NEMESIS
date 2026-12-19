@@ -66,31 +66,27 @@ public:
         const auto right_in = multiply_q15(input_right, volume(v_r_in));
 
         if (enabled) {
-            const auto left_previous = read_relative(m_l_same, -2);
-            const auto right_previous = read_relative(m_r_same, -2);
+            const auto left_previous = read_previous_relative(m_l_same);
+            const auto right_previous = read_previous_relative(m_r_same);
             const auto left_reflection = left_in +
                 multiply_q15(read_relative(d_l_same), volume(v_wall)) -
                 left_previous;
             const auto right_reflection = right_in +
                 multiply_q15(read_relative(d_r_same), volume(v_wall)) -
                 right_previous;
-            write_relative(m_l_same, saturate(
-                multiply_q15(left_reflection, volume(v_iir)) + left_previous));
-            write_relative(m_r_same, saturate(
-                multiply_q15(right_reflection, volume(v_iir)) + right_previous));
+            write_relative(m_l_same, iir_result(left_reflection, left_previous));
+            write_relative(m_r_same, iir_result(right_reflection, right_previous));
 
-            const auto left_cross_previous = read_relative(m_l_diff, -2);
-            const auto right_cross_previous = read_relative(m_r_diff, -2);
+            const auto left_cross_previous = read_previous_relative(m_l_diff);
+            const auto right_cross_previous = read_previous_relative(m_r_diff);
             const auto left_cross = left_in +
                 multiply_q15(read_relative(d_r_diff), volume(v_wall)) -
                 left_cross_previous;
             const auto right_cross = right_in +
                 multiply_q15(read_relative(d_l_diff), volume(v_wall)) -
                 right_cross_previous;
-            write_relative(m_l_diff, saturate(
-                multiply_q15(left_cross, volume(v_iir)) + left_cross_previous));
-            write_relative(m_r_diff, saturate(
-                multiply_q15(right_cross, volume(v_iir)) + right_cross_previous));
+            write_relative(m_l_diff, iir_result(left_cross, left_cross_previous));
+            write_relative(m_r_diff, iir_result(right_cross, right_cross_previous));
         }
 
         auto left = comb_sum(m_l_comb1, m_l_comb2, m_l_comb3, m_l_comb4);
@@ -101,8 +97,8 @@ public:
         right = all_pass(right, m_r_apf2, d_apf2, v_apf2, enabled);
 
         const SpuReverbSample result{
-            saturate(multiply_q15(left, output_left_volume_)),
-            saturate(multiply_q15(right, output_right_volume_))
+            saturate(multiply_q15(left, static_cast<std::int16_t>(output_left_volume_))),
+            saturate(multiply_q15(right, static_cast<std::int16_t>(output_right_volume_)))
         };
         advance();
         return result;
@@ -147,18 +143,31 @@ private:
         -> std::uint32_t {
         const auto displacement = static_cast<std::int32_t>(
             static_cast<std::int16_t>(registers_[index])) + extra;
-        const auto area_size = static_cast<std::int64_t>(ram_end + 2U - work_area_start_);
-        if (area_size <= 0) return work_area_start_;
-        const auto relative = static_cast<std::int64_t>(current_address_ - work_area_start_) +
+        const auto absolute = static_cast<std::int64_t>(current_address_) +
             static_cast<std::int64_t>(displacement) * 8;
-        auto wrapped = relative % area_size;
-        if (wrapped < 0) wrapped += area_size;
-        return work_area_start_ + static_cast<std::uint32_t>(wrapped & ~std::int64_t{1});
+        const auto wrapped = static_cast<std::uint32_t>(absolute) & ram_end;
+        return std::max(work_area_start_, wrapped);
     }
 
-    [[nodiscard]] auto read_relative(std::size_t index, std::int32_t extra = 0) const noexcept
+    [[nodiscard]] auto read_relative(std::size_t index) const noexcept -> std::int32_t {
+        return static_cast<std::int16_t>(ram_.read_spu16(address_for(index)));
+    }
+
+    [[nodiscard]] auto read_previous_relative(std::size_t index) const noexcept
         -> std::int32_t {
-        return static_cast<std::int16_t>(ram_.read_spu16(address_for(index, extra)));
+        const auto address = address_for(index);
+        const auto previous = std::max(work_area_start_,
+            static_cast<std::uint32_t>(static_cast<std::int64_t>(address) - 2) & ram_end);
+        return static_cast<std::int16_t>(ram_.read_spu16(previous));
+    }
+
+    [[nodiscard]] auto iir_result(std::int32_t reflection, std::int32_t previous) const noexcept
+        -> std::int16_t {
+        const auto coefficient = volume(v_iir);
+        const auto filtered = multiply_q15(reflection, coefficient) + previous;
+        // The SPU has a documented special case for VIIR=-8000h: the
+        // final stored reflection value is negated.
+        return saturate(coefficient == -32768 ? -filtered : filtered);
     }
 
     auto write_relative(std::size_t index, std::int16_t value) noexcept -> void {
@@ -188,8 +197,8 @@ private:
     }
 
     auto advance() noexcept -> void {
-        current_address_ += 2U;
-        if (current_address_ > ram_end) current_address_ = work_area_start_;
+        current_address_ = std::max(work_area_start_,
+            (current_address_ + 2U) & ram_end);
     }
 
     SpuRam& ram_;
