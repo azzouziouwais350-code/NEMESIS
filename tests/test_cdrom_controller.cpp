@@ -335,6 +335,70 @@ auto test_cdrom_controller() -> bool {
         filtered_bus.cdrom().interrupt_flags() != 0x04U)
         return false;
 
+    // DMA3 advances progressively at the documented BIOS baseline of 24 clocks/word.
+    PsxBus dma_bus{};
+    TestCdromSectorSource dma_source{};
+    dma_bus.set_cdrom_sector_source(&dma_source);
+    const auto dma_cd_write = [&dma_bus](std::uint32_t offset, std::uint8_t data) {
+        return dma_bus.write8(CdromController::base_address + offset, data) ==
+            MemoryAccess::success;
+    };
+    constexpr std::uint32_t dma_madr = 0x1F8010B0U;
+    constexpr std::uint32_t dma_bcr = 0x1F8010B4U;
+    constexpr std::uint32_t dma_chcr = 0x1F8010B8U;
+    constexpr std::uint32_t dma_dpcr = 0x1F8010F0U;
+    constexpr std::uint32_t dma_dicr = 0x1F8010F4U;
+    constexpr std::uint32_t dma_destination = 0x00002000U;
+    if (!dma_cd_write(0U, 0U) || !dma_cd_write(2U, 0x00U) ||
+        !dma_cd_write(2U, 0x02U) || !dma_cd_write(2U, 0x00U) ||
+        !dma_cd_write(1U, CdromController::command_setloc) ||
+        dma_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        !dma_cd_write(1U, CdromController::command_read_n) ||
+        dma_bus.read8(base + 1U, value) != MemoryAccess::success)
+        return false;
+    dma_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
+    if (!dma_cd_write(0U, 0U) || !dma_cd_write(3U, 0x80U) ||
+        dma_bus.write32(dma_destination, 0xDEADBEEFU) != MemoryAccess::success ||
+        dma_bus.write32(dma_destination + 4U, 0xCAFEBABEU) != MemoryAccess::success ||
+        dma_bus.write32(dma_dpcr, 0x0765C321U) != MemoryAccess::success ||
+        dma_bus.write32(dma_dicr, (1U << 19U) | (1U << 23U)) != MemoryAccess::success ||
+        dma_bus.write32(dma_madr, dma_destination) != MemoryAccess::success ||
+        dma_bus.write32(dma_bcr, 2U) != MemoryAccess::success ||
+        dma_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success)
+        return false;
+    std::uint32_t dma_word = 0U;
+    if (dma_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
+        (dma_word & (1U << 24U)) == 0U)
+        return false;
+    dma_bus.advance_cpu_cycles(
+        nemesis::mips::DmaController::cdrom_dma_cycles_per_word - 1U);
+    if (dma_bus.read32(dma_destination, dma_word) != MemoryAccess::success ||
+        dma_word != 0xDEADBEEFU ||
+        dma_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
+        (dma_word & (1U << 24U)) == 0U)
+        return false;
+    dma_bus.advance_cpu_cycles(1U);
+    if (dma_bus.read32(dma_destination, dma_word) != MemoryAccess::success ||
+        dma_word != 0x96969696U ||
+        dma_bus.read32(dma_destination + 4U, dma_word) != MemoryAccess::success ||
+        dma_word != 0xCAFEBABEU ||
+        dma_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
+        (dma_word & (1U << 24U)) == 0U ||
+        dma_bus.read32(dma_dicr, dma_word) != MemoryAccess::success ||
+        (dma_word & (1U << 27U)) != 0U)
+        return false;
+    dma_bus.advance_cpu_cycles(
+        nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
+    if (dma_bus.read32(dma_destination + 4U, dma_word) != MemoryAccess::success ||
+        dma_word != 0x96969696U ||
+        dma_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
+        (dma_word & (1U << 24U)) != 0U ||
+        dma_bus.read32(dma_dicr, dma_word) != MemoryAccess::success ||
+        (dma_word & ((1U << 27U) | (1U << 31U))) !=
+            ((1U << 27U) | (1U << 31U)) ||
+        (dma_bus.interrupts().status() & (1U << 3U)) == 0U)
+        return false;
+
     if (bus.write8(base + 4U, 0U) != MemoryAccess::unmapped ||
         bus.read8(base + 4U, value) != MemoryAccess::unmapped)
         return false;
