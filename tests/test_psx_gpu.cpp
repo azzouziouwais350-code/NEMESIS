@@ -8,6 +8,10 @@ auto test_psx_gpu() -> bool {
     using nemesis::mips::MemoryAccess;
     using nemesis::mips::PsxBus;
     using nemesis::mips::PsxGpu;
+    const auto fail = [](int line) noexcept {
+        std::cerr << "PS1 GPU test failed at line " << line << "\\n";
+        return fail(__LINE__);
+    };
 
     // GP0 semitransparency: all four E1 blend modes, RGB555 channel arithmetic.
     constexpr std::array<std::uint16_t, 4U> expected_blends{
