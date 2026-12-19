@@ -106,8 +106,16 @@ auto test_mips_memory() -> bool {
         state.write_gpr(2U, original_register);
         if (execute_instruction(state, decode(0x88220000U | lane), memory) !=
                 StepResult::executed ||
-            execute_instruction(state, decode(0x00000000U), memory) != StepResult::executed ||
-            state.read_gpr(2U) != lwl_expected[lane]) return fail(__LINE__);
+            execute_instruction(state, decode(0x00000000U), memory) != StepResult::executed) {
+            std::cerr << "LWL execution failed at lane " << lane << std::endl;
+            return fail(__LINE__);
+        }
+        if (state.read_gpr(2U) != lwl_expected[lane]) {
+            std::cerr << "LWL lane " << lane << " expected 0x" << std::hex
+                      << lwl_expected[lane] << " got 0x" << state.read_gpr(2U)
+                      << std::dec << std::endl;
+            return fail(__LINE__);
+        }
 
         state.write_gpr(2U, original_register);
         if (execute_instruction(state, decode(0x98220000U | lane), memory) !=
