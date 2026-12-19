@@ -106,7 +106,7 @@ This is only the first bus slice. BIOS ROM, expansion devices, memory-control re
 
 ## CPU-to-bus integration
 
-The memory-aware interpreter accepts either the raw RAM/scratchpad store for focused unit tests or the PS1 bus for system execution. The bus-backed step path fetches instructions and routes load/store instructions through `PsxBus`. At each instruction boundary it mirrors the interrupt controller's enabled-pending output into COP0 Cause.IP2, preserving the software interrupt-pending bits, before normal COP0 interrupt arbitration. This is a first integration seam: device timing, interrupt source edge behavior, DMA, timers and CPU cache/bus timing remain unimplemented.
+The memory-aware interpreter accepts either the raw RAM/scratchpad store for focused unit tests or the PS1 bus for system execution. The bus-backed step path fetches instructions and routes load/store instructions through `PsxBus`. At each instruction boundary it mirrors the interrupt controller's enabled-pending output into COP0 Cause.IP2, preserving the software interrupt-pending bits, before normal COP0 interrupt arbitration. This is a first integration seam: DMA2 linked-list and DMA6 OTC have synchronous functional paths, but device timing, interrupt source edge behavior, timer devices and CPU cache/bus timing remain unimplemented.
 
 ## Initial DMA register model and OTC transfer
 
