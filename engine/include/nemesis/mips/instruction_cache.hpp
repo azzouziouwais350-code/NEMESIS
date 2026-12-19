@@ -37,7 +37,8 @@ public:
         std::uint32_t address,
         Reader&& reader,
         std::uint32_t& instruction,
-        std::uint32_t& elapsed_cycles) noexcept -> bool {
+        std::uint32_t& elapsed_cycles,
+        std::size_t refill_words = words_per_line) noexcept -> bool {
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical) || (address & 3U) != 0U) return false;
 
@@ -67,7 +68,12 @@ public:
 
         // Refill begins at the requested word and continues to the end of
         // this line. Previously valid words in the same line are retained.
-        for (std::size_t i = word_index; i < words_per_line; ++i) {
+        const auto remaining_words = words_per_line - word_index;
+        const auto requested_words = refill_words == 0U ? 1U : refill_words;
+        const auto refill_count = requested_words < remaining_words
+            ? requested_words : remaining_words;
+        const auto refill_end = word_index + refill_count;
+        for (std::size_t i = word_index; i < refill_end; ++i) {
             const auto word_address =
                 line_address + static_cast<std::uint32_t>(i * sizeof(std::uint32_t));
             std::uint32_t fetched = 0U;
