@@ -167,9 +167,12 @@ public:
             (opcode >= 0x60U && opcode <= 0x7FU) ||
             opcode == 0x40U || opcode == 0x48U || opcode == 0x50U ||
             opcode == 0x58U) {
+            const bool textured_rectangle = opcode == 0x64U ||
+                opcode == 0x6CU || opcode == 0x74U || opcode == 0x7CU;
             if (((opcode >= 0x20U && opcode <= 0x3FU) ||
                  (opcode >= 0x60U && opcode <= 0x7FU)) &&
-                (opcode & 0x06U) != 0U)
+                (opcode & 0x06U) != 0U &&
+                !textured_rectangle)
                 return MemoryAccess::unmapped;
             if (opcode >= 0x20U && opcode <= 0x3FU &&
                 opcode != 0x20U && opcode != 0x21U &&
@@ -198,8 +201,13 @@ public:
                 else if (opcode == 0x38U) packet_expected_ = 8U;
                 else packet_expected_ = (opcode & 0x08U) != 0U ? 5U : 4U;
             }
-            else if (opcode >= 0x60U && opcode <= 0x7FU)
-                packet_expected_ = ((opcode >> 3U) & 0x3U) == 0U ? 3U : 2U;
+            else if (opcode >= 0x60U && opcode <= 0x7FU) {
+                if (opcode == 0x64U) packet_expected_ = 4U;
+                else if (opcode == 0x6CU || opcode == 0x74U ||
+                         opcode == 0x7CU) packet_expected_ = 3U;
+                else packet_expected_ =
+                    ((opcode >> 3U) & 0x3U) == 0U ? 3U : 2U;
+            }
             else if (opcode == 0x40U)
                 packet_expected_ = 3U;
             else
@@ -919,8 +927,88 @@ private:
         return MemoryAccess::success;
     }
 
+    [[nodiscard]] auto execute_textured_rectangle() noexcept -> MemoryAccess {
+        const auto opcode = static_cast<std::uint8_t>(packet_[0] >> 24U);
+        const auto position = decode_draw_point(packet_[1]);
+        const auto uv = packet_[2];
+        const auto u0 = static_cast<std::uint8_t>(uv & 0xFFU);
+        const auto v0 = static_cast<std::uint8_t>((uv >> 8U) & 0xFFU);
+        const auto clut = static_cast<std::uint16_t>(uv >> 16U);
+        std::uint32_t width = 0U;
+        std::uint32_t height = 0U;
+        if (opcode == 0x64U) {
+            width = packet_[3] & 0x3FFU;
+            height = (packet_[3] >> 16U) & 0x1FFU;
+        } else if (opcode == 0x6CU) {
+            width = 1U; height = 1U;
+        } else if (opcode == 0x74U) {
+            width = 8U; height = 8U;
+        } else if (opcode == 0x7CU) {
+            width = 16U; height = 16U;
+        } else {
+            return MemoryAccess::unmapped;
+        }
+        if (width == 0U || height == 0U) return MemoryAccess::success;
+
+        const auto left = std::max<std::int32_t>(
+            position.x + drawing_offset_x_, draw_area_left_);
+        const auto top = std::max<std::int32_t>(
+            position.y + drawing_offset_y_, draw_area_top_);
+        const auto right = std::min<std::int32_t>(
+            position.x + drawing_offset_x_ + static_cast<std::int32_t>(width) - 1,
+            draw_area_right_);
+        const auto bottom = std::min<std::int32_t>(
+            position.y + drawing_offset_y_ + static_cast<std::int32_t>(height) - 1,
+            draw_area_bottom_);
+        if (left > right || top > bottom) return MemoryAccess::success;
+
+        const auto texture_page = static_cast<std::uint16_t>(environment_[0] & 0x1FFU);
+        const auto color = packet_[0] & 0x00FFFFFFU;
+        const auto mask = environment_[5] & 0x3U;
+        for (auto y = top; y <= bottom; ++y) {
+            for (auto x = left; x <= right; ++x) {
+                const auto u = static_cast<std::uint8_t>(
+                    static_cast<std::uint32_t>(u0) +
+                    static_cast<std::uint32_t>(x - (position.x + drawing_offset_x_)));
+                const auto v = static_cast<std::uint8_t>(
+                    static_cast<std::uint32_t>(v0) +
+                    static_cast<std::uint32_t>(y - (position.y + drawing_offset_y_)));
+                const auto texel = sample_texture(texture_page, clut, u, v);
+                if (texel == 0U) continue;
+
+                const auto old_pixel = vram_.read_pixel(
+                    static_cast<std::uint32_t>(x),
+                    static_cast<std::uint32_t>(y));
+                if ((mask & 0x2U) != 0U && (old_pixel & 0x8000U) != 0U)
+                    continue;
+
+                const auto modulate = [&](unsigned shift) noexcept {
+                    const auto texel_channel = static_cast<std::uint32_t>(
+                        (texel >> shift) & 0x1FU) * 8U;
+                    const auto vertex_channel = (color >> (shift == 0U ? 0U :
+                        (shift == 5U ? 8U : 16U))) & 0xFFU;
+                    return std::min(255U, (texel_channel * vertex_channel) >> 7U);
+                };
+                const auto red = modulate(0U);
+                const auto green = modulate(5U);
+                const auto blue = modulate(10U);
+                auto pixel = dither_rgb888_to_rgb555(
+                    red | (green << 8U) | (blue << 16U), x, y,
+                    (environment_[0] & (1U << 9U)) != 0U);
+                if ((texel & 0x8000U) != 0U || (mask & 0x1U) != 0U)
+                    pixel = static_cast<std::uint16_t>(pixel | 0x8000U);
+                vram_.write_pixel(static_cast<std::uint32_t>(x),
+                                  static_cast<std::uint32_t>(y), pixel);
+            }
+        }
+        return MemoryAccess::success;
+    }
+
     [[nodiscard]] auto execute_flat_rectangle() noexcept -> MemoryAccess {
         const auto opcode = static_cast<std::uint8_t>(packet_[0] >> 24U);
+        if (opcode == 0x64U || opcode == 0x6CU ||
+            opcode == 0x74U || opcode == 0x7CU)
+            return execute_textured_rectangle();
         if ((opcode & 0x06U) != 0U) return MemoryAccess::unmapped;
         const auto red = (packet_[0] >> 3U) & 0x1FU;
         const auto green = (packet_[0] >> 11U) & 0x1FU;
