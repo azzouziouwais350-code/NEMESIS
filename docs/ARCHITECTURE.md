@@ -38,3 +38,9 @@ A resampler or audio output queue is not an SPU implementation. Voice state, ADP
 
 ## Evidence standard
 Every milestone must identify what was built, toolchain, test results, supported inputs and known limitations. Never label the game playable based only on successful compilation.
+
+## CPU state model
+
+The initial `nemesis::mips::CpuState` is a host-side data container for 32 general-purpose registers, the HI/LO pair, the PC/next-PC pair and the 16-entry COP0 register window exposed by this initial interface. Register zero is hard-wired to zero through the accessor API.
+
+This type does not yet implement the R3000A instruction set, branch-delay execution, load delays, exceptions, interrupts, cache behavior, or coprocessor semantics. Those belong to later execution and hardware layers and require independent conformance tests.
