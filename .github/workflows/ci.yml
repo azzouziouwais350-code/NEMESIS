@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  # Keep the GPU regression suite in the same cross-platform build gate.
+  # Run the PS1 GPU blend and texture regression suite on every CI toolchain.
   build:
     strategy:
       fail-fast: false
