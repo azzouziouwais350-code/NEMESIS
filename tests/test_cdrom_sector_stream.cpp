@@ -168,6 +168,51 @@ auto test_cdrom_sector_stream() -> bool {
             return fail();
     }
 
+    // ReadS is a one-sector transfer, unlike the continuous ReadN stream.
+    // Double-speed mode halves the sector period; delivery must not happen
+    // one cycle early and must stop after the first sector.
+    PsxBus read_s_bus{};
+    read_s_bus.set_cdrom_sector_source(&source);
+    constexpr std::uint32_t read_s_base = CdromController::base_address;
+    const auto write_cd = [&read_s_bus](std::uint32_t offset, std::uint8_t data) {
+        return read_s_bus.write8(read_s_base + offset, data) == MemoryAccess::success;
+    };
+    if (!write_cd(0U, 1U) || !write_cd(2U, 0x01U) ||
+        !write_cd(0U, 0U) || !write_cd(2U, 0x00U) ||
+        !write_cd(2U, 0x02U) || !write_cd(2U, 0x00U) ||
+        !write_cd(1U, CdromController::command_setloc) ||
+        !write_cd(0U, 1U) || !write_cd(3U, 0x04U) ||
+        !write_cd(3U, 0x1FU) || !write_cd(0U, 0U) ||
+        !write_cd(2U, 0x80U) ||
+        !write_cd(1U, CdromController::command_setmode) ||
+        !write_cd(1U, CdromController::command_read_s))
+        return fail();
+    if (read_s_bus.read8(read_s_base + 3U, value) != MemoryAccess::success ||
+        value != 0x04U)
+        return fail();
+    read_s_bus.advance_cpu_cycles(
+        CdromController::normal_sector_period_cycles / 2U - 1U);
+    if (read_s_bus.read8(read_s_base + 3U, value) != MemoryAccess::success ||
+        value != 0x04U)
+        return fail();
+    read_s_bus.advance_cpu_cycles(1U);
+    if (read_s_bus.read8(read_s_base + 3U, value) != MemoryAccess::success ||
+        value != 0x01U)
+        return fail();
+    if (!write_cd(3U, 0x80U)) return fail();
+    for (unsigned i = 0U; i < 2048U; ++i) {
+        if (read_s_bus.read8(read_s_base + 2U, value) != MemoryAccess::success ||
+            value != static_cast<std::uint8_t>(i & 0xFFU))
+            return fail();
+    }
+    if (!write_cd(0U, 1U) || !write_cd(3U, 0x01U) || !write_cd(0U, 0U))
+        return fail();
+    read_s_bus.advance_cpu_cycles(
+        CdromController::normal_sector_period_cycles);
+    if (read_s_bus.read8(read_s_base + 3U, value) != MemoryAccess::success ||
+        value != 0U)
+        return fail();
+
     cleanup();
     return true;
 }

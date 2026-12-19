@@ -188,8 +188,8 @@ The CPU bus maps byte accesses to 1F801800h..1F801803h. The controller implement
 The CD-ROM controller accepts a `CdromSectorSource` for 2048-byte user-data
 sectors addressed by absolute disc LBA. `SETLOC` validates BCD MSF and keeps
 the absolute frame address (including the 150-frame lead-in). `ReadN` starts
-a stream; the first sector and each subsequent sector are delivered after a
-CPU-cycle interval of 451,584 cycles (75 sectors/s), halved when mode bit 7
+a continuous stream, while `ReadS` stops after one sector; the first sector
+is delivered after a CPU-cycle interval of 451,584 cycles (75 sectors/s), halved when mode bit 7
 selects double speed. Each sector raises CD-ROM INT1. The next interval starts
 only after the current 2048-byte FIFO is drained and INT1 is acknowledged.
 This is a deterministic cadence model; seek latency, spindle phase, command

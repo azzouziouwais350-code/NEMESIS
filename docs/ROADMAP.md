@@ -58,6 +58,7 @@ A milestone is complete only when acceptance criteria, test evidence and known l
 
 ## CD-ROM streaming
 - [x] Add CPU-cycle-paced 75 Hz sector delivery and double-speed mode interval.
+- [x] Distinguish single-sector ReadS from continuous ReadN streaming.
 - [x] Require FIFO drain and INT1 acknowledgement before the next sector interval.
 - [x] Advance the CD-ROM stream and service pending DMA3 from the PS1 bus cycle tick.
 - [ ] Add automatic DMA3 sector chaining, realistic sector buffering/overrun behavior, CD-ROM interrupt/command timing and multi-track TOC mapping.

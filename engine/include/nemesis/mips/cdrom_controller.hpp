@@ -161,6 +161,10 @@ public:
         ++target_lba_;
         data_fifo_position_ = 0U;
         data_fifo_size_ = data_fifo_.size();
+        if (single_sector_read_) {
+            reading_ = false;
+            status_ &= static_cast<std::uint8_t>(~(1U << 5U));
+        }
         raise_interrupt(1U, interrupts);
     }
 
@@ -189,6 +193,7 @@ public:
         interrupt_flags_ = 0U;
         request_data_ = false;
         reading_ = false;
+        single_sector_read_ = false;
         sector_cycle_accumulator_ = 0U;
         target_msf_ = {};
         target_lba_ = 0U;
@@ -325,6 +330,7 @@ private:
             if (parameter_size_ != 0U) { command_error(interrupts); return; }
             status_ = 0U;
             reading_ = false;
+            single_sector_read_ = false;
             sector_cycle_accumulator_ = 0U;
             mode_ = 0U;
             filter_file_ = 0U;
@@ -341,6 +347,7 @@ private:
         case command_stop:
             if (parameter_size_ != 0U) { command_error(interrupts); return; }
             reading_ = false;
+            single_sector_read_ = false;
             sector_cycle_accumulator_ = 0U;
             status_ &= static_cast<std::uint8_t>(~(1U << 5U));
             respond_status(3U, interrupts);
@@ -358,6 +365,7 @@ private:
                 return;
             }
             reading_ = true;
+            single_sector_read_ = command == command_read_s;
             status_ |= 1U << 5U;
             sector_cycle_accumulator_ = 0U;
             data_fifo_position_ = 0U;
@@ -396,6 +404,7 @@ private:
     std::uint8_t interrupt_flags_{};
     bool request_data_{};
     bool reading_{};
+    bool single_sector_read_{};
 };
 
 } // namespace nemesis::mips
