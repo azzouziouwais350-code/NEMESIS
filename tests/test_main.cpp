@@ -12,6 +12,7 @@ auto test_psx_exe_loader() -> bool;
 auto test_mips_exceptions() -> bool;
 auto test_interrupt_controller() -> bool;
 auto test_sio0() -> bool;
+auto test_sio1() -> bool;
 auto test_memory_card_storage() -> bool;
 auto test_psx_bus() -> bool;
 auto test_mips_bus_execution() -> bool;
@@ -46,6 +47,7 @@ int main() {
     const bool mips_exceptions_ok = test_mips_exceptions();
     const bool interrupt_controller_ok = test_interrupt_controller();
     const bool sio0_ok = test_sio0();
+    const bool sio1_ok = test_sio1();
     const bool memory_card_storage_ok = test_memory_card_storage();
     const bool psx_bus_ok = test_psx_bus();
     const bool mips_bus_execution_ok = test_mips_bus_execution();
@@ -103,7 +105,7 @@ int main() {
     return (version_ok && psx_exe_ok && cpu_state_ok && mips_decoder_ok &&
         mips_control_flow_ok && mips_basic_blocks_ok && mips_interpreter_ok &&
         mips_memory_ok && psx_exe_loader_ok && mips_exceptions_ok &&
-        interrupt_controller_ok && sio0_ok && memory_card_storage_ok && psx_bus_ok && mips_bus_execution_ok &&
+        interrupt_controller_ok && sio0_ok && sio1_ok && memory_card_storage_ok && psx_bus_ok && mips_bus_execution_ok &&
         dma_controller_ok && psx_gpu_ok && timer_controller_ok && cue_sheet_ok &&
         disc_image_ok && cdrom_controller_ok && cdrom_sector_stream_ok && disc_image_track_source_ok && xa_adpcm_decoder_ok && spu_cd_audio_input_ok && spu_adpcm_decoder_ok && spu_adsr_ok && spu_ram_ok && spu_voice_registers_ok && spu_voice_playback_ok && spu_voice_playback_bank_ok && spu_register_file_ok && spu_reverb_ok) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
