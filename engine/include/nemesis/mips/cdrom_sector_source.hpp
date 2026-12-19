@@ -21,6 +21,7 @@ public:
     virtual auto submit_xa_sector(
         std::uint32_t absolute_lba, const XaAdpcmSectorInfo& info,
         std::span<const std::uint8_t, 2304U> payload) noexcept -> void = 0;
+    virtual auto set_audio_muted(bool muted) noexcept -> void { (void)muted; }
 };
 
 // Supplies one decoded 2048-byte user-data sector at an absolute CD MSF LBA.
