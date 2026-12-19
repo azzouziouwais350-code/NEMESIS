@@ -30,6 +30,7 @@ add_executable(nemesis_tests
     test_spu_voice_playback.cpp
     test_spu_voice_playback_bank.cpp
     test_spu_register_file.cpp
+    test_spu_reverb.cpp
 )
 target_link_libraries(nemesis_tests PRIVATE NEMESIS::Core nemesis_build_options)
 add_test(NAME nemesis_tests COMMAND nemesis_tests)
