@@ -37,8 +37,10 @@ public:
 
             upsample_[0][position_ >> 1U] = wet.left;
             upsample_[0][(position_ >> 1U) + 32U] = wet.left;
+            upsample_[0][(position_ >> 1U) + 64U] = wet.left;
             upsample_[1][position_ >> 1U] = wet.right;
             upsample_[1][(position_ >> 1U) + 32U] = wet.right;
+            upsample_[1][(position_ >> 1U) + 64U] = wet.right;
 
             output_left = upsample_channel(0U);
             output_right = upsample_channel(1U);
@@ -102,7 +104,7 @@ private:
     }
 
     std::array<std::array<std::int16_t, 128>, 2> downsample_{};
-    std::array<std::array<std::int16_t, 64>, 2> upsample_{};
+    std::array<std::array<std::int16_t, 96>, 2> upsample_{};
     std::size_t position_{};
 };
 
