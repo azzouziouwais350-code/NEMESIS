@@ -192,6 +192,31 @@ auto test_psx_gpu() -> bool {
         window_gpu.sample_texture(0x0000U, clut, 8U, 8U) != 0x9ABCU)
         return false;
 
+    // Opaque textured rectangles use the E1 texture page and UV/CLUT packet.
+    PsxGpu textured_rect_gpu{};
+    const auto rect_xy = [](std::uint32_t x, std::uint32_t y) noexcept {
+        return (y << 16U) | x;
+    };
+    textured_rect_gpu.vram().write_pixel(10U, 20U, 0x001FU);
+    textured_rect_gpu.vram().write_pixel(11U, 20U, 0x0000U);
+    textured_rect_gpu.vram().write_pixel(10U, 21U, 0x7C00U);
+    textured_rect_gpu.vram().write_pixel(100U, 100U, 0x03E0U);
+    if (textured_rect_gpu.write_gp0(0xE1000100U) != MemoryAccess::success ||
+        textured_rect_gpu.write_gp0(0x64808080U) != MemoryAccess::success ||
+        textured_rect_gpu.write_gp0(rect_xy(100U, 100U)) != MemoryAccess::success ||
+        textured_rect_gpu.write_gp0((20U << 8U) | 10U) != MemoryAccess::success ||
+        textured_rect_gpu.write_gp0((1U << 16U) | 2U) != MemoryAccess::success ||
+        textured_rect_gpu.vram().read_pixel(100U, 100U) != 0x001FU ||
+        textured_rect_gpu.vram().read_pixel(101U, 100U) != 0x03E0U)
+        return false;
+
+    // Fixed-size 1x1 textured rectangle command.
+    if (textured_rect_gpu.write_gp0(0x6C808080U) != MemoryAccess::success ||
+        textured_rect_gpu.write_gp0(rect_xy(102U, 100U)) != MemoryAccess::success ||
+        textured_rect_gpu.write_gp0((20U << 8U) | 10U) != MemoryAccess::success ||
+        textured_rect_gpu.vram().read_pixel(102U, 100U) != 0x001FU)
+        return false;
+
     // Drawing-environment state and GPU IRQ1 command.
     nemesis::mips::InterruptController interrupts{};
     PsxGpu irq_gpu{&interrupts};
@@ -203,7 +228,7 @@ auto test_psx_gpu() -> bool {
     // GPU IRQ1 is I_STAT bit 1, distinct from VBlank bit 0.
     if ((interrupts.status() & 1U) != 0U) return false;
 
-    // Reserved commands are rejected rather than silently treated as no-ops.
+    // Unsupported textured polygons remain rejected until their rasterizer exists.
     if (irq_gpu.write_gp0(0x03000000U) != MemoryAccess::success ||
         irq_gpu.write_gp0(0xE7000000U) != MemoryAccess::unmapped ||
         irq_gpu.write_gp0(0x24000000U) != MemoryAccess::unmapped)
