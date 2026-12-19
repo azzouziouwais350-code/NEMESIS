@@ -302,6 +302,20 @@ auto test_psx_bus() -> bool {
         capture_bus.spu_ram().read16(0x0402U) != 0x6789U)
         return false;
 
+    // The XA decoder feeds CD PCM into the SPU capture path at render time.
+    PsxBus audio_bus{};
+    nemesis::mips::PsxAudioPipeline audio_pipeline{};
+    audio_bus.set_audio_pipeline(&audio_pipeline);
+    constexpr std::uint32_t audio_ram_control = 0x1F801DACU;
+    const std::array<std::int16_t, 4U> cd_pcm{12000, -12000, 8000, -8000};
+    audio_pipeline.cd_input().submit_pcm_sector(123U, 37800U, 2U, cd_pcm);
+    if (audio_bus.write16(audio_ram_control, 0x0004U) != MemoryAccess::success)
+        return false;
+    (void)audio_bus.render_spu_stereo_sample();
+    if (audio_bus.spu_ram().read16(0U) != 12000U ||
+        audio_bus.spu_ram().read16(0x0400U) != static_cast<std::uint16_t>(-12000))
+        return false;
+
     // Without an attached GPU, GP0 and GPUREAD remain explicitly unmapped.
     if (bus.write32(gp0, 0U) != MemoryAccess::unmapped ||
         bus.read32(gp0, word) != MemoryAccess::unmapped) return false;
