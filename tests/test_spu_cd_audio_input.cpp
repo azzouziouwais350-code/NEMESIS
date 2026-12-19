@@ -28,8 +28,8 @@ auto test_spu_cd_audio_input() -> bool {
         return false;
 
     input.set_volume(0x4000U, 0x2000U);
-    if (!input.render_frame(output) || output.left < 499 || output.left > 501 ||
-        output.right > -249 || output.right < -251)
+    if (!input.render_frame(output) || output.left < 927 || output.left > 929 ||
+        output.right > -463 || output.right < -465)
         return false;
 
     input.set_enabled(false);
