@@ -452,7 +452,6 @@ public:
         value = rx_fifo_[rx_head_];
         rx_head_ = (rx_head_ + 1U) % rx_fifo_.size();
         --rx_count_;
-        update_receive_interrupt();
         return true;
     }
 
