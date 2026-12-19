@@ -270,7 +270,7 @@ private:
 
     auto acknowledge_gpu_irq() noexcept -> void {
         gpu_irq_pending_ = false;
-        if (interrupts_ != nullptr) interrupts_->write_status(0xFFFD_U);
+        if (interrupts_ != nullptr) interrupts_->write_status(0xFFFDU);
     }
     [[nodiscard]] auto begin_cpu_to_vram() noexcept -> MemoryAccess {
         const auto destination = packet_[1];
