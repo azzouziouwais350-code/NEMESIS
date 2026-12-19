@@ -51,7 +51,7 @@ auto test_timer_controller() -> bool {
         return false;
 
     // Timer 2's system/8 source carries fractional phase across calls.
-    if (timers.write16(timer2 + 4U, static_cast<std::uint16_t>(1U << 8U)) !=
+    if (timers.write16(timer2 + 4U, static_cast<std::uint16_t>(2U << 8U)) !=
         MemoryAccess::success)
         return false;
     timers.advance_cpu_cycles(7U, irq);
