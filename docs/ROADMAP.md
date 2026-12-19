@@ -29,7 +29,8 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [x] Initial three-channel timer register model.
 - [ ] GPU timing, FIFO behavior, scanout and host presentation.
 - [x] Initial XA/CD-input path, SPU ADPCM decoder, 512 KiB sound RAM, 24-voice register bank/playback coordinator with integrated ADSR Release and ENVX sample-pull updates, partial voice/KON/KOFF/ENDX register decoder, normal-mode manual SPU RAM transfer FIFO, and initial bidirectional DMA4 SPU block transfers connected to the PS1 bus.
-- [ ] Complete SPU register/MMIO map, hardware-validated ADSR timing, Gaussian interpolation, sweep-volume state, main-volume control, DMA4 timing/backpressure, IRQ and reverb.
+- [ ] Complete SPU register/MMIO map, hardware-validated ADSR timing, sweep-volume state, main-volume control, DMA4 timing/backpressure, IRQ and reverb.
+- [x] Add the 512-entry PS1 Gaussian coefficient ROM and four-tap interpolation using the pitch-counter fractional index, including three-sample history across ADPCM blocks.
 - [x] Apply fixed-mode per-voice left/right volume and signed phase inversion in a stereo output mixer; expose stereo sample pull through PsxBus.
 - [ ] Controller and memory-card interfaces.
 - [ ] Complete MMIO map, BIOS services and device timing integration.
