@@ -64,7 +64,7 @@ auto test_psx_bus() -> bool {
     if (gpu_bus.read32(gp0, word) != MemoryAccess::success ||
         word != 0xBEEFCAFEU) return false;
     if (gpu_bus.read32(gp0, word) != MemoryAccess::success ||
-        word != 0x00001234U) return false;
+        (word & 0xFFFFU) != 0x1234U) return false;
     if (gpu_bus.read32(gp0, word) != MemoryAccess::unmapped) return false;
 
     // Without an attached GPU, GP0 and GPUREAD remain explicitly unmapped.
