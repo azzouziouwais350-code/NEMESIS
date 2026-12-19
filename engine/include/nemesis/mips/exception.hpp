@@ -27,6 +27,13 @@ enum class ExceptionCode : std::uint8_t {
     overflow = 12
 };
 
+[[nodiscard]] inline auto interrupt_pending(const CpuState& state) noexcept -> bool {
+    const auto status = state.read_cop0(cop0_status);
+    const auto cause = state.read_cop0(cop0_cause);
+    return (status & 0x00000001U) != 0U &&
+        (status & cause & 0x0000FF00U) != 0U;
+}
+
 // Enters the R3000A general exception vector and records EPC/Cause/Status.
 // BadVAddr is updated only for address-error exceptions.
 inline auto raise_exception(
