@@ -247,6 +247,17 @@ auto test_sio0() -> bool {
         std::cerr << "[SIO0-TEST] DSR not active at transfer completion: " << status_value << "\\n";
         return false;
     }
+    // IRQ7 is edge-latched in I_STAT, while the SIO0 ACK source remains
+    // active for the rest of the 100-cycle DSR pulse. Acknowledge the system
+    // latch first, then SIO_CTRL; the still-active source must reassert IRQ7.
+    if (bus.write32(istat, ~(1U << 7U)) != MemoryAccess::success ||
+        bus.write16(control, 0x1013U) != MemoryAccess::success ||
+        bus.read32(status, status_value) != MemoryAccess::success ||
+        (status_value & (1U << 9U)) == 0U ||
+        bus.read16(istat, interrupt_status) != MemoryAccess::success ||
+        (interrupt_status & (1U << 7U)) == 0U)
+        return false;
+
     bus.advance_cpu_cycles(99U);
     if (bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & (1U << 7U)) == 0U) {
@@ -259,6 +270,16 @@ auto test_sio0() -> bool {
         std::cerr << "[SIO0-TEST] DSR remained active after 100 cycles: " << status_value << "\\n";
         return false;
     }
+    // Once DSR is inactive, the same acknowledgement sequence must stay
+    // cleared rather than spuriously reasserting IRQ7.
+    if (bus.write32(istat, ~(1U << 7U)) != MemoryAccess::success ||
+        bus.write16(control, 0x1013U) != MemoryAccess::success ||
+        bus.read32(status, status_value) != MemoryAccess::success ||
+        (status_value & (1U << 9U)) != 0U ||
+        bus.read16(istat, interrupt_status) != MemoryAccess::success ||
+        (interrupt_status & (1U << 7U)) != 0U)
+        return false;
+
     std::uint8_t dsr_received = 0U;
     if (bus.read8(data, dsr_received) != MemoryAccess::success ||
         dsr_received != 0xFFU)
