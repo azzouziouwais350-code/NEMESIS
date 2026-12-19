@@ -438,6 +438,12 @@ The stereo voice mixer accumulates EON-enabled voice samples into a separate rev
 Reference: PSX-SPX / PSX Wiki SPU reverb formula and register map. These names are community reverse-engineered labels, not Sony-published register names.
 
 
+## SIO1 asynchronous serial port foundation
+
+`Sio1Controller` is mapped at 1F801050h..1F80105Eh. The CPU bus exposes the byte data register, 32-bit status register, and 16-bit mode, control, internal and baud registers. The model includes an eight-byte receive FIFO, sticky parity/framing/overrun flags, RX threshold selection, TX/RX/DSR interrupt enables, IRQ8 latching, CTS-gated host transmit delivery, and externally injected receive bytes. Disabling RX clears the receive FIFO; control reset clears the SIO1 registers and local line/error state.
+
+This is a register/FIFO and host-transport boundary, not a cycle-accurate UART. Bit-level start/data/parity/stop timing, baud-clock countdown, exact receive sampling, electrical DTR/DSR and RTS/CTS wiring, and a concrete host serial/link-cable adapter are not implemented. The host integration must drive CTS/DSR and feed received bytes explicitly. Synthetic tests cover register widths, CTS-gated TX, FIFO order/capacity, sticky errors, RX threshold IRQ8 and reset behavior.
+
 ## SIO0 controller and memory-card foundation
 
 `Sio0Controller` maps the SIO0 data, status, mode, control and baud registers at 1F801040h..1F80104Eh. The CPU bus exposes byte data transfers, the 32-bit status register, 16-bit mode/control/baud registers, port selection through CTRL bit 13, and the DSR/ACK interrupt path to system IRQ7. Transfers are scheduled from the baud reload value using a ten-bit byte frame. DSR pulse expiry is processed chronologically alongside transfer completions, including when one CPU-cycle advance spans both events; the nominal DSR pulse remains 100 CPU cycles. IRQ timing remains a deterministic approximation, not cycle-accurate hardware timing.
