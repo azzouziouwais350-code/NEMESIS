@@ -53,10 +53,15 @@ auto test_psx_gpu() -> bool {
     if (irq_gpu.write_gp0(0xE1000400U) != MemoryAccess::success ||
         irq_gpu.drawing_environment(0xE1U) != 0xE1000400U ||
         irq_gpu.write_gp0(0x1F000000U) != MemoryAccess::success ||
-        (interrupts.status() & 1U) == 0U) return false;
+        (interrupts.status() & (1U << 1U)) == 0U) return false;
 
-    // Unsupported primitive groups fail explicitly instead of being discarded.
-    if (irq_gpu.write_gp0(0x20000000U) != MemoryAccess::unmapped)
+    // GPU IRQ1 is I_STAT bit 1, distinct from VBlank bit 0.
+    if ((interrupts.status() & 1U) != 0U) return false;
+
+    // Reserved commands are rejected rather than silently treated as no-ops.
+    if (irq_gpu.write_gp0(0x03000000U) != MemoryAccess::unmapped ||
+        irq_gpu.write_gp0(0xE7000000U) != MemoryAccess::unmapped ||
+        irq_gpu.write_gp0(0x20000000U) != MemoryAccess::unmapped)
         return false;
 
     // End-to-end: DMA2 linked-list delivers a GP0 fill packet to the GPU sink.
