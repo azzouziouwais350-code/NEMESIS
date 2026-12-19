@@ -176,7 +176,7 @@ public:
             return MemoryAccess::success;
         }
         if (physical == Sio1Controller::base_address) {
-            sio1_controller_.write_data(value);
+            sio1_controller_.write_data(value, interrupt_controller_);
             return MemoryAccess::success;
         }
         if (is_io_physical(physical)) return MemoryAccess::unmapped;
