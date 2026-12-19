@@ -26,9 +26,11 @@ public:
     // PSX-SPX timing measurements: first SyncMode 1 block is about 220 clocks;
     // later requests recur after FIFO drain plus DMA bus overhead.
     static constexpr std::uint32_t spu_cycles_per_halfword = 32U;
-    // PSX-SPX documents 24 clocks/word for the BIOS CD-ROM DMA setup.
-    // The alternate 40-clock game configuration is not selected yet.
+    // Measured DMA3 rates for the two common DEV5 configurations.
     static constexpr std::uint32_t cdrom_dma_cycles_per_word = 24U;
+    static constexpr std::uint32_t cdrom_dma_game_cycles_per_word = 40U;
+    static constexpr std::uint32_t cdrom_dev5_bios = 0x00020843U;
+    static constexpr std::uint32_t cdrom_dev5_game = 0x00020943U;
     static constexpr std::uint32_t spu_initial_request_cycles = 220U;
     static constexpr std::uint32_t spu_request_bus_overhead_cycles = 72U;
     static constexpr std::uint32_t max_gpu_linked_list_words = 1U << 20U;
@@ -45,6 +47,18 @@ public:
 
     auto set_spu_com_delay(std::uint32_t value) noexcept -> void {
         spu_com_delay_ = value & 0xFFFFU;
+    }
+
+    auto set_cdrom_dev5_delay(std::uint32_t value) noexcept -> void {
+        cdrom_dev5_delay_ = value;
+    }
+
+    [[nodiscard]] auto cdrom_dma_word_cycles() const noexcept -> std::uint32_t {
+        // These are the two widely documented retail configurations. Other
+        // DEV5 bit patterns retain the BIOS baseline until their exact DMA
+        // timing semantics are characterized rather than guessed.
+        return cdrom_dev5_delay_ == cdrom_dev5_game
+            ? cdrom_dma_game_cycles_per_word : cdrom_dma_cycles_per_word;
     }
 
     [[nodiscard]] auto read32(std::uint32_t address, std::uint32_t& value) const noexcept
@@ -174,7 +188,7 @@ public:
                 complete_channel(3U, interrupts);
                 return;
             }
-            cdrom_dma_cycles_until_word_ = cdrom_dma_cycles_per_word;
+            cdrom_dma_cycles_until_word_ = cdrom_dma_word_cycles();
         }
     }
 
@@ -230,6 +244,7 @@ public:
         cdrom_dma_words_remaining_ = 0U;
         cdrom_dma_cycles_until_word_ = 0U;
         cdrom_dma_decrement_ = false;
+        cdrom_dev5_delay_ = cdrom_dev5_bios;
         spu_dma_active_ = false;
         spu_dma_ram_to_spu_ = false;
         spu_dma_decrement_ = false;
@@ -408,7 +423,7 @@ private:
         cdrom_dma_address_ = channel.madr & 0x00FFFFFFU;
         cdrom_dma_words_remaining_ = static_cast<std::uint32_t>(words);
         cdrom_dma_decrement_ = (channel.chcr & decrement_step) != 0U;
-        cdrom_dma_cycles_until_word_ = cdrom_dma_cycles_per_word;
+        cdrom_dma_cycles_until_word_ = cdrom_dma_word_cycles();
     }
 
     auto run_spu_dma_if_ready(
@@ -586,6 +601,7 @@ private:
     std::uint32_t cdrom_dma_words_remaining_{};
     std::uint32_t cdrom_dma_cycles_until_word_{};
     bool cdrom_dma_decrement_{};
+    std::uint32_t cdrom_dev5_delay_{cdrom_dev5_bios};
     bool spu_dma_active_{};
     bool spu_dma_ram_to_spu_{};
     bool spu_dma_decrement_{};
