@@ -2,6 +2,7 @@
 #include <nemesis/mips/psx_bus.hpp>
 
 #include <chrono>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -24,7 +25,10 @@ auto test_cdrom_sector_stream() -> bool {
         std::error_code ignored;
         std::filesystem::remove_all(root, ignored);
     };
-    const auto fail = [&cleanup]() {
+    unsigned diagnostic_stage = 0U;
+    const auto fail = [&cleanup, &diagnostic_stage]() {
+        std::fprintf(stderr, "CD-ROM stream test failed at stage %u\\n",
+                     diagnostic_stage);
         cleanup();
         return false;
     };
@@ -51,6 +55,7 @@ auto test_cdrom_sector_stream() -> bool {
     auto opened = DiscImage::open(cue_path);
     if (!opened) return fail();
     DiscImageTrackSource source(opened.image, 1U);
+    diagnostic_stage = 1U;
     // Channel 3 transfers one complete 2048-byte CD-ROM buffer into RAM.
     PsxBus dma_bus{};
     dma_bus.set_cdrom_sector_source(&source);
@@ -114,6 +119,7 @@ auto test_cdrom_sector_stream() -> bool {
         (dma_irq_status & (1U << 3U)) == 0U)
         return fail();
 
+    diagnostic_stage = 2U;
     PsxBus bus{};
     bus.set_cdrom_sector_source(&source);
     constexpr std::uint32_t base = CdromController::base_address;
