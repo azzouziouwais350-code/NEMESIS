@@ -57,6 +57,10 @@ public:
 
     [[nodiscard]] auto write_gp0(std::uint32_t value) noexcept
         -> MemoryAccess override {
+        if (cpu_to_vram_active_) {
+            consume_cpu_to_vram_word(value);
+            return MemoryAccess::success;
+        }
         if (packet_size_ != 0U) {
             if (packet_size_ >= packet_.size()) {
                 packet_size_ = 0U;
@@ -66,9 +70,14 @@ public:
             packet_[packet_size_++] = value;
             if (packet_size_ == packet_expected_) {
                 const auto opcode = static_cast<std::uint8_t>(packet_[0] >> 24U);
-                const auto result = opcode == 0x02U
-                    ? (execute_fill(), MemoryAccess::success)
-                    : execute_vram_copy();
+                MemoryAccess result = MemoryAccess::success;
+                if (opcode == 0x02U) {
+                    execute_fill();
+                } else if (opcode == 0xA0U) {
+                    result = begin_cpu_to_vram();
+                } else {
+                    result = execute_vram_copy();
+                }
                 packet_size_ = 0U;
                 packet_expected_ = 0U;
                 return result;
@@ -77,10 +86,11 @@ public:
         }
 
         const auto opcode = static_cast<std::uint8_t>(value >> 24U);
-        if (opcode == 0x02U || (opcode & 0xE0U) == 0x80U) {
+        if (opcode == 0x02U || (opcode & 0xE0U) == 0x80U ||
+            opcode == 0xA0U) {
             packet_[0] = value;
             packet_size_ = 1U;
-            packet_expected_ = opcode == 0x02U ? 3U : 4U;
+            packet_expected_ = (opcode == 0x02U || opcode == 0xA0U) ? 3U : 4U;
             return MemoryAccess::success;
         }
 
@@ -123,10 +133,58 @@ public:
         packet_size_ = 0U;
         packet_expected_ = 0U;
         environment_.fill(0U);
+        cpu_to_vram_active_ = false;
+        cpu_to_vram_x_ = 0U;
+        cpu_to_vram_y_ = 0U;
+        cpu_to_vram_width_ = 0U;
+        cpu_to_vram_pixels_remaining_ = 0U;
         vram_.clear();
     }
 
 private:
+    [[nodiscard]] auto begin_cpu_to_vram() noexcept -> MemoryAccess {
+        const auto destination = packet_[1];
+        const auto dimensions = packet_[2];
+        cpu_to_vram_x_ = destination & 0x3FFU;
+        cpu_to_vram_y_ = (destination >> 16U) & 0x1FFU;
+        const auto raw_width = dimensions & 0x3FFU;
+        const auto raw_height = (dimensions >> 16U) & 0x1FFU;
+        cpu_to_vram_width_ = raw_width == 0U ? 1024U : raw_width;
+        const auto height = raw_height == 0U ? 512U : raw_height;
+        cpu_to_vram_pixels_remaining_ = cpu_to_vram_width_ * height;
+        total_cpu_to_vram_pixels_ = cpu_to_vram_pixels_remaining_;
+        cpu_to_vram_active_ = cpu_to_vram_pixels_remaining_ != 0U;
+        return MemoryAccess::success;
+    }
+
+    auto consume_cpu_to_vram_word(std::uint32_t value) noexcept -> void {
+        const auto write_pixel = [this](std::uint16_t pixel) noexcept {
+            if (!cpu_to_vram_active_) return;
+            const auto pixel_index =
+                cpu_to_vram_width_ * ((total_cpu_to_vram_pixels_ -
+                    cpu_to_vram_pixels_remaining_) / cpu_to_vram_width_);
+            const auto column =
+                (total_cpu_to_vram_pixels_ - cpu_to_vram_pixels_remaining_) %
+                cpu_to_vram_width_;
+            const auto row = pixel_index / cpu_to_vram_width_;
+            const auto x = (cpu_to_vram_x_ + column) & 0x3FFU;
+            const auto y = (cpu_to_vram_y_ + row) & 0x1FFU;
+            const auto mask = environment_[5] & 0x3U;
+            if ((mask & 0x2U) == 0U ||
+                (vram_.read_pixel(x, y) & 0x8000U) == 0U) {
+                if ((mask & 0x1U) != 0U)
+                    pixel = static_cast<std::uint16_t>(pixel | 0x8000U);
+                vram_.write_pixel(x, y, pixel);
+            }
+            --cpu_to_vram_pixels_remaining_;
+            if (cpu_to_vram_pixels_remaining_ == 0U)
+                cpu_to_vram_active_ = false;
+        };
+        write_pixel(static_cast<std::uint16_t>(value & 0xFFFFU));
+        if (cpu_to_vram_active_)
+            write_pixel(static_cast<std::uint16_t>(value >> 16U));
+    }
+
     auto execute_fill() noexcept -> void {
         const auto color_word = packet_[0];
         const auto position = packet_[1];
@@ -205,6 +263,12 @@ private:
     std::array<std::uint32_t, 6U> environment_{};
     std::uint8_t packet_size_{};
     std::uint8_t packet_expected_{};
+    bool cpu_to_vram_active_{};
+    std::uint32_t cpu_to_vram_x_{};
+    std::uint32_t cpu_to_vram_y_{};
+    std::uint32_t cpu_to_vram_width_{};
+    std::uint32_t cpu_to_vram_pixels_remaining_{};
+    std::uint32_t total_cpu_to_vram_pixels_{};
 };
 
 } // namespace nemesis::mips
