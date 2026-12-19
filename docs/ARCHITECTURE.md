@@ -201,3 +201,16 @@ audio sectors, multi-sector read pacing, seek latency, CD-ROM DMA, XA/audio,
 subchannel, error correction and cycle-accurate command timing remain
 unimplemented. The synchronous one-sector path is a deterministic integration
 test seam, not a claim of full drive hardware compatibility.
+
+
+## CD-ROM host-register read map correction
+
+The CD-ROM read interface follows the banked host-register layout:
+- offset +0: host status;
+- offset +1: response FIFO in every bank;
+- offset +2: data FIFO in every bank;
+- offset +3: interrupt mask in banks 0/2, interrupt flags in banks 1/3.
+
+The write map remains bank-dependent: bank 0 provides command/parameter/request
+registers and bank 1 provides interrupt mask/acknowledgement. This is separate
+from the CD-ROM interrupt causes (INT1..INT5), all of which feed system IRQ2.

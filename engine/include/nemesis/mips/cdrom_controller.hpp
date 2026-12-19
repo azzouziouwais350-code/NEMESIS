@@ -10,8 +10,8 @@
 namespace nemesis::mips {
 
 // Initial byte-register and command/response model for the PS1 CD-ROM
-// controller. Commands are completed synchronously; sector streaming, DMA,
-// drive timing and subchannel/audio behavior are deliberately not implied.
+// controller. Commands and one-sector reads are synchronous; continuous
+// sector pacing, CD-ROM DMA, drive timing and subchannel/audio remain absent.
 class CdromController final {
 public:
     static constexpr std::uint32_t base_address = 0x1F801800U;

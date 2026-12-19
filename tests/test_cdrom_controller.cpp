@@ -52,7 +52,10 @@ auto test_cdrom_controller() -> bool {
         bus.read8(base + 1U, value) != MemoryAccess::success || value != 0U)
         return false;
     if (bus.write8(base, 0x01U) != MemoryAccess::success ||
-        bus.write8(base + 3U, 0x04U) != MemoryAccess::success)
+        bus.write8(base + 3U, 0x04U) != MemoryAccess::success ||
+        bus.write8(base, 0x02U) != MemoryAccess::success ||
+        bus.read8(base + 3U, value) != MemoryAccess::success || value != 0x04U ||
+        bus.write8(base, 0x00U) != MemoryAccess::success)
         return false;
 
     // Invalid BCD generates INT5, sets the error bit and clears stale parameters.
