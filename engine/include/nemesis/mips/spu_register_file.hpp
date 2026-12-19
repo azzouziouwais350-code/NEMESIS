@@ -88,6 +88,7 @@ public:
         if ((address & 1U) != 0U) return SpuRegisterStatus::unaligned;
         if (address >= voice_base && address < voice_end) {
             const auto offset = address - voice_base;
+            if ((offset % 0x10U) == 0x0CU) return SpuRegisterStatus::read_only;
             return registers_.write(offset / 0x10U, offset % 0x10U, value)
                 ? SpuRegisterStatus::success : SpuRegisterStatus::unmapped;
         }
