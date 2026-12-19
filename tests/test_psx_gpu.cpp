@@ -201,6 +201,7 @@ auto test_psx_gpu() -> bool {
     textured_rect_gpu.vram().write_pixel(11U, 20U, 0x0000U);
     textured_rect_gpu.vram().write_pixel(10U, 21U, 0x7C00U);
     textured_rect_gpu.vram().write_pixel(100U, 100U, 0x03E0U);
+    textured_rect_gpu.vram().write_pixel(101U, 100U, 0x03E0U);
     const auto tex_e1 = textured_rect_gpu.write_gp0(0xE1000100U);
     const auto tex_cmd = textured_rect_gpu.write_gp0(0x64808080U);
     const auto tex_xy = textured_rect_gpu.write_gp0(rect_xy(100U, 100U));
