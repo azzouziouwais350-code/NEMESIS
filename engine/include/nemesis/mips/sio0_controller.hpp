@@ -35,7 +35,7 @@ public:
     [[nodiscard]] auto analog_axes() const noexcept
         -> const std::array<std::uint8_t, 4U>& { return axes_; }
 
-    [[nodiscard]] auto analog_mode() const noexcept -> bool { return analog_mode_; }
+    [[nodiscard]] auto take_multitap_request() noexcept -> bool {\n        const bool requested = multitap_requested_;\n        multitap_requested_ = false;\n        return requested;\n    }\n\n    [[nodiscard]] auto analog_mode() const noexcept -> bool { return analog_mode_; }
     [[nodiscard]] auto configuration_mode() const noexcept -> bool { return config_mode_; }
 
     [[nodiscard]] auto rumble_small_motor() const noexcept -> std::uint8_t {
@@ -561,18 +561,27 @@ public:
     }
 
     auto deselect() noexcept -> void {
-        if (device_ == Device::pad) pad_.deselect();
+        if (device_ == Device::pad) pads_[selected_pad_].deselect();
         if (device_ == Device::card) card_.deselect();
         device_ = Device::none;
         selected_ = false;
+        selected_pad_ = 0U;
+        multitap_packet_index_ = 0U;
+        multitap_started_ = false;
     }
 
     [[nodiscard]] auto exchange(std::uint8_t value) noexcept -> Sio0Exchange {
         if (!selected_) return {};
         if (device_ == Device::none) {
-            if (value == 0x01U) {
-                device_ = Device::pad;
-                pad_.select();
+            if (value >= 0x01U && value <= 0x04U) {
+                selected_pad_ = static_cast<std::size_t>(value - 1U);
+                if (selected_pad_ == 0U && multitap_armed_) {
+                    device_ = Device::multitap;
+                    multitap_armed_ = false;
+                } else {
+                    device_ = Device::pad;
+                    pads_[selected_pad_].select();
+                }
                 return {0xFFU, true};
             }
             if (value == 0x81U) {
@@ -582,22 +591,82 @@ public:
             }
             return {};
         }
-        return device_ == Device::pad ? pad_.exchange(value) : card_.exchange(value);
+
+        if (device_ == Device::multitap) {
+            if (!multitap_started_) {
+                if (value != 0x42U) return {};
+                build_multitap_packet();
+                multitap_started_ = true;
+                multitap_packet_index_ = 0U;
+                return {0x80U, true};
+            }
+            const auto response = multitap_packet_[multitap_packet_index_++];
+            const bool more = multitap_packet_index_ < multitap_packet_.size();
+            if (!more) {
+                multitap_started_ = false;
+                device_ = Device::none;
+            }
+            return {response, more};
+        }
+
+        if (device_ == Device::pad) {
+            const auto result = pads_[selected_pad_].exchange(value);
+            if (pads_[selected_pad_].take_multitap_request())
+                multitap_armed_ = true;
+            return result;
+        }
+        return card_.exchange(value);
     }
 
     auto set_pressed_buttons(std::uint16_t pressed) noexcept -> void {
-        pad_.set_pressed_buttons(pressed);
+        pads_[0].set_pressed_buttons(pressed);
     }
 
-    [[nodiscard]] auto pad() noexcept -> PsxDigitalPad& { return pad_; }
+    [[nodiscard]] auto pad() noexcept -> PsxDigitalPad& { return pads_[0]; }
+    [[nodiscard]] auto multitap_pad(std::size_t index) noexcept -> PsxDigitalPad* {
+        return index < pads_.size() ? &pads_[index] : nullptr;
+    }
+    auto set_multitap_slot_present(std::size_t index, bool present) noexcept -> bool {
+        if (index >= pads_.size()) return false;
+        slot_present_[index] = present;
+        if (index == 0U) slot_present_[0] = true;
+        return true;
+    }
     [[nodiscard]] auto memory_card() noexcept -> PsxMemoryCard& { return card_; }
 
 private:
-    enum class Device : std::uint8_t { none, pad, card };
-    PsxDigitalPad pad_{};
+    enum class Device : std::uint8_t { none, pad, card, multitap };
+
+    auto build_multitap_packet() noexcept -> void {
+        multitap_packet_.fill(0xFFU);
+        for (std::size_t slot = 0U; slot < pads_.size(); ++slot) {
+            if (!slot_present_[slot]) continue;
+            const auto& current = pads_[slot];
+            const auto offset = slot * 8U;
+            const auto buttons = static_cast<std::uint16_t>(~current.pressed_buttons());
+            multitap_packet_[offset] = static_cast<std::uint8_t>(
+                current.analog_mode() ? 0x73U : 0x41U);
+            multitap_packet_[offset + 1U] = 0x5AU;
+            multitap_packet_[offset + 2U] = static_cast<std::uint8_t>(buttons & 0xFFU);
+            multitap_packet_[offset + 3U] = static_cast<std::uint8_t>(buttons >> 8U);
+            if (current.analog_mode()) {
+                const auto& axes = current.analog_axes();
+                for (std::size_t axis = 0U; axis < axes.size(); ++axis)
+                    multitap_packet_[offset + 4U + axis] = axes[axis];
+            }
+        }
+    }
+
+    std::array<PsxDigitalPad, 4U> pads_{};
+    std::array<bool, 4U> slot_present_{true, false, false, false};
+    std::array<std::uint8_t, 33U> multitap_packet_{};
     PsxMemoryCard card_{};
+    std::size_t selected_pad_{};
+    std::size_t multitap_packet_index_{};
     Device device_{Device::none};
     bool selected_{};
+    bool multitap_armed_{};
+    bool multitap_started_{};
 };
 
 class Sio0Controller final {
