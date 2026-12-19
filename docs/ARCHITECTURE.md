@@ -82,3 +82,9 @@ This remains a partial memory subsystem, not a complete PS1 bus. BIOS loading, h
 `step_instruction` fetches one aligned 32-bit instruction from guest memory, decodes it and executes it through the memory-aware interpreter. Fetch alignment and unmapped fetches are reported without advancing CPU state.
 
 This is sufficient to execute small synthetic PS-X EXE fixtures from RAM. It does not yet provide BIOS services, hardware initialization, interrupts, exception vectors, DMA, GPU/SPU devices, disc boot, or a complete game runtime.
+
+## R3000A exceptions and COP0 foundation
+
+The execution path now enters the general exception vector for syscall, breakpoint, reserved-instruction, coprocessor-unusable and arithmetic-overflow exceptions. It records EPC, Cause (including the branch-delay BD bit), stacks the low six Status mode/interrupt bits, selects the BEV or normal general vector, and clears a pending delayed load. Address-error instruction fetches update BadVAddr and raise AdEL. Unmapped instruction fetches and data accesses are distinguished as instruction/data bus errors.
+
+The implemented COP0 subset includes MFC0 with delayed GPR writeback, MTC0, RFE, user-mode COP0 access rejection, and the BadVAddr/Status/Cause/EPC register indices. This is a foundation, not a complete exception/interrupt controller: interrupt recognition and priority, external interrupt lines, TLB refill, cache errors, bus timing, and all privileged-register side effects remain outside this milestone.
