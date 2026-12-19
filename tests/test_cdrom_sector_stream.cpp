@@ -113,6 +113,28 @@ auto test_cdrom_sector_stream() -> bool {
     if (dma_bus.read16(0x1F801070U, dma_irq_status) != MemoryAccess::success ||
         (dma_irq_status & (1U << 3U)) == 0U)
         return fail();
+
+    // Re-arm manual DMA3 for the next ReadN sector. DMA3 does not chain
+    // sectors automatically; the guest programs the next destination/BCR/CHCR.
+    if (dma_bus.write8(dma_cdrom_base, 1U) != MemoryAccess::success ||
+        dma_bus.write8(dma_cdrom_base + 3U, 0x01U) != MemoryAccess::success ||
+        dma_bus.write8(dma_cdrom_base, 0U) != MemoryAccess::success)
+        return fail();
+    dma_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
+    if (dma_bus.write32(dma_madr, dma_destination + 2048U) != MemoryAccess::success ||
+        dma_bus.write32(dma_bcr, 0x00000200U) != MemoryAccess::success ||
+        dma_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success ||
+        dma_bus.write8(dma_cdrom_base + 3U, 0x80U) != MemoryAccess::success)
+        return fail();
+    for (unsigned i = 0U; i < 512U; ++i) {
+        const auto expected = static_cast<std::uint32_t>((29U + i * 4U) & 0xFFU) |
+            (static_cast<std::uint32_t>((30U + i * 4U) & 0xFFU) << 8U) |
+            (static_cast<std::uint32_t>((31U + i * 4U) & 0xFFU) << 16U) |
+            (static_cast<std::uint32_t>((32U + i * 4U) & 0xFFU) << 24U);
+        if (dma_bus.read32(dma_destination + 2048U + i * 4U, dma_word) !=
+                MemoryAccess::success || dma_word != expected)
+            return fail();
+    }
     PsxBus bus{};
     bus.set_cdrom_sector_source(&source);
     constexpr std::uint32_t base = CdromController::base_address;
