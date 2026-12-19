@@ -77,7 +77,7 @@ auto test_spu_voice_playback_bank() -> bool {
     // uses the documented shift/step accumulator and saturates at +7FFFh.
     SpuVolumeSweep sweep;
     if (sweep.tick(0x3FFFU) != 32766 ||
-        sweep.tick(0x8000U) != 32766 + 14336 ||
+        sweep.tick(0x8000U) != 32767 ||
         sweep.tick(0x8000U) != 32767) {
         std::cerr << "[SPU-PLAYBACK-BANK-TEST] linear volume sweep failed\\n";
         return false;
