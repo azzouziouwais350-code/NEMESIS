@@ -1,5 +1,6 @@
 #pragma once
 
+#include <nemesis/mips/guest_memory.hpp>
 #include <nemesis/mips/interrupt_controller.hpp>
 
 #include <array>
