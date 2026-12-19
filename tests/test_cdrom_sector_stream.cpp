@@ -187,7 +187,8 @@ auto test_cdrom_sector_stream() -> bool {
         !write_cd(1U, CdromController::command_setmode) ||
         !write_cd(1U, CdromController::command_read_s))
         return fail();
-    if (read_s_bus.read8(read_s_base + 3U, value) != MemoryAccess::success ||
+    if (!write_cd(0U, 1U) ||
+        read_s_bus.read8(read_s_base + 3U, value) != MemoryAccess::success ||
         value != 0x04U)
         return fail();
     read_s_bus.advance_cpu_cycles(
@@ -197,9 +198,8 @@ auto test_cdrom_sector_stream() -> bool {
         return fail();
     read_s_bus.advance_cpu_cycles(1U);
     if (read_s_bus.read8(read_s_base + 3U, value) != MemoryAccess::success ||
-        value != 0x01U)
+        value != 0x01U || !write_cd(0U, 0U) || !write_cd(3U, 0x80U))
         return fail();
-    if (!write_cd(3U, 0x80U)) return fail();
     for (unsigned i = 0U; i < 2048U; ++i) {
         if (read_s_bus.read8(read_s_base + 2U, value) != MemoryAccess::success ||
             value != static_cast<std::uint8_t>(i & 0xFFU))
@@ -209,7 +209,8 @@ auto test_cdrom_sector_stream() -> bool {
         return fail();
     read_s_bus.advance_cpu_cycles(
         CdromController::normal_sector_period_cycles);
-    if (read_s_bus.read8(read_s_base + 3U, value) != MemoryAccess::success ||
+    if (!write_cd(0U, 1U) ||
+        read_s_bus.read8(read_s_base + 3U, value) != MemoryAccess::success ||
         value != 0U)
         return fail();
 
