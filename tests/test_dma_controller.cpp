@@ -8,9 +8,11 @@ class TestGpuDmaSink final : public nemesis::mips::GpuDmaSink {
 public:
     [[nodiscard]] auto write_gp0(std::uint32_t value) noexcept
         -> nemesis::mips::MemoryAccess override {
+        if (fail) return nemesis::mips::MemoryAccess::unmapped;
         words.push_back(value);
         return nemesis::mips::MemoryAccess::success;
     }
+    bool fail{};
     std::vector<std::uint32_t> words{};
 };
 } // namespace
@@ -159,6 +161,28 @@ auto test_dma_controller() -> bool {
         no_sink_bus.write32(gpu_madr, node_a) != MemoryAccess::success ||
         no_sink_bus.write32(gpu_chcr, 0x01000401U) != MemoryAccess::success ||
         no_sink_bus.read32(dicr, word) != MemoryAccess::success ||
+        (word & (1U << 15U)) == 0U) return false;
+
+    // An unmapped node header is reported as a DMA bus error.
+    TestGpuDmaSink unmapped_sink{};
+    PsxBus unmapped_bus{&unmapped_sink};
+    if (unmapped_bus.write32(dpcr, 1U << 11U) != MemoryAccess::success ||
+        unmapped_bus.write32(gpu_madr, 0x00F00000U) != MemoryAccess::success ||
+        unmapped_bus.write32(gpu_chcr, 0x01000401U) != MemoryAccess::success ||
+        unmapped_bus.read32(dicr, word) != MemoryAccess::success ||
+        (word & (1U << 15U)) == 0U) return false;
+
+    // A sink rejection aborts the transfer and is not silently discarded.
+    TestGpuDmaSink rejecting_sink{};
+    rejecting_sink.fail = true;
+    PsxBus rejecting_bus{&rejecting_sink};
+    if (rejecting_bus.write32(node_a, (1U << 24U) | 0x00FFFFFFU) !=
+            MemoryAccess::success ||
+        rejecting_bus.write32(node_a + 4U, 0x12345678U) != MemoryAccess::success ||
+        rejecting_bus.write32(dpcr, 1U << 11U) != MemoryAccess::success ||
+        rejecting_bus.write32(gpu_madr, node_a) != MemoryAccess::success ||
+        rejecting_bus.write32(gpu_chcr, 0x01000401U) != MemoryAccess::success ||
+        rejecting_bus.read32(dicr, word) != MemoryAccess::success ||
         (word & (1U << 15U)) == 0U) return false;
 
     // An unaligned next-node pointer is rejected without following it.
