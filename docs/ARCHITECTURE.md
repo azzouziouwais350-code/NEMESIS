@@ -417,3 +417,8 @@ The implementation currently performs the complete transfer synchronously when t
 Reference: PSX-SPX DMA Channels and SPU Registers (DMA Write/Read sequence).
 
 Bus-level regression coverage also verifies that both DMA4 RAM-to-SPU writes and SPU-to-RAM reads trigger the same IRQA comparator, set SPUSTAT.IRQ, and request system IRQ9 when enabled. This confirms the current software path only; DMA4 pacing and physical-console timing remain unverified.
+
+
+## XA-to-SPU capture integration
+
+`PsxBus::set_audio_pipeline()` attaches the XA decoder/CD-input pipeline as one unit. At each stereo SPU render request, the bus consumes one resampled CD PCM frame and supplies its left/right values to the SPU CD capture rings. If no decoded frame is queued, capture receives silence. The CD PCM is not yet mixed into the audible SPU output path, and the interpolation/clock relationship remains an approximation.
