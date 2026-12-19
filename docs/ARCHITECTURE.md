@@ -321,7 +321,9 @@ It decodes all 18 groups, supports mono/stereo and 37.8/18.9 kHz coding, and
 retains independent predictor history for each channel across groups and
 successive sectors. The decoder exposes signed 16-bit PCM samples through a
 fixed-capacity result and can forward completed sectors to an XaPcmSink. Attach
-SpuCdAudioInput as that sink to stage and resample the decoded stream.
+SpuCdAudioInput as that sink to stage and resample the decoded stream. The
+header-only PsxAudioPipeline owns both objects, implements XaAdpcmSectorSink,
+and can be attached directly to PsxBus::set_xa_adpcm_sink().
 Eight-bit coding and emphasis filtering remain unimplemented. Decoded PCM can
 be forwarded to a bounded 8192-frame SPU CD-input staging FIFO. The FIFO accepts
 mono/stereo sectors, duplicates mono into both channels, applies independent
