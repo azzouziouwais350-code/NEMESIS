@@ -45,5 +45,23 @@ auto test_mips_decoder() -> bool {
     const auto rfe = decode(0x42000010U);
     if (rfe.operation != Operation::rfe) return false;
 
-    return !decode(0xFC000000U).supported();
+    // Reserved-field validation for SPECIAL encodings.
+    if (decode(0x00010000U).supported()) return false; // SLL with rs != 0
+    if (decode(0x00000042U).supported()) return false; // SRL with rs != 0
+    if (decode(0x00010004U).supported()) return false; // SLLV with shamt != 0
+    if (decode(0x00200008U).supported()) return false; // JR with rt != 0
+    if (decode(0x00200809U).supported()) return false; // JALR with rt != 0
+    if (decode(0x00010010U).supported()) return false; // MFHI with rs != 0
+    if (decode(0x01090818U).supported()) return false; // MULT with rd != 0
+    if (decode(0x0109081AU).supported()) return false; // DIV with rd != 0
+    if (decode(0x01094020U).supported()) return false; // ADD with shamt != 0
+
+    // Reserved-field validation for immediate and coprocessor encodings.
+    if (decode(0x18080001U).supported()) return false; // BLEZ with rt != 0
+    if (decode(0x1C080001U).supported()) return false; // BGTZ with rt != 0
+    if (decode(0x3D080001U).supported()) return false; // LUI with rs != 0
+    if (decode(0x40086001U).supported()) return false; // MFC0 low reserved bits
+    if (decode(0x40886001U).supported()) return false; // MTC0 low reserved bits
+    if (decode(0x42000011U).supported()) return false; // malformed RFE
+    if (decode(0xFC000000U).supported()) return false;
 }

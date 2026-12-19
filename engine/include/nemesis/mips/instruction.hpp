@@ -140,6 +140,76 @@ struct DecodedInstruction final {
     default: break;
     }
 
+    // Reject encodings whose architecturally reserved fields are non-zero.
+    // These checks are deliberately applied after primary opcode decoding so
+    // malformed encodings never reach the interpreter as valid operations.
+    const auto shamt = result.shift_amount;
+    const auto rs = result.rs;
+    const auto rt = result.rt;
+    const auto rd = result.rd;
+    bool valid = true;
+    switch (result.operation) {
+    case Operation::sll:
+    case Operation::srl:
+    case Operation::sra:
+        valid = rs == 0U;
+        break;
+    case Operation::sllv:
+    case Operation::srlv:
+    case Operation::srav:
+        valid = shamt == 0U;
+        break;
+    case Operation::jr:
+        valid = rt == 0U && rd == 0U && shamt == 0U;
+        break;
+    case Operation::jalr:
+        valid = rt == 0U && shamt == 0U;
+        break;
+    case Operation::mfhi:
+    case Operation::mflo:
+        valid = rs == 0U && rt == 0U && shamt == 0U;
+        break;
+    case Operation::mthi:
+    case Operation::mtlo:
+        valid = rt == 0U && rd == 0U && shamt == 0U;
+        break;
+    case Operation::mult:
+    case Operation::multu:
+    case Operation::div:
+    case Operation::divu:
+        valid = rd == 0U && shamt == 0U;
+        break;
+    case Operation::add:
+    case Operation::addu:
+    case Operation::sub:
+    case Operation::subu:
+    case Operation::bit_and:
+    case Operation::bit_or:
+    case Operation::bit_xor:
+    case Operation::bit_nor:
+    case Operation::slt:
+    case Operation::sltu:
+        valid = shamt == 0U;
+        break;
+    case Operation::blez:
+    case Operation::bgtz:
+        valid = rt == 0U;
+        break;
+    case Operation::lui:
+        valid = rs == 0U;
+        break;
+    case Operation::mfc0:
+    case Operation::mtc0:
+        valid = (word & 0x7FFU) == 0U;
+        break;
+    case Operation::rfe:
+        valid = word == 0x42000010U;
+        break;
+    default:
+        break;
+    }
+    if (!valid) result.operation = Operation::unknown;
+
     return result;
 }
 
