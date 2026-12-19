@@ -8,16 +8,17 @@ description but does not inspect the binary payload.
 
 ## CUE/BIN sector reader
 
-DiscImage::open resolves FILE paths relative to the CUE file, opens each
-referenced binary image for validation, checks sector alignment and validates
-track index positions. DiscImage::read_sector reads a raw sector for a track
+DiscImage::open resolves FILE paths relative to the CUE file, normalizes path
+aliases, and keeps one file-table entry for each resolved BIN path. It opens
+each referenced binary image for validation, checks sector alignment and
+validates track index positions. DiscImage::read_sector reads a raw sector for a track
 and signed track-relative LBA. Negative LBAs are readable only when an
 INDEX 00 exists in the image; a synthetic PREGAP is metadata and does not
 contain bytes in the BIN file.
 
 Current constraints:
 - BINARY FILE declarations only.
-- Each BIN file must use one consistent sector size across all tracks that reference it; CUE files may switch to another BIN and later return to the first, with track boundaries resolved against the next track using that file.
+- Each resolved BIN file must use one consistent sector size across all tracks that reference it. Repeated FILE declarations and lexical path aliases (for example `tiny.bin` and `./tiny.bin`) map to one file entry; track boundaries are resolved against the next track using that file.
 - An explicit PREGAP directive is accepted once per track, including a zero-length pregap; duplicate declarations are rejected.
 - Sector reads return the raw stored sector bytes (2048, 2336 or 2352 bytes).
 - No CD-ROM sector sync/header/EDC/ECC decoding or correction.
