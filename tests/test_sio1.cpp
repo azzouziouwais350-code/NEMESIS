@@ -297,7 +297,7 @@ auto test_sio1() -> bool {
         half != 0x08AFU)
         return fail(__LINE__);
 
-    // The 32-bit DR view previews four FIFO bytes but consumes only one.
+    // A 32-bit DR read previews four FIFO entries and consumes four bytes.
     PsxBus preview_bus{};
     if (preview_bus.write16(control, 0x0004U) != MemoryAccess::success)
         return fail(__LINE__);
@@ -307,9 +307,8 @@ auto test_sio1() -> bool {
     std::uint32_t preview = 0U;
     if (preview_bus.read32(data, preview) != MemoryAccess::success ||
         preview != 0x13121110U ||
-        preview_bus.read8(data, byte) != MemoryAccess::success || byte != 0x11U ||
-        preview_bus.read32(data, preview) != MemoryAccess::success ||
-        preview != 0x141312U)
+        preview_bus.read8(data, byte) != MemoryAccess::success || byte != 0x14U ||
+        preview_bus.read8(data, byte) != MemoryAccess::unmapped)
         return fail(__LINE__);
 
     // A 32-bit DR write transmits only its low byte, matching the data port.
