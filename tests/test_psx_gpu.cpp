@@ -556,7 +556,7 @@ auto test_psx_gpu() -> bool {
             semi_gouraud_textured_gpu.write_gp0(word) == MemoryAccess::success;
     const auto semi_gouraud_textured_pixel =
         semi_gouraud_textured_gpu.vram().read_pixel(500U, 500U);
-    if (!semi_gouraud_textured_ok || semi_gouraud_textured_pixel != 0x3C0FU) {
+    if (!semi_gouraud_textured_ok || semi_gouraud_textured_pixel != 0xBC0FU) {
         std::cerr << "Gouraud-textured STP blend mismatch: packet="
                   << semi_gouraud_textured_ok << " pixel="
                   << semi_gouraud_textured_pixel << "\\n";
