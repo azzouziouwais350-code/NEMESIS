@@ -210,6 +210,8 @@ auto test_sio1() -> bool {
             return fail(__LINE__);
     }
     if (bus.read8(data, byte) != MemoryAccess::unmapped ||
+        bus.write16(istat, static_cast<std::uint16_t>(~(1U << 8U))) !=
+            MemoryAccess::success ||
         bus.write16(control, 0x0837U) != MemoryAccess::success ||
         bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & 0x0038U) != 0U)
