@@ -26,54 +26,193 @@ public:
         return pressed_buttons_;
     }
 
+    auto set_analog_axes(
+        std::uint8_t right_x, std::uint8_t right_y,
+        std::uint8_t left_x, std::uint8_t left_y) noexcept -> void {
+        axes_ = {right_x, right_y, left_x, left_y};
+    }
+
+    [[nodiscard]] auto analog_axes() const noexcept
+        -> const std::array<std::uint8_t, 4U>& { return axes_; }
+
+    [[nodiscard]] auto analog_mode() const noexcept -> bool { return analog_mode_; }
+    [[nodiscard]] auto configuration_mode() const noexcept -> bool { return config_mode_; }
+
+    [[nodiscard]] auto rumble_small_motor() const noexcept -> std::uint8_t {
+        return rumble_small_;
+    }
+    [[nodiscard]] auto rumble_large_motor() const noexcept -> std::uint8_t {
+        return rumble_large_;
+    }
+
     auto select() noexcept -> void {
         selected_ = true;
         stage_ = Stage::command;
+        response_index_ = 0U;
+        payload_index_ = 0U;
     }
 
     auto deselect() noexcept -> void {
         selected_ = false;
         stage_ = Stage::idle;
+        response_index_ = 0U;
+        payload_index_ = 0U;
     }
 
     [[nodiscard]] auto exchange(std::uint8_t value) noexcept -> Sio0Exchange {
         if (!selected_) return {};
-        switch (stage_) {
-        case Stage::command:
-            if (value != 0x42U) return {};
-            stage_ = Stage::id_high;
-            return {0x41U, true};
-        case Stage::id_high:
-            stage_ = Stage::buttons_low;
-            return {0x5AU, true};
-        case Stage::buttons_low:
-            stage_ = Stage::buttons_high;
-            return {static_cast<std::uint8_t>(
-                static_cast<std::uint16_t>(~pressed_buttons_) & 0xFFU), true};
-        case Stage::buttons_high:
-            stage_ = Stage::idle;
-            return {static_cast<std::uint8_t>(
-                (static_cast<std::uint16_t>(~pressed_buttons_) >> 8U) & 0xFFU), false};
-        case Stage::idle:
-        default:
+        if (stage_ == Stage::command) return begin_command(value);
+        if (stage_ != Stage::payload || response_index_ >= response_.size())
             return {};
-        }
+
+        process_payload(value);
+        const auto response = response_[response_index_++];
+        ++payload_index_;
+        if (response_index_ >= response_.size()) stage_ = Stage::idle;
+        return {response, response_index_ < response_.size()};
     }
 
 private:
-    enum class Stage : std::uint8_t {
-        idle,
-        command,
-        id_high,
-        buttons_low,
-        buttons_high
-    };
+    enum class Stage : std::uint8_t { idle, command, payload };
 
+    auto prepare_poll(bool config_reply) noexcept -> void {
+        response_.fill(0x00U);
+        response_[0] = config_reply ? 0xF3U :
+            static_cast<std::uint8_t>(analog_mode_ ? 0x73U : 0x41U);
+        response_[1] = 0x5AU;
+        const auto buttons = static_cast<std::uint16_t>(~pressed_buttons_);
+        response_[2] = static_cast<std::uint8_t>(buttons & 0xFFU);
+        response_[3] = static_cast<std::uint8_t>((buttons >> 8U) & 0xFFU);
+        if (analog_mode_ || config_reply) {
+            for (std::size_t i = 0U; i < axes_.size(); ++i)
+                response_[4U + i] = axes_[i];
+        }
+    }
+
+    auto begin_command(std::uint8_t command) noexcept -> Sio0Exchange {
+        command_ = command;
+        response_index_ = 1U;
+        payload_index_ = 0U;
+        response_.fill(0x00U);
+
+        if (command == 0x42U) {
+            prepare_poll(config_mode_);
+        } else if (command == 0x43U) {
+            prepare_poll(config_mode_);
+        } else {
+            if (!config_mode_) {
+                stage_ = Stage::idle;
+                return {};
+            }
+            response_[0] = 0xF3U;
+            response_[1] = 0x5AU;
+            switch (command) {
+            case 0x44U:
+                break;
+            case 0x45U:
+                response_[2] = 0x03U;
+                response_[3] = 0x02U;
+                response_[4] = analog_mode_ ? 0x01U : 0x00U;
+                response_[5] = 0x02U;
+                response_[6] = 0x01U;
+                break;
+            case 0x46U:
+                break;
+            case 0x47U:
+                response_[4] = 0x02U;
+                response_[6] = 0x01U;
+                break;
+            case 0x4CU:
+                break;
+            case 0x4DU:
+                response_[2] = rumble_small_offset_;
+                response_[3] = rumble_large_offset_;
+                response_[4] = 0xFFU;
+                response_[5] = 0xFFU;
+                response_[6] = 0xFFU;
+                response_[7] = 0xFFU;
+                break;
+            default:
+                // Unimplemented configuration commands return the documented
+                // F3 5A header followed by zeroes.
+                break;
+            }
+        }
+
+        stage_ = Stage::payload;
+        return {response_[0], true};
+    }
+
+    auto process_payload(std::uint8_t value) noexcept -> void {
+        if (command_ == 0x42U) {
+            if (analog_mode_ && payload_index_ == 1U)
+                rumble_small_ = value;
+            if (analog_mode_ && payload_index_ == 2U)
+                rumble_large_ = value;
+            return;
+        }
+
+        if (command_ == 0x43U) {
+            if (payload_index_ == 1U) {
+                if (config_mode_) {
+                    if (value == 0x00U) config_mode_ = false;
+                } else if (value == 0x01U) {
+                    config_mode_ = true;
+                }
+            }
+            return;
+        }
+
+        switch (command_) {
+        case 0x44U:
+            if (payload_index_ == 1U && value <= 0x01U)
+                analog_mode_ = value == 0x01U;
+            if (payload_index_ == 2U) {
+                const auto key = static_cast<std::uint8_t>(value & 0x03U);
+                mode_locked_ = key == 0x03U;
+            }
+            break;
+        case 0x46U:
+            if (payload_index_ == 1U) {
+                if (value == 0x00U) {
+                    response_[4] = 0x01U; response_[5] = 0x02U;
+                    response_[6] = 0x00U; response_[7] = 0x0AU;
+                } else if (value == 0x01U) {
+                    response_[4] = 0x01U; response_[5] = 0x01U;
+                    response_[6] = 0x01U; response_[7] = 0x14U;
+                }
+            }
+            break;
+        case 0x4CU:
+            if (payload_index_ == 1U)
+                response_[5] = value == 0x00U ? 0x04U :
+                    (value == 0x01U ? 0x07U : 0x00U);
+            break;
+        case 0x4DU:
+            if (payload_index_ == 1U) rumble_small_offset_ = value;
+            if (payload_index_ == 2U) rumble_large_offset_ = value;
+            break;
+        default:
+            break;
+        }
+    }
+
+    std::array<std::uint8_t, 8U> response_{};
+    std::array<std::uint8_t, 4U> axes_{0x80U, 0x80U, 0x80U, 0x80U};
     std::uint16_t pressed_buttons_{};
-    Stage stage_{Stage::idle};
+    std::size_t response_index_{};
+    std::size_t payload_index_{};
+    std::uint8_t command_{};
+    std::uint8_t rumble_small_offset_{0xFFU};
+    std::uint8_t rumble_large_offset_{0xFFU};
+    std::uint8_t rumble_small_{};
+    std::uint8_t rumble_large_{};
     bool selected_{};
+    bool config_mode_{};
+    bool analog_mode_{};
+    bool mode_locked_{};
+    Stage stage_{Stage::idle};
 };
-
 class PsxMemoryCard final {
 public:
     static constexpr std::size_t sector_size = 128U;
