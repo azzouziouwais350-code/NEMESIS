@@ -110,6 +110,66 @@ public:
         return true;
     }
 
+    [[nodiscard]] auto read_xa_adpcm_sector(
+        std::uint32_t absolute_lba, nemesis::mips::XaAdpcmSectorInfo& info,
+        std::span<std::uint8_t, 2304U> destination) noexcept -> bool override {
+        last_read_valid_ = false;
+        if (image_ == nullptr) return false;
+        auto selected_track_number = track_number_;
+        if (track_number_ == 0U) {
+            const auto* entry = image_->track_at_lba(absolute_lba);
+            if (entry == nullptr) return false;
+            selected_track_number = entry->number;
+        } else if (absolute_lba < absolute_index_one_lba_) return false;
+
+        const CueTrack* track = nullptr;
+        for (const auto& candidate : image_->cue_sheet().tracks)
+            if (candidate.number == selected_track_number) { track = &candidate; break; }
+        if (track == nullptr || track->audio ||
+            (track->mode != CueTrackMode::mode2_2336 &&
+             track->mode != CueTrackMode::mode2_2352)) return false;
+        const auto sector_size = track->sector_size;
+        if ((track->mode == CueTrackMode::mode2_2336 && sector_size != 2336U) ||
+            (track->mode == CueTrackMode::mode2_2352 && sector_size != 2352U)) return false;
+        auto raw_bytes = std::span<std::byte>(
+            reinterpret_cast<std::byte*>(raw_sector_.data()), sector_size);
+        if (track_number_ == 0U) {
+            if (image_->read_disc_sector(absolute_lba, raw_bytes) != DiscImageError::none)
+                return false;
+        } else {
+            const auto relative_lba = static_cast<std::int64_t>(absolute_lba) -
+                static_cast<std::int64_t>(absolute_index_one_lba_);
+            if (image_->read_sector(selected_track_number, relative_lba, raw_bytes) !=
+                DiscImageError::none) return false;
+        }
+
+        std::size_t subheader_offset = 0U;
+        std::size_t payload_offset = 0U;
+        if (track->mode == CueTrackMode::mode2_2352) {
+            if (validate_cdrom_sector(
+                    std::span<const std::uint8_t>(raw_sector_),
+                    CdromSectorKind::mode2_form2) != CdromSectorIntegrity::valid)
+                return false;
+            subheader_offset = 16U;
+            payload_offset = 24U;
+        } else {
+            const auto body = std::span<const std::uint8_t>(raw_sector_).first(2336U);
+            if (validate_cdrom_mode2_2336(body) != CdromSectorIntegrity::valid ||
+                (body[2] & 0x20U) == 0U) return false;
+            subheader_offset = 0U;
+            payload_offset = 8U;
+        }
+        info.file_number = raw_sector_[subheader_offset];
+        info.channel_number = raw_sector_[subheader_offset + 1U];
+        info.submode = raw_sector_[subheader_offset + 2U];
+        info.coding = raw_sector_[subheader_offset + 3U];
+        std::copy_n(raw_sector_.begin() + static_cast<std::ptrdiff_t>(payload_offset),
+                    destination.size(), destination.begin());
+        last_read_absolute_lba_ = absolute_lba;
+        last_read_valid_ = true;
+        return true;
+    }
+
     [[nodiscard]] auto read_sector_header(
         std::uint32_t absolute_lba,
         std::span<std::uint8_t> destination) noexcept -> bool override {
