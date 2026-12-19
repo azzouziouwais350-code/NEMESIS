@@ -200,18 +200,22 @@ auto test_sio0() -> bool {
     // Invalid card reads still return both confirmation address bytes,
     // with FFh in the invalid low-address confirmation before terminating.
     if (bus.write16(control, 0x1001U) != MemoryAccess::success ||
-        bus.write16(control, 0x1003U) != MemoryAccess::success ||
-        !transfer(0x81U, received) || received != 0xFFU ||
-        !transfer(0x52U, received) || received != 0x00U ||
-        !transfer(0x00U, received) || received != 0x5AU ||
-        !transfer(0x00U, received) || received != 0x5DU ||
-        !transfer(0x04U, received) || received != 0x00U ||
-        !transfer(0x00U, received) || received != 0x04U ||
-        !transfer(0x00U, received) || received != 0x5CU ||
-        !transfer(0x00U, received) || received != 0x5DU ||
-        !transfer(0x00U, received) || received != 0x04U ||
-        !transfer(0x00U, received) || received != 0xFFU)
+        bus.write16(control, 0x1003U) != MemoryAccess::success)
         return false;
+    constexpr std::array<std::uint8_t, 10U> invalid_read_tx{
+        0x81U, 0x52U, 0x00U, 0x00U, 0x04U,
+        0x00U, 0x00U, 0x00U, 0x00U, 0x00U};
+    constexpr std::array<std::uint8_t, 10U> invalid_read_rx{
+        0xFFU, 0x00U, 0x5AU, 0x5DU, 0x00U,
+        0x04U, 0x5CU, 0x5DU, 0xFFU, 0xFFU};
+    for (std::size_t i = 0U; i < invalid_read_tx.size(); ++i) {
+        if (!transfer(invalid_read_tx[i], received) || received != invalid_read_rx[i]) {
+            std::cerr << "[SIO0-TEST] invalid memory-card read byte " << i
+                << " expected " << static_cast<unsigned>(invalid_read_rx[i])
+                << " got " << static_cast<unsigned>(received) << "\\n";
+            return false;
+        }
+    }
 
     // Port-select bit 13 routes the next controller transaction to port 2.
     if (bus.write16(control, 0x3001U) != MemoryAccess::success ||
