@@ -17,7 +17,8 @@ namespace nemesis::disc {
 // pregaps and multi-file images. Virtual PREGAP sectors have no backing bytes.
 //
 // Decodes user data from MODE1/2048, MODE1/2352, MODE2/2336 and MODE2/2352
-// Form 1 sectors. It does not validate EDC/ECC or perform error correction.
+// Form 1 sectors. Raw 2352-byte sectors are checked for EDC/ECC; 2336-byte
+// sectors receive subheader/Form 1 checks only. Damaged sectors are not repaired.
 class DiscImageTrackSource final : public nemesis::mips::CdromSectorSource {
 public:
     explicit DiscImageTrackSource(const DiscImage& image) noexcept
@@ -105,6 +106,14 @@ public:
 
 private:
     static constexpr std::size_t user_sector_size = 2048U;
+
+    [[nodiscard]] auto valid_mode2_subheader(std::size_t offset) const noexcept -> bool {
+        for (std::size_t i = 0U; i < 4U; ++i) {
+            if (raw_sector_[offset + i] != raw_sector_[offset + 4U + i])
+                return false;
+        }
+        return (raw_sector_[offset + 2U] & 0x20U) == 0U;
+    }
 
     const DiscImage* image_{};
     std::uint8_t track_number_{};
