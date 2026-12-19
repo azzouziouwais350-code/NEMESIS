@@ -181,7 +181,7 @@ The GPU exposes a standalone texture lookup helper for the three standard textur
 
 ## Initial PS1 CD-ROM controller register model
 
-The CPU bus maps byte accesses to 1F801800h..1F801803h. The controller implements index selection, parameter/response FIFOs, interrupt enable/flag registers, I_STAT CD-ROM IRQ2 signaling, and command handling for GetStat, Setloc (validated BCD MSF), SetMode, SetFilter, GetParam, Init, Pause, Stop, Mute and Demute. ReadN/ReadS use the configured sector source and the cycle-paced 2048-byte stream described below. DMA3 supports one manual-mode buffer transfer at a time. This remains a partial CD-ROM model: the two-entry unrequested-sector queue is an explicit approximation; seek/command latency, physical decoder fidelity, automatic DMA chaining, XA/CD audio, subchannel, full TOC commands, and exact drive timing are not implemented.
+The CPU bus maps byte accesses to 1F801800h..1F801803h. The controller implements index selection, parameter/response FIFOs, interrupt enable/flag registers, I_STAT CD-ROM IRQ2 signaling, and command handling for GetStat, Setloc (validated BCD MSF), SetMode, SetFilter, GetParam, Init, Pause, Stop, Mute and Demute. ReadN/ReadS use the configured sector source and the cycle-paced 2048-byte stream described below. DMA3 supports one manual-mode buffer transfer at a time. This remains a partial CD-ROM model: the two-entry unrequested-sector queue is an explicit approximation; seek/command latency, physical decoder fidelity, automatic DMA chaining, CD-DA playback, subchannel data, full TOC commands, and exact drive timing are not implemented. XA-ADPCM sector routing and decoding are described below.
 
 ## CD-ROM sector stream and DMA path
 
@@ -340,3 +340,19 @@ falsely reported as CPU data. Mode 2 Form 2 non-XA CPU delivery and SetMode bit-
 full-sector reads remain unsupported. Synthetic controller tests cover
 matching and mismatching filters plus CPU/XA separation; real-disc fixtures
 and hardware trace validation remain outstanding.
+
+## SPU ADPCM block decoder foundation
+
+A standalone SpuAdpcmDecoder now decodes one 16-byte SPU ADPCM block into
+28 signed 16-bit samples. It handles low-nibble-first sample packing, all five
+documented predictor filters, the reserved shift mapping (13..15 to 9), and
+the three loop-control bits in the block flags. Predictor history is retained
+between consecutive blocks and can be explicitly reset.
+
+This is only the sample-block decoding primitive. It does not yet implement
+SPU RAM addressing, the 24 voice state machines, key-on/key-off, loop-address
+updates, pitch counters, Gaussian interpolation, ADSR, IRQ address matching,
+reverb, register access, DMA4, or final stereo mixing. Invalid filter indices
+outside the five defined filters are rejected rather than guessed. Tests use
+synthetic blocks and establish the software decoder's deterministic behavior;
+hardware/reference-vector validation is still required.
