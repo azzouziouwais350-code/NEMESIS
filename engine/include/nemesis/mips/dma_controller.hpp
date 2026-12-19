@@ -4,6 +4,7 @@
 #include <nemesis/mips/cdrom_controller.hpp>
 #include <nemesis/mips/guest_memory.hpp>
 #include <nemesis/mips/interrupt_controller.hpp>
+#include <nemesis/mips/spu_memory_transfer.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -12,7 +13,7 @@ namespace nemesis::mips {
 
 // Register model for the seven PS1 DMA channels, DPCR and DICR.
 // Executable transfers currently cover channel 2 (GPU linked-list),
- // channel 3 (single-buffer CD-ROM manual mode) and channel 6 (OTC).
+// channel 3 (CD-ROM manual mode), channel 4 (SPU block mode) and channel 6 (OTC).
 class DmaController final {
 public:
     static constexpr std::uint32_t channel_base = 0x1F801080U;
@@ -61,7 +62,8 @@ public:
         std::uint32_t value,
         GuestMemory& memory,
         InterruptController& interrupts,
-        CdromController& cdrom) noexcept -> MemoryAccess {
+        CdromController& cdrom,
+        SpuMemoryTransfer& spu) noexcept -> MemoryAccess {
         if (address >= channel_base && address < channel_base + 7U * 0x10U) {
             const auto offset = address - channel_base;
             if ((offset & 3U) != 0U) return MemoryAccess::unmapped;
@@ -81,6 +83,8 @@ public:
                     if (channel == 2U) run_gpu_linked_list_if_ready(memory, interrupts);
                     if (channel == 3U)
                         run_cdrom_dma_if_ready(memory, interrupts, cdrom);
+                    if (channel == 4U)
+                        run_spu_dma_if_ready(memory, interrupts, spu);
                 }
             } else {
                 return MemoryAccess::unmapped;
@@ -92,6 +96,7 @@ public:
             run_otc_if_ready(memory, interrupts);
             run_gpu_linked_list_if_ready(memory, interrupts);
             run_cdrom_dma_if_ready(memory, interrupts, cdrom);
+            run_spu_dma_if_ready(memory, interrupts, spu);
             return MemoryAccess::success;
         }
         if (address == dicr_address) {
@@ -112,6 +117,12 @@ public:
         GuestMemory& memory, InterruptController& interrupts,
         CdromController& cdrom) noexcept -> void {
         run_cdrom_dma_if_ready(memory, interrupts, cdrom);
+    }
+
+    auto service_spu_dma(
+        GuestMemory& memory, InterruptController& interrupts,
+        SpuMemoryTransfer& spu) noexcept -> void {
+        run_spu_dma_if_ready(memory, interrupts, spu);
     }
 
     auto reset() noexcept -> void {
@@ -255,6 +266,81 @@ private:
         // SyncMode 0 does not update MADR after completion.
         channel.chcr &= ~start_busy;
         complete_channel(3U, interrupts);
+    }
+
+    auto run_spu_dma_if_ready(
+        GuestMemory& memory, InterruptController& interrupts,
+        SpuMemoryTransfer& spu) noexcept -> void {
+        auto& channel = channels_[4];
+        constexpr std::uint32_t start_busy = 1U << 24U;
+        constexpr std::uint32_t from_ram = 1U;
+        constexpr std::uint32_t decrement_step = 1U << 1U;
+        constexpr std::uint32_t sync_mode_mask = 3U << 9U;
+        constexpr std::uint32_t block_mode = 1U << 9U;
+        constexpr std::uint32_t spu_enable = 1U << 19U;
+        constexpr std::uint64_t max_words = 1U << 20U;
+
+        if ((channel.chcr & start_busy) == 0U || (dpcr_ & spu_enable) == 0U)
+            return;
+        if ((channel.chcr & sync_mode_mask) != block_mode) {
+            fail_transfer(interrupts);
+            channel.chcr &= ~start_busy;
+            return;
+        }
+
+        // DMA4 uses 16-word-or-smaller blocks. BA is the number of blocks;
+        // zero in either BCR half is the hardware's 65536 encoding.
+        const auto block_words_field = channel.bcr & 0xFFFFU;
+        const auto block_count_field = channel.bcr >> 16U;
+        const std::uint64_t block_words =
+            block_words_field == 0U ? 0x10000ULL : block_words_field;
+        const std::uint64_t block_count =
+            block_count_field == 0U ? 0x10000ULL : block_count_field;
+        const auto words = block_words * block_count;
+        if (block_words > 16U || words > max_words) {
+            fail_transfer(interrupts);
+            channel.chcr &= ~start_busy;
+            return;
+        }
+
+        const bool ram_to_spu = (channel.chcr & from_ram) != 0U;
+        if ((ram_to_spu && !spu.dma_write_enabled()) ||
+            (!ram_to_spu && !spu.dma_read_enabled())) {
+            // Device-side ATTR may be programmed after CHCR. Keep the
+            // request pending until the matching direction is selected.
+            return;
+        }
+
+        auto address = channel.madr & 0x00FFFFFFU;
+        const bool decrement = (channel.chcr & decrement_step) != 0U;
+        for (std::uint64_t i = 0U; i < words; ++i) {
+            std::uint32_t data = 0U;
+            if (ram_to_spu) {
+                if (memory.read32(address, data) != MemoryAccess::success ||
+                    !spu.dma_write_word(data)) {
+                    fail_transfer(interrupts);
+                    channel.chcr &= ~start_busy;
+                    return;
+                }
+            } else {
+                if (!spu.dma_read_word(data) ||
+                    memory.write32(address, data) != MemoryAccess::success) {
+                    fail_transfer(interrupts);
+                    channel.chcr &= ~start_busy;
+                    return;
+                }
+                spu.advance_dma_read_address();
+            }
+            address = decrement
+                ? ((address - 4U) & 0x00FFFFFFU)
+                : ((address + 4U) & 0x00FFFFFFU);
+        }
+
+        channel.madr = address;
+        // In sync mode 1, BA counts down to zero; BS is retained.
+        channel.bcr &= 0x0000FFFFU;
+        channel.chcr &= ~start_busy;
+        complete_channel(4U, interrupts);
     }
 
     auto run_gpu_linked_list_if_ready(
