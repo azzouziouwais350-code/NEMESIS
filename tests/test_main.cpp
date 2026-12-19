@@ -75,6 +75,7 @@ int main() {
     if (!xa_adpcm_decoder_ok) std::cerr << "[FAIL] XA ADPCM decoder test\n"; else std::cout << "[PASS] XA ADPCM decoder test\n";
     if (!spu_cd_audio_input_ok) std::cerr << "[FAIL] SPU CD audio input test\n"; else std::cout << "[PASS] SPU CD audio input test\n";
     if (!spu_adpcm_decoder_ok) std::cerr << "[FAIL] SPU ADPCM block decoder test\n"; else std::cout << "[PASS] SPU ADPCM block decoder test\n";
+    if (!spu_ram_ok) std::cerr << "[FAIL] SPU RAM test\n"; else std::cout << "[PASS] SPU RAM test\n";
     return (version_ok && psx_exe_ok && cpu_state_ok && mips_decoder_ok &&
         mips_control_flow_ok && mips_basic_blocks_ok && mips_interpreter_ok &&
         mips_memory_ok && psx_exe_loader_ok && mips_exceptions_ok &&
