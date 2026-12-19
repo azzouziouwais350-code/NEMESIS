@@ -79,7 +79,7 @@ public:
         }
         if (address == dicr_address) {
             const auto old_master = master_irq();
-            constexpr std::uint32_t control_mask = 0x00FF807FU;
+            constexpr std::uint32_t control_mask = 0x00FF007FU;
             constexpr std::uint32_t flag_mask = 0x7F000000U;
             dicr_control_ = (dicr_control_ & ~control_mask) | (value & control_mask);
             // DICR channel flags and the bus-error flag are acknowledged by writing 1.
@@ -97,7 +97,6 @@ public:
         dicr_control_ = 0U;
         dicr_flags_ = 0U;
         dicr_bus_error_ = false;
-        master_irq_latched_ = false;
     }
 
 private:
@@ -124,7 +123,6 @@ private:
     auto update_irq(bool old_master, InterruptController& interrupts) noexcept -> void {
         const auto new_master = master_irq();
         if (!old_master && new_master) interrupts.request(irq_line);
-        master_irq_latched_ = new_master;
     }
 
     auto complete_channel(
@@ -178,7 +176,6 @@ private:
     std::uint32_t dicr_control_{};
     std::uint32_t dicr_flags_{};
     bool dicr_bus_error_{};
-    bool master_irq_latched_{};
 };
 
 } // namespace nemesis::mips
