@@ -371,6 +371,31 @@ auto test_mips_interpreter() -> bool {
             StepResult::executed && bcc_cpu.read_gpr(11U) == 4U,
             "BCC two-word refill fetches missing second pair")) return false;
 
+
+    // BIOS-style cache maintenance uses Status.IsC and BCC.TAG through SW.
+    if (!require(bcc_bus.write32(0xFFFE0130U, bcc_value | (1U << 2U)) ==
+            nemesis::mips::MemoryAccess::success,
+            "enable BCC.TAG for isolated cache maintenance")) return false;
+    if (!require(bcc_bus.memory().write32(0x00020030U, 0xAD200000U) ==
+            nemesis::mips::MemoryAccess::success,
+            "isolated cache maintenance SW setup")) return false;
+    bcc_cpu.write_gpr(9U, 0x00020000U);
+    bcc_cpu.write_cop0(12U, 1U << 16U);
+    bcc_cpu.set_pc(0xA0020030U);
+    bcc_cpu.set_next_pc(0xA0020034U);
+    if (!require(nemesis::mips::step_instruction(bcc_cpu, bcc_bus) ==
+            StepResult::executed,
+            "SW routes to I-cache tag storage while isolated")) return false;
+    bcc_cpu.write_cop0(12U, 0U);
+    if (!require(bcc_bus.write32(0xFFFE0130U, bcc_value & ~(1U << 2U)) ==
+            nemesis::mips::MemoryAccess::success,
+            "disable BCC.TAG after isolated tag write")) return false;
+    bcc_cpu.set_pc(0x80020000U);
+    bcc_cpu.set_next_pc(0x80020004U);
+    if (!require(nemesis::mips::step_instruction(bcc_cpu, bcc_bus) ==
+            StepResult::executed && bcc_cpu.read_gpr(8U) == 2U,
+            "isolated TAG write invalidates cached instruction")) return false;
+
     // User mode may execute and access data only in KUSEG. KSEG0
     // instruction fetch and KSEG2 BCC loads/stores raise address errors.
     CpuState user_cpu{};
