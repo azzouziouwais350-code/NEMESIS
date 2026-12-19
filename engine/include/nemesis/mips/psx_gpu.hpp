@@ -44,8 +44,8 @@ private:
     std::vector<std::uint16_t> pixels_;
 };
 
-// Deliberately small GP0 command processor. It is a real sink for the supported
-// commands below, not a claim of complete PS1 GPU or rasterizer compatibility.
+// Functional subset of the PS1 GP0/GP1 command processor. Rasterization rules
+// remain approximate until validated against hardware/reference test vectors.
 class PsxGpu final : public GpuDmaSink {
 public:
     explicit PsxGpu(InterruptController* interrupts = nullptr) noexcept
@@ -154,6 +154,12 @@ public:
         case 0x00U: // Reset GPU (VRAM contents are preserved).
             clear_command_state();
             environment_.fill(0U);
+            draw_area_left_ = 0U;
+            draw_area_top_ = 0U;
+            draw_area_right_ = 1023U;
+            draw_area_bottom_ = 511U;
+            drawing_offset_x_ = 0;
+            drawing_offset_y_ = 0;
             acknowledge_gpu_irq();
             display_disabled_ = true;
             dma_direction_ = 0U;
@@ -260,6 +266,12 @@ public:
     auto reset() noexcept -> void {
         clear_command_state();
         environment_.fill(0U);
+        draw_area_left_ = 0U;
+        draw_area_top_ = 0U;
+        draw_area_right_ = 1023U;
+        draw_area_bottom_ = 511U;
+        drawing_offset_x_ = 0;
+        drawing_offset_y_ = 0;
         acknowledge_gpu_irq();
         display_disabled_ = true;
         dma_direction_ = 0U;
