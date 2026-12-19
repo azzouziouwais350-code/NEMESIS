@@ -80,6 +80,8 @@ public:
     std::uint32_t last_lba{};
     nemesis::mips::XaAdpcmSectorInfo last_info{};
     std::uint8_t payload_marker{};
+    auto set_audio_muted(bool value) noexcept -> void override { muted = value; }
+    bool muted{};
 };
 
 auto test_cdrom_controller() -> bool {
@@ -275,6 +277,12 @@ auto test_cdrom_controller() -> bool {
         return xa_bus.write8(CdromController::base_address + offset, data) ==
             MemoryAccess::success;
     };
+    if (xa_sink.muted ||
+        !xa_write(1U, CdromController::command_mute) ||
+        xa_bus.read8(base + 1U, value) != MemoryAccess::success || !xa_sink.muted ||
+        !xa_write(1U, CdromController::command_demute) ||
+        xa_bus.read8(base + 1U, value) != MemoryAccess::success || xa_sink.muted)
+        return false;
     if (!xa_write(0U, 0U) || !xa_write(2U, 0x48U) ||
         !xa_write(1U, CdromController::command_setmode) ||
         xa_bus.read8(base + 1U, value) != MemoryAccess::success ||
