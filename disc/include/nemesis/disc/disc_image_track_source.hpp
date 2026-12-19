@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nemesis/disc/disc_image.hpp>
+#include <nemesis/disc/cdrom_sector_integrity.hpp>
 #include <nemesis/mips/cdrom_sector_source.hpp>
 
 #include <algorithm>
@@ -75,7 +76,9 @@ public:
             data_offset = 0U;
             break;
         case CueTrackMode::mode1_2352:
-            if (sector_size != 2352U || !valid_sync() || raw_sector_[15] != 1U)
+            if (sector_size != 2352U ||
+                validate_cdrom_sector(raw_sector_, CdromSectorKind::mode1) !=
+                    CdromSectorIntegrity::valid)
                 return false;
             data_offset = 16U;
             break;
@@ -85,8 +88,9 @@ public:
             data_offset = 8U;
             break;
         case CueTrackMode::mode2_2352:
-            if (sector_size != 2352U || !valid_sync() || raw_sector_[15] != 2U ||
-                !valid_mode2_subheader(16U))
+            if (sector_size != 2352U ||
+                validate_cdrom_sector(raw_sector_, CdromSectorKind::mode2_form1) !=
+                    CdromSectorIntegrity::valid)
                 return false;
             data_offset = 24U;
             break;
@@ -101,23 +105,6 @@ public:
 
 private:
     static constexpr std::size_t user_sector_size = 2048U;
-
-    [[nodiscard]] auto valid_sync() const noexcept -> bool {
-        if (raw_sector_[0] != 0U || raw_sector_[11] != 0U) return false;
-        for (std::size_t i = 1U; i < 11U; ++i) {
-            if (raw_sector_[i] != 0xFFU) return false;
-        }
-        return true;
-    }
-
-    [[nodiscard]] auto valid_mode2_subheader(std::size_t offset) const noexcept -> bool {
-        for (std::size_t i = 0U; i < 4U; ++i) {
-            if (raw_sector_[offset + i] != raw_sector_[offset + 4U + i])
-                return false;
-        }
-        // Submode bit 5 identifies Form 2, which carries 2324 user bytes.
-        return (raw_sector_[offset + 2U] & 0x20U) == 0U;
-    }
 
     const DiscImage* image_{};
     std::uint8_t track_number_{};
