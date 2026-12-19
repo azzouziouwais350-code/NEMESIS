@@ -179,6 +179,9 @@ public:
                 (opcode >= 0x7CU && opcode <= 0x7FU);
             const bool textured_polygon = (opcode >= 0x24U && opcode <= 0x27U) ||
                 (opcode >= 0x2CU && opcode <= 0x2FU);
+            const bool gouraud_textured_polygon =
+                (opcode >= 0x34U && opcode <= 0x37U) ||
+                (opcode >= 0x3CU && opcode <= 0x3FU);
             const bool flat_rectangle = opcode == 0x60U || opcode == 0x62U ||
                 opcode == 0x68U || opcode == 0x6AU || opcode == 0x70U ||
                 opcode == 0x72U || opcode == 0x78U || opcode == 0x7AU;
@@ -193,7 +196,7 @@ public:
                  (opcode >= 0x60U && opcode <= 0x7FU)) &&
                 (opcode & 0x06U) != 0U &&
                 !textured_rectangle && !textured_polygon &&
-                !semitransparent_flat_rectangle && !semitransparent_flat_polygon)
+                !gouraud_textured_polygon && !semitransparent_flat_rectangle && !semitransparent_flat_polygon)
                 return MemoryAccess::unmapped;
             if (opcode >= 0x20U && opcode <= 0x3FU &&
                 opcode != 0x20U && opcode != 0x22U &&
@@ -224,6 +227,8 @@ public:
             else if (opcode >= 0x20U && opcode <= 0x3FU) {
                 if (opcode == 0x30U || opcode == 0x32U) packet_expected_ = 6U;
                 else if (opcode == 0x38U || opcode == 0x3AU) packet_expected_ = 8U;
+                else if (opcode >= 0x34U && opcode <= 0x37U) packet_expected_ = 9U;
+                else if (opcode >= 0x3CU && opcode <= 0x3FU) packet_expected_ = 12U;
                 else if (opcode == 0x24U || opcode == 0x25U || opcode == 0x26U || opcode == 0x27U)
                     packet_expected_ = 7U;
                 else if (opcode == 0x2CU || opcode == 0x2DU || opcode == 0x2EU || opcode == 0x2FU)
@@ -1078,6 +1083,52 @@ private:
                     (packet_[8] >> 8U) & 0xFFU)};
             draw_textured_triangle(b, c, d, second_u, second_v, clut,
                                    texture_page, modulation, raw_texture, (opcode & 1U) != 0U);
+        }
+        return MemoryAccess::success;
+    }
+
+    [[nodiscard]] auto execute_gouraud_textured_polygon() noexcept -> MemoryAccess {
+        const auto opcode = static_cast<std::uint8_t>(packet_[0] >> 24U);
+        const bool triangle = opcode >= 0x34U && opcode <= 0x37U;
+        const bool quad = opcode >= 0x3CU && opcode <= 0x3FU;
+        if (!triangle && !quad) return MemoryAccess::unmapped;
+
+        const auto a = decode_draw_point(packet_[1]);
+        const auto b = decode_draw_point(packet_[4]);
+        const auto c = decode_draw_point(packet_[7]);
+        const std::array<std::uint16_t, 3U> u{
+            static_cast<std::uint16_t>(packet_[2] & 0xFFU),
+            static_cast<std::uint16_t>(packet_[5] & 0xFFU),
+            static_cast<std::uint16_t>(packet_[8] & 0xFFU)};
+        const std::array<std::uint16_t, 3U> v{
+            static_cast<std::uint16_t>((packet_[2] >> 8U) & 0xFFU),
+            static_cast<std::uint16_t>((packet_[5] >> 8U) & 0xFFU),
+            static_cast<std::uint16_t>((packet_[8] >> 8U) & 0xFFU)};
+        const std::array<std::uint32_t, 3U> colors{
+            packet_[0] & 0x00FFFFFFU,
+            packet_[3] & 0x00FFFFFFU,
+            packet_[6] & 0x00FFFFFFU};
+        const auto clut = static_cast<std::uint16_t>(packet_[2] >> 16U);
+        const auto texture_page = static_cast<std::uint16_t>(
+            (packet_[5] >> 16U) & 0x1FFU);
+        const bool raw_texture = (opcode & 0x02U) != 0U;
+        const bool semitransparent = (opcode & 0x01U) != 0U;
+        draw_textured_triangle(a, b, c, u, v, clut, texture_page,
+                               0x00808080U, raw_texture, semitransparent,
+                               colors, true);
+
+        if (quad) {
+            const auto d = decode_draw_point(packet_[10]);
+            const std::array<std::uint16_t, 3U> second_u{
+                u[1], u[2], static_cast<std::uint16_t>(packet_[11] & 0xFFU)};
+            const std::array<std::uint16_t, 3U> second_v{
+                v[1], v[2], static_cast<std::uint16_t>(
+                    (packet_[11] >> 8U) & 0xFFU)};
+            const std::array<std::uint32_t, 3U> second_colors{
+                colors[1], colors[2], packet_[9] & 0x00FFFFFFU};
+            draw_textured_triangle(b, c, d, second_u, second_v, clut,
+                texture_page, 0x00808080U, raw_texture, semitransparent,
+                second_colors, true);
         }
         return MemoryAccess::success;
     }
