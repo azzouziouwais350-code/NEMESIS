@@ -54,23 +54,24 @@ auto test_cdrom_sector_stream() -> bool {
     // Channel 3 transfers one complete 2048-byte CD-ROM buffer into RAM.
     PsxBus dma_bus{};
     dma_bus.set_cdrom_sector_source(&source);
+    constexpr std::uint32_t dma_cdrom_base = CdromController::base_address;
     constexpr std::uint32_t dma_madr = 0x1F8010B0U;
     constexpr std::uint32_t dma_bcr = 0x1F8010B4U;
     constexpr std::uint32_t dma_chcr = 0x1F8010B8U;
     constexpr std::uint32_t dma_dpcr = 0x1F8010F0U;
     constexpr std::uint32_t dma_dicr = 0x1F8010F4U;
     constexpr std::uint32_t dma_destination = 0x00004000U;
-    if (dma_bus.write8(base, 1U) != MemoryAccess::success ||
-        dma_bus.write8(base + 2U, 0x01U) != MemoryAccess::success ||
+    if (dma_bus.write8(dma_cdrom_base, 1U) != MemoryAccess::success ||
+        dma_bus.write8(dma_cdrom_base + 2U, 0x01U) != MemoryAccess::success ||
         dma_bus.write8(base, 0U) != MemoryAccess::success ||
-        dma_bus.write8(base + 2U, 0x00U) != MemoryAccess::success ||
-        dma_bus.write8(base + 2U, 0x02U) != MemoryAccess::success ||
-        dma_bus.write8(base + 2U, 0x00U) != MemoryAccess::success ||
-        dma_bus.write8(base + 1U, CdromController::command_setloc) != MemoryAccess::success ||
+        dma_bus.write8(dma_cdrom_base + 2U, 0x00U) != MemoryAccess::success ||
+        dma_bus.write8(dma_cdrom_base + 2U, 0x02U) != MemoryAccess::success ||
+        dma_bus.write8(dma_cdrom_base + 2U, 0x00U) != MemoryAccess::success ||
+        dma_bus.write8(dma_cdrom_base + 1U, CdromController::command_setloc) != MemoryAccess::success ||
         dma_bus.write8(base, 1U) != MemoryAccess::success ||
-        dma_bus.write8(base + 3U, 0x1FU) != MemoryAccess::success ||
+        dma_bus.write8(dma_cdrom_base + 3U, 0x1FU) != MemoryAccess::success ||
         dma_bus.write8(base, 0U) != MemoryAccess::success ||
-        dma_bus.write8(base + 1U, CdromController::command_read_n) != MemoryAccess::success ||
+        dma_bus.write8(dma_cdrom_base + 1U, CdromController::command_read_n) != MemoryAccess::success ||
         dma_bus.write8(base, 0U) != MemoryAccess::success)
         return fail();
     if (dma_bus.write32(dma_dpcr, 1U << 15U) != MemoryAccess::success ||
@@ -89,7 +90,7 @@ auto test_cdrom_sector_stream() -> bool {
         return fail();
     // BFRD is asserted after DMA is armed; this CD-ROM register write
     // services the pending DMA request.
-    if (dma_bus.write8(base + 3U, 0x80U) != MemoryAccess::success)
+    if (dma_bus.write8(dma_cdrom_base + 3U, 0x80U) != MemoryAccess::success)
         return fail();
     for (unsigned i = 0U; i < 512U; ++i) {
         const auto expected = static_cast<std::uint32_t>((i * 4U) & 0xFFU) |

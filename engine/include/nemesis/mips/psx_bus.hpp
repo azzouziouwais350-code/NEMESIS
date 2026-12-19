@@ -100,7 +100,7 @@ public:
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
         if (physical >= CdromController::base_address &&
-            physical < CdromController::base_address + 4U)
+            physical < CdromController::base_address + 4U) {
             if (!cdrom_controller_.write_register(
                     physical - CdromController::base_address, value,
                     interrupt_controller_))
@@ -108,6 +108,7 @@ public:
             dma_controller_.service_cdrom_dma(
                 memory_, interrupt_controller_, cdrom_controller_);
             return MemoryAccess::success;
+        }
         if (is_io_physical(physical)) return MemoryAccess::unmapped;
         return memory_.write8(address, value);
     }
