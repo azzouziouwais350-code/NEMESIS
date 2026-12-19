@@ -445,3 +445,10 @@ Reference: PSX-SPX / PSX Wiki SPU reverb formula and register map. These names a
 Each port contains a standard digital pad and a memory card. Digital pad command 42h returns the 41h/5Ah identifier and active-low 16-bit button state. The memory card implements a 128 KiB image (1024 sectors × 128 bytes), blank-card header/directory initialization, exact-size image import/export, and serial Get-ID (53h), Read (52h) and Write (57h) command paths with address and data checksums. The card image remains in memory; the host persistence layer is not connected.
 
 Synthetic tests exercise SIO0 register access, port selection, IRQ7 acknowledgement, digital button polling, sector-zero reads, sector writes and readback. Analog controller modes, multitap, SIO1, exact FIFO overrun behavior, complete SIO IRQ timing, memory-card directory/filesystem semantics and physical-console validation remain open.
+
+
+### DualShock-compatible analog controller protocol
+
+The first controller implementation now supports the standard digital poll (ID 41h) and analog poll (ID 73h), active-low button bits, four centered 8-bit stick axes (right X/Y then left X/Y), and the PS1 configuration-mode command set used for analog enable/disable and controller information (43h, 44h, 45h, 46h, 47h, 4Ch and 4Dh). The 4Dh command records the configured small/large motor byte offsets; poll traffic is exposed as small/large motor values, but no host rumble backend is connected.
+
+Synthetic SIO0 tests cover entering/leaving configuration mode, enabling analog mode, querying the mode state, and polling all four axes. This is a protocol foundation: analog-button watchdog behavior, actual motor output, exact per-byte ACK/IRQ timing, pressure-sensitive DualShock 2 reports and multitap are not implemented.
