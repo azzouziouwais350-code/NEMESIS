@@ -251,7 +251,8 @@ private:
             (control_ & rx_interrupt_enable) != 0U && rx_count_ >= rx_threshold();
         const bool tx_condition =
             (control_ & tx_interrupt_enable) != 0U &&
-            (!pending_tx_ && (!tx_busy_ || tx_ready_));
+            (control_ & tx_enable) != 0U && cts_ &&
+            !pending_tx_ && (!tx_busy_ || tx_ready_);
         const bool dsr_condition =
             (control_ & dsr_interrupt_enable) != 0U && dsr_;
         if ((rx_condition || tx_condition || dsr_condition) && !irq_latched_) {
