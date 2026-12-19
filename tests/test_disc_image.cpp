@@ -67,6 +67,30 @@ auto test_disc_image() -> bool {
         return false;
     }
 
+    // Two tracks sharing one BIN: INDEX 00 belongs to track 02 and
+    // terminates track 01; INDEX 01 starts track 02 one sector later.
+    {
+        std::ofstream cue(cue_path, std::ios::binary | std::ios::trunc);
+        if (!cue) { cleanup(); return false; }
+        cue << "FILE \"tiny.bin\" BINARY\n"
+               "TRACK 01 MODE1/2048\nINDEX 01 00:00:00\n"
+               "TRACK 02 MODE1/2048\nINDEX 00 00:00:02\n"
+               "INDEX 01 00:00:03\n";
+    }
+    opened = DiscImage::open(cue_path);
+    if (!opened || opened.image.track_info(1U) == nullptr ||
+        opened.image.track_info(2U) == nullptr ||
+        opened.image.track_info(1U)->end_lba != 152U ||
+        opened.image.track_info(2U)->index00_lba != 152U ||
+        opened.image.track_info(2U)->index01_lba != 153U ||
+        opened.image.read_disc_sector(152U, sector) != DiscImageError::none ||
+        sector[0] != std::byte{34U} ||
+        opened.image.read_disc_sector(153U, sector) != DiscImageError::none ||
+        sector[0] != std::byte{51U}) {
+        cleanup();
+        return false;
+    }
+
     {
         std::ofstream cue(cue_path, std::ios::binary | std::ios::trunc);
         if (!cue) { cleanup(); return false; }
