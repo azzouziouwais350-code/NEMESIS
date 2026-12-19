@@ -3,6 +3,19 @@
 
 #include <cstdint>
 
+class TestCdromSectorSource final : public nemesis::mips::CdromSectorSource {
+public:
+    auto read_user_data_sector(
+        std::uint32_t lba, std::span<std::uint8_t> destination) noexcept -> bool override {
+        if (lba < 150U || lba >= 160U || destination.size() != 2048U) return false;
+        ++sectors_read;
+        const auto marker = static_cast<std::uint8_t>(lba & 0xFFU);
+        for (auto& byte : destination) byte = marker;
+        return true;
+    }
+    std::uint32_t sectors_read{};
+};
+
 auto test_cdrom_controller() -> bool {
     using nemesis::mips::CdromController;
     using nemesis::mips::MemoryAccess;
@@ -76,6 +89,44 @@ auto test_cdrom_controller() -> bool {
         bus.write8(base + 1U, CdromController::command_read_n) != MemoryAccess::success ||
         bus.write8(base, 0x01U) != MemoryAccess::success ||
         bus.read8(base + 3U, value) != MemoryAccess::success || value != 0x10U)
+        return false;
+
+    // Decoder-clock regression: arrivals continue while INT1/BFRD service is delayed.
+    // The two-entry unrequested queue keeps the newest sectors; a BFRD-promoted
+    // sector remains immutable while later sectors arrive.
+    PsxBus buffered_bus{};
+    TestCdromSectorSource buffered_source{};
+    buffered_bus.set_cdrom_sector_source(&buffered_source);
+    const auto write_cd = [&buffered_bus](std::uint32_t offset, std::uint8_t data) {
+        return buffered_bus.write8(CdromController::base_address + offset, data) ==
+            MemoryAccess::success;
+    };
+    constexpr auto sector_period = CdromController::normal_sector_period_cycles;
+    if (!write_cd(0U, 0U) || !write_cd(2U, 0x00U) ||
+        !write_cd(2U, 0x02U) || !write_cd(2U, 0x00U) ||
+        !write_cd(1U, CdromController::command_setloc) ||
+        buffered_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        !write_cd(1U, CdromController::command_read_n))
+        return false;
+    buffered_bus.advance_cpu_cycles(sector_period * 3U);
+    if (buffered_source.sectors_read != 3U ||
+        !write_cd(1U, 0U) ||
+        buffered_bus.read8(base + 3U, value) != MemoryAccess::success ||
+        value != 0x01U || !write_cd(0U, 0U) || !write_cd(3U, 0x80U))
+        return false;
+    // The oldest of the two queued sectors (LBA 151) is now BFRD-locked.
+    if (buffered_bus.read8(base + 2U, value) != MemoryAccess::success || value != 151U)
+        return false;
+    buffered_bus.advance_cpu_cycles(sector_period * 2U);
+    if (buffered_source.sectors_read != 5U) return false;
+    for (unsigned i = 1U; i < 2048U; ++i) {
+        if (buffered_bus.read8(base + 2U, value) != MemoryAccess::success ||
+            value != 151U) return false;
+    }
+    // The queue overflow discarded stale unrequested LBA 152; LBA 153 is next.
+    if (!write_cd(3U, 0U) || !write_cd(3U, 0x80U) ||
+        buffered_bus.read8(base + 2U, value) != MemoryAccess::success ||
+        value != 153U)
         return false;
 
     if (bus.write8(base + 4U, 0U) != MemoryAccess::unmapped ||
