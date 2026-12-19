@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  # Run updated GP0 opcode and blending assertions on all four compiler toolchains.
+  # Recheck strict rectangle opcode decoding and blend coverage on every compiler.
   build:
     strategy:
       fail-fast: false
