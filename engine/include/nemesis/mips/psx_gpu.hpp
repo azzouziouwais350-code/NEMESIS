@@ -714,7 +714,7 @@ private:
         const auto color = packet_[0] & 0x00FFFFFFU;
         draw_flat_line(decode_line_point(packet_[1]),
                        decode_line_point(packet_[2]), color,
-                       (packet_[0] & 2U) != 0U);
+                       (static_cast<std::uint8_t>(packet_[0] >> 24U) & 2U) != 0U);
         return MemoryAccess::success;
     }
 
