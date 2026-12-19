@@ -220,6 +220,56 @@ auto test_psx_bus() -> bool {
         spu_bus.read16(0x1F801DAEU, half) != MemoryAccess::success ||
         (half & 0x003FU) != 0x0010U) return false;
 
+    // DMA4 sound-RAM accesses must participate in the same IRQA comparator
+    // as voice fetches and manual DATA transfers, in both transfer directions.
+    PsxBus dma_spu_bus{};
+    constexpr std::uint32_t dma4_madr = 0x1F8010C0U;
+    constexpr std::uint32_t dma4_bcr = 0x1F8010C4U;
+    constexpr std::uint32_t dma4_chcr = 0x1F8010C8U;
+    constexpr std::uint32_t dma_dpcr = 0x1F8010F0U;
+    constexpr std::uint32_t dma_ram_source = 0x80012000U;
+    constexpr std::uint32_t dma_ram_destination = 0x80013000U;
+    constexpr std::uint32_t dma_spu_irq_address = 0x1F801DA4U;
+    constexpr std::uint32_t dma_spu_transfer_address = 0x1F801DA6U;
+    constexpr std::uint32_t dma_spu_control = 0x1F801DAAU;
+    constexpr std::uint32_t dma_spu_ram_control = 0x1F801DACU;
+    constexpr std::uint32_t dma_spu_status = 0x1F801DAEU;
+    constexpr std::uint32_t dma_block = (1U << 16U) | 1U;
+    constexpr std::uint32_t dma4_enable = 1U << 19U;
+    if (dma_spu_bus.write16(dma_spu_ram_control, 0x0004U) != MemoryAccess::success ||
+        dma_spu_bus.write16(dma_spu_irq_address, 2U) != MemoryAccess::success ||
+        dma_spu_bus.write16(dma_spu_transfer_address, 2U) != MemoryAccess::success ||
+        dma_spu_bus.write16(dma_spu_control, 0x0060U) != MemoryAccess::success ||
+        dma_spu_bus.write32(dma_dpcr, 0x07654321U | dma4_enable) != MemoryAccess::success ||
+        dma_spu_bus.write32(dma_ram_source, 0xAABBCCDDU) != MemoryAccess::success ||
+        dma_spu_bus.write32(dma4_madr, 0x00012000U) != MemoryAccess::success ||
+        dma_spu_bus.write32(dma4_bcr, dma_block) != MemoryAccess::success ||
+        dma_spu_bus.write32(dma4_chcr, 0x01000201U) != MemoryAccess::success ||
+        dma_spu_bus.spu_ram().read16(16U) != 0xCCDDU ||
+        dma_spu_bus.spu_ram().read16(18U) != 0xAABBU ||
+        (dma_spu_bus.interrupts().status() & (1U << 9U)) == 0U ||
+        dma_spu_bus.read16(dma_spu_status, half) != MemoryAccess::success ||
+        (half & 0x0040U) == 0U) return false;
+
+    if (dma_spu_bus.write16(dma_spu_control, 0x0020U) != MemoryAccess::success ||
+        dma_spu_bus.write16(0x1F801070U,
+            static_cast<std::uint16_t>(~(1U << 9U))) != MemoryAccess::success ||
+        dma_spu_bus.write16(dma_spu_transfer_address, 2U) != MemoryAccess::success ||
+        dma_spu_bus.write16(dma_spu_control, 0x0070U) != MemoryAccess::success ||
+        dma_spu_bus.write32(dma4_madr, 0x00013000U) != MemoryAccess::success ||
+        dma_spu_bus.write32(dma4_bcr, dma_block) != MemoryAccess::success ||
+        dma_spu_bus.write32(dma4_chcr, 0x01000200U) != MemoryAccess::success ||
+        dma_spu_bus.read32(dma_ram_destination, word) != MemoryAccess::success ||
+        word != 0xAABBCCDDU ||
+        (dma_spu_bus.interrupts().status() & (1U << 9U)) == 0U ||
+        dma_spu_bus.read16(dma_spu_status, half) != MemoryAccess::success ||
+        (half & 0x0040U) == 0U) return false;
+
+    if (dma_spu_bus.write16(dma_spu_control, 0x0030U) != MemoryAccess::success ||
+        dma_spu_bus.write16(0x1F801070U,
+            static_cast<std::uint16_t>(~(1U << 9U))) != MemoryAccess::success)
+        return false;
+
     // Without an attached GPU, GP0 and GPUREAD remain explicitly unmapped.
     if (bus.write32(gp0, 0U) != MemoryAccess::unmapped ||
         bus.read32(gp0, word) != MemoryAccess::unmapped) return false;
