@@ -41,8 +41,10 @@ auto test_psx_bus() -> bool {
         bus.read32(bcc, word) != MemoryAccess::success ||
         word != (0x0001EFC8U & ~((1U << 6U) | (1U << 10U))))
         return false;
-    if (bus.read8(bcc, byte) != MemoryAccess::unmapped ||
-        bus.read16(bcc, half) != MemoryAccess::unmapped ||
+    std::uint8_t bcc_byte = 0U;
+    std::uint16_t bcc_half = 0U;
+    if (bus.read8(bcc, bcc_byte) != MemoryAccess::unmapped ||
+        bus.read16(bcc, bcc_half) != MemoryAccess::unmapped ||
         bus.write8(bcc, 0U) != MemoryAccess::unmapped ||
         bus.write16(bcc, 0U) != MemoryAccess::unmapped)
         return false;
