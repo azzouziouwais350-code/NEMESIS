@@ -64,6 +64,71 @@ auto test_mips_memory() -> bool {
     if (memory.read32(base + 12U, word) != MemoryAccess::success ||
         word != 0x12345678U) return false;
 
+    // Unsigned halfword load.
+    if (execute_instruction(state, decode(0x9422000AU), memory) != StepResult::executed)
+        return false;
+    if (execute_instruction(state, decode(0x00000000U), memory) != StepResult::executed ||
+        state.read_gpr(2U) != 0x00008001U) return false;
+
+    // Byte and halfword stores.
+    state.write_gpr(2U, 0x12345678U);
+    if (execute_instruction(state, decode(0xA0220014U), memory) != StepResult::executed)
+        return false;
+    if (memory.read8(base + 20U, scratch) != MemoryAccess::success || scratch != 0x78U)
+        return false;
+    if (execute_instruction(state, decode(0xA4220016U), memory) != StepResult::executed)
+        return false;
+    std::uint16_t half = 0U;
+    if (memory.read16(base + 22U, half) != MemoryAccess::success || half != 0x5678U)
+        return false;
+
+    // Little-endian unaligned merge instructions: verify every byte lane.
+    constexpr std::uint32_t merge_address = base + 16U;
+    constexpr std::uint32_t original_register = 0xAABBCCDDU;
+    constexpr std::uint32_t source_word = 0x11223344U;
+    constexpr std::uint32_t lwl_expected[4] = {
+        0x44BBCCDDU, 0x3344CCDDU, 0x223344DDU, 0x11223344U
+    };
+    constexpr std::uint32_t lwr_expected[4] = {
+        0x11223344U, 0xAA112233U, 0xAABB1122U, 0xAABBCC11U
+    };
+    constexpr std::uint32_t swl_expected[4] = {
+        0x11BBCCDDU, 0x1122CCDDU, 0x001122DDU, 0x11223344U
+    };
+    constexpr std::uint32_t swr_expected[4] = {
+        0x11223344U, 0xAA223344U, 0x3344AABBU, 0x44BBCCDDU
+    };
+    for (std::uint32_t lane = 0; lane < 4U; ++lane) {
+        if (memory.write32(merge_address, source_word) != MemoryAccess::success)
+            return false;
+        state.write_gpr(2U, original_register);
+        if (execute_instruction(state, decode(0x88220000U | lane), memory) !=
+                StepResult::executed ||
+            execute_instruction(state, decode(0x00000000U), memory) != StepResult::executed ||
+            state.read_gpr(2U) != lwl_expected[lane]) return false;
+
+        state.write_gpr(2U, original_register);
+        if (execute_instruction(state, decode(0x98220000U | lane), memory) !=
+                StepResult::executed ||
+            execute_instruction(state, decode(0x00000000U), memory) != StepResult::executed ||
+            state.read_gpr(2U) != lwr_expected[lane]) return false;
+
+        if (memory.write32(merge_address, 0xAABBCCDDU) != MemoryAccess::success)
+            return false;
+        state.write_gpr(2U, source_word);
+        if (execute_instruction(state, decode(0xA8220000U | lane), memory) !=
+                StepResult::executed ||
+            memory.read32(merge_address, word) != MemoryAccess::success ||
+            word != swl_expected[lane]) return false;
+
+        if (memory.write32(merge_address, 0xAABBCCDDU) != MemoryAccess::success)
+            return false;
+        if (execute_instruction(state, decode(0xB8220000U | lane), memory) !=
+                StepResult::executed ||
+            memory.read32(merge_address, word) != MemoryAccess::success ||
+            word != swr_expected[lane]) return false;
+    }
+
     // Alignment faults and unmapped BIOS/MMIO accesses are reported, not silently emulated.
     const auto old_pc = state.pc();
     const auto old_next_pc = state.next_pc();
