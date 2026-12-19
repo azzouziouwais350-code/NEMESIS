@@ -79,6 +79,8 @@ public:
                     result = begin_vram_to_cpu();
                 } else if (opcode >= 0x20U && opcode <= 0x3FU) {
                     result = execute_flat_polygon();
+                } else if (opcode >= 0x60U && opcode <= 0x7FU) {
+                    result = execute_flat_rectangle();
                 } else {
                     result = execute_vram_copy();
                 }
@@ -92,9 +94,11 @@ public:
         const auto opcode = static_cast<std::uint8_t>(value >> 24U);
         if (opcode == 0x02U || (opcode & 0xE0U) == 0x80U ||
             opcode == 0xA0U || opcode == 0xC0U ||
-            (opcode >= 0x20U && opcode <= 0x3FU)) {
-            if (opcode >= 0x20U && opcode <= 0x3FU &&
-                (opcode & 0x16U) != 0U)
+            (opcode >= 0x20U && opcode <= 0x3FU) ||
+            (opcode >= 0x60U && opcode <= 0x7FU)) {
+            if (((opcode >= 0x20U && opcode <= 0x3FU) ||
+                 (opcode >= 0x60U && opcode <= 0x7FU)) &&
+                (opcode & 0x06U) != 0U)
                 return MemoryAccess::unmapped;
             packet_[0] = value;
             packet_size_ = 1U;
@@ -102,6 +106,8 @@ public:
                 packet_expected_ = 3U;
             else if (opcode >= 0x20U && opcode <= 0x3FU)
                 packet_expected_ = (opcode & 0x08U) != 0U ? 5U : 4U;
+            else if (opcode >= 0x60U && opcode <= 0x7FU)
+                packet_expected_ = ((opcode >> 3U) & 0x3U) == 0U ? 3U : 2U;
             else
                 packet_expected_ = 4U;
             return MemoryAccess::success;
@@ -482,6 +488,60 @@ private:
         if ((opcode & 0x08U) != 0U) {
             const auto d = decode_draw_point(packet_[4]);
             draw_flat_triangle(a, c, d, color);
+        }
+        return MemoryAccess::success;
+    }
+
+    [[nodiscard]] auto execute_flat_rectangle() noexcept -> MemoryAccess {
+        const auto opcode = static_cast<std::uint8_t>(packet_[0] >> 24U);
+        if ((opcode & 0x06U) != 0U) return MemoryAccess::unmapped;
+        const auto red = (packet_[0] >> 3U) & 0x1FU;
+        const auto green = (packet_[0] >> 11U) & 0x1FU;
+        const auto blue = (packet_[0] >> 19U) & 0x1FU;
+        const auto color = static_cast<std::uint16_t>(
+            red | (green << 5U) | (blue << 10U));
+        auto position = decode_draw_point(packet_[1]);
+        position.x += drawing_offset_x_;
+        position.y += drawing_offset_y_;
+
+        std::uint32_t width = 0U;
+        std::uint32_t height = 0U;
+        switch ((opcode >> 3U) & 0x3U) {
+        case 0U:
+            width = packet_[2] & 0x3FFU;
+            height = (packet_[2] >> 16U) & 0x1FFU;
+            break;
+        case 1U: width = 1U; height = 1U; break;
+        case 2U: width = 8U; height = 8U; break;
+        case 3U: width = 16U; height = 16U; break;
+        default: return MemoryAccess::unmapped;
+        }
+        if (width == 0U || height == 0U) return MemoryAccess::success;
+
+        const auto left = std::max<std::int32_t>(position.x, draw_area_left_);
+        const auto top = std::max<std::int32_t>(position.y, draw_area_top_);
+        const auto right = std::min<std::int32_t>(
+            position.x + static_cast<std::int32_t>(width) - 1,
+            draw_area_right_);
+        const auto bottom = std::min<std::int32_t>(
+            position.y + static_cast<std::int32_t>(height) - 1,
+            draw_area_bottom_);
+        if (left > right || top > bottom) return MemoryAccess::success;
+
+        const auto mask = environment_[5] & 0x3U;
+        for (auto y = top; y <= bottom; ++y) {
+            for (auto x = left; x <= right; ++x) {
+                const auto old_pixel = vram_.read_pixel(
+                    static_cast<std::uint32_t>(x),
+                    static_cast<std::uint32_t>(y));
+                if ((mask & 0x2U) != 0U && (old_pixel & 0x8000U) != 0U)
+                    continue;
+                auto pixel = color;
+                if ((mask & 0x1U) != 0U)
+                    pixel = static_cast<std::uint16_t>(pixel | 0x8000U);
+                vram_.write_pixel(static_cast<std::uint32_t>(x),
+                                  static_cast<std::uint32_t>(y), pixel);
+            }
         }
         return MemoryAccess::success;
     }
