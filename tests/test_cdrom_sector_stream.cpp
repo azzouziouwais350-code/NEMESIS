@@ -2,7 +2,6 @@
 #include <nemesis/mips/psx_bus.hpp>
 
 #include <chrono>
-#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -25,10 +24,7 @@ auto test_cdrom_sector_stream() -> bool {
         std::error_code ignored;
         std::filesystem::remove_all(root, ignored);
     };
-    unsigned diagnostic_stage = 0U;
-    const auto fail = [&cleanup, &diagnostic_stage]() {
-        std::fprintf(stderr, "CD-ROM stream test failed at stage %u\\n",
-                     diagnostic_stage);
+    const auto fail = [&cleanup]() {
         cleanup();
         return false;
     };
@@ -55,7 +51,6 @@ auto test_cdrom_sector_stream() -> bool {
     auto opened = DiscImage::open(cue_path);
     if (!opened) return fail();
     DiscImageTrackSource source(opened.image, 1U);
-    diagnostic_stage = 1U;
     // Channel 3 transfers one complete 2048-byte CD-ROM buffer into RAM.
     PsxBus dma_bus{};
     dma_bus.set_cdrom_sector_source(&source);
@@ -118,14 +113,10 @@ auto test_cdrom_sector_stream() -> bool {
     if (dma_bus.read16(0x1F801070U, dma_irq_status) != MemoryAccess::success ||
         (dma_irq_status & (1U << 3U)) == 0U)
         return fail();
-
-    diagnostic_stage = 2U;
     PsxBus bus{};
     bus.set_cdrom_sector_source(&source);
     constexpr std::uint32_t base = CdromController::base_address;
     std::uint8_t value = 0U;
-
-    diagnostic_stage = 21U;
     if (bus.write8(base, 1U) != MemoryAccess::success ||
         bus.write8(base + 2U, 0x01U) != MemoryAccess::success ||
         bus.write8(base, 0U) != MemoryAccess::success ||
@@ -135,15 +126,11 @@ auto test_cdrom_sector_stream() -> bool {
         bus.write8(base + 1U, CdromController::command_setloc) != MemoryAccess::success ||
         bus.read8(base + 1U, value) != MemoryAccess::success || value != 0U)
         return fail();
-
-    diagnostic_stage = 22U;
     if (bus.write8(base, 1U) != MemoryAccess::success ||
         bus.write8(base + 3U, 0x1FU) != MemoryAccess::success ||
         bus.write8(base, 0U) != MemoryAccess::success ||
         bus.write8(base + 1U, CdromController::command_read_n) != MemoryAccess::success)
         return fail();
-
-    diagnostic_stage = 23U;
     bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     if ((bus.interrupts().status() & (1U << 2U)) == 0U ||
         bus.write8(base, 1U) != MemoryAccess::success ||
@@ -155,8 +142,6 @@ auto test_cdrom_sector_stream() -> bool {
         bus.write8(base + 3U, 0x80U) != MemoryAccess::success ||
         bus.read8(base, value) != MemoryAccess::success || (value & 0x40U) == 0U)
         return fail();
-
-    diagnostic_stage = 4U;
     for (unsigned i = 0U; i < 2048U; ++i) {
         if (bus.read8(base + 2U, value) != MemoryAccess::success ||
             value != static_cast<std::uint8_t>(i & 0xFFU)) {
@@ -173,7 +158,6 @@ auto test_cdrom_sector_stream() -> bool {
         bus.write8(base + 3U, 0x01U) != MemoryAccess::success ||
         bus.write8(base, 0U) != MemoryAccess::success)
         return fail();
-    diagnostic_stage = 5U;
     bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     if ((bus.interrupts().status() & (1U << 2U)) == 0U ||
         bus.write8(base + 3U, 0x80U) != MemoryAccess::success)
