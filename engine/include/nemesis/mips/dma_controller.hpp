@@ -202,31 +202,61 @@ private:
 
     [[nodiscard]] auto spu_dma_bus_cycles_for_block() const noexcept
         -> std::uint32_t {
-        const auto wide_dma = (spu_dev4_delay_ & (1U << 30U)) != 0U;
+        // DEV4 bit 30 is unused on PS1 hardware. DMA always uses the
+        // configured 8- or 16-bit bus width; SPU words therefore require
+        // four or two bus strobes respectively.
         const auto bus_16bit = (spu_dev4_delay_ & (1U << 12U)) != 0U;
-        const std::uint32_t strobes_per_word = wide_dma ? 1U : (bus_16bit ? 2U : 4U);
+        const auto strobes_per_word = bus_16bit ? 2U : 4U;
         const auto strobe_count = spu_dma_block_words_ * strobes_per_word;
+        const auto write_extra = spu_dma_ram_to_spu_ ? 3U : 0U;
 
         if ((spu_dev4_delay_ & (1U << 29U)) != 0U) {
+            // DMA override: /WR or /RD is active for N+1 clocks, with
+            // one clock between strobes. The block keeps /CS asserted.
             const auto override_n = (spu_dev4_delay_ >> 24U) & 0x0FU;
-            const auto cycles_per_strobe = override_n + 2U;
-            return strobe_count * cycles_per_strobe +
-                (spu_dma_ram_to_spu_ ? 3U : 0U);
+            return strobe_count * (override_n + 2U) + write_extra;
         }
 
-        // Normal timing uses DEV4's direction-specific delay and the COM_DELAY
-        // phases selected by DEV4 bits 8..11. Delay nibbles encode 1..16 clocks.
+        // Normal DEV4 timing follows the documented first-access (1ST) and
+        // sequential-access (SEQ) model. COM0 contributes recovery; COM1 is
+        // the write hold period, COM2 the read floating period, and COM3
+        // imposes the minimum strobe setup time.
         const auto delay_nibble = spu_dma_ram_to_spu_
             ? (spu_dev4_delay_ & 0x0FU)
             : ((spu_dev4_delay_ >> 4U) & 0x0FU);
-        auto cycles_per_strobe = delay_nibble + 1U;
-        for (std::uint32_t phase = 0U; phase < 4U; ++phase) {
-            if ((spu_dev4_delay_ & (1U << (8U + phase))) != 0U) {
-                cycles_per_strobe += (spu_com_delay_ >> (phase * 4U)) & 0x0FU;
-            }
+        const auto access_time = delay_nibble + 1U;
+        const auto com0 = spu_com_delay_ & 0x0FU;
+        const auto com1 = (spu_com_delay_ >> 4U) & 0x0FU;
+        const auto com2 = (spu_com_delay_ >> 8U) & 0x0FU;
+        const auto com3 = (spu_com_delay_ >> 12U) & 0x0FU;
+        const bool use_com0 = (spu_dev4_delay_ & (1U << 8U)) != 0U;
+        const bool use_direction_phase = (spu_dev4_delay_ &
+            (1U << (spu_dma_ram_to_spu_ ? 9U : 10U))) != 0U;
+        const bool use_com3 = (spu_dev4_delay_ & (1U << 11U)) != 0U;
+
+        std::uint32_t first_access = 0U;
+        std::uint32_t sequential_access = 0U;
+        std::uint32_t minimum_strobe = 0U;
+        if (use_com0 && com0 != 0U) {
+            first_access += com0 - 1U;
+            sequential_access += com0 - 1U;
         }
-        return strobe_count * cycles_per_strobe +
-            (spu_dma_ram_to_spu_ ? 3U : 0U);
+        if (use_direction_phase) {
+            const auto phase = spu_dma_ram_to_spu_ ? com1 : com2;
+            first_access += phase;
+            sequential_access += phase;
+        }
+        if (use_com3) minimum_strobe = com3;
+        if (first_access < 6U) ++first_access;
+        first_access += access_time + 2U;
+        sequential_access += access_time + 2U;
+        if (first_access < minimum_strobe + 6U)
+            first_access = minimum_strobe + 6U;
+        if (sequential_access < minimum_strobe + 2U)
+            sequential_access = minimum_strobe + 2U;
+
+        return first_access + (strobe_count - 1U) * sequential_access +
+            write_extra;
     }
 
     [[nodiscard]] auto master_irq() const noexcept -> bool {
