@@ -28,9 +28,11 @@ public:
 
     [[nodiscard]] auto status() const noexcept -> std::uint32_t {
         std::uint32_t value = 0U;
-        if (!pending_tx_ && (!tx_busy_ || tx_ready_)) value |= 1U << 0U;
+        if ((control_ & tx_enable) != 0U && cts_ &&
+            !pending_tx_ && (!tx_busy_ || tx_ready_)) value |= 1U << 0U;
         if (rx_count_ != 0U) value |= 1U << 1U;
-        if (!tx_busy_ && !pending_tx_) value |= 1U << 2U;
+        if ((control_ & tx_enable) != 0U && cts_ &&
+            !tx_busy_ && !pending_tx_) value |= 1U << 2U;
         if (parity_error_) value |= 1U << 3U;
         if (overrun_error_) value |= 1U << 4U;
         if (framing_error_) value |= 1U << 5U;
