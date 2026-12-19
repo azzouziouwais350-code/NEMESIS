@@ -32,6 +32,7 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [ ] Complete SPU register/MMIO map, hardware-validated ADSR timing, sweep-volume state, main-volume control, DMA4 timing/backpressure, IRQ and reverb.
 - [x] Add the 512-entry PS1 Gaussian coefficient ROM and four-tap interpolation using the pitch-counter fractional index, including three-sample history across ADPCM blocks.
 - [x] Apply fixed-mode per-voice left/right volume and signed phase inversion in a stereo output mixer; expose stereo sample pull through PsxBus.
+- [x] Add per-voice left/right sweep-volume state machines to the stereo mixer, using the documented 44.1 kHz shift/step accumulator and direct-mode seeding; high-shift quirks and exact hardware timing still require independent validation.
 - [ ] Controller and memory-card interfaces.
 - [ ] Complete MMIO map, BIOS services and device timing integration.
 
