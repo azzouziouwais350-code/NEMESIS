@@ -45,8 +45,11 @@ public:
             return MemoryAccess::success;
         }
         if (reg == 4U) {
+            const bool irq_inactive =
+                (state.mode & mode_irq_toggle) == 0U || state.irq_toggle_state;
             value = static_cast<std::uint16_t>(
-                state.mode | (state.reached_target ? mode_reached_target : 0U) |
+                state.mode | (irq_inactive ? (1U << 10U) : 0U) |
+                (state.reached_target ? mode_reached_target : 0U) |
                 (state.reached_overflow ? mode_reached_overflow : 0U));
             state.reached_target = false;
             state.reached_overflow = false;
