@@ -23,6 +23,8 @@ public:
 
     // Defensive host-side limits; these are not PS1 hardware timing values.
     static constexpr std::uint32_t max_gpu_linked_list_nodes = 65536U;
+    // DuckStation's measured SPU request cadence: 32 PS1 clocks per halfword.
+    static constexpr std::uint32_t spu_cycles_per_halfword = 32U;
     static constexpr std::uint32_t max_gpu_linked_list_words = 1U << 20U;
     static constexpr std::uint32_t max_cdrom_dma_words = 1U << 20U;
 
@@ -125,12 +127,49 @@ public:
         run_spu_dma_if_ready(memory, interrupts, spu);
     }
 
+    // Advances DMA4 in PS1 system clocks. SyncMode 1 yields between blocks,
+    // allowing the CPU and other devices to make progress between requests.
+    auto advance_spu_dma(
+        GuestMemory& memory, InterruptController& interrupts,
+        SpuMemoryTransfer& spu, std::uint32_t cycles) noexcept -> void {
+        if (!spu_dma_active_) run_spu_dma_if_ready(memory, interrupts, spu);
+        if (!spu_dma_active_ || (dpcr_ & (1U << 19U)) == 0U) return;
+        if ((spu_dma_ram_to_spu_ && !spu.dma_write_enabled()) ||
+            (!spu_dma_ram_to_spu_ && !spu.dma_read_enabled())) return;
+
+        std::uint64_t remaining_cycles = cycles;
+        while (spu_dma_active_ && remaining_cycles >= spu_dma_cycles_until_block_) {
+            remaining_cycles -= spu_dma_cycles_until_block_;
+            if (!transfer_spu_dma_block(memory, interrupts, spu)) return;
+            if (spu_dma_blocks_remaining_ == 0U) {
+                auto& channel = channels_[4];
+                channel.chcr &= ~(1U << 24U);
+                channel.bcr &= 0x0000FFFFU;
+                spu_dma_active_ = false;
+                complete_channel(4U, interrupts);
+                return;
+            }
+            // The SPU reasserts DREQ between blocks. A 32-bit DMA word
+            // contains two halfwords; each halfword consumes 32 system clocks.
+            spu_dma_cycles_until_block_ =
+                spu_dma_block_words_ * 2U * spu_cycles_per_halfword;
+        }
+        if (spu_dma_active_ && remaining_cycles != 0U)
+            spu_dma_cycles_until_block_ -= static_cast<std::uint32_t>(remaining_cycles);
+    }
+
     auto reset() noexcept -> void {
         for (auto& channel : channels_) channel = {};
         dpcr_ = 0x07654321U;
         dicr_control_ = 0U;
         dicr_flags_ = 0U;
         dicr_bus_error_ = false;
+        spu_dma_active_ = false;
+        spu_dma_ram_to_spu_ = false;
+        spu_dma_decrement_ = false;
+        spu_dma_block_words_ = 0U;
+        spu_dma_blocks_remaining_ = 0U;
+        spu_dma_cycles_until_block_ = 0U;
     }
 
 private:
@@ -271,6 +310,7 @@ private:
     auto run_spu_dma_if_ready(
         GuestMemory& memory, InterruptController& interrupts,
         SpuMemoryTransfer& spu) noexcept -> void {
+        if (spu_dma_active_) return;
         auto& channel = channels_[4];
         constexpr std::uint32_t start_busy = 1U << 24U;
         constexpr std::uint32_t from_ram = 1U;
@@ -311,36 +351,52 @@ private:
             return;
         }
 
+        spu_dma_active_ = true;
+        spu_dma_ram_to_spu_ = ram_to_spu;
+        spu_dma_decrement_ = (channel.chcr & decrement_step) != 0U;
+        spu_dma_block_words_ = static_cast<std::uint32_t>(block_words);
+        spu_dma_blocks_remaining_ = static_cast<std::uint32_t>(block_count);
+        // First block and subsequent DREQ intervals use the same measured
+        // 32-clock-per-halfword baseline; DEV4 timing overrides are not yet modeled.
+        spu_dma_cycles_until_block_ =
+            spu_dma_block_words_ * 2U * spu_cycles_per_halfword;
+    }
+
+    auto transfer_spu_dma_block(
+        GuestMemory& memory, InterruptController& interrupts,
+        SpuMemoryTransfer& spu) noexcept -> bool {
+        auto& channel = channels_[4];
         auto address = channel.madr & 0x00FFFFFFU;
-        const bool decrement = (channel.chcr & decrement_step) != 0U;
-        for (std::uint64_t i = 0U; i < words; ++i) {
+        for (std::uint32_t i = 0U; i < spu_dma_block_words_; ++i) {
             std::uint32_t data = 0U;
-            if (ram_to_spu) {
+            if (spu_dma_ram_to_spu_) {
                 if (memory.read32(address, data) != MemoryAccess::success ||
                     !spu.dma_write_word(data)) {
                     fail_transfer(interrupts);
-                    channel.chcr &= ~start_busy;
-                    return;
+                    channel.chcr &= ~(1U << 24U);
+                    spu_dma_active_ = false;
+                    return false;
                 }
             } else {
                 if (!spu.dma_read_word(data) ||
                     memory.write32(address, data) != MemoryAccess::success) {
                     fail_transfer(interrupts);
-                    channel.chcr &= ~start_busy;
-                    return;
+                    channel.chcr &= ~(1U << 24U);
+                    spu_dma_active_ = false;
+                    return false;
                 }
                 spu.advance_dma_read_address();
             }
-            address = decrement
+            address = spu_dma_decrement_
                 ? ((address - 4U) & 0x00FFFFFFU)
                 : ((address + 4U) & 0x00FFFFFFU);
         }
-
         channel.madr = address;
-        // In sync mode 1, BA counts down to zero; BS is retained.
-        channel.bcr &= 0x0000FFFFU;
-        channel.chcr &= ~start_busy;
-        complete_channel(4U, interrupts);
+        if (spu_dma_blocks_remaining_ != 0U) --spu_dma_blocks_remaining_;
+        // BA is decremented after every completed block; BS is retained.
+        channel.bcr = (channel.bcr & 0x0000FFFFU) |
+            (spu_dma_blocks_remaining_ << 16U);
+        return true;
     }
 
     auto run_gpu_linked_list_if_ready(
@@ -421,6 +477,12 @@ private:
     std::uint32_t dicr_control_{};
     std::uint32_t dicr_flags_{};
     bool dicr_bus_error_{};
+    bool spu_dma_active_{};
+    bool spu_dma_ram_to_spu_{};
+    bool spu_dma_decrement_{};
+    std::uint32_t spu_dma_block_words_{};
+    std::uint32_t spu_dma_blocks_remaining_{};
+    std::uint32_t spu_dma_cycles_until_block_{};
     GpuDmaSink* gpu_sink_{};
 };
 
