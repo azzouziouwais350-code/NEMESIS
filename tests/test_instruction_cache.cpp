@@ -61,6 +61,15 @@ auto test_instruction_cache() -> bool {
         return false;
     }
 
+    // BCC.IS1=0 bypasses the cache even for cached KUSEG/KSEG0 addresses.
+    memory[2U] = 0x13579BDFU;
+    if (!cache.fetch(0x80000008U, reader, value, cycles,
+            InstructionCache::words_per_line, false) ||
+        value != 0x13579BDFU || cycles != 1U) {
+        std::cerr << "[FAIL] BCC-disabled instruction cache bypass\n";
+        return false;
+    }
+
     if (cache.fetch(0x80000040U, reader, value, cycles)) {
         std::cerr << "[FAIL] instruction cache failed refill must not succeed\n";
         return false;
