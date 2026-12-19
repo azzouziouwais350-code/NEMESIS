@@ -6,6 +6,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <algorithm>
+#include <vector>
 
 namespace nemesis::mips {
 
@@ -18,7 +20,7 @@ public:
     static constexpr std::size_t pixel_count =
         static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
 
-    [[nodiscard]] auto read_pixel(std::uint32_t x, std::uint32_t y) const noexcept
+    GpuVram() : pixels_(pixel_count, 0U) {}\n\n    [[nodiscard]] auto read_pixel(std::uint32_t x, std::uint32_t y) const noexcept
         -> std::uint16_t {
         x &= width - 1U;
         y &= height - 1U;
@@ -33,11 +35,11 @@ public:
     }
 
     auto clear(std::uint16_t value = 0U) noexcept -> void {
-        pixels_.fill(value);
+        std::fill(pixels_.begin(), pixels_.end(), value);
     }
 
 private:
-    std::array<std::uint16_t, pixel_count> pixels_{};
+    std::vector<std::uint16_t> pixels_;
 };
 
 // Deliberately small GP0 command processor. It is a real sink for the supported

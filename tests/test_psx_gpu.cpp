@@ -11,7 +11,7 @@ auto test_psx_gpu() -> bool {
     PsxGpu gpu{};
     // GP0(02h): red=0x33, green=0x22, blue=0x11.
     // X=31 rounds down to 16; width=17 rounds up to 32 pixels.
-    if (gpu.write_gp0(0x02001122U | 0x00330000U) != MemoryAccess::success)
+    if (gpu.write_gp0(0x02112233U) != MemoryAccess::success)
         return false;
     if (gpu.write_gp0((31U << 16U) | 31U) != MemoryAccess::success)
         return false;
@@ -68,7 +68,7 @@ auto test_psx_gpu() -> bool {
     constexpr std::uint32_t dpcr = 0x1F8010F0U;
     if (bus.write32(node, (3U << 24U) | 0x00FFFFFFU) != MemoryAccess::success ||
         bus.write32(node + 4U, 0x020000FFU) != MemoryAccess::success ||
-        bus.write32(node + 8U, (4U << 16U) | 32U) != MemoryAccess::success ||
+        bus.write32(node + 8U, (2U << 16U) | 16U) != MemoryAccess::success ||
         bus.write32(node + 12U, (2U << 16U) | 16U) != MemoryAccess::success ||
         bus.write32(dma_madr, node) != MemoryAccess::success ||
         bus.write32(dpcr, 1U << 11U) != MemoryAccess::success ||
