@@ -1,0 +1,312 @@
+#include <nemesis/mips/interpreter.hpp>
+
+#include <bit>
+#include <cstdint>
+#include <limits>
+
+namespace nemesis::mips {
+namespace {
+
+[[nodiscard]] constexpr auto signed_value(std::uint32_t value) noexcept -> std::int32_t {
+    return std::bit_cast<std::int32_t>(value);
+}
+
+[[nodiscard]] constexpr auto branch_target(
+    std::uint32_t instruction_pc,
+    std::int32_t displacement) noexcept -> std::uint32_t {
+    const auto offset = static_cast<std::uint32_t>(displacement) << 2U;
+    return instruction_pc + 4U + offset;
+}
+
+[[nodiscard]] constexpr auto is_control_transfer(Operation operation) noexcept -> bool {
+    switch (operation) {
+    case Operation::jr:
+    case Operation::jalr:
+    case Operation::j:
+    case Operation::jal:
+    case Operation::beq:
+    case Operation::bne:
+    case Operation::blez:
+    case Operation::bgtz:
+    case Operation::bltz:
+    case Operation::bgez:
+    case Operation::bltzal:
+    case Operation::bgezal:
+        return true;
+    default:
+        return false;
+    }
+}
+
+} // namespace
+
+auto execute_instruction(
+    CpuState& state,
+    const DecodedInstruction& instruction) noexcept -> StepResult {
+    const auto operation = instruction.operation;
+    if (!instruction.supported()) {
+        return StepResult::unsupported_instruction;
+    }
+
+    const auto instruction_pc = state.pc();
+    const auto sequential_pc = state.next_pc();
+    const auto after_sequential_pc = sequential_pc + 4U;
+    const auto was_delay_slot = state.in_delay_slot();
+
+    if (was_delay_slot && is_control_transfer(operation)) {
+        return StepResult::control_transfer_in_delay_slot;
+    }
+
+    const auto rs_value = state.read_gpr(instruction.rs);
+    const auto rt_value = state.read_gpr(instruction.rt);
+    const auto signed_rs = signed_value(rs_value);
+    const auto signed_rt = signed_value(rt_value);
+    const auto immediate_bits = static_cast<std::uint32_t>(instruction.immediate);
+
+    bool write_register = false;
+    std::uint8_t destination = instruction.rt;
+    std::uint32_t result_value = 0U;
+    bool schedule_branch = false;
+    std::uint32_t branch_destination = 0U;
+    bool write_hi = false;
+    bool write_lo = false;
+    std::uint32_t hi_value = 0U;
+    std::uint32_t lo_value = 0U;
+
+    switch (operation) {
+    case Operation::sll:
+        write_register = true;
+        destination = instruction.rd;
+        result_value = rt_value << instruction.shift_amount;
+        break;
+    case Operation::srl:
+        write_register = true;
+        destination = instruction.rd;
+        result_value = rt_value >> instruction.shift_amount;
+        break;
+    case Operation::sra:
+        write_register = true;
+        destination = instruction.rd;
+        result_value = std::bit_cast<std::uint32_t>(
+            signed_rt >> instruction.shift_amount);
+        break;
+    case Operation::sllv:
+        write_register = true;
+        destination = instruction.rd;
+        result_value = rt_value << (rs_value & 0x1FU);
+        break;
+    case Operation::srlv:
+        write_register = true;
+        destination = instruction.rd;
+        result_value = rt_value >> (rs_value & 0x1FU);
+        break;
+    case Operation::srav:
+        write_register = true;
+        destination = instruction.rd;
+        result_value = std::bit_cast<std::uint32_t>(
+            signed_rt >> (rs_value & 0x1FU));
+        break;
+    case Operation::mfhi:
+        write_register = true;
+        destination = instruction.rd;
+        result_value = state.hi();
+        break;
+    case Operation::mthi:
+        write_hi = true;
+        hi_value = rs_value;
+        break;
+    case Operation::mflo:
+        write_register = true;
+        destination = instruction.rd;
+        result_value = state.lo();
+        break;
+    case Operation::mtlo:
+        write_lo = true;
+        lo_value = rs_value;
+        break;
+    case Operation::add:
+    case Operation::addi: {
+        const auto operand = operation == Operation::add
+            ? static_cast<std::int64_t>(signed_rt)
+            : static_cast<std::int64_t>(instruction.immediate);
+        const auto sum = static_cast<std::int64_t>(signed_rs) + operand;
+        if (sum < std::numeric_limits<std::int32_t>::min() ||
+            sum > std::numeric_limits<std::int32_t>::max()) {
+            return StepResult::arithmetic_overflow;
+        }
+        write_register = true;
+        destination = operation == Operation::add ? instruction.rd : instruction.rt;
+        result_value = std::bit_cast<std::uint32_t>(static_cast<std::int32_t>(sum));
+        break;
+    }
+    case Operation::addu:
+    case Operation::addiu:
+        write_register = true;
+        destination = operation == Operation::addu ? instruction.rd : instruction.rt;
+        result_value = rs_value + (operation == Operation::addu ? rt_value : immediate_bits);
+        break;
+    case Operation::sub: {
+        const auto difference = static_cast<std::int64_t>(signed_rs) -
+            static_cast<std::int64_t>(signed_rt);
+        if (difference < std::numeric_limits<std::int32_t>::min() ||
+            difference > std::numeric_limits<std::int32_t>::max()) {
+            return StepResult::arithmetic_overflow;
+        }
+        write_register = true;
+        destination = instruction.rd;
+        result_value = std::bit_cast<std::uint32_t>(
+            static_cast<std::int32_t>(difference));
+        break;
+    }
+    case Operation::subu:
+        write_register = true;
+        destination = instruction.rd;
+        result_value = rs_value - rt_value;
+        break;
+    case Operation::bit_and:
+        write_register = true;
+        destination = instruction.rd;
+        result_value = rs_value & rt_value;
+        break;
+    case Operation::bit_or:
+        write_register = true;
+        destination = instruction.rd;
+        result_value = rs_value | rt_value;
+        break;
+    case Operation::bit_xor:
+        write_register = true;
+        destination = instruction.rd;
+        result_value = rs_value ^ rt_value;
+        break;
+    case Operation::bit_nor:
+        write_register = true;
+        destination = instruction.rd;
+        result_value = ~(rs_value | rt_value);
+        break;
+    case Operation::slt:
+        write_register = true;
+        destination = instruction.rd;
+        result_value = signed_rs < signed_rt ? 1U : 0U;
+        break;
+    case Operation::sltu:
+        write_register = true;
+        destination = instruction.rd;
+        result_value = rs_value < rt_value ? 1U : 0U;
+        break;
+    case Operation::slti:
+        write_register = true;
+        result_value = signed_rs < instruction.immediate ? 1U : 0U;
+        break;
+    case Operation::sltiu:
+        write_register = true;
+        result_value = rs_value < immediate_bits ? 1U : 0U;
+        break;
+    case Operation::andi:
+        write_register = true;
+        result_value = rs_value & static_cast<std::uint32_t>(instruction.raw & 0xFFFFU);
+        break;
+    case Operation::ori:
+        write_register = true;
+        result_value = rs_value | static_cast<std::uint32_t>(instruction.raw & 0xFFFFU);
+        break;
+    case Operation::xori:
+        write_register = true;
+        result_value = rs_value ^ static_cast<std::uint32_t>(instruction.raw & 0xFFFFU);
+        break;
+    case Operation::lui:
+        write_register = true;
+        result_value = static_cast<std::uint32_t>(instruction.raw & 0xFFFFU) << 16U;
+        break;
+    case Operation::beq:
+    case Operation::bne:
+    case Operation::blez:
+    case Operation::bgtz:
+    case Operation::bltz:
+    case Operation::bgez:
+    case Operation::bltzal:
+    case Operation::bgezal: {
+        if ((operation == Operation::blez || operation == Operation::bgtz) &&
+            instruction.rt != 0U) {
+            return StepResult::reserved_instruction;
+        }
+        bool taken = false;
+        switch (operation) {
+        case Operation::beq: taken = rs_value == rt_value; break;
+        case Operation::bne: taken = rs_value != rt_value; break;
+        case Operation::blez: taken = signed_rs <= 0; break;
+        case Operation::bgtz: taken = signed_rs > 0; break;
+        case Operation::bltz:
+        case Operation::bltzal: taken = signed_rs < 0; break;
+        case Operation::bgez:
+        case Operation::bgezal: taken = signed_rs >= 0; break;
+        default: break;
+        }
+        schedule_branch = true;
+        if (taken) {
+            branch_destination = branch_target(instruction_pc, instruction.immediate);
+        }
+        if (taken && (operation == Operation::bltzal || operation == Operation::bgezal)) {
+            write_register = true;
+            destination = 31U;
+            result_value = instruction_pc + 8U;
+        }
+        break;
+    }
+    case Operation::j:
+    case Operation::jal:
+        schedule_branch = true;
+        branch_destination = ((instruction_pc + 4U) & 0xF0000000U) |
+            (instruction.jump_index << 2U);
+        if (operation == Operation::jal) {
+            write_register = true;
+            destination = 31U;
+            result_value = instruction_pc + 8U;
+        }
+        break;
+    case Operation::jr:
+    case Operation::jalr:
+        schedule_branch = true;
+        branch_destination = rs_value;
+        if (operation == Operation::jalr) {
+            write_register = true;
+            destination = instruction.rd;
+            result_value = instruction_pc + 8U;
+        }
+        break;
+    default:
+        return StepResult::unsupported_instruction;
+    }
+
+    state.set_pc(sequential_pc);
+    state.set_next_pc(schedule_branch
+        ? (operation == Operation::beq || operation == Operation::bne ||
+           operation == Operation::blez || operation == Operation::bgtz ||
+           operation == Operation::bltz || operation == Operation::bgez ||
+           operation == Operation::bltzal || operation == Operation::bgezal
+               ? (branch_destination == 0U && !(
+                    operation == Operation::beq || operation == Operation::bne ||
+                    operation == Operation::blez || operation == Operation::bgtz ||
+                    operation == Operation::bltz || operation == Operation::bgez ||
+                    operation == Operation::bltzal || operation == Operation::bgezal)
+                    ? after_sequential_pc : branch_destination)
+               : branch_destination)
+        : after_sequential_pc);
+    state.set_in_delay_slot(schedule_branch);
+
+    if (was_delay_slot) {
+        state.set_in_delay_slot(false);
+    }
+    if (write_register) {
+        state.write_gpr(destination, result_value);
+    }
+    if (write_hi) {
+        state.set_hi(hi_value);
+    }
+    if (write_lo) {
+        state.set_lo(lo_value);
+    }
+
+    return StepResult::executed;
+}
+
+} // namespace nemesis::mips
