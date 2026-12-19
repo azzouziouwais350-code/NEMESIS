@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  # Recheck strict rectangle opcode decoding and blend coverage on every compiler.
+  # Validate PS1 Gouraud-textured polygon packets and GPU blend paths on every compiler.
   build:
     strategy:
       fail-fast: false
