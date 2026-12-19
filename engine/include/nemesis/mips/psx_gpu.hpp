@@ -175,6 +175,12 @@ public:
                 (opcode >= 0x7CU && opcode <= 0x7FU);
             const bool textured_polygon = (opcode >= 0x24U && opcode <= 0x27U) ||
                 (opcode >= 0x2CU && opcode <= 0x2FU);
+            const bool flat_rectangle = opcode == 0x60U || opcode == 0x62U ||
+                opcode == 0x68U || opcode == 0x6AU || opcode == 0x70U ||
+                opcode == 0x72U || opcode == 0x78U || opcode == 0x7AU;
+            if (opcode >= 0x60U && opcode <= 0x7FU &&
+                !textured_rectangle && !flat_rectangle)
+                return MemoryAccess::unmapped;
             const bool semitransparent_flat_rectangle = opcode == 0x62U ||
                 opcode == 0x6AU || opcode == 0x72U || opcode == 0x7AU;
             const bool semitransparent_flat_polygon = opcode == 0x22U ||
