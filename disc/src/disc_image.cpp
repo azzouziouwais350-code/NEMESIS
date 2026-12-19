@@ -104,9 +104,13 @@ auto DiscImage::open(const std::filesystem::path& cue_path)
             return result;
         }
         auto stored_end = file.sector_count;
-        if (i + 1U < result.image.sheet_.tracks.size() &&
-            result.image.sheet_.tracks[i + 1U].file_index == track.file_index) {
-            const auto& next = result.image.sheet_.tracks[i + 1U];
+        // A CUE may switch FILE declarations and later return to an earlier
+        // BIN. The next track using this file, not necessarily the next CUE
+        // track, defines this track's stored-sector boundary.
+        for (std::size_t next_index = i + 1U;
+             next_index < result.image.sheet_.tracks.size(); ++next_index) {
+            const auto& next = result.image.sheet_.tracks[next_index];
+            if (next.file_index != track.file_index) continue;
             const auto* next_start = find_index(next, 0U);
             if (next_start == nullptr) next_start = find_index(next, 1U);
             if (next_start == nullptr || next_start->frame < stored_start) {
@@ -114,6 +118,7 @@ auto DiscImage::open(const std::filesystem::path& cue_path)
                 return result;
             }
             stored_end = next_start->frame;
+            break;
         }
         if (stored_end < index_one->frame || stored_end > file.sector_count) {
             result.error = DiscImageError::index_out_of_range;
