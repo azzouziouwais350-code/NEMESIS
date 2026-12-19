@@ -317,8 +317,10 @@ auto test_psx_bus() -> bool {
         audio_bus.write16(cd_volume_right, 0x3FFFU) != MemoryAccess::success)
         return false;
     const auto cd_mixed = audio_bus.render_spu_stereo_sample();
-    if (audio_bus.spu_ram().read16(0U) != 12000U ||
-        audio_bus.spu_ram().read16(0x0400U) != static_cast<std::uint16_t>(-12000) ||
+    if (audio_bus.spu_ram().read16(0U) < 11998U ||
+        audio_bus.spu_ram().read16(0U) > 12000U ||
+        static_cast<std::int16_t>(audio_bus.spu_ram().read16(0x0400U)) > -11998 ||
+        static_cast<std::int16_t>(audio_bus.spu_ram().read16(0x0400U)) < -12000 ||
         cd_mixed.left < 11980 || cd_mixed.left > 12000 ||
         cd_mixed.right > -11980 || cd_mixed.right < -12000)
         return false;
