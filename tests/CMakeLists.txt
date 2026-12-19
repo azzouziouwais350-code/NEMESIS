@@ -12,6 +12,7 @@ add_executable(nemesis_tests
     test_mips_exceptions.cpp
     test_interrupt_controller.cpp
     test_sio0.cpp
+    test_memory_card_storage.cpp
     test_psx_bus.cpp
     test_mips_bus_execution.cpp
     test_dma_controller.cpp
