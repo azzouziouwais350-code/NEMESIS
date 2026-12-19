@@ -30,29 +30,41 @@ auto test_spu_reverb() -> bool {
         return false;
     }
 
-    // A configured comb tap reads the value in SPU RAM and applies its
-    // signed Q15 coefficient. This checks the wet path without requiring
-    // an unverified Sony preset or a host audio device.
+    // Golden sample for the documented ACC/APF network. Each comb tap
+    // uses Q14, APF feedback uses Q14, and EVOL uses Q15.
     reverb.write_register(SpuReverb::m_l_comb1, 0U);
     reverb.write_register(SpuReverb::m_r_comb1, 1U);
-    reverb.write_register(SpuReverb::v_comb1, 0x7FFFU);
+    reverb.write_register(SpuReverb::v_comb1, 0x4000U);
     reverb.write_register(SpuReverb::v_comb2, 0U);
     reverb.write_register(SpuReverb::v_comb3, 0U);
     reverb.write_register(SpuReverb::v_comb4, 0U);
-    reverb.write_register(SpuReverb::v_apf1, 0x7FFFU);
-    reverb.write_register(SpuReverb::v_apf2, 0x7FFFU);
-    reverb.write_register(SpuReverb::m_l_apf1, 2U);
-    reverb.write_register(SpuReverb::m_r_apf1, 2U);
-    reverb.write_register(SpuReverb::m_l_apf2, 3U);
-    reverb.write_register(SpuReverb::m_r_apf2, 3U);
-    reverb.set_output_volumes(0x7FFFU, 0x7FFFU);
+    reverb.write_register(SpuReverb::d_apf1, 0U);
+    reverb.write_register(SpuReverb::d_apf2, 0U);
+    reverb.write_register(SpuReverb::v_apf1, 0U);
+    reverb.write_register(SpuReverb::v_apf2, 0U);
+    reverb.write_register(SpuReverb::m_l_same, 0x40U);
+    reverb.write_register(SpuReverb::m_r_same, 0x41U);
+    reverb.write_register(SpuReverb::m_l_diff, 0x42U);
+    reverb.write_register(SpuReverb::m_r_diff, 0x43U);
+    reverb.write_register(SpuReverb::m_l_apf1, 4U);
+    reverb.write_register(SpuReverb::m_r_apf1, 5U);
+    reverb.write_register(SpuReverb::m_l_apf2, 8U);
+    reverb.write_register(SpuReverb::m_r_apf2, 9U);
+    reverb.set_output_volumes(0x4000U, 0x4000U);
     ram.write_spu16(0x800U, 12000U);
     ram.write_spu16(0x808U, static_cast<std::uint16_t>(-9000));
-    const auto wet = reverb.process(0, 0, false);
-    if (wet.left != 11996 || wet.right != -9000 ||
+    ram.write_spu16(0x820U, 2000U);
+    ram.write_spu16(0x828U, static_cast<std::uint16_t>(-1000));
+    ram.write_spu16(0x840U, 3000U);
+    ram.write_spu16(0x848U, 500U);
+    const auto wet = reverb.process(0, 0, true);
+    if (wet.left != 1500 || wet.right != 250 ||
+        static_cast<std::int16_t>(ram.read_spu16(0x820U)) != 6000 ||
+        static_cast<std::int16_t>(ram.read_spu16(0x840U)) != 2000 ||
         reverb.current_address() != 0x802U) {
-        std::cerr << "[SPU-REVERB-TEST] comb mix, output gain, or cursor failed output="
-            << wet.left << "," << wet.right << " cursor=" << reverb.current_address() << "\n";
+        std::cerr << "[SPU-REVERB-TEST] ACC/APF reference vector failed output="
+            << wet.left << "," << wet.right << " cursor="
+            << reverb.current_address() << "\\n";
         return false;
     }
 
@@ -139,29 +151,14 @@ auto test_spu_reverb() -> bool {
         return false;
     }
 
-    // Signed Q15 products must use an arithmetic shift, not C++ division
-    // (which truncates negative products toward zero). A -1 sample multiplied
-    // by the smallest positive coefficient remains -1 at the SPU boundary.
+    // Negative EVOL multiplication must retain arithmetic-shift semantics.
     SpuReverb negative_q15_reverb(ram);
     negative_q15_reverb.set_work_area_start(0x100U);
-    negative_q15_reverb.write_register(SpuReverb::m_l_comb1, 0U);
-    negative_q15_reverb.write_register(SpuReverb::m_r_comb1, 0U);
-    negative_q15_reverb.write_register(SpuReverb::v_comb1, 1U);
-    negative_q15_reverb.write_register(SpuReverb::m_l_apf1, 4U);
-    negative_q15_reverb.write_register(SpuReverb::m_r_apf1, 4U);
-    negative_q15_reverb.write_register(SpuReverb::d_apf1, 2U);
-    negative_q15_reverb.write_register(SpuReverb::v_apf1, 0x7FFFU);
     negative_q15_reverb.write_register(SpuReverb::m_l_apf2, 8U);
-    negative_q15_reverb.write_register(SpuReverb::m_r_apf2, 8U);
-    negative_q15_reverb.write_register(SpuReverb::d_apf2, 2U);
-    negative_q15_reverb.write_register(SpuReverb::v_apf2, 0x7FFFU);
+    negative_q15_reverb.write_register(SpuReverb::m_r_apf2, 9U);
     negative_q15_reverb.set_output_volumes(0x7FFFU, 0x7FFFU);
-    ram.write_spu16(0x800U, static_cast<std::uint16_t>(-1));
-    ram.write_spu16(0x808U, static_cast<std::uint16_t>(-1));
-    // Clear the APF source taps explicitly: this test reuses the RAM instance
-    // from earlier vectors, which intentionally left nonzero history behind.
-    ram.write_spu16(0x810U, 0U);
-    ram.write_spu16(0x830U, 0U);
+    ram.write_spu16(0x840U, static_cast<std::uint16_t>(-1));
+    ram.write_spu16(0x848U, static_cast<std::uint16_t>(-1));
     const auto negative_q15 = negative_q15_reverb.process(0, 0, false);
     if (negative_q15.left != -1 || negative_q15.right != -1) {
         std::cerr << "[SPU-REVERB-TEST] signed Q15 rounding failed output="
