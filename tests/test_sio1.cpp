@@ -39,6 +39,18 @@ auto test_sio1() -> bool {
         return false;
     bus.sio1().set_cts(true, bus.interrupts());
     std::uint8_t transmitted = 0U;
+    // The start bit completes after one baud period; the full frame is
+    // delivered only after the remaining data/parity/stop-bit time elapses.
+    if (bus.sio1().pop_transmitted(transmitted) ||
+        bus.read32(status, status_value) != MemoryAccess::success ||
+        (status_value & 0x0105U) != 0x0100U)
+        return false;
+    bus.advance_cpu_cycles(288U);
+    if (bus.read32(status, status_value) != MemoryAccess::success ||
+        (status_value & 0x0105U) != 0x0101U ||
+        bus.sio1().pop_transmitted(transmitted))
+        return false;
+    bus.advance_cpu_cycles(2880U);
     if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0xA5U ||
         bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & 0x0105U) != 0x0105U)
