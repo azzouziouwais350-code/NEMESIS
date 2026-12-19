@@ -26,7 +26,7 @@ public:
         in_delay_slot_ = false;
         clear_pending_load();
         instruction_cache_.reset();
-        instruction_cache_refill_words_ = 2U;
+        instruction_cache_refill_words_ = 4U;
         cancel_hilo_operation();
     }
 
@@ -55,7 +55,7 @@ public:
         return instruction_cache_;
     }
 
-    // PS1 BCC IBLKSZ reset/default mode (0) refills two words.
+    // GuestMemory-only fallback; PsxBus supplies the live BCC IBLKSZ field.
     [[nodiscard]] auto instruction_cache_refill_words() const noexcept -> std::size_t {
         return instruction_cache_refill_words_;
     }
@@ -149,7 +149,7 @@ private:
     std::uint8_t pending_load_register_{};
     std::uint32_t pending_load_value_{};
     InstructionCache instruction_cache_{};
-    std::size_t instruction_cache_refill_words_{2U};
+    std::size_t instruction_cache_refill_words_{4U};
 };
 
 } // namespace nemesis::mips
