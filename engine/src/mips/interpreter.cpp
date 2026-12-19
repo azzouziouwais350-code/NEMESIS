@@ -1,5 +1,6 @@
 #include <nemesis/mips/interpreter.hpp>
 #include <nemesis/mips/guest_memory.hpp>
+#include <nemesis/mips/exception.hpp>
 
 #include <bit>
 #include <cstdint>
@@ -77,6 +78,9 @@ static auto execute_instruction_impl(
     bool write_lo = false;
     std::uint32_t hi_value = 0U;
     std::uint32_t lo_value = 0U;
+    bool write_cop0 = false;
+    std::uint8_t cop0_destination = 0U;
+    std::uint32_t cop0_value = 0U;
 
     switch (operation) {
     case Operation::sll:
@@ -222,6 +226,40 @@ static auto execute_instruction_impl(
         write_register = true;
         result_value = static_cast<std::uint32_t>(instruction.raw & 0xFFFFU) << 16U;
         break;
+    case Operation::syscall:
+        return StepResult::syscall_exception;
+    case Operation::breakpoint:
+        return StepResult::breakpoint_exception;
+    case Operation::mfc0:
+    case Operation::mtc0:
+    case Operation::rfe: {
+        if ((state.read_cop0(cop0_status) & cop0_status_ku_current) != 0U) {
+            return StepResult::coprocessor_unusable;
+        }
+        if (operation == Operation::mfc0) {
+            write_register = false;
+            schedule_load = true;
+            load_value = state.read_cop0(instruction.coprocessor_register);
+        } else if (operation == Operation::mtc0) {
+            const auto reg = instruction.coprocessor_register;
+            if (reg == cop0_bad_vaddr || reg == 15U) {
+                return StepResult::reserved_instruction;
+            }
+            write_cop0 = true;
+            cop0_destination = reg;
+            cop0_value = rt_value;
+            if (reg == cop0_cause) {
+                cop0_value = (state.read_cop0(cop0_cause) & ~0x300U) |
+                    (rt_value & 0x300U);
+            }
+        } else {
+            write_cop0 = true;
+            cop0_destination = cop0_status;
+            const auto status = state.read_cop0(cop0_status);
+            cop0_value = (status & ~0x0FU) | ((status >> 2U) & 0x0FU);
+        }
+        break;
+    }
     case Operation::lb:
     case Operation::lbu:
     case Operation::lh:
@@ -409,6 +447,9 @@ static auto execute_instruction_impl(
     if (write_lo) {
         state.set_lo(lo_value);
     }
+    if (write_cop0) {
+        state.write_cop0(cop0_destination, cop0_value);
+    }
 
     return StepResult::executed;
 }
@@ -428,13 +469,59 @@ auto execute_instruction(
 
 auto step_instruction(CpuState& state, GuestMemory& memory) noexcept -> StepResult {
     const auto instruction_address = state.pc();
-    if ((instruction_address & 3U) != 0U) return StepResult::address_error;
+    if ((instruction_address & 3U) != 0U) {
+        raise_exception(state, ExceptionCode::address_error_load,
+            instruction_address, true);
+        return StepResult::exception_taken;
+    }
 
     std::uint32_t word = 0U;
     if (memory.read32(instruction_address, word) != MemoryAccess::success) {
-        return StepResult::unmapped_memory;
+        raise_exception(state, ExceptionCode::instruction_bus_error);
+        return StepResult::exception_taken;
     }
-    return execute_instruction(state, decode(word), memory);
+
+    const auto instruction = decode(word);
+    auto result = execute_instruction(state, instruction, memory);
+    if (result == StepResult::unsupported_instruction) {
+        result = StepResult::reserved_instruction;
+    }
+
+    switch (result) {
+    case StepResult::arithmetic_overflow:
+        raise_exception(state, ExceptionCode::overflow);
+        return StepResult::exception_taken;
+    case StepResult::reserved_instruction:
+        raise_exception(state, ExceptionCode::reserved_instruction);
+        return StepResult::exception_taken;
+    case StepResult::syscall_exception:
+        raise_exception(state, ExceptionCode::syscall);
+        return StepResult::exception_taken;
+    case StepResult::breakpoint_exception:
+        raise_exception(state, ExceptionCode::breakpoint);
+        return StepResult::exception_taken;
+    case StepResult::coprocessor_unusable:
+        raise_exception(state, ExceptionCode::coprocessor_unusable);
+        return StepResult::exception_taken;
+    case StepResult::address_error: {
+        const auto operation = instruction.operation;
+        const bool store = operation == Operation::sh ||
+            operation == Operation::sw;
+        raise_exception(state, store ? ExceptionCode::address_error_store
+                                     : ExceptionCode::address_error_load,
+            instruction.rs == 0U
+                ? static_cast<std::uint32_t>(instruction.immediate)
+                : state.read_gpr(instruction.rs) +
+                    static_cast<std::uint32_t>(instruction.immediate),
+            true);
+        return StepResult::exception_taken;
+    }
+    case StepResult::unmapped_memory:
+        raise_exception(state, ExceptionCode::data_bus_error);
+        return StepResult::exception_taken;
+    default:
+        return result;
+    }
 }
 
 } // namespace nemesis::mips
