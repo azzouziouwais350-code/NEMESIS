@@ -63,16 +63,16 @@ auto test_cdrom_sector_stream() -> bool {
     constexpr std::uint32_t dma_destination = 0x00004000U;
     if (dma_bus.write8(dma_cdrom_base, 1U) != MemoryAccess::success ||
         dma_bus.write8(dma_cdrom_base + 2U, 0x01U) != MemoryAccess::success ||
-        dma_bus.write8(base, 0U) != MemoryAccess::success ||
+        dma_bus.write8(dma_cdrom_base, 0U) != MemoryAccess::success ||
         dma_bus.write8(dma_cdrom_base + 2U, 0x00U) != MemoryAccess::success ||
         dma_bus.write8(dma_cdrom_base + 2U, 0x02U) != MemoryAccess::success ||
         dma_bus.write8(dma_cdrom_base + 2U, 0x00U) != MemoryAccess::success ||
         dma_bus.write8(dma_cdrom_base + 1U, CdromController::command_setloc) != MemoryAccess::success ||
-        dma_bus.write8(base, 1U) != MemoryAccess::success ||
+        dma_bus.write8(dma_cdrom_base, 1U) != MemoryAccess::success ||
         dma_bus.write8(dma_cdrom_base + 3U, 0x1FU) != MemoryAccess::success ||
-        dma_bus.write8(base, 0U) != MemoryAccess::success ||
+        dma_bus.write8(dma_cdrom_base, 0U) != MemoryAccess::success ||
         dma_bus.write8(dma_cdrom_base + 1U, CdromController::command_read_n) != MemoryAccess::success ||
-        dma_bus.write8(base, 0U) != MemoryAccess::success)
+        dma_bus.write8(dma_cdrom_base, 0U) != MemoryAccess::success)
         return fail();
     if (dma_bus.write32(dma_dpcr, 1U << 15U) != MemoryAccess::success ||
         dma_bus.write32(dma_dicr, (1U << 19U) | (1U << 23U)) != MemoryAccess::success ||
