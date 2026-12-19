@@ -73,6 +73,28 @@ auto test_spu_voice_playback_bank() -> bool {
         return false;
     }
 
+    // Direct volume seeds the independent sweep generator. Linear sweep
+    // uses the documented shift/step accumulator and saturates at +7FFFh.
+    SpuVolumeSweep sweep;
+    if (sweep.tick(0x3FFFU) != 32766 ||
+        sweep.tick(0x8000U) != 32766 + 14336 ||
+        sweep.tick(0x8000U) != 32767) {
+        std::cerr << "[SPU-PLAYBACK-BANK-TEST] linear volume sweep failed\\n";
+        return false;
+    }
+    sweep.reset();
+    if (sweep.tick(0x3FFFU) != 32766 ||
+        sweep.tick(0xA000U) != 16382) {
+        std::cerr << "[SPU-PLAYBACK-BANK-TEST] decreasing volume sweep failed\\n";
+        return false;
+    }
+    sweep.reset();
+    if (sweep.tick(0x8000U) != 14336 ||
+        sweep.tick(0x8000U) != 28672) {
+        std::cerr << "[SPU-PLAYBACK-BANK-TEST] sweep from zero failed\\n";
+        return false;
+    }
+
     players.reset();
     if (players.playing(0U) || players.playing(23U) || players.endx_mask() != 0U) {
         std::cerr << "[SPU-PLAYBACK-BANK-TEST] reset failed\n";
