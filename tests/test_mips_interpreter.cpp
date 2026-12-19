@@ -344,5 +344,32 @@ auto test_mips_interpreter() -> bool {
             StepResult::executed && bcc_cpu.read_gpr(8U) == 2U,
             "BCC.IS1 disables instruction cache on CPU fetch")) return false;
 
+    // IBLKSZ=0 limits a word-zero miss to two words; a later
+    // access to word two fills the remaining pair rather than using stale RAM.
+    if (!require(bcc_bus.write32(0xFFFE0130U,
+            (bcc_value & ~(1U << 11U)) | (1U << 11U) & ~(3U << 8U)) ==
+            nemesis::mips::MemoryAccess::success,
+            "enable BCC with two-word refill")) return false;
+    if (!require(bcc_bus.memory().write32(0x00020010U, 0x24090001U) ==
+            nemesis::mips::MemoryAccess::success &&
+        bcc_bus.memory().write32(0x00020014U, 0x240A0002U) ==
+            nemesis::mips::MemoryAccess::success &&
+        bcc_bus.memory().write32(0x00020018U, 0x240B0003U) ==
+            nemesis::mips::MemoryAccess::success,
+        "two-word BCC refill memory setup")) return false;
+    bcc_cpu.set_pc(0x80020010U);
+    bcc_cpu.set_next_pc(0x80020014U);
+    if (!require(nemesis::mips::step_instruction(bcc_cpu, bcc_bus) ==
+            StepResult::executed && bcc_cpu.read_gpr(9U) == 1U,
+            "two-word BCC first instruction")) return false;
+    if (!require(bcc_bus.memory().write32(0x00020018U, 0x240B0004U) ==
+            nemesis::mips::MemoryAccess::success,
+            "modify instruction outside two-word refill")) return false;
+    bcc_cpu.set_pc(0x80020018U);
+    bcc_cpu.set_next_pc(0x8002001CU);
+    if (!require(nemesis::mips::step_instruction(bcc_cpu, bcc_bus) ==
+            StepResult::executed && bcc_cpu.read_gpr(11U) == 4U,
+            "BCC two-word refill fetches missing second pair")) return false;
+
     return true;
 }
