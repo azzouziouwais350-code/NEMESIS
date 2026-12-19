@@ -35,7 +35,13 @@ public:
     [[nodiscard]] auto analog_axes() const noexcept
         -> const std::array<std::uint8_t, 4U>& { return axes_; }
 
-    [[nodiscard]] auto take_multitap_request() noexcept -> bool {\n        const bool requested = multitap_requested_;\n        multitap_requested_ = false;\n        return requested;\n    }\n\n    [[nodiscard]] auto analog_mode() const noexcept -> bool { return analog_mode_; }
+    [[nodiscard]] auto take_multitap_request() noexcept -> bool {
+        const bool requested = multitap_requested_;
+        multitap_requested_ = false;
+        return requested;
+    }
+
+    [[nodiscard]] auto analog_mode() const noexcept -> bool { return analog_mode_; }
     [[nodiscard]] auto configuration_mode() const noexcept -> bool { return config_mode_; }
 
     [[nodiscard]] auto rumble_small_motor() const noexcept -> std::uint8_t {
