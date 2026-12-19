@@ -71,6 +71,18 @@ auto test_sio1() -> bool {
         (status_value & 0x0105U) != 0x0105U)
         return false;
 
+    // Queue a second byte while the first frame is still active; neither may be overwritten.
+    if (bus.write8(data, 0x5AU) != MemoryAccess::success ||
+        bus.write8(data, 0xC3U) != MemoryAccess::success)
+        return false;
+    bus.advance_cpu_cycles(3456U);
+    if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0x5AU)
+        return false;
+    bus.advance_cpu_cycles(3456U);
+    if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0xC3U ||
+        bus.sio1().pop_transmitted(transmitted))
+        return false;
+
     // RX interrupt at one byte, with IRQ8 routed into I_STAT.
     bus.sio1().receive_byte(0x31U, bus.interrupts());
     if (bus.read32(status, status_value) != MemoryAccess::success ||
