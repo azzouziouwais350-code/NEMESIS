@@ -90,9 +90,13 @@ auto parse_cue_sheet(std::string_view text) -> CueParseResult {
             track->indices.push_back({static_cast<std::uint8_t>(n),frame});
         }else if(cmd=="PREGAP"){
             std::uint64_t frame=0;
-            if(!track||track->pregap_frames!=0||!timestamp(token(line),frame)||!trim(line).empty()){
+            if(!track||!timestamp(token(line),frame)||!trim(line).empty()){
                 out.error=CueError::invalid_timestamp;out.line=line_no;return out;
             }
+            if(track->has_pregap){
+                out.error=CueError::duplicate_pregap;out.line=line_no;return out;
+            }
+            track->has_pregap=true;
             track->pregap_frames=frame;
         }else if(cmd=="REM"||cmd=="TITLE"||cmd=="PERFORMER"||cmd=="SONGWRITER"||
                  cmd=="CATALOG"||cmd=="FLAGS"||cmd=="ISRC"||cmd=="CDTEXTFILE"){
