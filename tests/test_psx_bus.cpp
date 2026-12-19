@@ -67,9 +67,9 @@ auto test_psx_bus() -> bool {
         return false;
     // PS1 DEV5 reserved bits 21-23 and bit 30 read as zero; bit 28
     // is a write-one-to-clear error flag (currently no source sets it).
-    if (bus.write32(dev5_delay, 0x60F20843U) != MemoryAccess::success ||
+    if (bus.write32(dev5_delay, 0x70F20843U) != MemoryAccess::success ||
         bus.read32(dev5_delay, word) != MemoryAccess::success ||
-        word != (0x60F20843U & ~((7U << 21U) | (1U << 28U) | (1U << 30U))))
+        word != (0x70F20843U & ~((7U << 21U) | (1U << 28U) | (1U << 30U))))
         return false;
     bus.reset_devices();
     if (bus.read32(dev5_delay, word) != MemoryAccess::success ||
