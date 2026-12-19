@@ -489,6 +489,74 @@ auto test_psx_gpu() -> bool {
         return fail(__LINE__);
     }
 
+    // Gouraud-textured triangle: per-vertex RGB modulation interpolates
+    // across a direct-color white texture.
+    PsxGpu gouraud_textured_triangle_gpu{};
+    for (std::uint32_t y = 50U; y <= 54U; ++y)
+        for (std::uint32_t x = 50U; x <= 54U; ++x)
+            gouraud_textured_triangle_gpu.vram().write_pixel(x, y, 0x7FFFU);
+    const std::array<std::uint32_t, 9U> gouraud_textured_triangle_packet{
+        0x340000FFU, rect_xy(300U, 300U), (50U << 8U) | 50U,
+        0x0000FF00U, rect_xy(304U, 300U),
+        (0x100U << 16U) | (50U << 8U) | 54U,
+        0x00FF0000U, rect_xy(300U, 304U), (54U << 8U) | 50U
+    };
+    bool gouraud_textured_triangle_ok = true;
+    for (const auto word : gouraud_textured_triangle_packet)
+        gouraud_textured_triangle_ok = gouraud_textured_triangle_ok &&
+            gouraud_textured_triangle_gpu.write_gp0(word) == MemoryAccess::success;
+    const auto near_red = gouraud_textured_triangle_gpu.vram().read_pixel(300U, 300U);
+    const auto near_green = gouraud_textured_triangle_gpu.vram().read_pixel(303U, 300U);
+    if (!gouraud_textured_triangle_ok ||
+        (near_red & 0x1FU) <= ((near_red >> 5U) & 0x1FU) ||
+        ((near_green >> 5U) & 0x1FU) <= (near_green & 0x1FU)) {
+        std::cerr << "Gouraud-textured triangle gradient failed: "
+                  << near_red << ", " << near_green << "\\n";
+        return fail(__LINE__);
+    }
+
+    // Raw Gouraud-textured quad consumes twelve words and bypasses vertex
+    // modulation while drawing the second triangle and fourth vertex.
+    PsxGpu gouraud_textured_quad_gpu{};
+    for (std::uint32_t y = 30U; y <= 34U; ++y)
+        for (std::uint32_t x = 30U; x <= 34U; ++x)
+            gouraud_textured_quad_gpu.vram().write_pixel(x, y, 0x7FFFU);
+    const std::array<std::uint32_t, 12U> gouraud_textured_quad_packet{
+        0x3E000000U, rect_xy(400U, 400U), (30U << 8U) | 30U,
+        0x00000000U, rect_xy(404U, 400U),
+        (0x100U << 16U) | (30U << 8U) | 34U,
+        0x00000000U, rect_xy(400U, 404U), (34U << 8U) | 30U,
+        0x00000000U, rect_xy(404U, 404U), (34U << 8U) | 34U
+    };
+    bool gouraud_textured_quad_ok = true;
+    for (const auto word : gouraud_textured_quad_packet)
+        gouraud_textured_quad_ok = gouraud_textured_quad_ok &&
+            gouraud_textured_quad_gpu.write_gp0(word) == MemoryAccess::success;
+    if (!gouraud_textured_quad_ok ||
+        gouraud_textured_quad_gpu.vram().read_pixel(403U, 403U) != 0x7FFFU)
+        return fail(__LINE__);
+
+    // Semi-transparent Gouraud-textured polygons blend only STP-set texels.
+    PsxGpu semi_gouraud_textured_gpu{};
+    semi_gouraud_textured_gpu.write_gp0(0xE1000000U);
+    for (std::uint32_t y = 70U; y <= 74U; ++y)
+        for (std::uint32_t x = 70U; x <= 74U; ++x)
+            semi_gouraud_textured_gpu.vram().write_pixel(x, y, 0x801FU);
+    semi_gouraud_textured_gpu.vram().write_pixel(500U, 500U, 0x7C00U);
+    const std::array<std::uint32_t, 9U> semi_gouraud_textured_packet{
+        0x350000FFU, rect_xy(500U, 500U), (70U << 8U) | 70U,
+        0x0000FFFFU, rect_xy(504U, 500U),
+        (0x100U << 16U) | (70U << 8U) | 74U,
+        0x00FFFFFFU, rect_xy(500U, 504U), (74U << 8U) | 70U
+    };
+    bool semi_gouraud_textured_ok = true;
+    for (const auto word : semi_gouraud_textured_packet)
+        semi_gouraud_textured_ok = semi_gouraud_textured_ok &&
+            semi_gouraud_textured_gpu.write_gp0(word) == MemoryAccess::success;
+    if (!semi_gouraud_textured_ok ||
+        semi_gouraud_textured_gpu.vram().read_pixel(500U, 500U) != 0x3C0FU)
+        return fail(__LINE__);
+
     // Drawing-environment state and GPU IRQ1 command.
     nemesis::mips::InterruptController interrupts{};
     PsxGpu irq_gpu{&interrupts};
@@ -500,13 +568,11 @@ auto test_psx_gpu() -> bool {
     // GPU IRQ1 is I_STAT bit 1, distinct from VBlank bit 0.
     if ((interrupts.status() & 1U) != 0U) return fail(__LINE__);
 
-    // Unsupported textured polygons remain rejected until their rasterizer exists.
+    // Unimplemented GP0 drawing-environment commands remain rejected.
     if (irq_gpu.write_gp0(0x03000000U) != MemoryAccess::success ||
         irq_gpu.write_gp0(0xE7000000U) != MemoryAccess::unmapped ||
-        irq_gpu.write_gp0(0x35000000U) != MemoryAccess::unmapped ||
-        irq_gpu.write_gp0(0x37000000U) != MemoryAccess::unmapped ||
-        irq_gpu.write_gp0(0x3D000000U) != MemoryAccess::unmapped ||
-        irq_gpu.write_gp0(0x3F000000U) != MemoryAccess::unmapped)
+        irq_gpu.write_gp0(0x33000000U) != MemoryAccess::unmapped ||
+        irq_gpu.write_gp0(0x3B000000U) != MemoryAccess::unmapped)
         return fail(__LINE__);
 
     // Flat opaque untextured triangle: E3/E4 clip rectangle and E5 offset.
