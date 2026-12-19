@@ -31,6 +31,12 @@ auto test_spu_register_file() -> bool {
         std::cerr << "[SPU-REGISTER-FILE-TEST] 32-bit KON mapping failed\n";
         return false;
     }
+    if (file.write16(SpuRegisterFile::voice_base + 0x0CU, 0x7FFFU) !=
+        SpuRegisterStatus::read_only) {
+        std::cerr << "[SPU-REGISTER-FILE-TEST] ENVX write protection failed\n";
+        return false;
+    }
+
     const auto write_only = file.read16(SpuRegisterFile::key_on_low);
     if (write_only.status != SpuRegisterStatus::write_only) {
         std::cerr << "[SPU-REGISTER-FILE-TEST] KON read access status failed\n";
