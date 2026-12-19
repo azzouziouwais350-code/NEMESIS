@@ -108,17 +108,17 @@ auto test_instruction_cache() -> bool {
 
     // Isolated TAG mode exposes valid bits and the address tag match.
     cache.reset();
-    if (!cache.isolated_write(0x00000100U, true, 0x0FU)) return false;
+    if (!cache.isolated_write(0x00001100U, true, 0x0FU)) return false;
     std::uint32_t isolated_value = 0U;
-    if (!cache.isolated_read(0x00000100U, true, isolated_value) ||
+    if (!cache.isolated_read(0x00001100U, true, isolated_value) ||
         isolated_value != 0x1FU) return false;
-    if (!cache.isolated_read(0x00000110U, true, isolated_value) ||
+    if (!cache.isolated_read(0x00002100U, true, isolated_value) ||
         isolated_value != 0x0FU) return false;
-    if (!cache.isolated_write(0x00000100U, true, 0U) ||
-        !cache.isolated_read(0x00000100U, true, isolated_value) ||
+    if (!cache.isolated_write(0x00001100U, true, 0U) ||
+        !cache.isolated_read(0x00001100U, true, isolated_value) ||
         isolated_value != 0x10U) return false;
-    if (!cache.isolated_write(0x00000104U, false, 0xDEADBEEFU) ||
-        !cache.isolated_read(0x00000104U, false, isolated_value) ||
+    if (!cache.isolated_write(0x00001104U, false, 0xDEADBEEFU) ||
+        !cache.isolated_read(0x00001104U, false, isolated_value) ||
         isolated_value != 0xDEADBEEFU) return false;
 
     return true;
