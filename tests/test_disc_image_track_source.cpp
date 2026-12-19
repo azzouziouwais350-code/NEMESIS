@@ -1,4 +1,5 @@
 #include <nemesis/disc/disc_image_track_source.hpp>
+#include <nemesis/disc/cdrom_sector_integrity.hpp>
 
 #include <array>
 #include <chrono>
@@ -9,6 +10,34 @@
 #include <string>
 
 namespace {
+void store_le32(std::array<std::uint8_t, 2352U>& raw,
+                std::size_t offset, std::uint32_t value) {
+    for (unsigned i = 0U; i < 4U; ++i)
+        raw[offset + i] = static_cast<std::uint8_t>(value >> (i * 8U));
+}
+
+void finalize_raw_sector(std::array<std::uint8_t, 2352U>& raw,
+                         bool mode2) {
+    if (mode2)
+        store_le32(raw, 2072U,
+            nemesis::disc::detail::edc(std::span<const std::uint8_t>(raw).subspan(16U, 2056U)));
+    else
+        store_le32(raw, 2064U,
+            nemesis::disc::detail::edc(std::span<const std::uint8_t>(raw).first(2064U)));
+
+    std::array<std::uint8_t, 2340U> source{};
+    std::copy_n(raw.begin() + 12, source.size(), source.begin());
+    if (mode2) std::fill_n(source.begin(), 4U, 0U);
+    std::array<std::uint8_t, 172U> p{};
+    nemesis::disc::detail::ecc_compute(source, 86U, 24U, 2U, 86U, p);
+    std::copy(p.begin(), p.end(), raw.begin() + 2076);
+    std::copy_n(raw.begin() + 12, source.size(), source.begin());
+    if (mode2) std::fill_n(source.begin(), 4U, 0U);
+    std::array<std::uint8_t, 104U> q{};
+    nemesis::disc::detail::ecc_compute(source, 52U, 43U, 86U, 88U, q);
+    std::copy(q.begin(), q.end(), raw.begin() + 2248);
+}
+
 auto make_raw_sector(std::uint16_t size, std::uint8_t mode,
                      std::uint8_t fill, bool form2 = false) -> std::array<std::uint8_t, 2352U> {
     std::array<std::uint8_t, 2352U> raw{};
@@ -28,6 +57,7 @@ auto make_raw_sector(std::uint16_t size, std::uint8_t mode,
     const std::size_t data = mode == 2U ? sub + 8U : (size == 2352U ? 16U : 0U);
     for (std::size_t i = 0U; i < 2048U; ++i)
         raw[data + i] = static_cast<std::uint8_t>(fill + (i & 0x3FU));
+    if (size == 2352U) finalize_raw_sector(raw, mode == 2U);
     return raw;
 }
 
