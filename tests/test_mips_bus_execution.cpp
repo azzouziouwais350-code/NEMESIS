@@ -46,6 +46,7 @@ auto test_mips_bus_execution() -> bool {
     state.write_gpr(3U, static_cast<std::uint32_t>(vblank));
     if (bus.write32(code + 8U, i_type(0x29U, 1U, 3U, 0U)) !=
         MemoryAccess::success) return false;
+    state.instruction_cache().invalidate(code + 8U);
     if (step_instruction(state, bus) != StepResult::executed ||
         bus.interrupts().mask() != vblank) return false;
 
@@ -55,6 +56,7 @@ auto test_mips_bus_execution() -> bool {
     state.set_next_pc(code + 16U);
     state.write_cop0(cop0_status, 0x00000401U); // IEc + IM2
     if (bus.write32(code + 12U, 0x24040001U) != MemoryAccess::success) return false;
+    state.instruction_cache().invalidate(code + 12U);
     if (step_instruction(state, bus) != StepResult::exception_taken ||
         state.pc() != 0x80000080U ||
         (state.read_cop0(cop0_cause) & (1U << 10U)) == 0U ||
