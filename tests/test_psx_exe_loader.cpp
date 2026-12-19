@@ -98,6 +98,16 @@ auto test_psx_exe_loader() -> bool {
     const auto stack_result = load_psx_exe(bad_stack, state, memory);
     if (stack_result.error != PsxExeLoadError::stack_overflow) return false;
 
+    // A zero stack base means the caller's SP/FP are retained.
+    auto no_stack = file;
+    write_u32(no_stack, 0x30U, 0U);
+    write_u32(no_stack, 0x34U, 0U);
+    state.write_gpr(29U, 0x801EE000U);
+    state.write_gpr(30U, 0x801ED000U);
+    const auto no_stack_result = load_psx_exe(no_stack, state, memory);
+    if (!no_stack_result || state.read_gpr(29U) != 0x801EE000U ||
+        state.read_gpr(30U) != 0x801ED000U) return false;
+
     auto bad_entry = file;
     write_u32(bad_entry, 0x10U, 0x80010002U);
     const auto entry_result = load_psx_exe(bad_entry, state, memory);
