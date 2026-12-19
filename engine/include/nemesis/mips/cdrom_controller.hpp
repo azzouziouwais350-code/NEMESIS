@@ -43,6 +43,10 @@ public:
         sector_source_ = source;
     }
 
+    auto set_xa_adpcm_sink(XaAdpcmSectorSink* sink) noexcept -> void {
+        xa_sink_ = sink;
+    }
+
     [[nodiscard]] auto dma_data_available() const noexcept -> std::size_t {
         return request_data_ && data_fifo_position_ <= data_fifo_size_
             ? data_fifo_size_ - data_fifo_position_ : 0U;
@@ -149,18 +153,48 @@ public:
         auto accumulated = static_cast<std::uint64_t>(sector_cycle_accumulator_) + cycles;
         while (accumulated >= period && reading_) {
             accumulated -= period;
-            std::array<std::uint8_t, 2048U> incoming{};
-            if (sector_source_ == nullptr ||
-                !sector_source_->read_user_data_sector(target_lba_, incoming)) {
-                sector_cycle_accumulator_ = 0U;
-                command_error(interrupts);
-                return;
+            const auto sector_lba = target_lba_;
+            bool consumed_as_xa = false;
+            bool suppress_cpu_delivery = false;
+            if ((mode_ & 0x48U) != 0U && sector_source_ != nullptr) {
+                XaAdpcmSectorInfo xa_info{};
+                std::array<std::uint8_t, 2304U> xa_payload{};
+                if (sector_source_->read_xa_adpcm_sector(
+                        sector_lba, xa_info, xa_payload)) {
+                    const bool audio_realtime = (xa_info.submode & 0x44U) == 0x44U;
+                    if (audio_realtime) {
+                        const bool filter_match = xa_info.file_number == filter_file_ &&
+                            xa_info.channel_number == filter_channel_;
+                        const bool filter_enabled = (mode_ & 0x08U) != 0U;
+                        const bool xa_enabled = (mode_ & 0x40U) != 0U;
+                        if (xa_enabled && (!filter_enabled || filter_match)) {
+                            if (xa_sink_ != nullptr) {
+                                xa_sink_->submit_xa_sector(sector_lba, xa_info,
+                                    std::span<const std::uint8_t, 2304U>(xa_payload));
+                            }
+                            consumed_as_xa = true;
+                        } else if (filter_enabled) {
+                            suppress_cpu_delivery = true;
+                        }
+                    }
+                }
+            }
+
+            if (!consumed_as_xa && !suppress_cpu_delivery) {
+                std::array<std::uint8_t, 2048U> incoming{};
+                if (sector_source_ == nullptr ||
+                    !sector_source_->read_user_data_sector(sector_lba, incoming)) {
+                    sector_cycle_accumulator_ = 0U;
+                    command_error(interrupts);
+                    return;
+                }
+                enqueue_decoder_sector(incoming);
             }
             ++target_lba_;
-            enqueue_decoder_sector(incoming);
-            last_sector_header_valid_ = sector_source_->read_sector_header(
-                target_lba_ - 1U, last_sector_header_);
-            raise_interrupt(1U, interrupts);
+            last_sector_header_valid_ = sector_source_ != nullptr &&
+                sector_source_->read_sector_header(sector_lba, last_sector_header_);
+            if (!consumed_as_xa && !suppress_cpu_delivery)
+                raise_interrupt(1U, interrupts);
             if (single_sector_read_) {
                 reading_ = false;
                 status_ &= static_cast<std::uint8_t>(~(1U << 5U));
@@ -504,6 +538,7 @@ private:
     std::uint32_t target_lba_{};
     std::uint32_t sector_cycle_accumulator_{};
     CdromSectorSource* sector_source_{};
+    XaAdpcmSectorSink* xa_sink_{};
     bool target_valid_{};
     std::size_t response_head_{};
     std::size_t response_size_{};
