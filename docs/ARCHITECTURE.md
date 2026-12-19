@@ -436,3 +436,12 @@ The SPU register file maps EVOLL/EVOLR (1F801D84h/86h), EON0/EON1 (1F801D98h/9Ah
 The stereo voice mixer accumulates EON-enabled voice samples into a separate reverb send bus. CD input joins that bus when ATTR bit 2 is set. Reverb output is resampled back to 44.1 kHz, scaled by EVOLL/EVOLR, summed with the dry mix, then passed through the shared left/right main-volume stage. ATTR bit 7 gates writes to the reverb work area but does not suppress reads or wet output. `SpuReverbResampler` now applies the documented 39-tap coefficient set to the 44.1 kHz input history, advances the reverb callback at 22.05 kHz, and filters the wet return back to the output cadence using the alternating phase schedule. The converter is covered by a deterministic stereo/cadence test. Exact per-channel 44.1 kHz hardware scheduling, cycle timing and physical-console validation remain outstanding.
 
 Reference: PSX-SPX / PSX Wiki SPU reverb formula and register map. These names are community reverse-engineered labels, not Sony-published register names.
+
+
+## SIO0 controller and memory-card foundation
+
+`Sio0Controller` maps the SIO0 data, status, mode, control and baud registers at 1F801040h..1F80104Eh. The CPU bus exposes byte data transfers, the 32-bit status register, 16-bit mode/control/baud registers, port selection through CTRL bit 13, and the DSR/ACK interrupt path to system IRQ7. Transfers are scheduled from the baud reload value using a ten-bit byte frame; the current DSR pulse and IRQ timing are deterministic approximations, not cycle-accurate hardware timing.
+
+Each port contains a standard digital pad and a memory card. Digital pad command 42h returns the 41h/5Ah identifier and active-low 16-bit button state. The memory card implements a 128 KiB image (1024 sectors × 128 bytes), blank-card header/directory initialization, exact-size image import/export, and serial Get-ID (53h), Read (52h) and Write (57h) command paths with address and data checksums. The card image remains in memory; the host persistence layer is not connected.
+
+Synthetic tests exercise SIO0 register access, port selection, IRQ7 acknowledgement, digital button polling, sector-zero reads, sector writes and readback. Analog controller modes, multitap, SIO1, exact FIFO overrun behavior, complete SIO IRQ timing, memory-card directory/filesystem semantics and physical-console validation remain open.
