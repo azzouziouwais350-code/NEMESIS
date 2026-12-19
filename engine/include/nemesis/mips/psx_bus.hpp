@@ -260,12 +260,13 @@ public:
         }
         SpuCaptureVoiceSamples capture{};
         SpuStereoSample reverb_input{};
-        auto output = spu_playback_bank_.render_stereo(
+        SpuStereoMix pre_main_mix{};
+        (void)spu_playback_bank_.render_stereo(
             spu_voice_registers_, &capture, cd_left, cd_right,
             spu_register_file_.cd_volume_left_value(),
             spu_register_file_.cd_volume_right_value(),
             &reverb_input, spu_register_file_.reverb_send_mask(),
-            spu_register_file_.cd_reverb_enabled());
+            spu_register_file_.cd_reverb_enabled(), &pre_main_mix);
 
         // Convert the 44.1 kHz mixer stream to the 22.05 kHz reverb clock
         // and interpolate the wet return with the documented 39-tap FIR.
@@ -274,12 +275,20 @@ public:
             [this](std::int16_t left, std::int16_t right) noexcept {
                 return spu_register_file_.process_reverb(left, right);
             });
-        output.left = static_cast<std::int16_t>(std::clamp(
-            static_cast<std::int32_t>(output.left) + reverb_output.left,
-            -32768, 32767));
-        output.right = static_cast<std::int16_t>(std::clamp(
-            static_cast<std::int32_t>(output.right) + reverb_output.right,
-            -32768, 32767));
+        // PS1 output gain is applied after dry and wet paths are summed.
+        // The main-volume generators were advanced by render_stereo() above.
+        const auto mixed_left = (static_cast<std::int64_t>(
+            pre_main_mix.left + reverb_output.left) *
+            spu_playback_bank_.main_volume_left_level()) >> 15U;
+        const auto mixed_right = (static_cast<std::int64_t>(
+            pre_main_mix.right + reverb_output.right) *
+            spu_playback_bank_.main_volume_right_level()) >> 15U;
+        SpuStereoSample output{
+            static_cast<std::int16_t>(std::clamp<std::int64_t>(
+                mixed_left, -32768, 32767)),
+            static_cast<std::int16_t>(std::clamp<std::int64_t>(
+                mixed_right, -32768, 32767))
+        };
         spu_register_file_.capture_sample(cd_left, cd_right, capture);
         return output;
     }
