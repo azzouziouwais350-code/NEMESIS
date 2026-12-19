@@ -1,6 +1,19 @@
 #include <nemesis/mips/psx_bus.hpp>
 
 #include <cstdint>
+#include <vector>
+
+namespace {
+class TestGpuDmaSink final : public nemesis::mips::GpuDmaSink {
+public:
+    [[nodiscard]] auto write_gp0(std::uint32_t value) noexcept
+        -> nemesis::mips::MemoryAccess override {
+        words.push_back(value);
+        return nemesis::mips::MemoryAccess::success;
+    }
+    std::vector<std::uint32_t> words{};
+};
+} // namespace
 
 auto test_dma_controller() -> bool {
     using nemesis::mips::MemoryAccess;
@@ -103,6 +116,62 @@ auto test_dma_controller() -> bool {
         return false;
     if (bus.read32(dicr, word) != MemoryAccess::success ||
         (word & (1U << 15U)) == 0U || (word & (1U << 31U)) == 0U)
+        return false;
+
+    // GPU DMA2 linked-list mode forwards each packet payload word to the
+    // injected GP0 sink, follows the 24-bit next pointer, and completes IRQ2.
+    constexpr std::uint32_t gpu_madr = 0x1F8010A0U;
+    constexpr std::uint32_t gpu_bcr = 0x1F8010A4U;
+    constexpr std::uint32_t gpu_chcr = 0x1F8010A8U;
+    constexpr std::uint32_t node_a = 0x00002000U;
+    constexpr std::uint32_t node_b = 0x00002100U;
+    TestGpuDmaSink sink{};
+    PsxBus gpu_bus{&sink};
+    if (gpu_bus.write32(node_a, (2U << 24U) | node_b) != MemoryAccess::success ||
+        gpu_bus.write32(node_a + 4U, 0xA0000001U) != MemoryAccess::success ||
+        gpu_bus.write32(node_a + 8U, 0xB0000002U) != MemoryAccess::success ||
+        gpu_bus.write32(node_b, (1U << 24U) | 0x00FFFFFFU) != MemoryAccess::success ||
+        gpu_bus.write32(node_b + 4U, 0xC0000003U) != MemoryAccess::success)
+        return false;
+    if (gpu_bus.write32(dicr, (1U << 18U) | (1U << 23U)) != MemoryAccess::success ||
+        gpu_bus.write32(gpu_madr, node_a) != MemoryAccess::success ||
+        gpu_bus.write32(gpu_bcr, 0U) != MemoryAccess::success ||
+        gpu_bus.write32(dpcr, 1U << 11U) != MemoryAccess::success ||
+        gpu_bus.write32(gpu_chcr, 0x01000401U) != MemoryAccess::success)
+        return false;
+    if (sink.words.size() != 3U || sink.words[0] != 0xA0000001U ||
+        sink.words[1] != 0xB0000002U || sink.words[2] != 0xC0000003U)
+        return false;
+    if (gpu_bus.read32(gpu_chcr, word) != MemoryAccess::success ||
+        (word & (1U << 24U)) != 0U) return false;
+    if (gpu_bus.read32(dicr, word) != MemoryAccess::success ||
+        (word & (1U << 26U)) == 0U || (word & (1U << 31U)) == 0U)
+        return false;
+    if (gpu_bus.read16(0x1F801070U, irq_status) != MemoryAccess::success ||
+        (irq_status & (1U << 3U)) == 0U) return false;
+
+    // A configured GPU path is mandatory: no sink must fail explicitly.
+    PsxBus no_sink_bus{};
+    if (no_sink_bus.write32(node_a, (1U << 24U) | 0x00FFFFFFU) !=
+            MemoryAccess::success ||
+        no_sink_bus.write32(node_a + 4U, 0x12345678U) != MemoryAccess::success ||
+        no_sink_bus.write32(dpcr, 1U << 11U) != MemoryAccess::success ||
+        no_sink_bus.write32(gpu_madr, node_a) != MemoryAccess::success ||
+        no_sink_bus.write32(gpu_chcr, 0x01000401U) != MemoryAccess::success ||
+        no_sink_bus.read32(dicr, word) != MemoryAccess::success ||
+        (word & (1U << 15U)) == 0U) return false;
+
+    // An unaligned next-node pointer is rejected without following it.
+    TestGpuDmaSink malformed_sink{};
+    PsxBus malformed_bus{&malformed_sink};
+    if (malformed_bus.write32(node_a, (1U << 24U) | 0x00002101U) !=
+            MemoryAccess::success ||
+        malformed_bus.write32(node_a + 4U, 0x87654321U) != MemoryAccess::success ||
+        malformed_bus.write32(dpcr, 1U << 11U) != MemoryAccess::success ||
+        malformed_bus.write32(gpu_madr, node_a) != MemoryAccess::success ||
+        malformed_bus.write32(gpu_chcr, 0x01000401U) != MemoryAccess::success ||
+        malformed_bus.read32(dicr, word) != MemoryAccess::success ||
+        (word & (1U << 15U)) == 0U || malformed_sink.words.size() != 1U)
         return false;
 
     bus.reset_devices();
