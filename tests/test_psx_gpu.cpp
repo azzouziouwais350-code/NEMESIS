@@ -244,6 +244,34 @@ auto test_psx_gpu() -> bool {
     if (rectangle_gpu.write_gp0(0x640000FFU) != MemoryAccess::unmapped)
         return false;
 
+    // Opaque flat line includes both endpoints and obeys drawing-area clipping.
+    PsxGpu line_gpu{};
+    if (line_gpu.write_gp0(0xE300140AU) != MemoryAccess::success ||
+        line_gpu.write_gp0(0xE4001E14U) != MemoryAccess::success ||
+        line_gpu.write_gp0(0x400000FFU) != MemoryAccess::success ||
+        line_gpu.write_gp0(xy(8U, 15U)) != MemoryAccess::success ||
+        line_gpu.write_gp0(xy(25U, 15U)) != MemoryAccess::success)
+        return false;
+    if (line_gpu.vram().read_pixel(10U, 15U) != 31U ||
+        line_gpu.vram().read_pixel(20U, 15U) != 31U ||
+        line_gpu.vram().read_pixel(21U, 15U) != 0U)
+        return false;
+
+    // Flat polyline: multiple joined segments terminated by 50005000h.
+    PsxGpu polyline_gpu{};
+    if (polyline_gpu.write_gp0(0x4800FF00U) != MemoryAccess::success ||
+        polyline_gpu.write_gp0(xy(30U, 30U)) != MemoryAccess::success ||
+        polyline_gpu.write_gp0(xy(34U, 30U)) != MemoryAccess::success ||
+        polyline_gpu.write_gp0(xy(34U, 34U)) != MemoryAccess::success ||
+        polyline_gpu.write_gp0(0x50005000U) != MemoryAccess::success)
+        return false;
+    if (polyline_gpu.vram().read_pixel(32U, 30U) != 0x3E0U ||
+        polyline_gpu.vram().read_pixel(34U, 32U) != 0x3E0U ||
+        polyline_gpu.vram().read_pixel(30U, 34U) != 0U)
+        return false;
+    if (polyline_gpu.write_gp0(0x420000FFU) != MemoryAccess::unmapped)
+        return false;
+
     // End-to-end: DMA2 linked-list delivers a GP0 fill packet to the GPU sink.
     PsxGpu dma_gpu{};
     PsxBus bus{&dma_gpu};
