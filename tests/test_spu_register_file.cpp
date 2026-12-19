@@ -22,7 +22,7 @@ auto test_spu_register_file() -> bool {
     }
 
     std::array<std::uint8_t, 16U> block{};
-    block[2U] = 0x01U;
+    block[1U] = 0x01U;\n    block[2U] = 0x01U;
     ram.write(16U, block);
 
     if (file.write32(SpuRegisterFile::key_on_low, 0x00800000U) != SpuRegisterStatus::success ||
@@ -42,8 +42,8 @@ auto test_spu_register_file() -> bool {
         return false;
     }
     for (std::size_t i = 0U; i < 28U; ++i) (void)playback.render_mono();
-    const auto endx = file.read32_value(SpuRegisterFile::endx_low, const_cast<SpuRegisterStatus&>(write_only.status));
-    if ((endx & 0x00800000U) == 0U ||
+    const auto endx = file.read32(SpuRegisterFile::endx_low);
+    if (endx.status != SpuRegisterStatus::success || (endx.value & 0x00800000U) == 0U ||
         file.write16(SpuRegisterFile::endx_low, 0xFFFFU) != SpuRegisterStatus::read_only) {
         std::cerr << "[SPU-REGISTER-FILE-TEST] ENDX mapping/access failed\n";
         return false;
