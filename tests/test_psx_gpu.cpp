@@ -292,10 +292,17 @@ auto test_psx_gpu() -> bool {
     for (const auto word : tri_words)
         triangle_ok = triangle_ok &&
             textured_triangle_gpu.write_gp0(word) == MemoryAccess::success;
-    if (!triangle_ok ||
-        textured_triangle_gpu.vram().read_pixel(100U, 100U) != 0x001FU ||
-        textured_triangle_gpu.vram().read_pixel(101U, 100U) != 0x03E0U)
+    const auto triangle_red =
+        textured_triangle_gpu.vram().read_pixel(100U, 100U);
+    const auto triangle_transparent =
+        textured_triangle_gpu.vram().read_pixel(101U, 100U);
+    if (!triangle_ok || triangle_red != 0x001FU ||
+        triangle_transparent != 0x03E0U) {
+        std::cerr << "Textured triangle failed: ok=" << triangle_ok
+                  << " red=" << triangle_red
+                  << " transparent=" << triangle_transparent << "\\n";
         return false;
+    }
 
     // Opaque raw-textured quad consumes all nine packet words and rasterizes
     // both triangles, including the fourth vertex region.
@@ -313,9 +320,12 @@ auto test_psx_gpu() -> bool {
     for (const auto word : quad_words)
         quad_ok = quad_ok &&
             textured_quad_gpu.write_gp0(word) == MemoryAccess::success;
-    if (!quad_ok ||
-        textured_quad_gpu.vram().read_pixel(203U, 203U) != 0x7C00U)
+    const auto quad_pixel = textured_quad_gpu.vram().read_pixel(203U, 203U);
+    if (!quad_ok || quad_pixel != 0x7C00U) {
+        std::cerr << "Textured quad failed: ok=" << quad_ok
+                  << " pixel=" << quad_pixel << "\\n";
         return false;
+    }
 
     // Drawing-environment state and GPU IRQ1 command.
     nemesis::mips::InterruptController interrupts{};
