@@ -1,12 +1,32 @@
 #include <nemesis/disc/disc_image.hpp>
 #include <nemesis/disc/disc_image_track_source.hpp>
+#include <nemesis/disc/cdrom_sector_integrity.hpp>
 
 #include <array>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <algorithm>
+#include <span>
 #include <string>
+
+namespace {
+void finalize_mode1(std::array<std::uint8_t, 2352U>& raw) {
+    const auto edc = nemesis::disc::detail::edc(
+        std::span<const std::uint8_t>(raw).first(2064U));
+    for (unsigned i = 0U; i < 4U; ++i)
+        raw[2064U + i] = static_cast<std::uint8_t>(edc >> (i * 8U));
+    std::array<std::uint8_t, 2340U> source{};
+    std::copy_n(raw.begin() + 12, source.size(), source.begin());
+    std::array<std::uint8_t, 172U> p{};
+    nemesis::disc::detail::ecc_compute(source, 86U, 24U, 2U, 86U, p);
+    std::copy(p.begin(), p.end(), raw.begin() + 2076);
+    std::copy_n(raw.begin() + 12, source.size(), source.begin());
+    std::array<std::uint8_t, 104U> q{};
+    nemesis::disc::detail::ecc_compute(source, 52U, 43U, 86U, 88U, q);
+    std::copy(q.begin(), q.end(), raw.begin() + 2248);
+}
+} // namespace
 
 auto test_disc_image() -> bool {
     using nemesis::disc::DiscImage;
@@ -115,7 +135,8 @@ auto test_disc_image() -> bool {
             std::array<unsigned char, 2352U> raw{};
             for (std::size_t i = 1U; i < 11U; ++i) raw[i] = 0xFFU;
             raw[15] = 1U;
-            std::fill(raw.begin() + 16, raw.end(), 0x5AU);
+            std::fill(raw.begin() + 16, raw.begin() + 2064, 0x5AU);
+            finalize_mode1(raw);
             bin.write(reinterpret_cast<const char*>(raw.data()),
                       static_cast<std::streamsize>(raw.size()));
         }
