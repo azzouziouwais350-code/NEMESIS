@@ -21,7 +21,8 @@ Current constraints:
 - Each resolved BIN file must use one consistent sector size across all tracks that reference it. Repeated FILE declarations and lexical path aliases (for example `tiny.bin` and `./tiny.bin`) map to one file entry; track boundaries are resolved against the next track using that file.
 - An explicit PREGAP directive is accepted once per track, including a zero-length pregap; duplicate declarations are rejected.
 - Sector reads return the raw stored sector bytes (2048, 2336 or 2352 bytes).
-- No CD-ROM sector sync/header/EDC/ECC decoding or correction.
+- Raw 2352-byte Mode 1 and Mode 2 sectors validate sync, mode, EDC and (Form 1) P/Q ECC before exposing user data. Mode 2 Form 2 validates its duplicated subheader and EDC; 2336-byte Mode 2 sectors validate their subheader, EDC and (Form 1) P/Q ECC after reconstructing the omitted header.
+- Integrity validation is detection-only: damaged sectors are rejected, not repaired. Subchannel decoding, CIRC correction and physical-disc error recovery are not implemented.
 - No subchannel, multi-session, CHD, ECM, PBP or compressed-image support.
 - Reads currently open the BIN stream per sector; a persistent buffered reader
   is a later performance improvement.
