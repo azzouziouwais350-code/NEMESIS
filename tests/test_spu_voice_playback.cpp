@@ -29,9 +29,9 @@ auto test_spu_voice_playback() -> bool {
         std::cerr << "[SPU-PLAYBACK-TEST] key-on/start address failed\n";
         return false;
     }
-    if (voice.render_sample() != 4096 ||
-        voice.render_sample() != 0 ||
-        voice.sample_index() != 2U) {
+    const auto attack_sample = voice.render_sample();
+    if (attack_sample <= 0 || attack_sample >= 4096 ||
+        voice.render_sample() != 0 || voice.sample_index() != 2U) {
         std::cerr << "[SPU-PLAYBACK-TEST] decoded sample stepping failed\n";
         return false;
     }
@@ -43,15 +43,21 @@ auto test_spu_voice_playback() -> bool {
     }
 
     voice.key_off();
-    if (voice.playing() || voice.render_sample() != 0) {
-        std::cerr << "[SPU-PLAYBACK-TEST] key-off failed\n";
+    if (!voice.playing() || voice.envelope_phase() != SpuAdsrPhase::release) {
+        std::cerr << "[SPU-PLAYBACK-TEST] key-off did not enter release\n";
+        return false;
+    }
+    for (std::size_t i = 0U; i < 8U && voice.playing(); ++i)
+        (void)voice.render_sample();
+    if (voice.playing() || voice.envelope_level() != 0U) {
+        std::cerr << "[SPU-PLAYBACK-TEST] release did not finish\n";
         return false;
     }
 
     // Loop-end without repeat sets ENDX and stops this simplified voice.
     ram.write(16U, make_block(0x01U));
     if (!voice.key_on(registers)) return false;
-    for (std::size_t i = 0U; i < 28U; ++i) (void)voice.render_sample();
+    for (std::size_t i = 0U; i < 36U; ++i) (void)voice.render_sample();
     if (voice.playing() || !voice.endx()) {
         std::cerr << "[SPU-PLAYBACK-TEST] end-and-mute handling failed\n";
         return false;
