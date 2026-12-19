@@ -120,6 +120,12 @@ auto test_instruction_cache() -> bool {
     if (!cache.isolated_write(0x00001104U, false, 0xDEADBEEFU) ||
         !cache.isolated_read(0x00001104U, false, isolated_value) ||
         isolated_value != 0xDEADBEEFU) return false;
+    if (!cache.isolated_read(0x00001104U, true, isolated_value) ||
+        isolated_value != 0xDEADBEFFU) return false;
+    // A TAG write invalidates metadata without altering the code SRAM.
+    if (!cache.isolated_write(0x00001100U, true, 0U) ||
+        !cache.isolated_read(0x00001104U, false, isolated_value) ||
+        isolated_value != 0xDEADBEEFU) return false;
 
     return true;
 }
