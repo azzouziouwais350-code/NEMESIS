@@ -223,7 +223,9 @@ sector has arrived, the controller retains its eight bytes following the
 2048-byte and 2336-byte layouts). The response contains the four-byte header
 and four following bytes; this is metadata only and does not implement XA
 audio routing or subchannel/Q decoding. If no sector header is available yet,
-GetlocL returns the no-data error code (80h).
+GetlocL returns the no-data error code (80h). A new ReadN/ReadS invalidates
+previous header data until the first sector of the new read arrives; software
+must acknowledge a pending INT1 before consuming the subsequent INT3 response.
 
 Raw MODE1/2352 and MODE2 Form 1 MODE2/2352 sectors now receive integrity
 validation before their 2048-byte payload is exposed. The validator checks
