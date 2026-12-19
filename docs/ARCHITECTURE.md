@@ -213,10 +213,22 @@ resolves the track for each absolute LBA and extracts 2048-byte payloads from
 MODE1/2048, MODE1/2352, MODE2/2336 and MODE2/2352 Form 1 sectors. The explicit
 single-track constructor remains available for existing callers.
 
+Raw MODE1/2352 and MODE2 Form 1 MODE2/2352 sectors now receive integrity
+validation before their 2048-byte payload is exposed. The validator checks
+the sync pattern and mode byte, duplicated Mode 2 subheader, Form 1 selection,
+EDC, Mode 1 reserved bytes, and the P/Q Reed-Solomon parity bytes. It reports
+which integrity check failed; it does not repair damaged sectors. The
+implementation follows the CD-ROM EDC polynomial and P/Q interleave layout.
+
+Integrity checking is not applicable to MODE1/2048 because its raw header,
+EDC and ECC bytes are absent. MODE2/2336 is currently decoded using its
+subheader/Form 1 checks but does not yet run the raw-sector EDC/ECC validator.
 This is a functional CUE/BIN TOC mapping subset, not full CD mastering support.
 Virtual pregap synthesis, non-BINARY FILE types, mixed sector sizes inside one
-BIN, Form 2 payloads, XA filtering, audio decoding, EDC/ECC validation or
-correction, subchannel data, and seek/drive timing remain unimplemented.
+BIN, Form 2 payloads, XA filtering, audio decoding, subchannel data, and
+seek/drive timing remain unimplemented. EDC/ECC detection is not error
+correction, and real-disc conformance still needs independently sourced
+known-good sector fixtures and hardware/reference validation.
 
 
 ## CD-ROM host-register read map correction
