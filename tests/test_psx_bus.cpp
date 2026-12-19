@@ -33,7 +33,7 @@ auto test_psx_bus() -> bool {
         return false;
     if (bus.write32(bcc, 0x0001E888U) != MemoryAccess::success ||
         bus.read32(bcc, word) != MemoryAccess::success ||
-        word != 0x0001E888U || bus.instruction_cache_enabled() ||
+        word != 0x0001E888U || !bus.instruction_cache_enabled() ||
         bus.instruction_cache_refill_words() != 2U)
         return false;
     // Reserved/read-as-zero BCC bits 6 and 10 are masked on write.
