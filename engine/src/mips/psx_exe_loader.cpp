@@ -18,10 +18,13 @@ auto load_psx_exe(
         return {PsxExeLoadError::invalid_entry_point, PsxExeError::none};
     }
 
-    const auto stack_top = static_cast<std::uint64_t>(header.stack_address) +
-        static_cast<std::uint64_t>(header.stack_size);
-    if (stack_top > 0xFFFFFFFFULL) {
-        return {PsxExeLoadError::stack_overflow, PsxExeError::none};
+    std::uint64_t stack_top = 0U;
+    if (header.stack_address != 0U) {
+        stack_top = static_cast<std::uint64_t>(header.stack_address) +
+            static_cast<std::uint64_t>(header.stack_offset);
+        if (stack_top > 0xFFFFFFFFULL) {
+            return {PsxExeLoadError::stack_overflow, PsxExeError::none};
+        }
     }
 
     if (!memory.can_write(header.load_address, parsed.image.payload.size()) ||
@@ -36,10 +39,17 @@ auto load_psx_exe(
         return {PsxExeLoadError::memory_unmapped, PsxExeError::none};
     }
 
+    const auto caller_sp = state.read_gpr(29U);
+    const auto caller_fp = state.read_gpr(30U);
     state.reset();
     state.write_gpr(28U, header.global_pointer);
-    if (header.stack_address != 0U || header.stack_size != 0U) {
-        state.write_gpr(29U, static_cast<std::uint32_t>(stack_top));
+    if (header.stack_address != 0U) {
+        const auto initial_stack = static_cast<std::uint32_t>(stack_top);
+        state.write_gpr(29U, initial_stack);
+        state.write_gpr(30U, initial_stack);
+    } else {
+        state.write_gpr(29U, caller_sp);
+        state.write_gpr(30U, caller_fp);
     }
     state.set_pc(header.entry_point);
     state.set_next_pc(header.entry_point + 4U);
