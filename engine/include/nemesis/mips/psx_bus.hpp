@@ -5,6 +5,7 @@
 #include <nemesis/mips/gpu_dma_sink.hpp>
 #include <nemesis/mips/dma_controller.hpp>
 #include <nemesis/mips/psx_gpu.hpp>
+#include <nemesis/mips/timer_controller.hpp>
 
 #include <cstdint>
 
@@ -58,6 +59,9 @@ public:
             value = static_cast<std::uint16_t>(interrupt_controller_.mask());
             return MemoryAccess::success;
         }
+        if (physical >= TimerController::base_address &&
+            physical < TimerController::base_address + 3U * TimerController::timer_stride)
+            return timer_controller_.read16(physical, value);
         if (is_io_physical(physical)) return MemoryAccess::unmapped;
         return memory_.read16(address, value);
     }
@@ -101,6 +105,9 @@ public:
             interrupt_controller_.write_mask(value);
             return MemoryAccess::success;
         }
+        if (physical >= TimerController::base_address &&
+            physical < TimerController::base_address + 3U * TimerController::timer_stride)
+            return timer_controller_.write16(physical, value);
         if (is_io_physical(physical)) return MemoryAccess::unmapped;
         return memory_.write16(address, value);
     }
@@ -132,11 +139,24 @@ public:
         return interrupt_controller_;
     }
 
+    auto advance_cpu_cycles(std::uint32_t cycles) noexcept -> void {
+        timer_controller_.advance_cpu_cycles(cycles, interrupt_controller_);
+    }
+
+    auto advance_timer_clock(TimerClock clock, std::uint32_t pulses) noexcept -> void {
+        timer_controller_.advance(clock, pulses, interrupt_controller_);
+    }
+
+    [[nodiscard]] auto timers() noexcept -> TimerController& {
+        return timer_controller_;
+    }
+
     [[nodiscard]] auto memory() noexcept -> GuestMemory& { return memory_; }
     [[nodiscard]] auto memory() const noexcept -> const GuestMemory& { return memory_; }
 
     auto reset_devices() noexcept -> void {
         interrupt_controller_.reset();
+        timer_controller_.reset();
         dma_controller_.reset();
     }
 
@@ -161,6 +181,7 @@ private:
 
     GuestMemory memory_{};
     InterruptController interrupt_controller_{};
+    TimerController timer_controller_{};
     DmaController dma_controller_{};
     GpuDmaSink* gpu_sink_{};
     PsxGpu* gpu_device_{};
