@@ -31,7 +31,7 @@ auto test_spu_adpcm_decoder() -> bool {
     block[2U] = 0x11U;
     const auto& filter4 = decoder.decode(block);
     if (filter4.status != SpuAdpcmDecodeStatus::success ||
-        filter4.samples[0U] != 4096 || filter4.samples[1U] != 7808) {
+        filter4.samples[0U] != 4096 || filter4.samples[1U] != 11904) {
         std::cerr << "[SPU-ADPCM-TEST] fifth predictor filter failed\n";
         return false;
     }
