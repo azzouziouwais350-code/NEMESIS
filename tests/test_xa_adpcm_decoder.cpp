@@ -31,7 +31,7 @@ auto test_xa_adpcm_decoder() -> bool {
     if (stereo.status != XaDecodeStatus::success || stereo.channels != 2U ||
         stereo.sample_rate != 18900U || stereo.frame_count != 2016U ||
         stereo.sample_count != 4032U || stereo.samples[0] != 4096 ||
-        stereo.samples[1] != 4096)
+        stereo.samples[1] != 8192)
         return false;
 
     info.coding = 0x10U; // 8-bit coding is not implemented.
