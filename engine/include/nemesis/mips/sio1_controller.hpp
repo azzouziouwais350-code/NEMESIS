@@ -114,6 +114,10 @@ public:
 
     auto advance_cpu_cycles(std::uint32_t cycles,
         InterruptController& interrupts) noexcept -> void {
+        // A host may have drained the output queue since the previous CPU tick.
+        // Retry a queued byte before consuming this tick's cycles.
+        service_tx();
+        update_irq(interrupts);
         while (cycles != 0U && tx_busy_) {
             auto step = cycles;
             if (tx_start_remaining_ != 0U)
