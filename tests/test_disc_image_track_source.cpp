@@ -143,6 +143,38 @@ auto check_track(const std::filesystem::path& root, const std::string& name,
     return true;
 }
 
+auto fnv1a(std::span<const std::uint8_t> bytes) noexcept -> std::uint32_t {
+    std::uint32_t hash = 0x811C9DC5U;
+    for (const auto byte : bytes) {
+        hash ^= byte;
+        hash *= 0x01000193U;
+    }
+    return hash;
+}
+
+auto check_integrity_golden_vectors() -> bool {
+    std::array<std::uint8_t, 2048U> edc_input{};
+    for (std::size_t i = 0U; i < edc_input.size(); ++i)
+        edc_input[i] = static_cast<std::uint8_t>(i & 0xFFU);
+    if (nemesis::disc::detail::edc(edc_input) != 0xCD5184E2U)
+        return false;
+
+    // Fixed parity fingerprints generated with an independent bitwise
+    // GF(2^8) reference implementation (polynomial 0x11D).
+    std::array<std::uint8_t, 2340U> source{};
+    for (std::size_t i = 0U; i < source.size(); ++i)
+        source[i] = static_cast<std::uint8_t>((i * 37U + 11U) & 0xFFU);
+    std::array<std::uint8_t, 172U> p{};
+    if (!nemesis::disc::detail::ecc_compute(source, 86U, 24U, 2U, 86U, p) ||
+        fnv1a(p) != 0xDC0B7675U)
+        return false;
+    std::copy(p.begin(), p.end(), source.begin() + 2064);
+    std::array<std::uint8_t, 104U> q{};
+    return nemesis::disc::detail::ecc_compute(
+               source, 52U, 43U, 86U, 88U, q) &&
+        fnv1a(q) == 0xAF818B8DU;
+}
+
 auto check_xa_track(const std::filesystem::path& root, const std::string& name,
                     const std::string& mode_name, std::uint16_t sector_size,
                     std::uint8_t fill) -> bool {
@@ -179,6 +211,7 @@ auto check_xa_track(const std::filesystem::path& root, const std::string& name,
 } // namespace
 
 auto test_disc_image_track_source() -> bool {
+    if (!check_integrity_golden_vectors()) return false;
     const auto unique = std::to_string(
         std::chrono::steady_clock::now().time_since_epoch().count());
     const auto root = std::filesystem::temp_directory_path() /
