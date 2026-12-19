@@ -229,6 +229,28 @@ auto test_mips_interpreter() -> bool {
             timed_state.lo() == 0x00000123U,
             "MTLO writes LO without waiting")) return false;
 
+    // The PS1 scratchpad is data-only and must not be used as an
+    // instruction source through either KUSEG or KSEG0 aliases.
+    nemesis::mips::GuestMemory scratchpad_memory{};
+    if (!require(scratchpad_memory.write32(0x1F800000U, 0x00000000U) ==
+            nemesis::mips::MemoryAccess::success,
+            "scratchpad instruction test setup")) return false;
+    CpuState scratchpad_cpu{};
+    scratchpad_cpu.set_pc(0x1F800000U);
+    scratchpad_cpu.set_next_pc(0x1F800004U);
+    if (!require(nemesis::mips::step_instruction(
+            scratchpad_cpu, scratchpad_memory) == StepResult::exception_taken &&
+        ((scratchpad_cpu.read_cop0(13U) >> 2U) & 0x1FU) == 6U,
+        "KUSEG scratchpad instruction fetch raises IBE")) return false;
+
+    scratchpad_cpu.reset();
+    scratchpad_cpu.set_pc(0x9F800000U);
+    scratchpad_cpu.set_next_pc(0x9F800004U);
+    if (!require(nemesis::mips::step_instruction(
+            scratchpad_cpu, scratchpad_memory) == StepResult::exception_taken &&
+        ((scratchpad_cpu.read_cop0(13U) >> 2U) & 0x1FU) == 6U,
+        "KSEG0 scratchpad instruction fetch raises IBE")) return false;
+
     // step_instruction uses the CPU-owned I-cache. Writes to backing RAM
     // do not snoop/invalidate it; an explicit invalidation exposes new code.
     CpuState cached_state{};
