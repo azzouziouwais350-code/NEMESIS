@@ -182,6 +182,16 @@ auto test_psx_gpu() -> bool {
         texture_gpu.sample_texture(0x0191U, clut, 7U, 9U) != 0U)
         return false;
 
+    // GP0(E2h) texture window applies 8-texel mask/offset fields to U and V.
+    PsxGpu window_gpu{};
+    window_gpu.vram().write_pixel(clut_x + 3U, clut_y, 0x9ABCU);
+    window_gpu.vram().write_pixel(2U, 8U, 0x0003U);
+    if (window_gpu.write_gp0(0xE2000000U | 1U | (1U << 5U) |
+                            (1U << 10U) | (1U << 15U)) != MemoryAccess::success ||
+        window_gpu.sample_texture(0x0000U, clut, 0U, 0U) != 0x9ABCU ||
+        window_gpu.sample_texture(0x0000U, clut, 8U, 8U) != 0x9ABCU)
+        return false;
+
     // Drawing-environment state and GPU IRQ1 command.
     nemesis::mips::InterruptController interrupts{};
     PsxGpu irq_gpu{&interrupts};
