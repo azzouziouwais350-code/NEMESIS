@@ -1,0 +1,58 @@
+#include <nemesis/mips/spu_register_file.hpp>
+#include <nemesis/mips/spu_ram.hpp>
+
+#include <array>
+#include <cstdint>
+#include <iostream>
+
+auto test_spu_register_file() -> bool {
+    using namespace nemesis::mips;
+    SpuRam ram;
+    SpuVoiceRegisterBank registers;
+    SpuVoicePlaybackBank playback(ram);
+    SpuRegisterFile file(registers, playback);
+
+    constexpr auto voice23_pitch = SpuRegisterFile::voice_base + 23U * 0x10U + 0x04U;
+    if (file.write16(voice23_pitch, 0x1000U) != SpuRegisterStatus::success ||
+        file.write16(SpuRegisterFile::voice_base + 23U * 0x10U + 0x06U, 2U) != SpuRegisterStatus::success ||
+        file.read16(voice23_pitch).value != 0x1000U ||
+        file.read16(voice23_pitch).status != SpuRegisterStatus::success) {
+        std::cerr << "[SPU-REGISTER-FILE-TEST] voice register mapping failed\n";
+        return false;
+    }
+
+    std::array<std::uint8_t, 16U> block{};
+    block[2U] = 0x01U;
+    ram.write(16U, block);
+
+    if (file.write32(SpuRegisterFile::key_on_low, 0x00800000U) != SpuRegisterStatus::success ||
+        registers.key_on_mask() != 0x00800000U) {
+        std::cerr << "[SPU-REGISTER-FILE-TEST] 32-bit KON mapping failed\n";
+        return false;
+    }
+    const auto write_only = file.read16(SpuRegisterFile::key_on_low);
+    if (write_only.status != SpuRegisterStatus::write_only) {
+        std::cerr << "[SPU-REGISTER-FILE-TEST] KON read access status failed\n";
+        return false;
+    }
+
+    playback.apply_key_commands(registers);
+    if (!playback.playing(23U)) {
+        std::cerr << "[SPU-REGISTER-FILE-TEST] voice 23 key-on dispatch failed\n";
+        return false;
+    }
+    for (std::size_t i = 0U; i < 28U; ++i) (void)playback.render_mono();
+    const auto endx = file.read32_value(SpuRegisterFile::endx_low, const_cast<SpuRegisterStatus&>(write_only.status));
+    if ((endx & 0x00800000U) == 0U ||
+        file.write16(SpuRegisterFile::endx_low, 0xFFFFU) != SpuRegisterStatus::read_only) {
+        std::cerr << "[SPU-REGISTER-FILE-TEST] ENDX mapping/access failed\n";
+        return false;
+    }
+
+    if (file.write16(SpuRegisterFile::voice_base + 1U, 0U) != SpuRegisterStatus::unaligned ||
+        file.read16(0x1F801DA0U).status != SpuRegisterStatus::unmapped) {
+        std::cerr << "[SPU-REGISTER-FILE-TEST] invalid address handling failed\n";
+        return false;
+    }
+    return true;
+}
