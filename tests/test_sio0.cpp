@@ -292,6 +292,10 @@ auto test_sio0() -> bool {
             return false;
         }
     }
+    if (!multitap_port->multitap_armed()) {
+        std::cerr << "[SIO0-TEST] TAP=01 did not arm multitap\\n";
+        return false;
+    }
 
     if (!reselect_pad() ||
         !transfer(0x42U, received) || received != 0x80U ||
