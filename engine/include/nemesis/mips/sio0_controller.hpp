@@ -630,6 +630,7 @@ public:
         pads_[0].set_pressed_buttons(pressed);
     }
 
+    [[nodiscard]] auto multitap_armed() const noexcept -> bool { return multitap_armed_; }
     [[nodiscard]] auto pad() noexcept -> PsxDigitalPad& { return pads_[0]; }
     [[nodiscard]] auto multitap_pad(std::size_t index) noexcept -> PsxDigitalPad* {
         return index < pads_.size() ? &pads_[index] : nullptr;
