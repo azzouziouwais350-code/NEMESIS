@@ -36,6 +36,7 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [x] PS1 texture sampling for 4-bit/8-bit CLUT-indexed and 15-bit direct-color texels, including GP0(E2h) texture-window U/V masking.
 - [x] Opaque textured rectangles GP0(64h/6Ch/74h/7Ch) with E1 texture-page selection, UV/CLUT lookup, RGB modulation, clipping and E6 mask handling (nearest-neighbor approximation).
 - [x] Opaque flat-textured triangles GP0(24h/26h) and quads GP0(2Ch/2Eh), with affine UV interpolation, CLUT/TPAGE decoding, raw/modulated texture modes and E6 mask handling (raster coverage and interpolation remain approximate).
+- [x] Four RGB555 semitransparency blend equations (average, saturated add, background-minus-foreground, add-quarter) integrated into flat untextured triangles/quads and rectangles; primitive coverage and hardware conformance remain unverified.
 - [ ] SPU, XA and CD-audio behavior.
 - [ ] Controller and memory-card interfaces.
 
