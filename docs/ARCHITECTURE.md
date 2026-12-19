@@ -379,12 +379,12 @@ Synthetic tests cover voice-slot access, register read/write bounds, key-mask as
 Synthetic tests cover key-on address conversion, ADPCM sample stepping, pitch increments, key-off, ENDX on non-repeat termination, repeat jumps, loop-start address capture, and zero-pitch behavior. These tests establish internal consistency, not cycle-accurate SPU compatibility.
 
 
-The 24-voice playback coordinator is currently a deterministic orchestration layer over 24 independent block cursors. It sums decoded samples with final int16 saturation, dispatches raw key-on/key-off masks, and aggregates ENDX bits. It does not apply the per-voice volume registers or ADSR envelope; therefore its output is not yet a hardware-equivalent SPU mix.
+The 24-voice playback coordinator dispatches key commands, sums the 24 envelope-scaled ADPCM cursors with int16 saturation, and aggregates ENDX. Each voice starts its ADSR envelope from ADSR1/ADSR2 on KON. KOFF and a non-repeating block end enter Release rather than stopping the cursor immediately. The current-envelope register (ENVX) is refreshed after each output sample pulled through PsxBus. The envelope is clocked once per requested output sample; this is a deterministic software approximation, not a cycle-accurate SPU clock. Per-voice volume registers are still not applied, and Gaussian interpolation, stereo routing, sweep-volume behavior, PMON, noise, IRQ and reverb remain unimplemented.
 
 
 ## Initial SPU ADSR envelope generator
 
-`SpuAdsrEnvelope` models Attack, Decay, Sustain, Release and Off phases, with register-field decoding for ADSR1/ADSR2, a 15-bit envelope level and the documented shift/step accumulator. Key-on initializes the envelope to zero and begins Attack; key-off switches an active envelope to Release. This is a standalone envelope primitive and is not yet wired into the voice playback mixer or ENVX MMIO. Sweep-volume mode, cycle-level quirks and exact hardware edge cases remain unverified.
+`SpuAdsrEnvelope` models Attack, Decay, Sustain, Release and Off phases, with register-field decoding for ADSR1/ADSR2, a 15-bit envelope level and the documented shift/step accumulator. Key-on initializes the envelope to zero and begins Attack; key-off switches an active envelope to Release. The envelope is now integrated into each voice playback cursor. KON initializes the envelope from that voice's ADSR1/ADSR2 registers; KOFF and non-repeating sample termination enter Release. ENVX is updated in the voice register bank whenever the bus renders an SPU output sample. Sweep-volume mode, exact hardware clock cadence, cycle-level quirks and hardware edge cases remain unverified.
 
 Synthetic tests cover initialization, attack progression, decay-to-sustain transition, release progression, key-off during attack, manual envelope assignment and reset. The algorithm follows the public PSX-SPX description and still requires independent hardware/reference-vector validation.
 
@@ -400,7 +400,7 @@ Synthetic tests cover voice 23 addressing, 32-bit KON split into low/high masks,
 
 The partial SPU register file is now owned by `PsxBus`. Aligned 16-bit accesses in the implemented voice/KON/KOFF/ENDX window are dispatched to the SPU register decoder; 32-bit accesses are split into adjacent halfwords. KON/KOFF writes are dispatched to the 24 voice playback cursors. The bus exposes the 512 KiB SPU RAM, voice-register bank, playback bank and a deterministic mono sample pull for tests/host integration. Device reset clears the voice registers, playback cursors and ENDX state.
 
-This remains a deliberately partial SPU: byte accesses, global registers, IRQ, per-voice volume, ADSR-to-voice wiring, Gaussian interpolation, stereo output and reverb are not implemented. Synthetic bus tests cover voice setup, KON dispatch, ADPCM playback completion, ENDX readback, write protection, byte-access rejection and reset. The sample pull is not connected to a host audio device.
+This remains a deliberately partial SPU: byte accesses, global registers, IRQ, per-voice volume, Gaussian interpolation, stereo output and reverb are not implemented. ADSR is connected to voice playback and ENVX updates on the bus sample-pull path. Synthetic bus tests cover voice setup, KON dispatch, ADPCM playback completion, ENDX readback, write protection, byte-access rejection and reset. The sample pull is not connected to a host audio device.
 
 
 ## SPU manual sound-RAM transfer FIFO
