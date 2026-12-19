@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 #include <nemesis/mips/interrupt_controller.hpp>
 
@@ -79,7 +80,7 @@ public:
     static constexpr std::size_t sector_count = 1024U;
     static constexpr std::size_t image_size = sector_size * sector_count;
 
-    PsxMemoryCard() noexcept { format_blank(); }
+    PsxMemoryCard() : image_(image_size) { format_blank(); }
 
     auto format_blank() noexcept -> void {
         image_.fill(0xFFU);
@@ -129,7 +130,7 @@ public:
     }
 
     [[nodiscard]] auto image() const noexcept -> std::span<const std::uint8_t> {
-        return image_;
+        return std::span<const std::uint8_t>(image_.data(), image_.size());
     }
 
     auto select() noexcept -> void {
@@ -373,7 +374,7 @@ private:
         write_buffer_.fill(0U);
     }
 
-    std::array<std::uint8_t, image_size> image_{};
+    std::vector<std::uint8_t> image_{};
     std::array<std::uint8_t, sector_size> write_buffer_{};
     std::uint8_t flag_{0x08U};
     std::uint8_t previous_tx_{};
@@ -445,7 +446,7 @@ public:
     static constexpr std::uint32_t control_offset = 0x0AU;
     static constexpr std::uint32_t baud_offset = 0x0EU;
 
-    Sio0Controller() noexcept { reset(); }
+    Sio0Controller() { reset(); }
 
     [[nodiscard]] auto read_data(std::uint8_t& value) noexcept -> bool {
         if (rx_count_ == 0U) {
