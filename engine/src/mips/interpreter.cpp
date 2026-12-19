@@ -527,7 +527,10 @@ auto execute_instruction(
 }
 
 template <typename Memory>
-static auto step_instruction_impl(CpuState& state, Memory& memory) noexcept -> StepResult {
+static auto step_instruction_impl(
+    CpuState& state, Memory& memory,
+    std::uint32_t* elapsed_cycles = nullptr) noexcept -> StepResult {
+    if (elapsed_cycles != nullptr) *elapsed_cycles = 1U;
     const auto instruction_address = state.pc();
     if ((instruction_address & 3U) != 0U) {
         raise_exception(state, ExceptionCode::address_error_load,
@@ -547,7 +550,30 @@ static auto step_instruction_impl(CpuState& state, Memory& memory) noexcept -> S
     }
 
     const auto instruction = decode(word);
+    std::uint32_t instruction_cycles = 1U;
+    if constexpr (requires(Memory& candidate, std::uint32_t address) {
+        candidate.cpu_load_cycles(address);
+    }) {
+        switch (instruction.operation) {
+        case Operation::lb:
+        case Operation::lbu:
+        case Operation::lh:
+        case Operation::lhu:
+        case Operation::lw:
+        case Operation::lwl:
+        case Operation::lwr: {
+            const auto address = state.read_gpr(instruction.rs) +
+                static_cast<std::uint32_t>(instruction.immediate);
+            instruction_cycles = memory.cpu_load_cycles(address);
+            break;
+        }
+        default:
+            break;
+        }
+    }
     auto result = execute_instruction_impl(state, instruction, &memory);
+    if (result != StepResult::executed) instruction_cycles = 1U;
+    if (elapsed_cycles != nullptr) *elapsed_cycles = instruction_cycles;
     if (result == StepResult::unsupported_instruction) {
         result = StepResult::reserved_instruction;
     }
@@ -607,9 +633,9 @@ auto step_instruction(CpuState& state, PsxBus& bus) noexcept -> StepResult {
     // cache misses, and variable-latency coprocessor operations are not yet
     // modeled; keeping device clocks coupled here prevents peripherals from
     // stalling indefinitely while the interpreter executes instructions.
-    constexpr std::uint32_t base_instruction_cycles = 1U;
-    const auto result = step_instruction_impl(state, bus);
-    bus.advance_cpu_cycles(base_instruction_cycles);
+    std::uint32_t elapsed_cycles = 1U;
+    const auto result = step_instruction_impl(state, bus, &elapsed_cycles);
+    bus.advance_cpu_cycles(elapsed_cycles);
     return result;
 }
 
