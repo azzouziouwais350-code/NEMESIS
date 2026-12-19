@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  # Validate PS1 GP0 command decoding, blending and texture paths on every toolchain.
+  # Gate PS1 GP0 command decoding, blend modes and STP texture tests across all toolchains.
   build:
     strategy:
       fail-fast: false
