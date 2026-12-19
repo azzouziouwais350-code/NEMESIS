@@ -849,9 +849,11 @@ private:
         const auto factor_code = static_cast<std::uint32_t>(mode_ & 0x0003U);
         const std::uint32_t factor = factor_code == 2U ? 16U :
             (factor_code == 3U ? 64U : 1U);
-        const auto half_bit_cycles = std::max<std::uint32_t>(
+        // SIO0 is synchronous: each controller/card byte is exactly eight
+        // data bits, with no UART start, parity or stop-bit framing.
+        const auto bit_period_cycles = std::max<std::uint32_t>(
             (static_cast<std::uint32_t>(baud_) * factor) & ~1U, 1U);
-        return half_bit_cycles * 10U;
+        return bit_period_cycles * 8U;
     }
 
     auto start_transfer() noexcept -> void {
