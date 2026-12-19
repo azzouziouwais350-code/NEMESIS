@@ -68,3 +68,11 @@ Known limitations are explicit: this is a bounded linear-sweep analysis, not a w
 The initial interpreter executes a bounded integer subset from an already-decoded instruction: shifts, register/immediate arithmetic and logic, comparisons, HI/LO transfers, conditional branches, direct jumps and register-indirect jumps. It advances PC/next-PC so the instruction after a control transfer is executed as its delay slot.
 
 It deliberately does not yet execute loads/stores, multiply/divide, syscall/break, COP0, or memory-mapped hardware. Load-delay behavior, exception entry/return, interrupt delivery and instruction fetch remain unimplemented. Arithmetic overflow and unsupported/reserved encodings are reported to the caller; this is not yet a complete R3000A CPU.
+
+## Initial guest memory and load-delay behavior
+
+The first guest-memory model provides 2 MiB of main RAM mirrored through the PlayStation's 8 MiB RAM window, plus the 1 KiB scratchpad. KUSEG-style physical addresses and KSEG0/KSEG1 direct aliases are translated. BIOS, MMIO, DMA, cache-control registers and TLB behavior are intentionally unmapped.
+
+The memory-aware interpreter now executes byte, halfword and word loads/stores, plus the little-endian LWL/LWR/SWL/SWR merge operations. Ordinary loads use a one-instruction delayed writeback: the immediately following instruction reads the previous register value, after which the loaded value becomes visible. Alignment faults and unmapped accesses are reported to the caller.
+
+This remains a partial memory subsystem, not a complete PS1 bus. BIOS loading, hardware registers, DMA, interrupts, cache isolation, memory-control registers and bus timing are not implemented.
