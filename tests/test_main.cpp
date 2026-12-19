@@ -63,6 +63,7 @@ int main() {
     if (!disc_image_ok) std::cerr << "[FAIL] CUE/BIN sector reader test\n"; else std::cout << "[PASS] CUE/BIN sector reader test\n";
     if (!cdrom_controller_ok) std::cerr << "[FAIL] CD-ROM controller test\n"; else std::cout << "[PASS] CD-ROM controller test\n";
     if (!cdrom_sector_stream_ok) std::cerr << "[FAIL] CD-ROM sector stream test\n"; else std::cout << "[PASS] CD-ROM sector stream test\n";
+    if (!disc_image_track_source_ok) std::cerr << "[FAIL] CD-ROM raw-sector decoder test\n"; else std::cout << "[PASS] CD-ROM raw-sector decoder test\n";
     return (version_ok && psx_exe_ok && cpu_state_ok && mips_decoder_ok &&
         mips_control_flow_ok && mips_basic_blocks_ok && mips_interpreter_ok &&
         mips_memory_ok && psx_exe_loader_ok && mips_exceptions_ok &&
