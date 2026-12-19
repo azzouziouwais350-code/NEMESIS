@@ -11,7 +11,7 @@ auto test_mips_interpreter() -> bool {
 
     const auto require = [](bool condition, const char* stage) {
         if (!condition) {
-            std::cerr << "[FAIL] MIPS interpreter: " << stage << '\\n';
+            std::cerr << "[FAIL] MIPS interpreter: " << stage << std::endl;
         }
         return condition;
     };
