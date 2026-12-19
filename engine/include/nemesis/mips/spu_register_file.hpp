@@ -249,6 +249,10 @@ public:
             (static_cast<std::uint32_t>(reverb_send_high_ & 0x00FFU) << 16U);
     }
 
+    [[nodiscard]] auto cd_reverb_enabled() const noexcept -> bool {
+        return (transfer_.spu_control() & 0x0004U) != 0U;
+    }
+
     [[nodiscard]] auto process_reverb(
         std::int16_t input_left, std::int16_t input_right) noexcept -> SpuReverbSample {
         return reverb_.process(input_left, input_right,
