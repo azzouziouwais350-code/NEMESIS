@@ -61,6 +61,25 @@ auto test_timer_controller() -> bool {
     if (timers.read16(timer2, value) != MemoryAccess::success || value != 1U)
         return false;
 
+    // Toggle mode asserts IRQ only on every second event and exposes bit 10.
+    if (timers.write16(timer0 + 8U, 1U) != MemoryAccess::success ||
+        timers.write16(timer0 + 4U, TimerController::mode_reset_at_target |
+            TimerController::mode_irq_target | TimerController::mode_irq_repeat |
+            TimerController::mode_irq_toggle) != MemoryAccess::success)
+        return false;
+    irq.write_status(~(1U << 4U));
+    timers.advance(nemesis::mips::TimerClock::system, 1U, irq);
+    if ((irq.status() & (1U << 4U)) == 0U ||
+        timers.read16(timer0 + 4U, value) != MemoryAccess::success ||
+        (value & (1U << 10U)) != 0U)
+        return false;
+    irq.write_status(~(1U << 4U));
+    timers.advance(nemesis::mips::TimerClock::system, 1U, irq);
+    if ((irq.status() & (1U << 4U)) != 0U ||
+        timers.read16(timer0 + 4U, value) != MemoryAccess::success ||
+        (value & (1U << 10U)) == 0U)
+        return false;
+
     // External dot-clock selection is independent from CPU-clock pulses.
     if (timers.write16(timer0 + 4U, static_cast<std::uint16_t>(1U << 8U)) !=
         MemoryAccess::success)
