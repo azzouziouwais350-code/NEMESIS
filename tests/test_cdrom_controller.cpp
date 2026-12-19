@@ -211,7 +211,11 @@ auto test_cdrom_controller() -> bool {
         location_bus.read8(base + 1U, value) != MemoryAccess::success)
         return false;
     location_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
-    if (location_bus.write8(base + 1U, CdromController::command_getlocl) != MemoryAccess::success)
+    // Acknowledge the sector-ready INT1 before requesting the INT3 GetlocL response.
+    if (location_bus.write8(base, 1U) != MemoryAccess::success ||
+        location_bus.write8(base + 3U, 0x01U) != MemoryAccess::success ||
+        location_bus.write8(base, 0U) != MemoryAccess::success ||
+        location_bus.write8(base + 1U, CdromController::command_getlocl) != MemoryAccess::success)
         return false;
     constexpr std::uint8_t expected_location[] = {
         0x00U, 0x02U, 0x00U, 0x01U, 0xA1U, 0xB2U, 0xC3U, 0xD4U
