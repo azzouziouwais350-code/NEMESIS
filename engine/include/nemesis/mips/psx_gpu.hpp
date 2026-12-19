@@ -115,6 +115,7 @@ public:
         }
 
         // GP0(80h..9Fh): VRAM-to-VRAM rectangle copy.
+        // GP0(A0h) CPU-to-VRAM uploads are handled by the streaming state above.
         // Other polygon, line, rectangle and transfer groups are not implemented.
         return MemoryAccess::unmapped;
     }
