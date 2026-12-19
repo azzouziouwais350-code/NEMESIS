@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <iostream>
 
 auto test_spu_cd_audio_input() -> bool {
     using namespace nemesis::mips;
@@ -12,39 +13,39 @@ auto test_spu_cd_audio_input() -> bool {
     input.submit_pcm_sector(10U, 37800U, 1U, mono);
     if (input.accepted_sectors() != 1U || input.queued_frames() != 4U ||
         input.input_sample_rate() != 37800U || input.last_lba() != 10U)
-        return false;
+        { std::cerr << "[SPU-TEST] assertion 1 failed\n"; return false; }
     if (!input.render_frame(output) || output.left != 0 || output.right != 0)
-        return false;
+        { std::cerr << "[SPU-TEST] assertion 2 failed\n"; return false; }
     if (!input.render_frame(output) || output.left < 850 || output.left > 860 ||
         output.right != output.left)
-        return false;
+        { std::cerr << "[SPU-TEST] assertion 3 failed\n"; return false; }
 
     input.reset();
     const std::array<std::int16_t, 6U> stereo{{1000, -1000, 2000, -2000, 3000, -3000}};
     input.submit_pcm_sector(11U, 18900U, 2U, stereo);
     if (input.queued_frames() != 3U || input.input_sample_rate() != 18900U)
-        return false;
+        { std::cerr << "[SPU-TEST] assertion 4 failed\n"; return false; }
     if (!input.render_frame(output) || output.left != 1000 || output.right != -1000)
-        return false;
+        { std::cerr << "[SPU-TEST] assertion 5 failed\n"; return false; }
 
     input.set_volume(0x4000U, 0x2000U);
     if (!input.render_frame(output) || output.left < 927 || output.left > 929 ||
         output.right > -463 || output.right < -465)
-        return false;
+        { std::cerr << "[SPU-TEST] assertion 6 failed\n"; return false; }
 
     input.set_enabled(false);
     if (!input.render_frame(output) || output.left != 0 || output.right != 0)
-        return false;
+        { std::cerr << "[SPU-TEST] assertion 7 failed\n"; return false; }
     input.set_enabled(true);
     input.set_muted(true);
     if (!input.render_frame(output) || output.left != 0 || output.right != 0)
-        return false;
+        { std::cerr << "[SPU-TEST] assertion 8 failed\n"; return false; }
 
     // Invalid source rates and malformed interleaving are rejected.
     const std::array<std::int16_t, 3U> malformed{{1, 2, 3}};
     input.submit_pcm_sector(12U, 44100U, 2U, malformed);
     if (input.rejected_sectors() != 1U)
-        return false;
+        { std::cerr << "[SPU-TEST] assertion 9 failed\n"; return false; }
 
     // Bounded FIFO evicts the oldest frames rather than growing without limit.
     input.reset();
