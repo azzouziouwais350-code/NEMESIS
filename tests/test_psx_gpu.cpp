@@ -26,6 +26,85 @@ auto test_psx_gpu() -> bool {
             return false;
     }
 
+    // Semitransparent flat and Gouraud line/triangle command variants.
+    PsxGpu semi_line_gpu{};
+    semi_line_gpu.vram().write_pixel(0U, 0U, 0x7C00U);
+    semi_line_gpu.vram().write_pixel(1U, 0U, 0x7C00U);
+    semi_line_gpu.vram().write_pixel(2U, 0U, 0x7C00U);
+    if (semi_line_gpu.write_gp0(0x410000F8U) != MemoryAccess::success ||
+        semi_line_gpu.write_gp0(0U) != MemoryAccess::success ||
+        semi_line_gpu.write_gp0(2U) != MemoryAccess::success ||
+        semi_line_gpu.vram().read_pixel(1U, 0U) != 0x3C0FU)
+        return false;
+
+    PsxGpu semi_polyline_gpu{};
+    semi_polyline_gpu.vram().write_pixel(10U, 10U, 0x7C00U);
+    semi_polyline_gpu.vram().write_pixel(11U, 10U, 0x7C00U);
+    semi_polyline_gpu.vram().write_pixel(12U, 10U, 0x7C00U);
+    if (semi_polyline_gpu.write_gp0(0x490000F8U) != MemoryAccess::success ||
+        semi_polyline_gpu.write_gp0((10U << 16U) | 10U) != MemoryAccess::success ||
+        semi_polyline_gpu.write_gp0((10U << 16U) | 12U) != MemoryAccess::success ||
+        semi_polyline_gpu.write_gp0(0x50005000U) != MemoryAccess::success ||
+        semi_polyline_gpu.vram().read_pixel(11U, 10U) != 0x3C0FU)
+        return false;
+
+    PsxGpu semi_gouraud_line_gpu{};
+    semi_gouraud_line_gpu.vram().write_pixel(20U, 20U, 0x7C00U);
+    semi_gouraud_line_gpu.vram().write_pixel(21U, 20U, 0x7C00U);
+    semi_gouraud_line_gpu.vram().write_pixel(22U, 20U, 0x7C00U);
+    if (semi_gouraud_line_gpu.write_gp0(0x510000F8U) != MemoryAccess::success ||
+        semi_gouraud_line_gpu.write_gp0((20U << 16U) | 20U) != MemoryAccess::success ||
+        semi_gouraud_line_gpu.write_gp0(0x000000F8U) != MemoryAccess::success ||
+        semi_gouraud_line_gpu.write_gp0((20U << 16U) | 22U) != MemoryAccess::success ||
+        semi_gouraud_line_gpu.vram().read_pixel(21U, 20U) != 0x3C0FU)
+        return false;
+
+    PsxGpu semi_gouraud_triangle_gpu{};
+    semi_gouraud_triangle_gpu.vram().write_pixel(31U, 31U, 0x7C00U);
+    if (semi_gouraud_triangle_gpu.write_gp0(0x310000F8U) != MemoryAccess::success ||
+        semi_gouraud_triangle_gpu.write_gp0((30U << 16U) | 30U) != MemoryAccess::success ||
+        semi_gouraud_triangle_gpu.write_gp0(0x000000F8U) != MemoryAccess::success ||
+        semi_gouraud_triangle_gpu.write_gp0((30U << 16U) | 34U) != MemoryAccess::success ||
+        semi_gouraud_triangle_gpu.write_gp0(0x000000F8U) != MemoryAccess::success ||
+        semi_gouraud_triangle_gpu.write_gp0((34U << 16U) | 30U) != MemoryAccess::success ||
+        semi_gouraud_triangle_gpu.vram().read_pixel(31U, 31U) != 0x3C0FU)
+        return false;
+
+    // Textured semi-transparency is gated by the source texel STP bit.
+    PsxGpu stp_rectangle_gpu{};
+    stp_rectangle_gpu.vram().write_pixel(5U, 5U, 0xFC00U); // STP + red.
+    stp_rectangle_gpu.vram().write_pixel(0U, 0U, 0x7C00U); // Blue destination.
+    if (stp_rectangle_gpu.write_gp0(0xE1000100U) != MemoryAccess::success ||
+        stp_rectangle_gpu.write_gp0(0x6F000000U) != MemoryAccess::success ||
+        stp_rectangle_gpu.write_gp0(0U) != MemoryAccess::success ||
+        stp_rectangle_gpu.write_gp0((5U << 8U) | 5U) != MemoryAccess::success ||
+        stp_rectangle_gpu.vram().read_pixel(0U, 0U) != 0xBC0FU)
+        return false;
+
+    PsxGpu no_stp_rectangle_gpu{};
+    no_stp_rectangle_gpu.vram().write_pixel(5U, 5U, 0x7C00U); // Red, STP clear.
+    no_stp_rectangle_gpu.vram().write_pixel(0U, 0U, 0x7C00U);
+    if (no_stp_rectangle_gpu.write_gp0(0xE1000100U) != MemoryAccess::success ||
+        no_stp_rectangle_gpu.write_gp0(0x6F000000U) != MemoryAccess::success ||
+        no_stp_rectangle_gpu.write_gp0(0U) != MemoryAccess::success ||
+        no_stp_rectangle_gpu.write_gp0((5U << 8U) | 5U) != MemoryAccess::success ||
+        no_stp_rectangle_gpu.vram().read_pixel(0U, 0U) != 0x001FU)
+        return false;
+
+    PsxGpu stp_polygon_gpu{};
+    stp_polygon_gpu.vram().write_pixel(5U, 5U, 0xFC00U);
+    stp_polygon_gpu.vram().write_pixel(12U, 12U, 0x7C00U);
+    const std::array<std::uint32_t, 7U> stp_polygon_packet{
+        0x250000F8U, (10U << 16U) | 10U, (5U << 8U) | 5U,
+        (10U << 16U) | 16U, (0x100U << 16U) | (5U << 8U) | 5U,
+        (16U << 16U) | 10U, (5U << 8U) | 5U
+    };
+    for (const auto word : stp_polygon_packet)
+        if (stp_polygon_gpu.write_gp0(word) != MemoryAccess::success)
+            return false;
+    if (stp_polygon_gpu.vram().read_pixel(12U, 12U) != 0xBC0FU)
+        return false;
+
     PsxGpu gpu{};
     // GP0(02h): red=0x33, green=0x22, blue=0x11.
     // X=31 rounds down to 16; width=17 rounds up to 32 pixels.
