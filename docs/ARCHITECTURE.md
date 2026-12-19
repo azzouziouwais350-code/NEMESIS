@@ -97,3 +97,9 @@ The interpreter implements MULT, MULTU, DIV and DIVU. Multiplication writes the 
 ## PlayStation interrupt controller register model
 
 The initial `InterruptController` models the PS1 I_STAT (0x1F801070) and I_MASK (0x1F801074) registers. It tracks the 11 defined interrupt request bits, applies write-zero-to-clear behavior to I_STAT, replaces I_MASK on writes, and exposes whether any enabled request is pending. This is a register-level component only: no device source wiring, bus decoder, interrupt timing, DMA, timers, or CPU delivery integration is claimed by this milestone.
+
+## Initial PS1 CPU bus
+
+`PsxBus` routes CPU-visible accesses to the existing main RAM/scratchpad model and the I_STAT/I_MASK interrupt-controller registers. It recognizes KUSEG, KSEG0 and KSEG1 direct physical aliases. The scratchpad is intentionally unavailable through KSEG1. The two implemented interrupt registers require aligned 32-bit accesses; other accesses within the 8 KiB I/O aperture return an unmapped/bus-error result rather than fabricated data.
+
+This is only the first bus slice. BIOS ROM, expansion devices, memory-control registers, DMA, timers, GPU, SPU, CD-ROM, cache-control registers, write-queue behavior, bus timing and CPU exception delivery are not yet mapped or integrated with the interpreter. The current RAM model remains a separate storage component behind the bus.

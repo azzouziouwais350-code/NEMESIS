@@ -1,0 +1,116 @@
+#pragma once
+
+#include <nemesis/mips/guest_memory.hpp>
+#include <nemesis/mips/interrupt_controller.hpp>
+
+#include <cstdint>
+
+namespace nemesis::mips {
+
+// CPU-visible PS1 bus foundation. Implemented devices are RAM, scratchpad,
+// and the two 32-bit interrupt-controller registers. Unimplemented regions
+// deliberately return MemoryAccess::unmapped instead of fabricated values.
+class PsxBus final {
+public:
+    [[nodiscard]] auto read8(std::uint32_t address, std::uint8_t& value) const noexcept
+        -> MemoryAccess {
+        if (is_io_address(address)) return MemoryAccess::unmapped;
+        return memory_.read8(address, value);
+    }
+
+    [[nodiscard]] auto read16(std::uint32_t address, std::uint16_t& value) const noexcept
+        -> MemoryAccess {
+        if (is_io_address(address)) return MemoryAccess::unmapped;
+        return memory_.read16(address, value);
+    }
+
+    [[nodiscard]] auto read32(std::uint32_t address, std::uint32_t& value) const noexcept
+        -> MemoryAccess {
+        std::uint32_t physical = 0U;
+        if (!to_physical(address, physical)) return MemoryAccess::unmapped;
+
+        if (physical == InterruptController::status_address) {
+            value = interrupt_controller_.status();
+            return MemoryAccess::success;
+        }
+        if (physical == InterruptController::mask_address) {
+            value = interrupt_controller_.mask();
+            return MemoryAccess::success;
+        }
+        if (is_io_physical(physical)) return MemoryAccess::unmapped;
+        return memory_.read32(address, value);
+    }
+
+    [[nodiscard]] auto write8(std::uint32_t address, std::uint8_t value) noexcept
+        -> MemoryAccess {
+        if (is_io_address(address)) return MemoryAccess::unmapped;
+        return memory_.write8(address, value);
+    }
+
+    [[nodiscard]] auto write16(std::uint32_t address, std::uint16_t value) noexcept
+        -> MemoryAccess {
+        if (is_io_address(address)) return MemoryAccess::unmapped;
+        return memory_.write16(address, value);
+    }
+
+    [[nodiscard]] auto write32(std::uint32_t address, std::uint32_t value) noexcept
+        -> MemoryAccess {
+        std::uint32_t physical = 0U;
+        if (!to_physical(address, physical)) return MemoryAccess::unmapped;
+
+        if (physical == InterruptController::status_address) {
+            interrupt_controller_.write_status(value);
+            return MemoryAccess::success;
+        }
+        if (physical == InterruptController::mask_address) {
+            interrupt_controller_.write_mask(value);
+            return MemoryAccess::success;
+        }
+        if (is_io_physical(physical)) return MemoryAccess::unmapped;
+        return memory_.write32(address, value);
+    }
+
+    [[nodiscard]] auto interrupts() noexcept -> InterruptController& {
+        return interrupt_controller_;
+    }
+
+    [[nodiscard]] auto interrupts() const noexcept -> const InterruptController& {
+        return interrupt_controller_;
+    }
+
+    [[nodiscard]] auto memory() noexcept -> GuestMemory& { return memory_; }
+    [[nodiscard]] auto memory() const noexcept -> const GuestMemory& { return memory_; }
+
+    auto reset_devices() noexcept -> void {
+        interrupt_controller_.reset();
+    }
+
+private:
+    [[nodiscard]] static auto to_physical(
+        std::uint32_t address, std::uint32_t& physical) noexcept -> bool {
+        if (address <= 0x1FFFFFFFU) {
+            physical = address;
+            return true;
+        }
+        if (address >= 0x80000000U && address <= 0xBFFFFFFFU) {
+            physical = address & 0x1FFFFFFFU;
+            return true;
+        }
+        return false;
+    }
+
+    [[nodiscard]] static auto is_io_physical(std::uint32_t physical) noexcept -> bool {
+        // The PS1 I/O register aperture is 1F801000h..1F801FFFh.
+        return physical >= 0x1F801000U && physical < 0x1F802000U;
+    }
+
+    [[nodiscard]] static auto is_io_address(std::uint32_t address) noexcept -> bool {
+        std::uint32_t physical = 0U;
+        return to_physical(address, physical) && is_io_physical(physical);
+    }
+
+    GuestMemory memory_{};
+    InterruptController interrupt_controller_{};
+};
+
+} // namespace nemesis::mips

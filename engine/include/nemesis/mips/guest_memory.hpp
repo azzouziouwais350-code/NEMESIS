@@ -164,7 +164,9 @@ private:
             offset = static_cast<std::size_t>(physical & 0x001FFFFFU);
             return Region::ram;
         }
-        if (physical >= 0x1F800000U && physical < 0x1F800400U) {
+        // The scratchpad is visible through KUSEG and KSEG0, but not KSEG1.
+        const bool kseg1 = address >= 0xA0000000U && address <= 0xBFFFFFFFU;
+        if (!kseg1 && physical >= 0x1F800000U && physical < 0x1F800400U) {
             offset = static_cast<std::size_t>(physical - 0x1F800000U);
             return Region::scratchpad;
         }
