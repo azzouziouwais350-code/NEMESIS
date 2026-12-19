@@ -160,6 +160,7 @@ private:
 
     auto process_payload(std::uint8_t value) noexcept -> void {
         if (command_ == 0x42U) {
+            if (payload_index_ == 0U) multitap_requested_ = value == 0x01U;
             if (analog_mode_ && payload_index_ == 1U)
                 rumble_small_ = value;
             if (analog_mode_ && payload_index_ == 2U)
@@ -227,6 +228,7 @@ private:
     bool config_mode_{};
     bool analog_mode_{};
     bool mode_locked_{};
+    bool multitap_requested_{};
     Stage stage_{Stage::idle};
 };
 class PsxMemoryCard final {
