@@ -62,20 +62,20 @@ public:
     [[nodiscard]] auto process(
         std::int16_t input_left, std::int16_t input_right,
         bool enabled = true) noexcept -> SpuReverbSample {
-        const auto left_in = multiply_q15(input_left, signed_register(v_l_in));
-        const auto right_in = multiply_q15(input_right, signed_register(v_r_in));
+        const auto left_in = multiply_q15(input_left, volume(v_l_in));
+        const auto right_in = multiply_q15(input_right, volume(v_r_in));
 
         if (enabled) {
             const auto left_previous = read_relative(m_l_same, -2);
             const auto right_previous = read_relative(m_r_same, -2);
             const auto left_reflection = left_in +
-                multiply_q15(read_relative(d_l_same), signed_register(v_wall)) -
+                multiply_q15(read_relative(d_l_same), volume(v_wall)) -
                 left_previous;
             const auto right_reflection = right_in +
                 multiply_q15(read_relative(d_r_same), signed_register(v_wall)) -
                 right_previous;
             write_relative(m_l_same, saturate(
-                multiply_q15(left_reflection, signed_register(v_iir)) + left_previous));
+                multiply_q15(left_reflection, volume(v_iir)) + left_previous));
             write_relative(m_r_same, saturate(
                 multiply_q15(right_reflection, signed_register(v_iir)) + right_previous));
 
@@ -129,10 +129,6 @@ public:
     }
 
 private:
-    [[nodiscard]] static auto signed_register(std::size_t index) noexcept -> std::int32_t {
-        return 0; // Kept unused; register values are decoded by volume().
-    }
-
     [[nodiscard]] auto volume(std::size_t index) const noexcept -> std::int32_t {
         return static_cast<std::int16_t>(registers_[index]);
     }
