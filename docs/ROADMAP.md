@@ -30,7 +30,8 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [x] Flat opaque untextured variable-size and fixed 1x1/8x8/16x16 rectangles with clipping and E6 mask handling.
 - [x] Opaque flat line and polyline primitives with signed 16-bit coordinates, clipping, offsets and E6 mask handling (coverage approximation).
 - [x] Opaque untextured Gouraud triangles and quadrilaterals with integer RGB interpolation (precision/coverage approximation).
-- [x] GP0(E1h) ordered 4x4 dithering for Gouraud polygons and opaque flat lines.
+- [x] GP0(E1h) ordered 4x4 dithering for Gouraud polygons and opaque lines.
+- [x] Opaque single Gouraud line with RGB888 endpoint interpolation.
 - [ ] SPU, XA and CD-audio behavior.
 - [ ] Controller and memory-card interfaces.
 
