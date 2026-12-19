@@ -71,7 +71,7 @@ public:
             (static_cast<std::int64_t>(b.right - a.right) * fraction) /
                 output_sample_rate;
 
-        if (enabled_) {
+        if (enabled_ && !muted_) {
             output.left = apply_volume(left, left_volume_);
             output.right = apply_volume(right, right_volume_);
         } else {
@@ -82,6 +82,7 @@ public:
     }
 
     auto set_enabled(bool enabled) noexcept -> void { enabled_ = enabled; }
+    auto set_muted(bool muted) noexcept -> void override { muted_ = muted; }
     [[nodiscard]] auto enabled() const noexcept -> bool { return enabled_; }
 
     auto set_volume(std::uint16_t left_q15, std::uint16_t right_q15) noexcept -> void {
@@ -148,6 +149,7 @@ private:
     std::uint16_t right_volume_{0x7FFFU};
     std::uint8_t channels_{};
     bool enabled_{true};
+    bool muted_{};
     std::uint64_t accepted_sectors_{};
     std::uint64_t rejected_sectors_{};
     std::uint64_t dropped_frames_{};
