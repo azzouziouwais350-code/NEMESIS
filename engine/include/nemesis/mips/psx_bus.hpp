@@ -14,7 +14,9 @@ class PsxBus final {
 public:
     [[nodiscard]] auto read8(std::uint32_t address, std::uint8_t& value) const noexcept
         -> MemoryAccess {
-        if (is_io_address(address)) return MemoryAccess::unmapped;
+        std::uint32_t physical = 0U;
+        if (to_physical(address, physical) && is_io_physical(physical))
+            return MemoryAccess::unmapped;
         return memory_.read8(address, value);
     }
 
@@ -38,15 +40,15 @@ public:
         -> MemoryAccess {
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
-
-        // I_STAT and I_MASK are 16-bit registers; 32-bit accesses are invalid.
         if (is_io_physical(physical)) return MemoryAccess::unmapped;
         return memory_.read32(address, value);
     }
 
     [[nodiscard]] auto write8(std::uint32_t address, std::uint8_t value) noexcept
         -> MemoryAccess {
-        if (is_io_address(address)) return MemoryAccess::unmapped;
+        std::uint32_t physical = 0U;
+        if (to_physical(address, physical) && is_io_physical(physical))
+            return MemoryAccess::unmapped;
         return memory_.write8(address, value);
     }
 
@@ -54,16 +56,6 @@ public:
         -> MemoryAccess {
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
-        // I_STAT and I_MASK are 16-bit registers; 32-bit accesses are invalid.
-        if (is_io_physical(physical)) return MemoryAccess::unmapped;
-        return memory_.write16(address, value);
-    }
-
-    [[nodiscard]] auto write32(std::uint32_t address, std::uint32_t value) noexcept
-        -> MemoryAccess {
-        std::uint32_t physical = 0U;
-        if (!to_physical(address, physical)) return MemoryAccess::unmapped;
-
         if (physical == InterruptController::status_address) {
             interrupt_controller_.write_status(value);
             return MemoryAccess::success;
@@ -72,6 +64,15 @@ public:
             interrupt_controller_.write_mask(value);
             return MemoryAccess::success;
         }
+        if (is_io_physical(physical)) return MemoryAccess::unmapped;
+        return memory_.write16(address, value);
+    }
+
+    [[nodiscard]] auto write32(std::uint32_t address, std::uint32_t value) noexcept
+        -> MemoryAccess {
+        std::uint32_t physical = 0U;
+        if (!to_physical(address, physical)) return MemoryAccess::unmapped;
+        // I_STAT and I_MASK are 16-bit registers; 32-bit accesses are invalid.
         if (is_io_physical(physical)) return MemoryAccess::unmapped;
         return memory_.write32(address, value);
     }
@@ -108,11 +109,6 @@ private:
     [[nodiscard]] static auto is_io_physical(std::uint32_t physical) noexcept -> bool {
         // The PS1 I/O register aperture is 1F801000h..1F801FFFh.
         return physical >= 0x1F801000U && physical < 0x1F802000U;
-    }
-
-    [[nodiscard]] static auto is_io_address(std::uint32_t address) noexcept -> bool {
-        std::uint32_t physical = 0U;
-        return to_physical(address, physical) && is_io_physical(physical);
     }
 
     GuestMemory memory_{};
