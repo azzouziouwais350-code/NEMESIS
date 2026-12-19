@@ -227,6 +227,23 @@ auto test_psx_gpu() -> bool {
         quad_gpu.vram().read_pixel(45U, 45U) != 0x801FU)
         return false;
 
+    // Flat rectangles: variable-size and fixed 8x8 modes, clipped to VRAM.
+    PsxGpu rectangle_gpu{};
+    if (rectangle_gpu.write_gp0(0x600000FFU) != MemoryAccess::success ||
+        rectangle_gpu.write_gp0(xy(60U, 60U)) != MemoryAccess::success ||
+        rectangle_gpu.write_gp0((4U << 16U) | 5U) != MemoryAccess::success ||
+        rectangle_gpu.vram().read_pixel(60U, 60U) != 31U ||
+        rectangle_gpu.vram().read_pixel(64U, 63U) != 31U ||
+        rectangle_gpu.vram().read_pixel(65U, 63U) != 0U)
+        return false;
+    if (rectangle_gpu.write_gp0(0x700000FFU) != MemoryAccess::success ||
+        rectangle_gpu.write_gp0(xy(80U, 80U)) != MemoryAccess::success ||
+        rectangle_gpu.vram().read_pixel(87U, 87U) != 31U ||
+        rectangle_gpu.vram().read_pixel(88U, 87U) != 0U)
+        return false;
+    if (rectangle_gpu.write_gp0(0x640000FFU) != MemoryAccess::unmapped)
+        return false;
+
     // End-to-end: DMA2 linked-list delivers a GP0 fill packet to the GPU sink.
     PsxGpu dma_gpu{};
     PsxBus bus{&dma_gpu};
