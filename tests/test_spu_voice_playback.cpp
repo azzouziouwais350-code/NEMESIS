@@ -21,7 +21,7 @@ auto test_spu_voice_playback() -> bool {
     if (SpuGaussianInterpolator::coefficient(0U) != -1 ||
         SpuGaussianInterpolator::coefficient(511U) != 0x59B3 ||
         SpuGaussianInterpolator::interpolate(impulse, 0U) != -1 ||
-        SpuGaussianInterpolator::interpolate(impulse, 0xFFU) != 608) {
+        SpuGaussianInterpolator::interpolate(impulse, 0xFFU) != 600) {
         std::cerr << "[SPU-PLAYBACK-TEST] Gaussian coefficient/index mapping failed\n";
         return false;
     }
