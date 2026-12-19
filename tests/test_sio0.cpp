@@ -318,5 +318,21 @@ auto test_sio0() -> bool {
         }
     }
 
+    // Method 2 addresses slot B directly; absent slot C must remain idle.
+    if (bus.write16(control, 0x1001U) != MemoryAccess::success ||
+        bus.write16(control, 0x1003U) != MemoryAccess::success ||
+        !transfer(0x02U, received) || received != 0xFFU ||
+        !transfer(0x42U, received) || received != 0x41U ||
+        !transfer(0x00U, received) || received != 0x5AU ||
+        !transfer(0x00U, received) || received != 0xDFU ||
+        !transfer(0x00U, received) || received != 0xFFU)
+        return false;
+
+    if (bus.write16(control, 0x1001U) != MemoryAccess::success ||
+        bus.write16(control, 0x1003U) != MemoryAccess::success ||
+        !transfer(0x03U, received) || received != 0xFFU ||
+        !transfer(0x42U, received) || received != 0xFFU)
+        return false;
+
     return true;
 }
