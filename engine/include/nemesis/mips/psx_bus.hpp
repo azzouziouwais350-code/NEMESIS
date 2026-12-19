@@ -105,7 +105,7 @@ public:
             return MemoryAccess::success;
         }
         if (physical >= SpuRegisterFile::voice_base &&
-            physical < SpuRegisterFile::endx_high + 2U) {
+            physical < SpuRegisterFile::implemented_end) {
             const auto result = spu_register_file_.read32(physical);
             value = result.value;
             return result.status == SpuRegisterStatus::success
@@ -152,7 +152,7 @@ public:
             physical < TimerController::base_address + 3U * TimerController::timer_stride)
             return timer_controller_.write16(physical, value);
         if (physical >= SpuRegisterFile::voice_base &&
-            physical < SpuRegisterFile::endx_high + 2U) {
+            physical < SpuRegisterFile::implemented_end) {
             const auto result = spu_register_file_.write16(physical, value);
             if (result != SpuRegisterStatus::success) return MemoryAccess::unmapped;
             spu_playback_bank_.apply_key_commands(spu_voice_registers_);
@@ -173,7 +173,7 @@ public:
             return gpu_device_ != nullptr
                 ? gpu_device_->write_gp1(value) : MemoryAccess::unmapped;
         if (physical >= SpuRegisterFile::voice_base &&
-            physical < SpuRegisterFile::endx_high + 2U) {
+            physical < SpuRegisterFile::implemented_end) {
             const auto result = spu_register_file_.write32(physical, value);
             if (result != SpuRegisterStatus::success) return MemoryAccess::unmapped;
             spu_playback_bank_.apply_key_commands(spu_voice_registers_);
