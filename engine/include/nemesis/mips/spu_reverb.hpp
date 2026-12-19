@@ -95,10 +95,10 @@ public:
 
         auto left = comb_sum(m_l_comb1, m_l_comb2, m_l_comb3, m_l_comb4);
         auto right = comb_sum(m_r_comb1, m_r_comb2, m_r_comb3, m_r_comb4);
-        left = all_pass(left, m_l_apf1, d_apf1, v_apf1);
-        right = all_pass(right, m_r_apf1, d_apf1, v_apf1);
-        left = all_pass(left, m_l_apf2, d_apf2, v_apf2);
-        right = all_pass(right, m_r_apf2, d_apf2, v_apf2);
+        left = all_pass(left, m_l_apf1, d_apf1, v_apf1, enabled);
+        right = all_pass(right, m_r_apf1, d_apf1, v_apf1, enabled);
+        left = all_pass(left, m_l_apf2, d_apf2, v_apf2, enabled);
+        right = all_pass(right, m_r_apf2, d_apf2, v_apf2, enabled);
 
         const SpuReverbSample result{
             saturate(multiply_q15(left, output_left_volume_)),
@@ -176,13 +176,14 @@ private:
 
     [[nodiscard]] auto all_pass(
         std::int32_t input, std::size_t address_register,
-        std::size_t displacement_register, std::size_t volume_register) noexcept
+        std::size_t displacement_register, std::size_t volume_register,
+        bool write_enabled) noexcept
         -> std::int32_t {
         const auto delayed = static_cast<std::int32_t>(static_cast<std::int16_t>(
             ram_.read_spu16(address_for(address_register,
                 -static_cast<std::int16_t>(registers_[displacement_register])))));
         const auto filtered = input - multiply_q15(delayed, volume(volume_register));
-        write_relative(address_register, saturate(filtered));
+        if (write_enabled) write_relative(address_register, saturate(filtered));
         return multiply_q15(filtered, volume(volume_register)) + delayed;
     }
 
