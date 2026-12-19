@@ -804,6 +804,54 @@ auto test_psx_gpu() -> bool {
         bounded_polyline_gpu.vram().read_pixel(16U, 16U) != 31U)
         return fail(__LINE__);
 
+    // GP1(10h..1Fh) internal-register reads are latched on GPUREAD.
+    PsxGpu info_gpu{};
+    PsxBus info_bus{&info_gpu};
+    constexpr std::uint32_t gp0_port = 0x1F801810U;
+    constexpr std::uint32_t gp1_port = 0x1F801814U;
+    std::uint32_t gpu_info_value = 0U;
+    if (info_bus.write32(gp0_port, 0xE205A5A5U) != MemoryAccess::success ||
+        info_bus.write32(gp0_port, 0xE3123456U) != MemoryAccess::success ||
+        info_bus.write32(gp0_port, 0xE4ABCDEFU) != MemoryAccess::success ||
+        info_bus.write32(gp0_port, 0xE5123456U) != MemoryAccess::success ||
+        info_bus.write32(gp1_port, 0x10000002U) != MemoryAccess::success ||
+        info_bus.read32(gp0_port, gpu_info_value) != MemoryAccess::success ||
+        gpu_info_value != 0x0005A5A5U)
+        return fail(__LINE__);
+
+    // A later GP0 write must not mutate the already latched information word.
+    if (info_bus.write32(gp0_port, 0xE2000000U) != MemoryAccess::success ||
+        info_bus.read32(gp0_port, gpu_info_value) != MemoryAccess::success ||
+        gpu_info_value != 0x0005A5A5U)
+        return fail(__LINE__);
+
+    // GP1(1Fh) mirrors GP1(10h); drawing-area registers and offset are exposed.
+    if (info_bus.write32(gp1_port, 0x1F000003U) != MemoryAccess::success ||
+        info_bus.read32(gp0_port, gpu_info_value) != MemoryAccess::success ||
+        gpu_info_value != 0x00023456U ||
+        info_bus.write32(gp1_port, 0x10000004U) != MemoryAccess::success ||
+        info_bus.read32(gp0_port, gpu_info_value) != MemoryAccess::success ||
+        gpu_info_value != 0x000BCDEFU ||
+        info_bus.write32(gp1_port, 0x10000005U) != MemoryAccess::success ||
+        info_bus.read32(gp0_port, gpu_info_value) != MemoryAccess::success ||
+        gpu_info_value != 0x00123456U)
+        return fail(__LINE__);
+
+    // The modeled retail v2 GPU reports version 2; v2 index 8 returns zero.
+    if (info_bus.write32(gp1_port, 0x10000007U) != MemoryAccess::success ||
+        info_bus.read32(gp0_port, gpu_info_value) != MemoryAccess::success ||
+        gpu_info_value != 2U ||
+        info_bus.write32(gp1_port, 0x10000018U) != MemoryAccess::success ||
+        info_bus.read32(gp0_port, gpu_info_value) != MemoryAccess::success ||
+        gpu_info_value != 0U)
+        return fail(__LINE__);
+
+    // Reserved indices preserve the previous GPUREAD latch.
+    if (info_bus.write32(gp1_port, 0x10000000U) != MemoryAccess::success ||
+        info_bus.read32(gp0_port, gpu_info_value) != MemoryAccess::success ||
+        gpu_info_value != 0U)
+        return fail(__LINE__);
+
     // End-to-end: DMA2 linked-list delivers a GP0 fill packet to the GPU sink.
     PsxGpu dma_gpu{};
     PsxBus bus{&dma_gpu};
