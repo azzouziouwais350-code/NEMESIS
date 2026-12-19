@@ -66,6 +66,28 @@ auto test_sio1() -> bool {
         (half & (1U << 8U)) != 0U)
         return false;
 
+    // RX threshold field 2 requests IRQ after four queued bytes, not one.
+    if (bus.write16(control, 0x0A27U) != MemoryAccess::success)
+        return false;
+    for (std::uint8_t i = 0U; i < 3U; ++i)
+        bus.sio1().receive_byte(static_cast<std::uint8_t>(0x50U + i), bus.interrupts());
+    if (bus.read16(istat, half) != MemoryAccess::success ||
+        (half & (1U << 8U)) != 0U)
+        return false;
+    bus.sio1().receive_byte(0x53U, bus.interrupts());
+    if (bus.read16(istat, half) != MemoryAccess::success ||
+        (half & (1U << 8U)) == 0U)
+        return false;
+    if (bus.write16(istat, static_cast<std::uint16_t>(~(1U << 8U))) !=
+            MemoryAccess::success ||
+        bus.write16(control, 0x0A37U) != MemoryAccess::success)
+        return false;
+    for (std::uint8_t i = 0U; i < 4U; ++i) {
+        if (bus.read8(data, byte) != MemoryAccess::success ||
+            byte != static_cast<std::uint8_t>(0x50U + i))
+            return false;
+    }
+
     // Parity/framing flags are sticky until ERRRST; the RX FIFO holds eight
     // bytes and reports overrun rather than overwriting unread data.
     bus.sio1().receive_byte(0x11U, bus.interrupts(), true, true);
