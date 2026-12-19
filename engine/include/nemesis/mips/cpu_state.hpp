@@ -45,6 +45,9 @@ public:
     auto set_pc(std::uint32_t value) noexcept -> void { pc_ = value; }
     auto set_next_pc(std::uint32_t value) noexcept -> void { next_pc_ = value; }
 
+    [[nodiscard]] auto in_delay_slot() const noexcept -> bool { return in_delay_slot_; }
+    auto set_in_delay_slot(bool value) noexcept -> void { in_delay_slot_ = value; }
+
 private:
     std::array<std::uint32_t, gpr_count> gpr_{};
     std::array<std::uint32_t, cop0_register_count> cop0_{};
@@ -52,6 +55,7 @@ private:
     std::uint32_t lo_{};
     std::uint32_t pc_{};
     std::uint32_t next_pc_{};
+    bool in_delay_slot_{};
 };
 
 } // namespace nemesis::mips
