@@ -317,7 +317,8 @@ auto test_sio0() -> bool {
     }
     // Once DSR is inactive, the same acknowledgement sequence must stay
     // cleared rather than spuriously reasserting IRQ7.
-    if (bus.write32(istat, ~(1U << 7U)) != MemoryAccess::success ||
+    if (bus.write16(istat, static_cast<std::uint16_t>(~(1U << 7U))) !=
+            MemoryAccess::success ||
         bus.write16(control, 0x1013U) != MemoryAccess::success ||
         bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & (1U << 9U)) != 0U ||
