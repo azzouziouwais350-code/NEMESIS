@@ -292,7 +292,7 @@ private:
             if (parameter_size_ != 0U || sector_source_ == nullptr ||
                 !target_valid_ || target_lba_ < 150U ||
                 !sector_source_->read_user_data_sector(
-                    target_lba_ - 150U, data_fifo_)) {
+                    target_lba_, data_fifo_)) {
                 command_error(interrupts);
                 return;
             }

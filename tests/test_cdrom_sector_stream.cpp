@@ -4,7 +4,6 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <iostream>
 #include <string>
 
 auto test_cdrom_sector_stream() -> bool {
@@ -25,8 +24,7 @@ auto test_cdrom_sector_stream() -> bool {
         std::error_code ignored;
         std::filesystem::remove_all(root, ignored);
     };
-    const auto fail = [&cleanup](int stage) {
-        std::cerr << "[CDROM_STREAM_STAGE " << stage << "]\n";
+    const auto fail = [&cleanup]() {
         cleanup();
         return false;
     };
@@ -34,7 +32,7 @@ auto test_cdrom_sector_stream() -> bool {
     const auto bin_path = root / "sector.bin";
     {
         std::ofstream bin(bin_path, std::ios::binary);
-        if (!bin) return fail(1);
+        if (!bin) return fail();
         for (unsigned sector = 0U; sector < 2U; ++sector) {
             for (unsigned byte = 0U; byte < 2048U; ++byte) {
                 bin.put(static_cast<char>((sector * 29U + byte) & 0xFFU));
@@ -44,14 +42,14 @@ auto test_cdrom_sector_stream() -> bool {
     const auto cue_path = root / "sector.cue";
     {
         std::ofstream cue(cue_path, std::ios::binary);
-        if (!cue) return fail(2);
+        if (!cue) return fail();
         cue << "FILE \"sector.bin\" BINARY\n"
                "TRACK 01 MODE1/2048\n"
                "INDEX 01 00:00:00\n";
     }
 
     auto opened = DiscImage::open(cue_path);
-    if (!opened) return fail(3);
+    if (!opened) return fail();
     DiscImageTrackSource source(opened.image, 1U);
     PsxBus bus{};
     bus.set_cdrom_sector_source(&source);
@@ -66,32 +64,30 @@ auto test_cdrom_sector_stream() -> bool {
         bus.write8(base + 2U, 0x00U) != MemoryAccess::success ||
         bus.write8(base + 1U, CdromController::command_setloc) != MemoryAccess::success ||
         bus.read8(base + 1U, value) != MemoryAccess::success || value != 0U)
-        return fail(4);
+        return fail();
 
     if (bus.write8(base, 1U) != MemoryAccess::success ||
         bus.write8(base + 3U, 0x1FU) != MemoryAccess::success ||
         bus.write8(base, 0U) != MemoryAccess::success ||
         bus.write8(base + 1U, CdromController::command_read_n) != MemoryAccess::success)
-        return fail(5);
+        return fail();
 
     if ((bus.interrupts().status() & (1U << 2U)) == 0U ||
         bus.read8(base + 2U, value) != MemoryAccess::success || value != 0x01U)
-        return fail(6);
+        return fail();
     if (bus.read8(base, value) != MemoryAccess::success || (value & 0x40U) == 0U)
-        return fail(7);
+        return fail();
 
     for (unsigned i = 0U; i < 2048U; ++i) {
         if (bus.read8(base + 3U, value) != MemoryAccess::success ||
             value != static_cast<std::uint8_t>(i & 0xFFU)) {
-            std::cerr << "[CDROM_STREAM_BYTE " << i << " GOT "
-                      << static_cast<unsigned>(value) << "]\n";
-            return fail(8);
+            return fail();
         }
     }
     if (bus.read8(base, value) != MemoryAccess::success || (value & 0x40U) != 0U)
-        return fail(9);
+        return fail();
     if (bus.read8(base + 3U, value) != MemoryAccess::success || value != 0U)
-        return fail(10);
+        return fail();
 
     cleanup();
     return true;
