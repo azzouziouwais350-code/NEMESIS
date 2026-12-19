@@ -28,7 +28,9 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [x] Initial GPU VRAM, GP0/GP1, textured/untextured primitives and blend paths.
 - [x] Initial three-channel timer register model.
 - [ ] GPU timing, FIFO behavior, scanout and host presentation.
-- [x] Initial XA/CD-input path, SPU ADPCM decoder, 512 KiB sound RAM, 24-voice register bank/playback coordinator, standalone ADSR primitive, and partial voice/KON/KOFF/ENDX register decoder connected to the PS1 bus.\n- [ ] Complete SPU register/MMIO map, validated ADSR integration, Gaussian interpolation, voice-volume and stereo mixing, DMA4, IRQ and reverb.- [ ] Controller and memory-card interfaces.
+- [x] Initial XA/CD-input path, SPU ADPCM decoder, 512 KiB sound RAM, 24-voice register bank/playback coordinator, standalone ADSR primitive, partial voice/KON/KOFF/ENDX register decoder, and normal-mode manual SPU RAM transfer FIFO connected to the PS1 bus.
+- [ ] Complete SPU register/MMIO map, validated ADSR integration, Gaussian interpolation, voice-volume and stereo mixing, DMA4, IRQ and reverb.
+- [ ] Controller and memory-card interfaces.
 - [ ] Complete MMIO map, BIOS services and device timing integration.
 
 ## Gate 4 — Game boot and compatibility
