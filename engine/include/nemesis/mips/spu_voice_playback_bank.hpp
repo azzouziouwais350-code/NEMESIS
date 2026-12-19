@@ -83,9 +83,14 @@ public:
         SpuCaptureVoiceSamples* capture = nullptr,
         std::int16_t cd_left = 0, std::int16_t cd_right = 0,
         std::uint16_t cd_volume_left = 0U,
-        std::uint16_t cd_volume_right = 0U) noexcept -> SpuStereoSample {
+        std::uint16_t cd_volume_right = 0U,
+        SpuStereoSample* reverb_send = nullptr,
+        std::uint32_t reverb_send_mask = 0U,
+        bool cd_reverb_enabled = false) noexcept -> SpuStereoSample {
         std::int32_t left = 0;
         std::int32_t right = 0;
+        std::int32_t reverb_left = 0;
+        std::int32_t reverb_right = 0;
         for (std::size_t i = 0U; i < voice_count; ++i) {
             const auto sample = static_cast<std::int32_t>(players_[i].render_sample());
             if (capture != nullptr) {
@@ -97,12 +102,32 @@ public:
             if (voice == nullptr) continue;
             const auto left_volume = left_sweeps_[i].tick(voice->volume_left);
             const auto right_volume = right_sweeps_[i].tick(voice->volume_right);
-            left += sample * left_volume / 32768;
-            right += sample * right_volume / 32768;
+            const auto voice_left = sample * left_volume / 32768;
+            const auto voice_right = sample * right_volume / 32768;
+            left += voice_left;
+            right += voice_right;
+            if ((reverb_send_mask & (std::uint32_t{1U} << i)) != 0U) {
+                reverb_left += voice_left;
+                reverb_right += voice_right;
+            }
         }
 
-        left += static_cast<std::int32_t>(cd_left) * decode_direct_volume(cd_volume_left) / 32768;
-        right += static_cast<std::int32_t>(cd_right) * decode_direct_volume(cd_volume_right) / 32768;
+        const auto cd_left_mixed =
+            static_cast<std::int32_t>(cd_left) * decode_direct_volume(cd_volume_left) / 32768;
+        const auto cd_right_mixed =
+            static_cast<std::int32_t>(cd_right) * decode_direct_volume(cd_volume_right) / 32768;
+        left += cd_left_mixed;
+        right += cd_right_mixed;
+        if (cd_reverb_enabled) {
+            reverb_left += cd_left_mixed;
+            reverb_right += cd_right_mixed;
+        }
+        if (reverb_send != nullptr) {
+            reverb_send->left = static_cast<std::int16_t>(
+                std::clamp(reverb_left, -32768, 32767));
+            reverb_send->right = static_cast<std::int16_t>(
+                std::clamp(reverb_right, -32768, 32767));
+        }
         const auto main_left = main_volume_left_sweep_.tick(main_volume_left_register_);
         const auto main_right = main_volume_right_sweep_.tick(main_volume_right_register_);
         left = left * main_left / 32768;
