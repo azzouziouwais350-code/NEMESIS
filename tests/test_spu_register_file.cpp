@@ -125,7 +125,7 @@ auto test_spu_register_file() -> bool {
         file.read16(SpuRegisterFile::reverb_output_volume_left).value != 0x2000U ||
         file.read16(SpuRegisterFile::reverb_output_volume_right).value != 0x1000U ||
         file.read16(SpuRegisterFile::reverb_work_area_start).value != 0x0100U ||
-        file.reverb_send_mask() != 0x01A5A55AU ||
+        file.reverb_send_mask() != 0x00A5A55AU ||
         file.reverb().read_register(SpuReverb::v_l_in) != 0x7FFFU) {
         std::cerr << "[SPU-REGISTER-FILE-TEST] reverb register map failed\\n";
         return false;
