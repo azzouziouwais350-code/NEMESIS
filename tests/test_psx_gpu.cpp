@@ -170,8 +170,47 @@ auto test_psx_gpu() -> bool {
 
     // Reserved commands are rejected rather than silently treated as no-ops.
     if (irq_gpu.write_gp0(0x03000000U) != MemoryAccess::success ||
-        irq_gpu.write_gp0(0xE7000000U) != MemoryAccess::success ||
-        irq_gpu.write_gp0(0x20000000U) != MemoryAccess::unmapped)
+        irq_gpu.write_gp0(0xE7000000U) != MemoryAccess::unmapped ||
+        irq_gpu.write_gp0(0x24000000U) != MemoryAccess::unmapped)
+        return false;
+
+    // Flat opaque untextured triangle: E3/E4 clip rectangle and E5 offset.
+    PsxGpu triangle_gpu{};
+    const auto xy = [](std::uint32_t x, std::uint32_t y) noexcept {
+        return (y << 16U) | x;
+    };
+    if (triangle_gpu.write_gp0(0xE3003C0FU) != MemoryAccess::success ||
+        triangle_gpu.write_gp0(0xE4006419U) != MemoryAccess::success ||
+        triangle_gpu.write_gp0(0xE5001802U) != MemoryAccess::success ||
+        triangle_gpu.write_gp0(0x200000FFU) != MemoryAccess::success ||
+        triangle_gpu.write_gp0(xy(10U, 10U)) != MemoryAccess::success ||
+        triangle_gpu.write_gp0(xy(30U, 10U)) != MemoryAccess::success ||
+        triangle_gpu.write_gp0(xy(10U, 30U)) != MemoryAccess::success)
+        return false;
+    if (triangle_gpu.vram().read_pixel(16U, 17U) != 31U ||
+        triangle_gpu.vram().read_pixel(26U, 20U) != 0U ||
+        triangle_gpu.vram().read_pixel(14U, 20U) != 0U)
+        return false;
+
+    // Flat opaque quad is split into two triangles and honors E6 mask bits.
+    PsxGpu quad_gpu{};
+    if (quad_gpu.write_gp0(0xE6000001U) != MemoryAccess::success ||
+        quad_gpu.write_gp0(0x280000FFU) != MemoryAccess::success ||
+        quad_gpu.write_gp0(xy(40U, 40U)) != MemoryAccess::success ||
+        quad_gpu.write_gp0(xy(50U, 40U)) != MemoryAccess::success ||
+        quad_gpu.write_gp0(xy(50U, 50U)) != MemoryAccess::success ||
+        quad_gpu.write_gp0(xy(40U, 50U)) != MemoryAccess::success)
+        return false;
+    if (quad_gpu.vram().read_pixel(45U, 45U) != 0x801FU ||
+        quad_gpu.vram().read_pixel(39U, 45U) != 0U ||
+        quad_gpu.vram().read_pixel(51U, 45U) != 0U)
+        return false;
+    if (quad_gpu.write_gp0(0xE6000002U) != MemoryAccess::success ||
+        quad_gpu.write_gp0(0x20000000U) != MemoryAccess::success ||
+        quad_gpu.write_gp0(xy(40U, 40U)) != MemoryAccess::success ||
+        quad_gpu.write_gp0(xy(50U, 40U)) != MemoryAccess::success ||
+        quad_gpu.write_gp0(xy(40U, 50U)) != MemoryAccess::success ||
+        quad_gpu.vram().read_pixel(45U, 45U) != 0x801FU)
         return false;
 
     // End-to-end: DMA2 linked-list delivers a GP0 fill packet to the GPU sink.
