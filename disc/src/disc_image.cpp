@@ -84,6 +84,62 @@ auto DiscImage::open(const std::filesystem::path& cue_path)
             }
         }
     }
+    // Build an absolute-LBA table from the CUE's ordered track/index data.
+    // 150 sectors are reserved for the conventional CD lead-in.
+    std::uint64_t disc_cursor = 150U;
+    result.image.tracks_.reserve(result.image.sheet_.tracks.size());
+    for (std::size_t i = 0U; i < result.image.sheet_.tracks.size(); ++i) {
+        const auto& track = result.image.sheet_.tracks[i];
+        const auto& file = result.image.files_[track.file_index];
+        const auto* index_one = find_index(track, 1U);
+        const auto* index_zero = find_index(track, 0U);
+        if (index_one == nullptr) {
+            result.error = DiscImageError::cue_parse_failed;
+            return result;
+        }
+        const auto stored_start = index_zero != nullptr
+            ? index_zero->frame : index_one->frame;
+        if (stored_start > index_one->frame || stored_start >= file.sector_count) {
+            result.error = DiscImageError::index_out_of_range;
+            return result;
+        }
+        auto stored_end = file.sector_count;
+        if (i + 1U < result.image.sheet_.tracks.size() &&
+            result.image.sheet_.tracks[i + 1U].file_index == track.file_index) {
+            const auto& next = result.image.sheet_.tracks[i + 1U];
+            const auto* next_start = find_index(next, 0U);
+            if (next_start == nullptr) next_start = find_index(next, 1U);
+            if (next_start == nullptr || next_start->frame < stored_start) {
+                result.error = DiscImageError::index_out_of_range;
+                return result;
+            }
+            stored_end = next_start->frame;
+        }
+        if (stored_end < index_one->frame || stored_end > file.sector_count) {
+            result.error = DiscImageError::index_out_of_range;
+            return result;
+        }
+        const auto virtual_gap = track.pregap_frames;
+        const auto stored_length = stored_end - stored_start;
+        if (disc_cursor > std::numeric_limits<std::uint32_t>::max() ||
+            virtual_gap > std::numeric_limits<std::uint32_t>::max() - disc_cursor ||
+            stored_length > std::numeric_limits<std::uint32_t>::max() -
+                disc_cursor - virtual_gap) {
+            result.error = DiscImageError::invalid_image_size;
+            return result;
+        }
+        const auto index00_lba = disc_cursor + virtual_gap;
+        const auto index01_lba = index00_lba + (index_one->frame - stored_start);
+        const auto end_lba = index00_lba + stored_length;
+        result.image.tracks_.push_back({
+            track.number,
+            static_cast<std::uint32_t>(index01_lba),
+            static_cast<std::uint32_t>(index_zero != nullptr ? index00_lba : index01_lba),
+            static_cast<std::uint32_t>(end_lba),
+            static_cast<std::uint32_t>(virtual_gap),
+            index_zero != nullptr});
+        disc_cursor = end_lba;
+    }
     return result;
 }
 
@@ -93,6 +149,35 @@ auto DiscImage::sector_size(std::uint8_t track_number) const noexcept
         if (track.number == track_number) return track.sector_size;
     }
     return 0U;
+}
+
+auto DiscImage::track_info(std::uint8_t track_number) const noexcept
+    -> const DiscTrackInfo* {
+    for (const auto& track : tracks_) {
+        if (track.number == track_number) return &track;
+    }
+    return nullptr;
+}
+
+auto DiscImage::track_at_lba(std::uint32_t absolute_lba) const noexcept
+    -> const DiscTrackInfo* {
+    for (const auto& track : tracks_) {
+        const auto stored_start = track.has_stored_index00
+            ? track.index00_lba : track.index01_lba;
+        if (absolute_lba >= stored_start && absolute_lba < track.end_lba)
+            return &track;
+    }
+    return nullptr;
+}
+
+auto DiscImage::read_disc_sector(
+    std::uint32_t absolute_lba,
+    std::span<std::byte> destination) const noexcept -> DiscImageError {
+    const auto* info = track_at_lba(absolute_lba);
+    if (info == nullptr) return DiscImageError::sector_out_of_range;
+    const auto relative = static_cast<std::int64_t>(absolute_lba) -
+        static_cast<std::int64_t>(info->index01_lba);
+    return read_sector(info->number, relative, destination);
 }
 
 auto DiscImage::read_sector(
