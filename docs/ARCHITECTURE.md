@@ -155,3 +155,12 @@ Gouraud polygon subset: GP0(30h) draws an opaque untextured Gouraud triangle (si
 
 
 Dithering subset: GP0(E1h) bit 9 enables the 4x4 ordered dither matrix. The offset is selected by the destination pixel's low two X/Y bits, added independently to each interpolated 8-bit RGB channel, saturated to 0..255, then quantized to RGB555. The implementation applies dithering to opaque Gouraud polygons and all currently supported opaque lines, matching the documented primitive-specific behavior. Flat untextured polygons and rectangles are not dithered. Textured/modulated primitives and semi-transparency are not yet implemented.
+
+
+## Initial PS1 GPU command subset
+
+The current header-only GPU model exposes a 1024x512 16-bit VRAM and a bounded GP0/GP1 command subset. Implemented operations include VRAM fill/copy, CPU-to-VRAM upload, VRAM-to-CPU readback, drawing-environment registers E1-E6, a partial GP1 register set, GPU IRQ1 signaling, and DMA2 linked-list delivery to GP0.
+
+Opaque untextured drawing currently covers flat triangles/quadrilaterals, variable and selected fixed-size rectangles, flat lines/polylines, Gouraud triangles/quadrilaterals, single Gouraud lines, and Gouraud polylines. Gouraud interpolation is performed in RGB888 before RGB555 conversion; the E1 dithering bit applies to the implemented Gouraud polygons and opaque lines. Polyline streams are bounded to 4096 vertices and require the GP0 end marker.
+
+This is still a functional subset, not a complete PS1 GPU. Textured primitives, CLUT/texture-page sampling, semi-transparency, exact hardware rasterization coverage, FIFO behavior, GPU timing, display scanout and a host presentation renderer are not implemented. Existing tests validate deterministic software behavior, not full hardware conformance or game compatibility.
