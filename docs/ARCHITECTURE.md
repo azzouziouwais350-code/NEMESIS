@@ -415,3 +415,5 @@ DMA channel 4 is connected to the SPU memory-transfer endpoint for the documente
 The implementation currently performs the complete transfer synchronously when the channel is armed or when SPUCNT is updated; it does not model per-word DREQ, FIFO backpressure, DMA arbitration, chopping windows, CPU stalls or cycle-accurate timing. Both directions are covered by synthetic tests, including SPU RAM contents, guest RAM readback, register completion state and DICR completion. This does not yet validate the DMA4 implementation against a physical console.
 
 Reference: PSX-SPX DMA Channels and SPU Registers (DMA Write/Read sequence).
+
+Bus-level regression coverage also verifies that both DMA4 RAM-to-SPU writes and SPU-to-RAM reads trigger the same IRQA comparator, set SPUSTAT.IRQ, and request system IRQ9 when enabled. This confirms the current software path only; DMA4 pacing and physical-console timing remain unverified.
