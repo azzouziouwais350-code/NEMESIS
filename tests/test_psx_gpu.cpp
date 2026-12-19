@@ -51,50 +51,50 @@ auto test_psx_gpu() -> bool {
     // GP0(80h): VRAM-to-VRAM copy and E6 mask behavior.
     PsxGpu copy_gpu{};
     if (copy_gpu.write_gp0(0x020000FFU) != MemoryAccess::success ||
-        copy_gpu.write_gp0((4U << 16U) | 8U) != MemoryAccess::success ||
+        copy_gpu.write_gp0((4U << 16U) | 32U) != MemoryAccess::success ||
         copy_gpu.write_gp0((2U << 16U) | 4U) != MemoryAccess::success) {
         std::cerr << "GPU copy source fill setup failed\n";
         return false;
     }
     if (copy_gpu.write_gp0(0x80000000U) != MemoryAccess::success ||
-        copy_gpu.write_gp0((4U << 16U) | 8U) != MemoryAccess::success ||
-        copy_gpu.write_gp0((5U << 16U) | 9U) != MemoryAccess::success ||
+        copy_gpu.write_gp0((4U << 16U) | 32U) != MemoryAccess::success ||
+        copy_gpu.write_gp0((5U << 16U) | 100U) != MemoryAccess::success ||
         copy_gpu.write_gp0((2U << 16U) | 4U) != MemoryAccess::success) {
         std::cerr << "GPU VRAM copy packet failed\n";
         return false;
     }
-    if (copy_gpu.vram().read_pixel(9U, 5U) != 31U ||
-        copy_gpu.vram().read_pixel(12U, 6U) != 31U ||
-        copy_gpu.vram().read_pixel(13U, 5U) != 0U) {
+    if (copy_gpu.vram().read_pixel(101U, 5U) != 31U ||
+        copy_gpu.vram().read_pixel(104U, 6U) != 31U ||
+        copy_gpu.vram().read_pixel(105U, 5U) != 0U) {
         std::cerr << "GPU VRAM copy pixels mismatch: "
-                  << copy_gpu.vram().read_pixel(9U, 5U) << ", "
-                  << copy_gpu.vram().read_pixel(12U, 6U) << ", "
-                  << copy_gpu.vram().read_pixel(13U, 5U) << "\n";
+                  << copy_gpu.vram().read_pixel(101U, 5U) << ", "
+                  << copy_gpu.vram().read_pixel(104U, 6U) << ", "
+                  << copy_gpu.vram().read_pixel(105U, 5U) << "\n";
         return false;
     }
 
     if (copy_gpu.write_gp0(0xE6000001U) != MemoryAccess::success ||
         copy_gpu.write_gp0(0x80000000U) != MemoryAccess::success ||
-        copy_gpu.write_gp0((4U << 16U) | 8U) != MemoryAccess::success ||
-        copy_gpu.write_gp0((8U << 16U) | 20U) != MemoryAccess::success ||
+        copy_gpu.write_gp0((4U << 16U) | 32U) != MemoryAccess::success ||
+        copy_gpu.write_gp0((8U << 16U) | 120U) != MemoryAccess::success ||
         copy_gpu.write_gp0((1U << 16U) | 2U) != MemoryAccess::success) {
         std::cerr << "GPU E6 set-mask copy packet failed\n";
         return false;
     }
-    if (copy_gpu.vram().read_pixel(20U, 8U) != 0x801FU) {
+    if (copy_gpu.vram().read_pixel(120U, 8U) != 0x801FU) {
         std::cerr << "GPU E6 set-mask pixel mismatch: "
-                  << copy_gpu.vram().read_pixel(20U, 8U) << "\n";
+                  << copy_gpu.vram().read_pixel(120U, 8U) << "\n";
         return false;
     }
     if (copy_gpu.write_gp0(0xE6000002U) != MemoryAccess::success ||
         copy_gpu.write_gp0(0x80000000U) != MemoryAccess::success ||
-        copy_gpu.write_gp0((4U << 16U) | 8U) != MemoryAccess::success ||
-        copy_gpu.write_gp0((8U << 16U) | 20U) != MemoryAccess::success ||
+        copy_gpu.write_gp0((4U << 16U) | 32U) != MemoryAccess::success ||
+        copy_gpu.write_gp0((8U << 16U) | 120U) != MemoryAccess::success ||
         copy_gpu.write_gp0((1U << 16U) | 2U) != MemoryAccess::success) {
         std::cerr << "GPU E6 check-mask copy packet failed\n";
         return false;
     }
-    if (copy_gpu.vram().read_pixel(20U, 8U) != 0x801FU) {
+    if (copy_gpu.vram().read_pixel(120U, 8U) != 0x801FU) {
         std::cerr << "GPU E6 check-mask overwrite mismatch\n";
         return false;
     }
