@@ -74,14 +74,14 @@ public:
         }
 
         // Miscellaneous single-word commands.
-        if (opcode <= 0x1FU) {
+        if (opcode == 0x00U || opcode == 0x01U || opcode == 0x1FU) {
             if (opcode == 0x1FU && interrupts_ != nullptr) {
-                interrupts_->request(1U << 0U); // GPU IRQ1
+                interrupts_->request(1U << 1U); // GPU IRQ1 (I_STAT bit 1)
             }
-            // NOP, cache-clear placeholder, IRQ request, and reserved misc
-            // values documented as no-ops are accepted without side effects.
+            // GP0(00h) NOP and GP0(01h) cache clear have no modeled side effect.
             return MemoryAccess::success;
         }
+        if (opcode < 0x20U) return MemoryAccess::unmapped;
 
         // Drawing-environment commands E1..E6 are single-word registers.
         if (opcode >= 0xE1U && opcode <= 0xE6U) {
@@ -89,7 +89,7 @@ public:
             return MemoryAccess::success;
         }
         if (opcode == 0xE0U || opcode >= 0xE7U) {
-            return MemoryAccess::success;
+            return MemoryAccess::unmapped;
         }
 
         // Polygon, line, rectangle and transfer groups are not implemented yet.
