@@ -422,7 +422,7 @@ auto test_psx_gpu() -> bool {
         rectangle_gpu.vram().read_pixel(87U, 87U) != 31U ||
         rectangle_gpu.vram().read_pixel(88U, 87U) != 0U)
         return false;
-    if (rectangle_gpu.write_gp0(0x640000FFU) != MemoryAccess::unmapped)
+    if (rectangle_gpu.write_gp0(0x660000FFU) != MemoryAccess::unmapped)
         return false;
 
     // Opaque flat line includes both endpoints and obeys drawing-area clipping.
