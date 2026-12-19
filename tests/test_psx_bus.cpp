@@ -48,8 +48,8 @@ auto test_psx_bus() -> bool {
 
     // GP0/GPUREAD share the 1F801810h port. CPU writes stream an A0h
     // upload; C0h then exposes packed VRAM pixels through GPUREAD reads.
-    nemesis::mips::PsxGpu gpu{};
-    PsxBus gpu_bus{&gpu};
+    nemesis::mips::PsxGpu gpu_device{};
+    PsxBus gpu_bus{&gpu_device};
     constexpr std::uint32_t gp0 = 0x1F801810U;
     constexpr std::uint32_t gp1 = 0x1F801814U;
     if (gpu_bus.read32(gp1, word) != MemoryAccess::success ||
@@ -101,7 +101,7 @@ auto test_psx_bus() -> bool {
     if (gpu_bus.write32(gp1, 0x00000000U) != MemoryAccess::success ||
         gpu_bus.read32(gp1, word) != MemoryAccess::success ||
         word != 0x14802000U ||
-        gpu.vram().read_pixel(300U, 12U) != 0xCAFEU) return false;
+        gpu_device.vram().read_pixel(300U, 12U) != 0xCAFEU) return false;
 
     // Without an attached GPU, GP0 and GPUREAD remain explicitly unmapped.
     if (bus.write32(gp0, 0U) != MemoryAccess::unmapped ||
