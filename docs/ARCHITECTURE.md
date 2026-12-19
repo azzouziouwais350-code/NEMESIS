@@ -198,13 +198,25 @@ advances both timers and the CD-ROM stream and services a pending DMA3 request.
 DMA3 currently transfers one configured buffer at a time; the guest must arm
 the next transfer for each sector. There is no automatic DMA block chaining.
 
-`DiscImageTrackSource` supports an explicitly selected track and extracts
-2048-byte payloads from MODE1/2048, MODE1/2352, MODE2/2336 and MODE2/2352
-Form 1 sectors. The caller supplies the absolute INDEX 01 LBA (default 150
-only for a conventional single-track image beginning at file frame zero).
-This is not yet a general TOC/track mapper. Form 2 payloads, XA filtering,
-audio sectors, EDC/ECC validation/correction, full multi-track pregap mapping,
-seek latency and cycle-accurate drive behavior remain unimplemented.
+`DiscImage` now builds an absolute-LBA TOC for ordered CUE tracks. It
+exposes each track's INDEX 00/01 address, end LBA, and virtual PREGAP length;
+`track_at_lba` resolves stored sectors and `read_disc_sector` reads them
+without requiring a caller-selected track. Stored INDEX 00 pregaps map to
+negative track-relative LBAs. Virtual CUE PREGAP sectors have no backing bytes
+and are reported as out of range rather than fabricated as silence.
+
+The TOC begins at absolute LBA 150 and lays tracks out in CUE order. For a
+track sharing a BIN with the next track, its stored extent ends at the next
+track's INDEX 00 (or INDEX 01 when INDEX 00 is absent). A track in a separate
+file extends to that file's end. The new TOC-aware `DiscImageTrackSource`
+resolves the track for each absolute LBA and extracts 2048-byte payloads from
+MODE1/2048, MODE1/2352, MODE2/2336 and MODE2/2352 Form 1 sectors. The explicit
+single-track constructor remains available for existing callers.
+
+This is a functional CUE/BIN TOC mapping subset, not full CD mastering support.
+Virtual pregap synthesis, non-BINARY FILE types, mixed sector sizes inside one
+BIN, Form 2 payloads, XA filtering, audio decoding, EDC/ECC validation or
+correction, subchannel data, and seek/drive timing remain unimplemented.
 
 
 ## CD-ROM host-register read map correction
