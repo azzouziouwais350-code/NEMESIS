@@ -575,7 +575,7 @@ private:
         const auto sx = a.x < b.x ? 1 : -1;
         const auto dy = -std::abs(b.y - a.y);
         const auto sy = a.y < b.y ? 1 : -1;
-        const auto error_limit = dx + dy;
+        auto error = dx + dy;
         const auto steps = static_cast<std::uint32_t>(
             std::max(dx, -dy));
         const auto mask = environment_[5] & 0x3U;
@@ -611,13 +611,15 @@ private:
                 }
             }
             if (x == b.x && y == b.y) break;
-            const auto twice_error = 2 * error_limit;
+            const auto twice_error = 2 * error;
             if (twice_error >= dy) {
-                error_limit -= 0; // keep the update below explicit and symmetric
+                error += dy;
                 x += sx;
             }
-            if (twice_error <= dx)
+            if (twice_error <= dx) {
+                error += dx;
                 y += sy;
+            }
             ++step;
         }
     }
