@@ -5,7 +5,8 @@
 - SIO0 byte-serial register model at `1F801040h..1F80104Eh`.
 - Port 1/2 selection and DSR/ACK interrupt routing to IRQ7.
 - Standard digital-pad poll command with active-low button state.
-- DualShock-compatible configuration mode, analog enable/disable, four stick axes, controller mode query and rumble-byte mapping configuration.\n- Four-slot multitap controller polling: TAP=01 arms the next poll for the 5A80 long reply; direct slot addressing is supported for slots 1–4.
+- DualShock-compatible configuration mode, analog enable/disable, four stick axes, controller mode query and rumble-byte mapping configuration.
+- Four-slot multitap controller polling: TAP=01 arms the next poll for the 5A80 long reply; direct slot addressing is supported for slots 1–4.
 - 128 KiB memory-card image model with 128-byte sectors, blank-card initialization, image import/export, Get-ID, Read and Write commands.
 - Synthetic tests cover register access, button polling, IRQ acknowledgement, sector reads, writes and readback.
 
