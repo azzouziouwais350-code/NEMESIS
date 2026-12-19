@@ -2,6 +2,7 @@
 #include <nemesis/mips/psx_bus.hpp>
 
 #include <cstdint>
+#include <span>
 
 class TestCdromSectorSource final : public nemesis::mips::CdromSectorSource {
 public:
@@ -110,7 +111,7 @@ auto test_cdrom_controller() -> bool {
         return false;
     buffered_bus.advance_cpu_cycles(sector_period * 3U);
     if (buffered_source.sectors_read != 3U ||
-        !write_cd(1U, 0U) ||
+        !write_cd(0U, 1U) ||
         buffered_bus.read8(base + 3U, value) != MemoryAccess::success ||
         value != 0x01U || !write_cd(0U, 0U) || !write_cd(3U, 0x80U))
         return false;
