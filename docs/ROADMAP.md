@@ -34,8 +34,9 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 
 ## Gate 4 — Game boot and compatibility
 - [x] Initial CD-ROM byte-register, parameter/response FIFO, command and IRQ2 foundation.
-- [x] Single-sector ReadN/ReadS data FIFO path, raw-sector extraction and BFRD request handshake for the 2048-byte mode.
-- [ ] Multi-sector pacing, track/TOC mapping, CD-ROM multi-sector pacing, track/TOC mapping, DMA and cycle timing.
+- [x] CPU-cycle-paced multi-sector ReadN/ReadS streaming, raw-sector extraction and BFRD request handshake for the 2048-byte mode.
+- [x] Multi-sector ReadN/ReadS pacing and sector-source error termination.
+- [ ] Hardware-like sector buffering/overrun behavior, track/TOC mapping, DMA transfer timing and command/interrupt latency.
 - [ ] BIOS boot path and executable handoff.
 - [ ] Boot Resident Evil 3 to a reproducible milestone using user-supplied game data.
 - [ ] Validate video, audio, input, saves and transitions independently.
@@ -62,4 +63,6 @@ A milestone is complete only when acceptance criteria, test evidence and known l
 - [x] Stop ReadN on a sector-source failure and report the CD-ROM error interrupt.
 - [x] Require FIFO drain and INT1 acknowledgement before the next sector interval.
 - [x] Advance the CD-ROM stream and service pending DMA3 from the PS1 bus cycle tick.
-- [ ] Add automatic DMA3 sector chaining, realistic sector buffering/overrun behavior, CD-ROM interrupt/command timing and multi-track TOC mapping.
+- [ ] Model the CD-ROM's limited sector queue and silent sector loss on overrun; do not invent an overrun interrupt.
+- [ ] Validate per-sector DMA re-arming and add DMA transfer timing/chopping where required.
+- [ ] Implement CD-ROM command/interrupt latency and multi-track TOC mapping.
