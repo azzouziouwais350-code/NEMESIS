@@ -18,6 +18,11 @@ struct SpuStereoSample {
     std::int16_t right{};
 };
 
+struct SpuStereoMix {
+    std::int32_t left{};
+    std::int32_t right{};
+};
+
 struct SpuCaptureVoiceSamples {
     std::int16_t voice1{};
     std::int16_t voice3{};
@@ -86,7 +91,8 @@ public:
         std::uint16_t cd_volume_right = 0U,
         SpuStereoSample* reverb_send = nullptr,
         std::uint32_t reverb_send_mask = 0U,
-        bool cd_reverb_enabled = false) noexcept -> SpuStereoSample {
+        bool cd_reverb_enabled = false,
+        SpuStereoMix* pre_main_mix = nullptr) noexcept -> SpuStereoSample {
         std::int32_t left = 0;
         std::int32_t right = 0;
         std::int32_t reverb_left = 0;
@@ -128,6 +134,8 @@ public:
             reverb_send->right = static_cast<std::int16_t>(
                 std::clamp(reverb_right, -32768, 32767));
         }
+        if (pre_main_mix != nullptr)
+            *pre_main_mix = {left, right};
         const auto main_left = main_volume_left_sweep_.tick(main_volume_left_register_);
         const auto main_right = main_volume_right_sweep_.tick(main_volume_right_register_);
         left = left * main_left / 32768;
