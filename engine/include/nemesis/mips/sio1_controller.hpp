@@ -155,7 +155,14 @@ public:
         bool parity_error = false, bool framing_error = false) noexcept -> void {
         if ((control_ & rx_enable) == 0U) return;
         if (rx_count_ == fifo_capacity) {
+            // The PS1 SIO1 replaces the newest (last) FIFO entry on overrun.
+            // Older unread bytes retain their order.
+            const auto newest = (rx_head_ + rx_count_ - 1U) % fifo_capacity;
+            rx_fifo_[newest] = value;
             overrun_error_ = true;
+            parity_error_ = parity_error_ || parity_error;
+            framing_error_ = framing_error_ || framing_error;
+            rx_input_level_ = false;
             update_irq(interrupts);
             return;
         }
@@ -238,9 +245,12 @@ private:
     [[nodiscard]] auto frame_cycles() const noexcept -> std::uint32_t {
         const auto data_bits = 5U + static_cast<std::uint32_t>((mode_ >> 2U) & 0x03U);
         const auto parity_bits = (mode_ & (1U << 4U)) != 0U ? 1U : 0U;
-        const auto stop_bits = (mode_ & (1U << 6U)) != 0U ? 2U : 1U;
-        const auto bits = 1U + data_bits + parity_bits + stop_bits;
-        const auto total = static_cast<std::uint64_t>(bit_period_cycles()) * bits;
+        // SIO1 stop-bit encoding: 00/01 = 1 bit, 10 = 1.5 bits,
+        // 11 = 2 bits. Work in half-bit units to retain 1.5-bit framing.
+        constexpr std::array<std::uint32_t, 4U> stop_half_bits{2U, 2U, 3U, 4U};
+        const auto stop_units = stop_half_bits[(mode_ >> 6U) & 0x03U];
+        const auto half_bits = 2U * (1U + data_bits + parity_bits) + stop_units;
+        const auto total = static_cast<std::uint64_t>(bit_period_cycles()) * half_bits / 2U;
         return static_cast<std::uint32_t>(std::min<std::uint64_t>(
             total, std::numeric_limits<std::uint32_t>::max()));
     }
