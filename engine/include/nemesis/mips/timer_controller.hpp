@@ -122,13 +122,10 @@ public:
     auto advance_cpu_cycles(std::uint32_t cycles,
                             InterruptController& interrupts) noexcept -> void {
         advance(TimerClock::system, cycles, interrupts);
-        timers_[2].divider_phase = static_cast<std::uint8_t>(
-            (timers_[2].divider_phase + (cycles & 7U)) & 7U);
-        const auto divided = (static_cast<std::uint64_t>(cycles) +
-            timers_[2].divider_phase) / 8U;
-        timers_[2].divider_phase = static_cast<std::uint8_t>(
-            (timers_[2].divider_phase + 8U -
-             static_cast<std::uint8_t>((cycles & 7U))) & 7U);
+        const auto accumulated = static_cast<std::uint32_t>(
+            timers_[2].divider_phase) + cycles;
+        const auto divided = accumulated / 8U;
+        timers_[2].divider_phase = static_cast<std::uint8_t>(accumulated & 7U);
         if (divided != 0U)
             advance(TimerClock::system_div8, static_cast<std::uint32_t>(divided),
                     interrupts);
