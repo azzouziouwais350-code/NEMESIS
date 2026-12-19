@@ -165,7 +165,7 @@ auto test_psx_gpu() -> bool {
     constexpr std::uint32_t clut_y = 40U;
     texture_gpu.vram().write_pixel(clut_x + 1U, clut_y, 0x1234U);
     texture_gpu.vram().write_pixel(clut_x + 2U, clut_y, 0x5678U);
-    texture_gpu.vram().write_pixel(0U, 0U, 0x0021U); // 4bpp: index 1 at U=0.
+    texture_gpu.vram().write_pixel(0U, 0U, 0x0001U); // 4bpp: index 1 at U=0, index 0 at U=1.
     texture_gpu.vram().write_pixel(1U, 0U, 0x0002U); // 4bpp: index 2 at U=4.
     if (texture_gpu.sample_texture(0x0000U, clut, 0U, 0U) != 0x1234U ||
         texture_gpu.sample_texture(0x0000U, clut, 4U, 0U) != 0x5678U ||
