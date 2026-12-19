@@ -76,3 +76,11 @@ The first guest-memory model provides 2 MiB of main RAM mirrored through the Pla
 The memory-aware interpreter now executes byte, halfword and word loads/stores, plus the little-endian LWL/LWR/SWL/SWR merge operations. Ordinary loads use a one-instruction delayed writeback: the immediately following instruction reads the previous register value, after which the loaded value becomes visible. Alignment faults and unmapped accesses are reported to the caller.
 
 This remains a partial memory subsystem, not a complete PS1 bus. BIOS loading, hardware registers, DMA, interrupts, cache isolation, memory-control registers and bus timing are not implemented.
+
+## PS-X EXE loading and instruction stepping
+
+`load_psx_exe` parses a PS-X EXE, copies its declared payload to the guest load address, clears the declared BSS range, resets CPU state, initializes GP and the stack pointer when supplied, and sets PC/next-PC from the entry point. The loader validates all destination ranges before writing.
+
+`step_instruction` fetches one aligned 32-bit instruction from guest memory, decodes it and executes it through the memory-aware interpreter. Fetch alignment and unmapped fetches are reported without advancing CPU state.
+
+This is sufficient to execute small synthetic PS-X EXE fixtures from RAM. It does not yet provide BIOS services, hardware initialization, interrupts, exception vectors, DMA, GPU/SPU devices, disc boot, or a complete game runtime.
