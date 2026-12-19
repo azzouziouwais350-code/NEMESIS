@@ -15,7 +15,8 @@ enum class MemoryCardStorageStatus : std::uint8_t {
     success,
     not_found,
     invalid_size,
-    io_error
+    io_error,
+    invalid_slot
 };
 
 class PsxMemoryCardStorage final {
@@ -100,6 +101,48 @@ private:
     std::filesystem::path path_;
     std::uint64_t persisted_generation_{};
     bool has_persisted_generation_{};
+};
+
+
+// Owns four independent save sessions for the four multitap card sockets.
+// The frontend supplies the card instances owned by SIO0; this helper does not
+// impose filenames or create parent directories.
+class PsxMultitapMemoryCardSaveSessions final {
+public:
+    explicit PsxMultitapMemoryCardSaveSessions(
+        std::array<std::filesystem::path, 4U> paths)
+        : sessions_{
+            PsxMemoryCardSaveSession{std::move(paths[0])},
+            PsxMemoryCardSaveSession{std::move(paths[1])},
+            PsxMemoryCardSaveSession{std::move(paths[2])},
+            PsxMemoryCardSaveSession{std::move(paths[3])}} {}
+
+    [[nodiscard]] auto load_all(
+        const std::array<PsxMemoryCard*, 4U>& cards) ->
+        std::array<MemoryCardStorageStatus, 4U> {
+        std::array<MemoryCardStorageStatus, 4U> results{};
+        for (std::size_t i = 0U; i < cards.size(); ++i) {
+            results[i] = cards[i] == nullptr
+                ? MemoryCardStorageStatus::invalid_slot
+                : sessions_[i].load(*cards[i]);
+        }
+        return results;
+    }
+
+    [[nodiscard]] auto flush_all(
+        const std::array<PsxMemoryCard*, 4U>& cards) ->
+        std::array<MemoryCardStorageStatus, 4U> {
+        std::array<MemoryCardStorageStatus, 4U> results{};
+        for (std::size_t i = 0U; i < cards.size(); ++i) {
+            results[i] = cards[i] == nullptr
+                ? MemoryCardStorageStatus::invalid_slot
+                : sessions_[i].flush_if_dirty(*cards[i]);
+        }
+        return results;
+    }
+
+private:
+    std::array<PsxMemoryCardSaveSession, 4U> sessions_;
 };
 
 } // namespace nemesis::mips
