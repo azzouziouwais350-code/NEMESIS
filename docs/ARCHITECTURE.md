@@ -363,3 +363,10 @@ hardware/reference-vector validation is still required.
 `SpuRam` models the PlayStation SPU's private 512 KiB sound RAM as byte-addressed storage. It provides little-endian 8-bit and 16-bit access, wrapped span transfers, and deterministic zero initialization/reset. Its byte-address interface deliberately does not emulate the TSA register's address-in-eight-byte-units convention, DATA FIFO behavior, RAM_CTRL gating, DMA4, IRQ matching, or transfer timing; those belong to the future SPU device/register layer. The RAM is not mapped into the CPU's ordinary guest address space.
 
 Synthetic tests cover capacity, initialization, little-endian halfword access, end-of-memory wrap, span transfers across the boundary, and clearing. This establishes storage semantics only, not full SPU hardware compatibility.
+
+
+## SPU voice-register foundation
+
+`SpuVoiceRegisterBank` stores eight 16-bit register slots for each of the 24 SPU voices: left/right volume, pitch, start address, ADSR1/ADSR2, current envelope and repeat address. It validates voice indices and aligned offsets, and exposes the 24-bit key-on/key-off masks as raw register state. This storage layer does not trigger playback, decode addresses, advance envelopes, or implement key-on/key-off timing. It is not yet a complete SPU register map or voice synthesizer.
+
+Synthetic tests cover voice-slot access, register read/write bounds, key-mask assembly across low/high halves, mask clearing and reset. Hardware reset values and write side effects still require independent reference verification before claiming register-level fidelity.
