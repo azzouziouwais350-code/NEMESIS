@@ -29,7 +29,7 @@ enum class ExceptionCode : std::uint8_t {
 
 // Enters the R3000A general exception vector and records EPC/Cause/Status.
 // BadVAddr is updated only for address-error exceptions.
-[[nodiscard]] inline auto raise_exception(
+inline auto raise_exception(
     CpuState& state,
     ExceptionCode code,
     std::uint32_t bad_vaddr = 0U,
