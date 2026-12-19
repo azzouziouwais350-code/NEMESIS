@@ -24,6 +24,32 @@ auto test_psx_bus() -> bool {
         word != 0xAABBCCDDU) return false;
     if (bus.read32(0xBF800000U, word) != MemoryAccess::unmapped) return false;
 
+    // BCC is a 32-bit KSEG2 register. The modeled initial value is the
+    // documented BIOS-normal setup (four-word refill, instruction cache on).
+    constexpr std::uint32_t bcc = 0xFFFE0130U;
+    if (bus.read32(bcc, word) != MemoryAccess::success ||
+        word != 0x0001EA88U || !bus.instruction_cache_enabled() ||
+        bus.instruction_cache_refill_words() != 4U)
+        return false;
+    if (bus.write32(bcc, 0x0001E888U) != MemoryAccess::success ||
+        bus.read32(bcc, word) != MemoryAccess::success ||
+        word != 0x0001E888U || bus.instruction_cache_enabled() ||
+        bus.instruction_cache_refill_words() != 2U)
+        return false;
+    // Reserved/read-as-zero BCC bits 6 and 10 are masked on write.
+    if (bus.write32(bcc, 0x0001EFC8U) != MemoryAccess::success ||
+        bus.read32(bcc, word) != MemoryAccess::success ||
+        word != (0x0001EFC8U & ~((1U << 6U) | (1U << 10U))))
+        return false;
+    if (bus.read8(bcc, byte) != MemoryAccess::unmapped ||
+        bus.read16(bcc, half) != MemoryAccess::unmapped ||
+        bus.write8(bcc, 0U) != MemoryAccess::unmapped ||
+        bus.write16(bcc, 0U) != MemoryAccess::unmapped)
+        return false;
+    bus.reset_devices();
+    if (bus.read32(bcc, word) != MemoryAccess::success || word != 0x0001EA88U)
+        return false;
+
     // I_STAT and I_MASK are 16-bit registers reachable through all direct aliases.
     if (bus.write16(0x1F801070U, 0xFFFFU) != MemoryAccess::success) return false;
     std::uint16_t half = 0U;
