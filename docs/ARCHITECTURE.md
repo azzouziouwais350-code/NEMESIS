@@ -214,14 +214,16 @@ MODE1/2048, MODE1/2352, MODE2/2336 and MODE2/2352 Form 1 sectors. The explicit
 single-track constructor remains available for existing callers.
 The sector-source interface also exposes optional TOC metadata, allowing the
 CD-ROM controller to answer GetTN (first/last track) and GetTD (track start or
-track 00 lead-out) in BCD MSF. Sources without TOC metadata report these
-commands as unsupported through the normal command-error path.
+track 00 lead-out) in BCD time. GetTN returns status plus first/last track;
+GetTD returns status plus minute/second. Sources without TOC metadata report
+these commands as unsupported through the normal command-error path.
 The optional sector-header hook also supports GetlocL (command 10h): after a
 sector has arrived, the controller retains its eight bytes following the
 12-byte sync/header prefix (or synthesizes the omitted address/mode bytes for
 2048-byte and 2336-byte layouts). The response contains the four-byte header
 and four following bytes; this is metadata only and does not implement XA
-audio routing or subchannel/Q decoding.
+audio routing or subchannel/Q decoding. If no sector header is available yet,
+GetlocL returns the no-data error code (80h).
 
 Raw MODE1/2352 and MODE2 Form 1 MODE2/2352 sectors now receive integrity
 validation before their 2048-byte payload is exposed. The validator checks
