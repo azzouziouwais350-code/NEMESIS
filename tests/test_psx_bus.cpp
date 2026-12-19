@@ -100,7 +100,8 @@ auto test_psx_bus() -> bool {
         return false;
     if (gpu_bus.write32(gp1, 0x00000000U) != MemoryAccess::success ||
         gpu_bus.read32(gp1, word) != MemoryAccess::success ||
-        word != 0x14802000U) return false;
+        word != 0x14802000U ||
+        gpu.vram().read_pixel(300U, 12U) != 0xCAFEU) return false;
 
     // Without an attached GPU, GP0 and GPUREAD remain explicitly unmapped.
     if (bus.write32(gp0, 0U) != MemoryAccess::unmapped ||
