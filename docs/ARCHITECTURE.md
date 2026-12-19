@@ -44,3 +44,9 @@ Every milestone must identify what was built, toolchain, test results, supported
 The initial `nemesis::mips::CpuState` is a host-side data container for 32 general-purpose registers, the HI/LO pair, the PC/next-PC pair and the 16-entry COP0 register window exposed by this initial interface. Register zero is hard-wired to zero through the accessor API.
 
 This type does not yet implement the R3000A instruction set, branch-delay execution, load delays, exceptions, interrupts, cache behavior, or coprocessor semantics. Those belong to later execution and hardware layers and require independent conformance tests.
+
+## Initial MIPS-I decoder
+
+`nemesis::mips::decode` is a constexpr, allocation-free first-pass decoder for common MIPS-I integer instructions, branches, jumps, loads/stores and the basic COP0 transfer/RFE encodings. It extracts register fields, signed or zero-extended immediates, and the 26-bit jump index.
+
+This is not yet a complete R3000A decoder or executor. It does not validate every reserved-field constraint, implement branch-delay/load-delay behavior, model exceptions, or translate instructions into host code. Unknown primary/function encodings remain marked unsupported. Instruction coverage must be expanded against authoritative R3000A documentation and focused tests before recompilation is attempted.
