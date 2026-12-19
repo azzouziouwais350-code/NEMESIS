@@ -33,17 +33,23 @@ auto test_spu_voice_playback_bank() -> bool {
         std::cerr << "[SPU-PLAYBACK-BANK-TEST] key-on dispatch failed\n";
         return false;
     }
-    if (players.render_mono() != 12288) {
+    if (players.render_mono() != 5376) {
         std::cerr << "[SPU-PLAYBACK-BANK-TEST] multi-voice sum failed\n";
         return false;
     }
 
     registers.write_key_off_high(0x0080U);
     players.apply_key_commands(registers);
-    if (players.playing(23U) || !players.playing(0U) ||
-        registers.key_off_mask() != 0U ||
-        players.render_mono() != 0) {
+    if (!players.playing(23U) || !players.playing(0U) ||
+        registers.key_off_mask() != 0U) {
         std::cerr << "[SPU-PLAYBACK-BANK-TEST] key-off dispatch failed\n";
+        return false;
+    }
+
+    for (std::size_t i = 0U; i < 8U && players.playing(23U); ++i)
+        (void)players.render_mono();
+    if (players.playing(23U) || !players.playing(0U)) {
+        std::cerr << "[SPU-PLAYBACK-BANK-TEST] release completion failed\n";
         return false;
     }
 
@@ -52,7 +58,7 @@ auto test_spu_voice_playback_bank() -> bool {
     ram.write(0U, block0);
     registers.write_key_on_low(0x0001U);
     players.apply_key_commands(registers);
-    for (std::size_t i = 0U; i < 28U; ++i) (void)players.render_mono();
+    for (std::size_t i = 0U; i < 36U; ++i) (void)players.render_mono();
     if (players.playing(0U) || (players.endx_mask() & 1U) == 0U) {
         std::cerr << "[SPU-PLAYBACK-BANK-TEST] ENDX aggregation failed\n";
         return false;
