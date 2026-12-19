@@ -22,7 +22,7 @@ auto test_interrupt_controller() -> bool {
     if (irq.status() != (vblank | gpu | cdrom) || !irq.pending()) return false;
 
     // Writing 1 preserves a latched source; writing 0 clears it.
-    irq.write_status(~gpu);
+    irq.write_status(~(vblank | cdrom));
     if (irq.status() != gpu) return false;
 
     irq.write_mask(0xFFFFFFFFU);

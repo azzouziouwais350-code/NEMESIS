@@ -87,9 +87,9 @@ int main() {
     }
 
     if (!interrupt_controller_ok) {
-        std::cerr << "[FAIL] PS1 interrupt controller test\\n";
+        std::cerr << "[FAIL] PS1 interrupt controller test\n";
     } else {
-        std::cout << "[PASS] PS1 interrupt controller test\\n";
+        std::cout << "[PASS] PS1 interrupt controller test\n";
     }
 
     return (version_ok && psx_exe_ok && cpu_state_ok && mips_decoder_ok &&
