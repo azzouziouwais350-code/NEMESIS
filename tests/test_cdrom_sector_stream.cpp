@@ -93,6 +93,8 @@ auto test_cdrom_sector_stream() -> bool {
     // services the pending DMA request.
     if (dma_bus.write8(dma_cdrom_base + 3U, 0x80U) != MemoryAccess::success)
         return fail();
+    dma_bus.advance_cpu_cycles(
+        512U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
     for (unsigned i = 0U; i < 512U; ++i) {
         const auto expected = static_cast<std::uint32_t>((i * 4U) & 0xFFU) |
             (static_cast<std::uint32_t>((i * 4U + 1U) & 0xFFU) << 8U) |
@@ -126,6 +128,8 @@ auto test_cdrom_sector_stream() -> bool {
         dma_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success ||
         dma_bus.write8(dma_cdrom_base + 3U, 0x80U) != MemoryAccess::success)
         return fail();
+    dma_bus.advance_cpu_cycles(
+        512U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
     for (unsigned i = 0U; i < 512U; ++i) {
         const auto expected = static_cast<std::uint32_t>((29U + i * 4U) & 0xFFU) |
             (static_cast<std::uint32_t>((30U + i * 4U) & 0xFFU) << 8U) |
