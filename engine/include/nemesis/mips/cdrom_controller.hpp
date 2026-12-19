@@ -477,6 +477,8 @@ private:
             data_fifo_position_ = 0U;
             data_fifo_size_ = 0U;
             clear_decoder_queue();
+            last_sector_header_ = {};
+            last_sector_header_valid_ = false;
             (void)push(response_fifo_, response_head_, response_size_, status_);
             // The first sector arrives after one sector period, just like
             // subsequent sectors; software acknowledges each INT1 before
