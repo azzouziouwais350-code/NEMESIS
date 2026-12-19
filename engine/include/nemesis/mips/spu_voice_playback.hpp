@@ -33,6 +33,18 @@ public:
 
     auto key_off() noexcept -> void { playing_ = false; }
 
+    auto reset() noexcept -> void {
+        decoder_.reset();
+        block_ = {};
+        current_address_ = 0U;
+        repeat_address_ = 0U;
+        phase_ = 0U;
+        pitch_ = 0U;
+        sample_index_ = 0U;
+        playing_ = false;
+        endx_ = false;
+    }
+
     auto set_pitch(std::uint16_t pitch) noexcept -> void {
         pitch_ = pitch > maximum_pitch ? maximum_pitch : pitch;
     }
