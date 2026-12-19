@@ -52,6 +52,24 @@ auto test_psx_bus() -> bool {
     if (bus.read32(bcc, word) != MemoryAccess::success || word != 0x0001E988U)
         return false;
 
+    // DEV5_DELAY (CD-ROM) is a 32-bit memory-control register. The BIOS
+    // profile is 24 DMA clocks/word; the common game profile is 40.
+    constexpr std::uint32_t dev5_delay = 0x1F801018U;
+    if (bus.read32(dev5_delay, word) != MemoryAccess::success ||
+        word != nemesis::mips::DmaController::cdrom_dev5_bios ||
+        bus.read32(0x9F801018U, word) != MemoryAccess::success ||
+        word != nemesis::mips::DmaController::cdrom_dev5_bios)
+        return false;
+    if (bus.write32(0x9F801018U,
+            nemesis::mips::DmaController::cdrom_dev5_game) != MemoryAccess::success ||
+        bus.read32(dev5_delay, word) != MemoryAccess::success ||
+        word != nemesis::mips::DmaController::cdrom_dev5_game)
+        return false;
+    bus.reset_devices();
+    if (bus.read32(dev5_delay, word) != MemoryAccess::success ||
+        word != nemesis::mips::DmaController::cdrom_dev5_bios)
+        return false;
+
     // I_STAT and I_MASK are 16-bit registers reachable through all direct aliases.
     if (bus.write16(0x1F801070U, 0xFFFFU) != MemoryAccess::success) return false;
     std::uint16_t half = 0U;
