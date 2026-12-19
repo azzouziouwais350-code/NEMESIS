@@ -140,4 +140,15 @@ inline constexpr auto ecc_backward = make_ecc_backward();
     return CdromSectorIntegrity::valid;
 }
 
+[[nodiscard]] inline auto validate_cdrom_mode2_2336(
+    std::span<const std::uint8_t> sector) noexcept -> CdromSectorIntegrity {
+    if (sector.size() != 2336U) return CdromSectorIntegrity::invalid_size;
+    std::array<std::uint8_t, 2352U> expanded{};
+    for (std::size_t i = 1U; i < 11U; ++i) expanded[i] = 0xFFU;
+    expanded[15] = 2U;
+    for (std::size_t i = 0U; i < sector.size(); ++i)
+        expanded[16U + i] = sector[i];
+    return validate_cdrom_sector(expanded, CdromSectorKind::mode2_form1);
+}
+
 } // namespace nemesis::disc
