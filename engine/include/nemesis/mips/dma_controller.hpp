@@ -26,6 +26,9 @@ public:
     // PSX-SPX timing measurements: first SyncMode 1 block is about 220 clocks;
     // later requests recur after FIFO drain plus DMA bus overhead.
     static constexpr std::uint32_t spu_cycles_per_halfword = 32U;
+    // PSX-SPX documents 24 clocks/word for the BIOS CD-ROM DMA setup.
+    // The alternate 40-clock game configuration is not selected yet.
+    static constexpr std::uint32_t cdrom_dma_cycles_per_word = 24U;
     static constexpr std::uint32_t spu_initial_request_cycles = 220U;
     static constexpr std::uint32_t spu_request_bus_overhead_cycles = 72U;
     static constexpr std::uint32_t max_gpu_linked_list_words = 1U << 20U;
@@ -92,6 +95,7 @@ public:
                     channels_[channel].chcr |= 1U << 1U;
                     run_otc_if_ready(memory, interrupts);
                 } else {
+                    if (channel == 3U) cdrom_dma_active_ = false;
                     if (channel == 4U) spu_dma_active_ = false;
                     channels_[channel].chcr = value & 0x7FFFFFFFU;
                     if (channel == 2U) run_gpu_linked_list_if_ready(memory, interrupts);
@@ -130,7 +134,48 @@ public:
     auto service_cdrom_dma(
         GuestMemory& memory, InterruptController& interrupts,
         CdromController& cdrom) noexcept -> void {
-        run_cdrom_dma_if_ready(memory, interrupts, cdrom);
+        advance_cdrom_dma(memory, interrupts, cdrom, 0U);
+    }
+
+    // Advances DMA3 one word at a time on the shared PS1 system clock.
+    // FIFO starvation pauses the transfer without losing the remaining count.
+    auto advance_cdrom_dma(
+        GuestMemory& memory, InterruptController& interrupts,
+        CdromController& cdrom, std::uint32_t cycles) noexcept -> void {
+        if (!cdrom_dma_active_) start_cdrom_dma_if_ready(interrupts, cdrom);
+        if (!cdrom_dma_active_ || (dpcr_ & (1U << 15U)) == 0U) return;
+
+        std::uint64_t remaining_cycles = cycles;
+        while (cdrom_dma_active_) {
+            if (cdrom.dma_data_available() < sizeof(std::uint32_t)) return;
+            if (remaining_cycles < cdrom_dma_cycles_until_word_) {
+                cdrom_dma_cycles_until_word_ -=
+                    static_cast<std::uint32_t>(remaining_cycles);
+                return;
+            }
+            remaining_cycles -= cdrom_dma_cycles_until_word_;
+
+            auto& channel = channels_[3];
+            std::uint32_t data = 0U;
+            if (!cdrom.read_dma_word(data) ||
+                memory.write32(cdrom_dma_address_, data) != MemoryAccess::success) {
+                fail_transfer(interrupts);
+                channel.chcr &= ~(1U << 24U);
+                cdrom_dma_active_ = false;
+                return;
+            }
+            cdrom_dma_address_ = cdrom_dma_decrement_
+                ? ((cdrom_dma_address_ - 4U) & 0x00FFFFFFU)
+                : ((cdrom_dma_address_ + 4U) & 0x00FFFFFFU);
+            --cdrom_dma_words_remaining_;
+            if (cdrom_dma_words_remaining_ == 0U) {
+                channel.chcr &= ~(1U << 24U);
+                cdrom_dma_active_ = false;
+                complete_channel(3U, interrupts);
+                return;
+            }
+            cdrom_dma_cycles_until_word_ = cdrom_dma_cycles_per_word;
+        }
     }
 
     auto service_spu_dma(
@@ -180,6 +225,11 @@ public:
         dicr_control_ = 0U;
         dicr_flags_ = 0U;
         dicr_bus_error_ = false;
+        cdrom_dma_active_ = false;
+        cdrom_dma_address_ = 0U;
+        cdrom_dma_words_remaining_ = 0U;
+        cdrom_dma_cycles_until_word_ = 0U;
+        cdrom_dma_decrement_ = false;
         spu_dma_active_ = false;
         spu_dma_ram_to_spu_ = false;
         spu_dma_decrement_ = false;
@@ -320,9 +370,8 @@ private:
         complete_channel(6U, interrupts);
     }
 
-    auto run_cdrom_dma_if_ready(
-        GuestMemory& memory, InterruptController& interrupts,
-        CdromController& cdrom) noexcept -> void {
+    auto start_cdrom_dma_if_ready(
+        InterruptController& interrupts, CdromController& cdrom) noexcept -> void {
         auto& channel = channels_[3];
         constexpr std::uint32_t start_busy = 1U << 24U;
         constexpr std::uint32_t decrement_step = 1U << 1U;
@@ -353,35 +402,13 @@ private:
             return;
         }
 
-        const auto bytes = words * sizeof(std::uint32_t);
-        if (cdrom.dma_data_available() < bytes) return;
+        if (cdrom.dma_data_available() < sizeof(std::uint32_t)) return;
         channel.chcr &= ~force_start;
-
-        auto address = channel.madr & 0x00FFFFFFU;
-        const auto decrement = (channel.chcr & decrement_step) != 0U;
-        for (std::uint64_t i = 0U; i < words; ++i) {
-            std::uint32_t previous = 0U;
-            if (memory.read32(address, previous) != MemoryAccess::success) {
-                fail_transfer(interrupts);
-                channel.chcr &= ~start_busy;
-                return;
-            }
-
-            std::uint32_t data = 0U;
-            if (!cdrom.read_dma_word(data) ||
-                memory.write32(address, data) != MemoryAccess::success) {
-                fail_transfer(interrupts);
-                channel.chcr &= ~start_busy;
-                return;
-            }
-            address = decrement
-                ? ((address - 4U) & 0x00FFFFFFU)
-                : ((address + 4U) & 0x00FFFFFFU);
-        }
-
-        // SyncMode 0 does not update MADR after completion.
-        channel.chcr &= ~start_busy;
-        complete_channel(3U, interrupts);
+        cdrom_dma_active_ = true;
+        cdrom_dma_address_ = channel.madr & 0x00FFFFFFU;
+        cdrom_dma_words_remaining_ = static_cast<std::uint32_t>(words);
+        cdrom_dma_decrement_ = (channel.chcr & decrement_step) != 0U;
+        cdrom_dma_cycles_until_word_ = cdrom_dma_cycles_per_word;
     }
 
     auto run_spu_dma_if_ready(
@@ -554,6 +581,11 @@ private:
     std::uint32_t dicr_control_{};
     std::uint32_t dicr_flags_{};
     bool dicr_bus_error_{};
+    bool cdrom_dma_active_{};
+    std::uint32_t cdrom_dma_address_{};
+    std::uint32_t cdrom_dma_words_remaining_{};
+    std::uint32_t cdrom_dma_cycles_until_word_{};
+    bool cdrom_dma_decrement_{};
     bool spu_dma_active_{};
     bool spu_dma_ram_to_spu_{};
     bool spu_dma_decrement_{};
