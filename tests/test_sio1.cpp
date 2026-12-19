@@ -2,8 +2,13 @@
 
 #include <array>
 #include <cstdint>
+#include <cstdio>
 
 auto test_sio1() -> bool {
+    const auto fail = [](int line) noexcept -> bool {
+        std::fprintf(stderr, "SIO1 test failed at line %d\\n", line);
+        return fail(__LINE__);
+    };
     using nemesis::mips::MemoryAccess;
     using nemesis::mips::PsxBus;
     constexpr std::uint32_t data = 0x1F801050U;
@@ -25,13 +30,13 @@ auto test_sio1() -> bool {
         bus.write16(mode, 0x004EU) != MemoryAccess::success ||
         bus.write16(baud, 18U) != MemoryAccess::success ||
         bus.write16(control, 0x0827U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
 
     // TX-ready IRQ must wait until both TXEN and CTS permit transmission.
     if (bus.write16(control, 0x0C27U) != MemoryAccess::success ||
         bus.read16(istat, half) != MemoryAccess::success ||
         (half & (1U << 8U)) != 0U)
-        return false;
+        return fail(__LINE__);
     bus.sio1().set_cts(true, bus.interrupts());
     if (bus.read16(istat, half) != MemoryAccess::success ||
         (half & (1U << 8U)) == 0U ||
@@ -39,19 +44,19 @@ auto test_sio1() -> bool {
             MemoryAccess::success ||
         bus.write16(control, 0x0827U) != MemoryAccess::success ||
         bus.write16(control, 0x0837U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     bus.sio1().set_cts(false, bus.interrupts());
 
     if (bus.read16(mode, half) != MemoryAccess::success || half != 0x004EU ||
         bus.read16(baud, half) != MemoryAccess::success || half != 18U)
-        return false;
+        return fail(__LINE__);
 
     // CTS gates transmission. A byte written before CTS is asserted is held
     // and delivered once the external line becomes ready.
     if (bus.write8(data, 0xA5U) != MemoryAccess::success ||
         bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & 0x0005U) != 0U)
-        return false;
+        return fail(__LINE__);
     bus.sio1().set_cts(true, bus.interrupts());
     std::uint8_t transmitted = 0U;
     // The start bit completes after one baud period; the full frame is
@@ -59,90 +64,90 @@ auto test_sio1() -> bool {
     if (bus.sio1().pop_transmitted(transmitted) ||
         bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & 0x0105U) != 0x0100U)
-        return false;
+        return fail(__LINE__);
     bus.advance_cpu_cycles(288U);
     if (bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & 0x0105U) != 0x0101U ||
         bus.sio1().pop_transmitted(transmitted))
-        return false;
+        return fail(__LINE__);
     bus.advance_cpu_cycles(2592U);
     if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0xA5U ||
         bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & 0x0105U) != 0x0105U)
-        return false;
+        return fail(__LINE__);
 
     // The 1.5-stop-bit mode must retain the half-bit timing component.
     if (bus.write16(mode, 0x008EU) != MemoryAccess::success ||
         bus.write8(data, 0xB6U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     bus.advance_cpu_cycles(3023U);
     if (bus.sio1().pop_transmitted(transmitted))
-        return false;
+        return fail(__LINE__);
     bus.advance_cpu_cycles(1U);
     if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0xB6U ||
         bus.write16(mode, 0x004EU) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
 
     // Queue a second byte while the first frame is still active; neither may be overwritten.
     if (bus.write8(data, 0x5AU) != MemoryAccess::success ||
         bus.write8(data, 0xC3U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     bus.advance_cpu_cycles(2880U);
     if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0x5AU)
-        return false;
+        return fail(__LINE__);
     bus.advance_cpu_cycles(2880U);
     if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0xC3U ||
         bus.sio1().pop_transmitted(transmitted))
-        return false;
+        return fail(__LINE__);
 
     // The pending TX FIFO accepts eight bytes and rejects the ninth without
     // changing the order of the bytes already accepted.
     if (bus.write8(data, 0x40U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     for (std::uint8_t i = 0U; i < 8U; ++i) {
         if (bus.write8(data, static_cast<std::uint8_t>(0x60U + i)) !=
             MemoryAccess::success)
-            return false;
+            return fail(__LINE__);
     }
     if (bus.write8(data, 0x7FU) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     bus.advance_cpu_cycles(288U);
     if (bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & 0x0011U) != 0x0010U)
-        return false;
+        return fail(__LINE__);
     bus.advance_cpu_cycles(2592U);
     if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0x40U)
-        return false;
+        return fail(__LINE__);
     for (std::uint8_t i = 0U; i < 8U; ++i) {
         bus.advance_cpu_cycles(2880U);
         if (!bus.sio1().pop_transmitted(transmitted) ||
             transmitted != static_cast<std::uint8_t>(0x60U + i))
-            return false;
+            return fail(__LINE__);
     }
     if (bus.sio1().pop_transmitted(transmitted))
-        return false;
+        return fail(__LINE__);
 
     // A full host-output queue must apply backpressure without losing the
     // next pending byte. Draining one slot and advancing the bus resumes TX.
     for (std::uint32_t i = 0U; i < nemesis::mips::Sio1Controller::tx_queue_capacity; ++i) {
         if (bus.write8(data, static_cast<std::uint8_t>(i)) != MemoryAccess::success)
-            return false;
+            return fail(__LINE__);
         bus.advance_cpu_cycles(2880U);
     }
     if (bus.write8(data, 0xE7U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     bus.advance_cpu_cycles(2880U);
     if (bus.sio1().pop_transmitted(transmitted) == false || transmitted != 0U)
-        return false;
+        return fail(__LINE__);
     bus.advance_cpu_cycles(2880U);
     for (std::uint32_t i = 1U; i < nemesis::mips::Sio1Controller::tx_queue_capacity; ++i) {
         if (!bus.sio1().pop_transmitted(transmitted) ||
             transmitted != static_cast<std::uint8_t>(i))
-            return false;
+            return fail(__LINE__);
     }
     if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0xE7U ||
         bus.sio1().pop_transmitted(transmitted))
-        return false;
+        return fail(__LINE__);
 
     // RX interrupt at one byte, with IRQ8 routed into I_STAT.
     bus.sio1().receive_byte(0x31U, bus.interrupts());
@@ -150,11 +155,11 @@ auto test_sio1() -> bool {
         (status_value & 0x0202U) != 0x0202U ||
         bus.read16(istat, half) != MemoryAccess::success ||
         (half & (1U << 8U)) == 0U)
-        return false;
+        return fail(__LINE__);
     if (bus.read8(data, byte) != MemoryAccess::success || byte != 0x31U ||
         bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & (1U << 1U)) != 0U)
-        return false;
+        return fail(__LINE__);
 
     // Acknowledge the system latch first, then the SIO1 sticky IRQ.
     if (bus.write16(istat, static_cast<std::uint16_t>(~(1U << 8U))) !=
@@ -164,28 +169,28 @@ auto test_sio1() -> bool {
         (status_value & (1U << 9U)) != 0U ||
         bus.read16(istat, half) != MemoryAccess::success ||
         (half & (1U << 8U)) != 0U)
-        return false;
+        return fail(__LINE__);
 
     // RX threshold field 2 requests IRQ after four queued bytes, not one.
     if (bus.write16(control, 0x0A27U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     for (std::uint8_t i = 0U; i < 3U; ++i)
         bus.sio1().receive_byte(static_cast<std::uint8_t>(0x50U + i), bus.interrupts());
     if (bus.read16(istat, half) != MemoryAccess::success ||
         (half & (1U << 8U)) != 0U)
-        return false;
+        return fail(__LINE__);
     bus.sio1().receive_byte(0x53U, bus.interrupts());
     if (bus.read16(istat, half) != MemoryAccess::success ||
         (half & (1U << 8U)) == 0U)
-        return false;
+        return fail(__LINE__);
     if (bus.write16(istat, static_cast<std::uint16_t>(~(1U << 8U))) !=
             MemoryAccess::success ||
         bus.write16(control, 0x0A37U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     for (std::uint8_t i = 0U; i < 4U; ++i) {
         if (bus.read8(data, byte) != MemoryAccess::success ||
             byte != static_cast<std::uint8_t>(0x50U + i))
-            return false;
+            return fail(__LINE__);
     }
 
     // Parity/framing flags are sticky until ERRRST. On RX overrun, SIO1
@@ -196,31 +201,31 @@ auto test_sio1() -> bool {
     bus.sio1().receive_byte(0xFEU, bus.interrupts());
     if (bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & 0x0038U) != 0x0038U)
-        return false;
+        return fail(__LINE__);
 
     constexpr std::array<std::uint8_t, 8U> expected{
         0x11U, 0x20U, 0x21U, 0x22U, 0x23U, 0x24U, 0x25U, 0xFEU};
     for (const auto value : expected) {
         if (bus.read8(data, byte) != MemoryAccess::success || byte != value)
-            return false;
+            return fail(__LINE__);
     }
     if (bus.read8(data, byte) != MemoryAccess::unmapped ||
         bus.write16(control, 0x0837U) != MemoryAccess::success ||
         bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & 0x0038U) != 0U)
-        return false;
+        return fail(__LINE__);
 
     // DSR is a level input and can independently request the SIO1 IRQ.
     if (bus.write16(control, 0x1837U) != MemoryAccess::success ||
         bus.read16(istat, half) != MemoryAccess::success ||
         (half & (1U << 8U)) != 0U)
-        return false;
+        return fail(__LINE__);
     bus.sio1().set_dsr(true, bus.interrupts());
     if (bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & 0x0280U) != 0x0280U ||
         bus.read16(istat, half) != MemoryAccess::success ||
         (half & (1U << 8U)) == 0U)
-        return false;
+        return fail(__LINE__);
     // Acknowledge I_STAT before ERRRST, then disable DSR IRQ while DSR is high.
     if (bus.write16(istat, static_cast<std::uint16_t>(~(1U << 8U))) !=
             MemoryAccess::success ||
@@ -229,7 +234,7 @@ auto test_sio1() -> bool {
         (status_value & 0x0280U) != 0x0080U ||
         bus.read16(istat, half) != MemoryAccess::success ||
         (half & (1U << 8U)) != 0U)
-        return false;
+        return fail(__LINE__);
     bus.sio1().set_dsr(false, bus.interrupts());
 
     // Disabling RX clears the FIFO; reset clears mode, baud and line/error state.
@@ -237,18 +242,18 @@ auto test_sio1() -> bool {
     if (bus.write16(control, 0x0803U) != MemoryAccess::success ||
         bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & (1U << 1U)) != 0U)
-        return false;
+        return fail(__LINE__);
     if (bus.write16(control, 0x0040U) != MemoryAccess::success ||
         bus.read16(mode, half) != MemoryAccess::success || half != 0U ||
         bus.read16(baud, half) != MemoryAccess::success || half != 0U ||
         bus.read32(status, status_value) != MemoryAccess::success ||
         status_value != 0U)
-        return false;
+        return fail(__LINE__);
 
     // SIO1's register widths are enforced by the bus.
     if (bus.read16(status, half) != MemoryAccess::unmapped ||
         bus.write8(mode, 0U) != MemoryAccess::unmapped ||
         bus.write32(control, 0U) != MemoryAccess::unmapped)
-        return false;
+        return fail(__LINE__);
     return true;
 }
