@@ -602,7 +602,15 @@ auto step_instruction(CpuState& state, PsxBus& bus) noexcept -> StepResult {
         cause &= ~(1U << 10U);
     }
     state.write_cop0(cop0_cause, cause);
-    return step_instruction_impl(state, bus);
+
+    // One base R3000A pipeline cycle per retired step. Memory wait states,
+    // cache misses, and variable-latency coprocessor operations are not yet
+    // modeled; keeping device clocks coupled here prevents peripherals from
+    // stalling indefinitely while the interpreter executes instructions.
+    constexpr std::uint32_t base_instruction_cycles = 1U;
+    const auto result = step_instruction_impl(state, bus);
+    bus.advance_cpu_cycles(base_instruction_cycles);
+    return result;
 }
 
 } // namespace nemesis::mips
