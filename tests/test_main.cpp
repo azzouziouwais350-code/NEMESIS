@@ -8,6 +8,7 @@ auto test_mips_decoder() -> bool;
 auto test_mips_control_flow() -> bool;
 auto test_mips_basic_blocks() -> bool;
 auto test_mips_interpreter() -> bool;
+auto test_mips_memory() -> bool;
 
 int main() {
     const bool version_ok = test_version();
@@ -17,6 +18,7 @@ int main() {
     const bool mips_control_flow_ok = test_mips_control_flow();
     const bool mips_basic_blocks_ok = test_mips_basic_blocks();
     const bool mips_interpreter_ok = test_mips_interpreter();
+    const bool mips_memory_ok = test_mips_memory();
 
     if (!version_ok) {
         std::cerr << "[FAIL] version test\n";
@@ -60,6 +62,13 @@ int main() {
         std::cout << "[PASS] MIPS interpreter test\n";
     }
 
+    if (!mips_memory_ok) {
+        std::cerr << "[FAIL] MIPS memory test\\n";
+    } else {
+        std::cout << "[PASS] MIPS memory test\\n";
+    }
+
     return (version_ok && psx_exe_ok && cpu_state_ok && mips_decoder_ok &&
-            mips_control_flow_ok && mips_basic_blocks_ok && mips_interpreter_ok) ? EXIT_SUCCESS : EXIT_FAILURE;
+            mips_control_flow_ok && mips_basic_blocks_ok && mips_interpreter_ok &&
+            mips_memory_ok) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
