@@ -57,5 +57,44 @@ auto test_mips_bus_execution() -> bool {
         state.read_cop0(cop0_epc) != code + 12U ||
         state.read_gpr(4U) != 0U) return false;
 
+    // The interpreter advances the PS1 device clock once per instruction.
+    // A one-word DMA4 transfer should therefore finish after the measured
+    // 220-cycle initial request interval without a direct bus clock call.
+    constexpr std::uint32_t spu_dma_madr = 0x1F8010C0U;
+    constexpr std::uint32_t spu_dma_bcr = 0x1F8010C4U;
+    constexpr std::uint32_t spu_dma_chcr = 0x1F8010C8U;
+    constexpr std::uint32_t spu_tsa = 0x1F801DA6U;
+    constexpr std::uint32_t spu_cnt = 0x1F801DAAU;
+    constexpr std::uint32_t spu_ramctl = 0x1F801DACU;
+    constexpr std::uint32_t dma_source = 0x00005000U;
+    constexpr std::uint32_t instruction_stream = 0x80020000U;
+    PsxBus timed_bus{};
+    CpuState timed_cpu{};
+    for (std::uint32_t i = 0U; i < 220U; ++i) {
+        if (timed_bus.write32(instruction_stream + i * 4U, 0U) !=
+            MemoryAccess::success) return false;
+    }
+    if (timed_bus.write32(dma_source, 0xA1B2C3D4U) != MemoryAccess::success ||
+        timed_bus.write16(spu_tsa, 2U) != MemoryAccess::success ||
+        timed_bus.write16(spu_ramctl, 0x0004U) != MemoryAccess::success ||
+        timed_bus.write16(spu_cnt, 0x0020U) != MemoryAccess::success ||
+        timed_bus.write32(0x1F8010F0U, 1U << 19U) != MemoryAccess::success ||
+        timed_bus.write32(spu_dma_madr, dma_source) != MemoryAccess::success ||
+        timed_bus.write32(spu_dma_bcr, 0x00010001U) != MemoryAccess::success ||
+        timed_bus.write32(spu_dma_chcr, 0x01000201U) != MemoryAccess::success)
+        return false;
+    timed_cpu.set_pc(instruction_stream);
+    timed_cpu.set_next_pc(instruction_stream + 4U);
+    for (std::uint32_t i = 0U; i < 220U; ++i) {
+        if (step_instruction(timed_cpu, timed_bus) != StepResult::executed)
+            return false;
+    }
+    if (timed_bus.spu_ram().read16(16U) != 0xC3D4U ||
+        timed_bus.spu_ram().read16(18U) != 0xA1B2U)
+        return false;
+    std::uint32_t dma_status = 0U;
+    if (timed_bus.read32(spu_dma_chcr, dma_status) != MemoryAccess::success ||
+        (dma_status & (1U << 24U)) != 0U) return false;
+
     return true;
 }
