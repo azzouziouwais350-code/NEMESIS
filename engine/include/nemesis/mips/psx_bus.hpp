@@ -2,6 +2,7 @@
 
 #include <nemesis/mips/guest_memory.hpp>
 #include <nemesis/mips/interrupt_controller.hpp>
+#include <nemesis/mips/gpu_dma_sink.hpp>
 #include <nemesis/mips/dma_controller.hpp>
 
 #include <cstdint>
@@ -13,6 +14,13 @@ namespace nemesis::mips {
 // deliberately return MemoryAccess::unmapped instead of fabricated values.
 class PsxBus final {
 public:
+    explicit PsxBus(GpuDmaSink* gpu_sink = nullptr) noexcept
+        : dma_controller_(gpu_sink) {}
+
+    auto set_gpu_dma_sink(GpuDmaSink* sink) noexcept -> void {
+        dma_controller_.set_gpu_sink(sink);
+    }
+
     [[nodiscard]] auto read8(std::uint32_t address, std::uint8_t& value) const noexcept
         -> MemoryAccess {
         std::uint32_t physical = 0U;
