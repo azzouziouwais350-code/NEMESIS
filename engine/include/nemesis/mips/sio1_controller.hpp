@@ -62,8 +62,9 @@ public:
             const auto index = (rx_head_ + i) % fifo_capacity;
             value |= static_cast<std::uint32_t>(rx_fifo_[index]) << (8U * i);
         }
-        rx_head_ = (rx_head_ + 1U) % fifo_capacity;
-        --rx_count_;
+        const auto consumed = std::min<std::size_t>(rx_count_, 4U);
+        rx_head_ = (rx_head_ + consumed) % fifo_capacity;
+        rx_count_ -= consumed;
         return true;
     }
 
