@@ -28,6 +28,7 @@ auto test_dma_controller() -> bool {
     constexpr std::uint32_t dicr = 0x1F8010F4U;
     constexpr std::uint32_t dev4_delay = 0x1F801014U;
     constexpr std::uint32_t destination = 0x00001000U;
+    std::uint32_t word = 0U;
 
     // DEV4_DELAY is CPU-visible and defaults to the retail BIOS value.
     PsxBus dev4_register_bus{};
@@ -40,7 +41,6 @@ auto test_dma_controller() -> bool {
     // Hardware-observed register masks: MADR is 24-bit; OTC CHCR preserves
     // bits 30/28/24 and always reads bit 1 as set.
     PsxBus register_bus{};
-    std::uint32_t word = 0U;
     if (register_bus.write32(madr, 0xFFFFFFFFU) != MemoryAccess::success ||
         register_bus.read32(madr, word) != MemoryAccess::success ||
         word != 0x00FFFFFFU) return false;
