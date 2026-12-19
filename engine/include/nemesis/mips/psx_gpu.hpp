@@ -203,7 +203,7 @@ public:
                 opcode != 0x28U && opcode != 0x2AU &&
                 opcode != 0x30U && opcode != 0x32U &&
                 opcode != 0x38U && opcode != 0x3AU &&
-                !textured_polygon)
+                !textured_polygon && !gouraud_textured_polygon)
                 return MemoryAccess::unmapped;
             if (opcode == 0x48U || opcode == 0x4AU) {
                 polyline_active_ = true;
