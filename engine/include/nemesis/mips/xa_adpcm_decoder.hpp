@@ -52,7 +52,7 @@ public:
             std::array<std::array<std::int16_t, samples_per_unit>, 8U> decoded{};
             for (std::size_t unit = 0U; unit < 8U; ++unit) {
                 if (stereo && unit >= 4U) continue;
-                const auto header_index = stereo ? unit * 2U : unit;
+                const auto header_index = unit;
                 const auto header = bytes[4U + header_index];
                 const auto shift_code = static_cast<std::uint8_t>(header & 0x0FU);
                 const auto shift = static_cast<unsigned>(shift_code > 12U ? 9U : shift_code);
