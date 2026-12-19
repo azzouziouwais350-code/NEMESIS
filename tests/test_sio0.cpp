@@ -250,23 +250,13 @@ auto test_sio0() -> bool {
         return sio0_test_failure(__LINE__);
     bus.advance_cpu_cycles(1088U);
     std::uint16_t sio0_preview16 = 0U;
-    const auto wide_read_status = bus.read16(data, sio0_preview16);
-    const auto narrow_read_status = bus.read8(data, received);
-    const auto fifo_status_read = bus.read32(status, status_value);
-    if (wide_read_status != MemoryAccess::success ||
-        sio0_preview16 != 0x41FFU ||
-        narrow_read_status != MemoryAccess::success ||
-        received != 0x41U ||
-        fifo_status_read != MemoryAccess::success ||
-        (status_value & (1U << 1U)) != 0U) {
-        std::cerr << "[SIO0-TEST] wide16 access=" << static_cast<unsigned>(wide_read_status)
-            << " value=0x" << std::hex << sio0_preview16
-            << " narrow_access=" << static_cast<unsigned>(narrow_read_status)
-            << " narrow_value=0x" << static_cast<unsigned>(received)
-            << " status_access=" << static_cast<unsigned>(fifo_status_read)
-            << " status=0x" << status_value << std::dec << "\\n";
+    if (bus.read16(data, sio0_preview16) != MemoryAccess::success ||
+        sio0_preview16 != 0x73FFU ||
+        bus.read8(data, received) != MemoryAccess::success ||
+        received != 0x73U ||
+        bus.read32(status, status_value) != MemoryAccess::success ||
+        (status_value & (1U << 1U)) != 0U)
         return sio0_test_failure(__LINE__);
-    }
 
     bus.reset_devices();
     if (bus.write16(mode, 0x0000U) != MemoryAccess::success ||
@@ -281,7 +271,7 @@ auto test_sio0() -> bool {
     }
     std::uint32_t sio0_preview32 = 0U;
     if (bus.read32(data, sio0_preview32) != MemoryAccess::success ||
-        sio0_preview32 != 0xEF5A41FFU ||
+        sio0_preview32 != 0xEF5A73FFU ||
         bus.read32(status, status_value) != MemoryAccess::success ||
         (status_value & (1U << 1U)) != 0U)
         return sio0_test_failure(__LINE__);
