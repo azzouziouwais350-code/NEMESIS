@@ -356,9 +356,14 @@ public:
             return {0x5DU, true};
 
         case Stage::read_confirm_high:
-            stage_ = sector_valid_ ? Stage::read_confirm_low : Stage::idle;
+            stage_ = sector_valid_ ? Stage::read_confirm_low :
+                Stage::read_confirm_low_invalid;
             return {static_cast<std::uint8_t>(
-                sector_valid_ ? address_high_ : 0xFFU), sector_valid_};
+                sector_valid_ ? address_high_ : 0xFFU), true};
+
+        case Stage::read_confirm_low_invalid:
+            stage_ = Stage::idle;
+            return {0xFFU, false};
 
         case Stage::read_confirm_low:
             stage_ = Stage::read_data;
@@ -484,6 +489,7 @@ private:
         read_ack_second,
         read_confirm_high,
         read_confirm_low,
+        read_confirm_low_invalid,
         read_data,
         read_checksum,
         read_end,
