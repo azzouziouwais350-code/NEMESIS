@@ -616,8 +616,7 @@ auto test_psx_gpu() -> bool {
         gouraud_gpu.write_gp0(xy(100U, 110U)) != MemoryAccess::success ||
         gouraud_gpu.vram().read_pixel(102U, 102U) != 0x1CEFU)
         return fail(__LINE__);
-    if (gouraud_gpu.write_gp0(0x340000FFU) != MemoryAccess::unmapped ||
-        gouraud_gpu.write_gp0(0x360000FFU) != MemoryAccess::unmapped)
+    if (gouraud_gpu.write_gp0(0x330000FFU) != MemoryAccess::unmapped)
         return fail(__LINE__);
 
     // GP0(E1h) bit 9 enables the documented 4x4 ordered dither matrix.
