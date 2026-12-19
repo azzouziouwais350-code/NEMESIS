@@ -27,10 +27,24 @@ auto test_sio1() -> bool {
         bus.read32(status, status_value) != MemoryAccess::success ||
         status_value != 0U ||
         bus.write16(control, 0x0040U) != MemoryAccess::success ||
-        bus.write16(mode, 0x004EU) != MemoryAccess::success ||
+        bus.write16(mode, 0x0000U) != MemoryAccess::success ||
         bus.write16(baud, 18U) != MemoryAccess::success ||
         bus.write16(control, 0x0827U) != MemoryAccess::success)
         return fail(__LINE__);
+
+    // SIO1 mode 00 stops its baud clock. A queued byte must remain pending
+    // until a nonzero baud factor is selected.
+    if (bus.write8(data, 0xA4U) != MemoryAccess::success)
+        return fail(__LINE__);
+    bus.sio1().set_cts(true, bus.interrupts());
+    bus.advance_cpu_cycles(5000U);
+    if (bus.sio1().pop_transmitted(transmitted) ||
+        bus.write16(mode, 0x004EU) != MemoryAccess::success)
+        return fail(__LINE__);
+    bus.advance_cpu_cycles(2880U);
+    if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0xA4U)
+        return fail(__LINE__);
+    bus.sio1().set_cts(false, bus.interrupts());
 
     // TX-ready IRQ must wait until both TXEN and CTS permit transmission.
     if (bus.write16(control, 0x0C27U) != MemoryAccess::success ||
