@@ -67,6 +67,7 @@ auto execute_instruction(
     std::uint8_t destination = instruction.rt;
     std::uint32_t result_value = 0U;
     bool schedule_branch = false;
+    bool branch_taken = false;
     std::uint32_t branch_destination = 0U;
     bool write_hi = false;
     bool write_lo = false;
@@ -243,6 +244,7 @@ auto execute_instruction(
         }
         schedule_branch = true;
         if (taken) {
+            branch_taken = true;
             branch_destination = branch_target(instruction_pc, instruction.immediate);
         }
         if (taken && (operation == Operation::bltzal || operation == Operation::bgezal)) {
@@ -255,6 +257,7 @@ auto execute_instruction(
     case Operation::j:
     case Operation::jal:
         schedule_branch = true;
+        branch_taken = true;
         branch_destination = ((instruction_pc + 4U) & 0xF0000000U) |
             (instruction.jump_index << 2U);
         if (operation == Operation::jal) {
@@ -266,6 +269,7 @@ auto execute_instruction(
     case Operation::jr:
     case Operation::jalr:
         schedule_branch = true;
+        branch_taken = true;
         branch_destination = rs_value;
         if (operation == Operation::jalr) {
             write_register = true;
@@ -278,18 +282,8 @@ auto execute_instruction(
     }
 
     state.set_pc(sequential_pc);
-    state.set_next_pc(schedule_branch
-        ? (operation == Operation::beq || operation == Operation::bne ||
-           operation == Operation::blez || operation == Operation::bgtz ||
-           operation == Operation::bltz || operation == Operation::bgez ||
-           operation == Operation::bltzal || operation == Operation::bgezal
-               ? (branch_destination == 0U && !(
-                    operation == Operation::beq || operation == Operation::bne ||
-                    operation == Operation::blez || operation == Operation::bgtz ||
-                    operation == Operation::bltz || operation == Operation::bgez ||
-                    operation == Operation::bltzal || operation == Operation::bgezal)
-                    ? after_sequential_pc : branch_destination)
-               : branch_destination)
+    state.set_next_pc(schedule_branch && branch_taken
+        ? branch_destination
         : after_sequential_pc);
     state.set_in_delay_slot(schedule_branch);
 
