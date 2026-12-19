@@ -71,13 +71,15 @@ auto test_psx_exe_loader() -> bool {
     const auto old_pc = state.pc();
     const auto old_next_pc = state.next_pc();
     state.set_pc(0x80010009U);
-    if (step_instruction(state, memory) != StepResult::address_error ||
-        state.pc() != 0x80010009U) return false;
+    if (step_instruction(state, memory) != StepResult::exception_taken ||
+        state.pc() != 0x80000080U ||
+        state.read_cop0(14U) != 0x80010009U) return false;
 
     state.set_pc(0xBFC00000U);
     state.set_next_pc(0xBFC00004U);
-    if (step_instruction(state, memory) != StepResult::unmapped_memory ||
-        state.pc() != 0xBFC00000U || state.next_pc() != 0xBFC00004U) return false;
+    if (step_instruction(state, memory) != StepResult::exception_taken ||
+        state.pc() != 0x80000080U ||
+        state.read_cop0(14U) != 0xBFC00000U) return false;
 
     state.set_pc(old_pc);
     state.set_next_pc(old_next_pc);
