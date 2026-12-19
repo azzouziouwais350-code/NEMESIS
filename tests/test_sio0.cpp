@@ -274,15 +274,23 @@ auto test_sio0() -> bool {
     multitap_port->pad().set_pressed_buttons(1U << 4U);
     second_pad->set_pressed_buttons(1U << 5U);
 
+    const auto pad_zero_id = multitap_port->pad().analog_mode() ? 0x73U : 0x41U;
+    const auto pad_zero_payload_bytes =
+        multitap_port->pad().analog_mode() ? 7U : 3U;
     if (bus.write16(control, 0x1001U) != MemoryAccess::success ||
         bus.write16(control, 0x1003U) != MemoryAccess::success ||
         !transfer(0x01U, received) || received != 0xFFU ||
-        !transfer(0x42U, received) || received != 0x41U ||
-        !transfer(0x01U, received) || received != 0x5AU ||
-        !transfer(0x00U, received) ||
-        !transfer(0x00U, received)) {
-        std::cerr << "[SIO0-TEST] multitap arming sequence failed, last=" << static_cast<unsigned>(received) << "\\n";
+        !transfer(0x42U, received) || received != pad_zero_id ||
+        !transfer(0x01U, received) || received != 0x5AU) {
+        std::cerr << "[SIO0-TEST] multitap arming header failed, last="
+            << static_cast<unsigned>(received) << "\\n";
         return false;
+    }
+    for (std::size_t i = 1U; i < pad_zero_payload_bytes; ++i) {
+        if (!transfer(0x00U, received)) {
+            std::cerr << "[SIO0-TEST] multitap arming payload failed at " << i << "\\n";
+            return false;
+        }
     }
 
     if (!reselect_pad() ||
@@ -293,7 +301,7 @@ auto test_sio0() -> bool {
     }
 
     constexpr std::array<std::uint8_t, 32U> expected_multitap_slots{
-        0x41U, 0x5AU, 0xEFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU,
+        0x73U, 0x5AU, 0xEFU, 0xFFU, 0x12U, 0x34U, 0x56U, 0x78U,
         0x41U, 0x5AU, 0xDFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU,
         0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU,
         0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU};
