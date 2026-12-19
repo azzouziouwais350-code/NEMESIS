@@ -24,6 +24,7 @@ auto test_disc_image_track_source() -> bool;
 auto test_xa_adpcm_decoder() -> bool;
 auto test_spu_cd_audio_input() -> bool;
 auto test_spu_adpcm_decoder() -> bool;
+auto test_spu_ram() -> bool;
 int main() {
     const bool version_ok = test_version();
     const bool psx_exe_ok = test_psx_exe();
@@ -49,6 +50,7 @@ int main() {
     const bool xa_adpcm_decoder_ok = test_xa_adpcm_decoder();
     const bool spu_cd_audio_input_ok = test_spu_cd_audio_input();
     const bool spu_adpcm_decoder_ok = test_spu_adpcm_decoder();
+    const bool spu_ram_ok = test_spu_ram();
     if (!version_ok) std::cerr << "[FAIL] version test\n"; else std::cout << "[PASS] version test\n";
     if (!psx_exe_ok) std::cerr << "[FAIL] PS-X EXE parser test\n"; else std::cout << "[PASS] PS-X EXE parser test\n";
     if (!cpu_state_ok) std::cerr << "[FAIL] MIPS CPU state test\n"; else std::cout << "[PASS] MIPS CPU state test\n";
@@ -78,5 +80,5 @@ int main() {
         mips_memory_ok && psx_exe_loader_ok && mips_exceptions_ok &&
         interrupt_controller_ok && psx_bus_ok && mips_bus_execution_ok &&
         dma_controller_ok && psx_gpu_ok && timer_controller_ok && cue_sheet_ok &&
-        disc_image_ok && cdrom_controller_ok && cdrom_sector_stream_ok && disc_image_track_source_ok && xa_adpcm_decoder_ok && spu_cd_audio_input_ok && spu_adpcm_decoder_ok) ? EXIT_SUCCESS : EXIT_FAILURE;
+        disc_image_ok && cdrom_controller_ok && cdrom_sector_stream_ok && disc_image_track_source_ok && xa_adpcm_decoder_ok && spu_cd_audio_input_ok && spu_adpcm_decoder_ok && spu_ram_ok) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
