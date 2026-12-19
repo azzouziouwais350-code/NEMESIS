@@ -445,7 +445,7 @@ private:
     // BIOS-normal configuration from the documented PS1 cache setup:
     // RAM | DS | IBLKSZ=1 (four words) | IS1 | RDPRI | NOPAD | BGNT | LDSCH.
     static constexpr std::uint32_t bcc_address = 0xFFFE0130U;
-    static constexpr std::uint32_t bcc_bios_normal = 0x0001EA88U;
+    static constexpr std::uint32_t bcc_bios_normal = 0x0001E988U;
     static constexpr std::uint32_t dev4_delay_address = 0x1F801014U;
     static constexpr std::uint32_t com_delay_address = 0x1F801020U;
 
