@@ -4,11 +4,13 @@
 auto test_version() -> bool;
 auto test_psx_exe() -> bool;
 auto test_cpu_state() -> bool;
+auto test_mips_decoder() -> bool;
 
 int main() {
     const bool version_ok = test_version();
     const bool psx_exe_ok = test_psx_exe();
     const bool cpu_state_ok = test_cpu_state();
+    const bool mips_decoder_ok = test_mips_decoder();
 
     if (!version_ok) {
         std::cerr << "[FAIL] version test\n";
@@ -28,5 +30,11 @@ int main() {
         std::cout << "[PASS] MIPS CPU state test\n";
     }
 
-    return (version_ok && psx_exe_ok && cpu_state_ok) ? EXIT_SUCCESS : EXIT_FAILURE;
+    if (!mips_decoder_ok) {
+        std::cerr << "[FAIL] MIPS decoder test\n";
+    } else {
+        std::cout << "[PASS] MIPS decoder test\n";
+    }
+
+    return (version_ok && psx_exe_ok && cpu_state_ok && mips_decoder_ok) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
