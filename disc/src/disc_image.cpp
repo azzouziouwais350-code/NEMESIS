@@ -1,6 +1,7 @@
 #include <nemesis/disc/disc_image.hpp>
 
 #include <fstream>
+#include <algorithm>
 #include <iterator>
 #include <limits>
 #include <string>
@@ -41,6 +42,10 @@ auto DiscImage::open(const std::filesystem::path& cue_path)
     result.image.sheet_ = std::move(parsed.sheet);
     result.image.files_.reserve(result.image.sheet_.files.size());
     const auto base_directory = cue_path.parent_path();
+    std::vector<std::size_t> file_index_map;
+    std::vector<CueFile> unique_cue_files;
+    file_index_map.reserve(result.image.sheet_.files.size());
+    unique_cue_files.reserve(result.image.sheet_.files.size());
     for (const auto& cue_file : result.image.sheet_.files) {
         const std::filesystem::path declared_path(cue_file.name);
         const auto resolved_path = declared_path.is_absolute()
@@ -51,9 +56,35 @@ auto DiscImage::open(const std::filesystem::path& cue_path)
             result.error = DiscImageError::referenced_file_missing;
             return result;
         }
-        result.image.files_.push_back({
-            resolved_path, static_cast<std::uint64_t>(byte_size), 0U, 0U});
+        const auto absolute_path = std::filesystem::absolute(resolved_path, ec);
+        if (ec) {
+            result.error = DiscImageError::referenced_file_missing;
+            return result;
+        }
+        const auto normalized_path = absolute_path.lexically_normal();
+        const auto existing = std::find_if(
+            result.image.files_.begin(), result.image.files_.end(),
+            [&normalized_path](const DiscImage::FileInfo& candidate) {
+                return candidate.path == normalized_path;
+            });
+        if (existing != result.image.files_.end()) {
+            file_index_map.push_back(static_cast<std::size_t>(
+                std::distance(result.image.files_.begin(), existing)));
+        } else {
+            file_index_map.push_back(result.image.files_.size());
+            result.image.files_.push_back({
+                normalized_path, static_cast<std::uint64_t>(byte_size), 0U, 0U});
+            unique_cue_files.push_back({normalized_path.string()});
+        }
     }
+    for (auto& track : result.image.sheet_.tracks) {
+        if (track.file_index >= file_index_map.size()) {
+            result.error = DiscImageError::cue_parse_failed;
+            return result;
+        }
+        track.file_index = file_index_map[track.file_index];
+    }
+    result.image.sheet_.files = std::move(unique_cue_files);
 
     for (const auto& track : result.image.sheet_.tracks) {
         if (track.file_index >= result.image.files_.size()) {
