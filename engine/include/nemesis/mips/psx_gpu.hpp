@@ -143,14 +143,14 @@ public:
                 } else if (opcode == 0xC0U) {
                     result = begin_vram_to_cpu();
                 } else if (opcode >= 0x20U && opcode <= 0x3FU) {
-                    result = (opcode == 0x30U || opcode == 0x31U || opcode == 0x38U || opcode == 0x39U)
+                    result = (opcode == 0x30U || opcode == 0x32U || opcode == 0x38U || opcode == 0x3AU)
                         ? execute_gouraud_polygon()
                         : execute_flat_polygon();
                 } else if (opcode >= 0x60U && opcode <= 0x7FU) {
                     result = execute_flat_rectangle();
-                } else if (opcode == 0x40U || opcode == 0x41U) {
+                } else if (opcode == 0x40U || opcode == 0x42U) {
                     result = execute_flat_line();
-                } else if (opcode == 0x50U || opcode == 0x51U) {
+                } else if (opcode == 0x50U || opcode == 0x52U) {
                     result = execute_gouraud_line();
                 } else {
                     result = execute_vram_copy();
@@ -167,36 +167,39 @@ public:
             opcode == 0xA0U || opcode == 0xC0U ||
             (opcode >= 0x20U && opcode <= 0x3FU) ||
             (opcode >= 0x60U && opcode <= 0x7FU) ||
-            opcode == 0x40U || opcode == 0x41U || opcode == 0x48U || opcode == 0x49U ||
-            opcode == 0x50U || opcode == 0x51U || opcode == 0x58U || opcode == 0x59U) {
+            opcode == 0x40U || opcode == 0x42U || opcode == 0x48U || opcode == 0x4AU ||
+            opcode == 0x50U || opcode == 0x52U || opcode == 0x58U || opcode == 0x5AU) {
             const bool textured_rectangle = (opcode >= 0x64U && opcode <= 0x67U) ||
                 (opcode >= 0x6CU && opcode <= 0x6FU) ||
                 (opcode >= 0x74U && opcode <= 0x77U) ||
                 (opcode >= 0x7CU && opcode <= 0x7FU);
             const bool textured_polygon = (opcode >= 0x24U && opcode <= 0x27U) ||
                 (opcode >= 0x2CU && opcode <= 0x2FU);
+            const bool semitransparent_flat_rectangle = opcode == 0x62U ||
+                opcode == 0x6AU || opcode == 0x72U || opcode == 0x7AU;
             if (((opcode >= 0x20U && opcode <= 0x3FU) ||
                  (opcode >= 0x60U && opcode <= 0x7FU)) &&
                 (opcode & 0x06U) != 0U &&
-                !textured_rectangle && !textured_polygon)
+                !textured_rectangle && !textured_polygon &&
+                !semitransparent_flat_rectangle)
                 return MemoryAccess::unmapped;
             if (opcode >= 0x20U && opcode <= 0x3FU &&
-                opcode != 0x20U && opcode != 0x21U &&
-                opcode != 0x28U && opcode != 0x29U &&
-                opcode != 0x30U && opcode != 0x31U &&
-                opcode != 0x38U && opcode != 0x39U &&
+                opcode != 0x20U && opcode != 0x22U &&
+                opcode != 0x28U && opcode != 0x2AU &&
+                opcode != 0x30U && opcode != 0x32U &&
+                opcode != 0x38U && opcode != 0x3AU &&
                 !textured_polygon)
                 return MemoryAccess::unmapped;
-            if (opcode == 0x48U || opcode == 0x49U) {
+            if (opcode == 0x48U || opcode == 0x4AU) {
                 polyline_active_ = true;
-                polyline_semitransparent_ = (opcode & 1U) != 0U;
+                polyline_semitransparent_ = (opcode & 2U) != 0U;
                 polyline_color_ = value & 0x00FFFFFFU;
                 polyline_points_.clear();
                 return MemoryAccess::success;
             }
-            if (opcode == 0x58U || opcode == 0x59U) {
+            if (opcode == 0x58U || opcode == 0x5AU) {
                 gouraud_polyline_active_ = true;
-                gouraud_polyline_semitransparent_ = (opcode & 1U) != 0U;
+                gouraud_polyline_semitransparent_ = (opcode & 2U) != 0U;
                 gouraud_polyline_expect_vertex_ = true;
                 gouraud_polyline_pending_color_ = value & 0x00FFFFFFU;
                 gouraud_polyline_vertices_.clear();
@@ -207,8 +210,8 @@ public:
             if (opcode == 0x02U || opcode == 0xA0U || opcode == 0xC0U)
                 packet_expected_ = 3U;
             else if (opcode >= 0x20U && opcode <= 0x3FU) {
-                if (opcode == 0x30U || opcode == 0x31U) packet_expected_ = 6U;
-                else if (opcode == 0x38U || opcode == 0x39U) packet_expected_ = 8U;
+                if (opcode == 0x30U || opcode == 0x32U) packet_expected_ = 6U;
+                else if (opcode == 0x38U || opcode == 0x3AU) packet_expected_ = 8U;
                 else if (opcode == 0x24U || opcode == 0x25U || opcode == 0x26U || opcode == 0x27U)
                     packet_expected_ = 7U;
                 else if (opcode == 0x2CU || opcode == 0x2DU || opcode == 0x2EU || opcode == 0x2FU)
@@ -223,7 +226,7 @@ public:
                 else packet_expected_ =
                     ((opcode >> 3U) & 0x3U) == 0U ? 3U : 2U;
             }
-            else if (opcode == 0x40U || opcode == 0x41U)
+            else if (opcode == 0x40U || opcode == 0x42U)
                 packet_expected_ = 3U;
             else
                 packet_expected_ = 4U;
@@ -709,7 +712,7 @@ private:
         const auto color = packet_[0] & 0x00FFFFFFU;
         draw_flat_line(decode_line_point(packet_[1]),
                        decode_line_point(packet_[2]), color,
-                       (packet_[0] & 1U) != 0U);
+                       (packet_[0] & 2U) != 0U);
         return MemoryAccess::success;
     }
 
@@ -785,7 +788,7 @@ private:
             decode_line_point(packet_[3]),
             packet_[0] & 0x00FFFFFFU,
             packet_[2] & 0x00FFFFFFU,
-            (packet_[0] & 1U) != 0U);
+            (packet_[0] & 2U) != 0U);
         return MemoryAccess::success;
     }
 
@@ -1051,8 +1054,8 @@ private:
 
     [[nodiscard]] auto execute_gouraud_polygon() noexcept -> MemoryAccess {
         const auto opcode = static_cast<std::uint8_t>(packet_[0] >> 24U);
-        if (opcode != 0x30U && opcode != 0x31U &&
-            opcode != 0x38U && opcode != 0x39U)
+        if (opcode != 0x30U && opcode != 0x32U &&
+            opcode != 0x38U && opcode != 0x3AU)
             return MemoryAccess::unmapped;
 
         const auto a = decode_draw_point(packet_[1]);
@@ -1063,10 +1066,10 @@ private:
             packet_[2] & 0x00FFFFFFU,
             packet_[4] & 0x00FFFFFFU
         };
-        const bool semitransparent = (opcode & 1U) != 0U;
+        const bool semitransparent = (opcode & 2U) != 0U;
         draw_gouraud_triangle(a, b, c, colors, semitransparent);
 
-        if (opcode == 0x38U || opcode == 0x39U) {
+        if (opcode == 0x38U || opcode == 0x3AU) {
             const auto d = decode_draw_point(packet_[7]);
             const std::array<std::uint32_t, 3U> second_colors{
                 packet_[2] & 0x00FFFFFFU,
@@ -1083,7 +1086,7 @@ private:
         if ((opcode >= 0x24U && opcode <= 0x27U) ||
             (opcode >= 0x2CU && opcode <= 0x2FU))
             return execute_textured_polygon();
-        if ((opcode & 0x16U) != 0U) return MemoryAccess::unmapped;
+        if ((opcode & 0x14U) != 0U) return MemoryAccess::unmapped;
         const auto red = (packet_[0] >> 3U) & 0x1FU;
         const auto green = (packet_[0] >> 11U) & 0x1FU;
         const auto blue = (packet_[0] >> 19U) & 0x1FU;
@@ -1092,7 +1095,7 @@ private:
         const auto a = decode_draw_point(packet_[1]);
         const auto b = decode_draw_point(packet_[2]);
         const auto c = decode_draw_point(packet_[3]);
-        const bool semitransparent = (opcode & 0x01U) != 0U;
+        const bool semitransparent = (opcode & 0x02U) != 0U;
         draw_flat_triangle(a, b, c, color, semitransparent);
         if ((opcode & 0x08U) != 0U) {
             const auto d = decode_draw_point(packet_[4]);
@@ -1193,7 +1196,7 @@ private:
             (opcode >= 0x74U && opcode <= 0x77U) ||
             (opcode >= 0x7CU && opcode <= 0x7FU))
             return execute_textured_rectangle();
-        if ((opcode & 0x06U) != 0U) return MemoryAccess::unmapped;
+        if ((opcode & 0x04U) != 0U) return MemoryAccess::unmapped;
         const auto red = (packet_[0] >> 3U) & 0x1FU;
         const auto green = (packet_[0] >> 11U) & 0x1FU;
         const auto blue = (packet_[0] >> 19U) & 0x1FU;
@@ -1235,7 +1238,7 @@ private:
                     static_cast<std::uint32_t>(y));
                 if ((mask & 0x2U) != 0U && (old_pixel & 0x8000U) != 0U)
                     continue;
-                auto pixel = (opcode & 0x01U) != 0U
+                auto pixel = (opcode & 0x02U) != 0U
                     ? blend_rgb555(old_pixel, color, (environment_[0] >> 5U) & 0x3U)
                     : color;
                 if ((mask & 0x1U) != 0U)
