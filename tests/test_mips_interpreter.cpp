@@ -418,7 +418,7 @@ auto test_mips_interpreter() -> bool {
 
     if (!require(bcc_bus.memory().write32(0x00020020U, 0x8D280000U) ==
             nemesis::mips::MemoryAccess::success &&
-        bcc_bus.memory().write32(0x00020024U, 0xAC280000U) ==
+        bcc_bus.memory().write32(0x00020024U, 0xAD280000U) ==
             nemesis::mips::MemoryAccess::success,
             "user-mode KSEG2 access test setup")) return false;
     user_cpu.reset();
