@@ -444,7 +444,7 @@ Reference: PSX-SPX / PSX Wiki SPU reverb formula and register map. These names a
 
 Each port contains a standard digital pad and a memory card. Digital pad command 42h returns the 41h/5Ah identifier and active-low 16-bit button state. The memory card implements a 128 KiB image (1024 sectors × 128 bytes), blank-card header/directory initialization, exact-size image import/export, and serial Get-ID (53h), Read (52h) and Write (57h) command paths with address and data checksums. The card image remains in memory; the host persistence layer is not connected.
 
-Synthetic tests exercise SIO0 register access, port selection, IRQ7 acknowledgement, digital button polling, sector-zero reads, sector writes and readback. Analog controller modes, multitap, SIO1, exact FIFO overrun behavior, complete SIO IRQ timing, memory-card directory/filesystem semantics and physical-console validation remain open.
+Synthetic tests exercise SIO0 register access, port selection, IRQ7 acknowledgement, digital button polling, sector-zero reads, sector writes and readback, plus the invalid-sector read confirmation sequence (both invalid address bytes are returned before the transaction terminates). Analog controller modes, multitap, SIO1, exact FIFO overrun behavior, complete SIO IRQ timing, memory-card directory/filesystem semantics and physical-console validation remain open.
 
 
 ### DualShock-compatible analog controller protocol
