@@ -38,6 +38,7 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [x] Opaque flat-textured triangles GP0(24h/26h) and quads GP0(2Ch/2Eh), with affine UV interpolation, CLUT/TPAGE decoding, raw/modulated texture modes and E6 mask handling (raster coverage and interpolation remain approximate).
 - [x] Four RGB555 semitransparency blend equations (average, saturated add, background-minus-foreground, add-quarter) integrated into correctly encoded flat untextured triangles/quads, rectangles, lines/polylines and Gouraud polygons/lines; primitive coverage and hardware conformance remain unverified.
 - [x] Textured primitive semitransparency for flat textured polygons/rectangles, gated by source texel STP; raw/modulated texture paths and E6 mask handling retained (hardware conformance remains unverified).
+- [x] Gouraud-textured triangles (GP0(34h-37h)) and quads (GP0(3Ch-3Fh)) with per-vertex RGB modulation, UV/CLUT/TPAGE interpolation, raw-texture bypass and STP-gated semitransparency (affine interpolation and raster coverage remain approximate).
 - [ ] SPU, XA and CD-audio behavior.
 - [ ] Controller and memory-card interfaces.
 
