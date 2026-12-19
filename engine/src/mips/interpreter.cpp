@@ -21,6 +21,19 @@ namespace {
     return instruction_pc + 4U + offset;
 }
 
+[[nodiscard]] constexpr auto multiply_cycles(
+    Operation operation, std::uint32_t rs) noexcept -> std::uint32_t {
+    if (operation == Operation::multu) {
+        if (rs <= 0x000007FFU) return 6U;
+        if (rs <= 0x000FFFFFU) return 9U;
+        return 13U;
+    }
+    const auto signed_rs = signed_value(rs);
+    if (signed_rs >= -2048 && signed_rs <= 2047) return 6U;
+    if (signed_rs >= -1048576 && signed_rs <= 1048575) return 9U;
+    return 13U;
+}
+
 [[nodiscard]] constexpr auto is_control_transfer(Operation operation) noexcept -> bool {
     switch (operation) {
     case Operation::jr:
@@ -47,7 +60,7 @@ template <typename Memory>
 static auto execute_instruction_impl(
     CpuState& state,
     const DecodedInstruction& instruction,
-    Memory* memory) noexcept -> StepResult {
+    Memory* memory, bool timed_execution = false) noexcept -> StepResult {
     const auto operation = instruction.operation;
     if (!instruction.supported()) {
         return StepResult::unsupported_instruction;
@@ -123,6 +136,7 @@ static auto execute_instruction_impl(
         result_value = state.hi();
         break;
     case Operation::mthi:
+        state.cancel_hilo_operation();
         write_hi = true;
         hi_value = rs_value;
         break;
@@ -135,24 +149,32 @@ static auto execute_instruction_impl(
         const auto product = static_cast<std::int64_t>(signed_rs) *
             static_cast<std::int64_t>(signed_rt);
         const auto bits = std::bit_cast<std::uint64_t>(product);
-        write_hi = true;
-        write_lo = true;
         hi_value = static_cast<std::uint32_t>(bits >> 32U);
         lo_value = static_cast<std::uint32_t>(bits);
+        if (timed_execution) {
+            state.start_hilo_operation(
+                hi_value, lo_value, multiply_cycles(operation, rs_value));
+        } else {
+            write_hi = true;
+            write_lo = true;
+        }
         break;
     }
     case Operation::multu: {
         const auto product = static_cast<std::uint64_t>(rs_value) *
             static_cast<std::uint64_t>(rt_value);
-        write_hi = true;
-        write_lo = true;
         hi_value = static_cast<std::uint32_t>(product >> 32U);
         lo_value = static_cast<std::uint32_t>(product);
+        if (timed_execution) {
+            state.start_hilo_operation(
+                hi_value, lo_value, multiply_cycles(operation, rs_value));
+        } else {
+            write_hi = true;
+            write_lo = true;
+        }
         break;
     }
     case Operation::div: {
-        write_hi = true;
-        write_lo = true;
         if (rt_value == 0U) {
             // R3000A division-by-zero result: quotient is selected by the
             // dividend sign; the remainder retains the dividend.
@@ -168,11 +190,15 @@ static auto execute_instruction_impl(
             hi_value = std::bit_cast<std::uint32_t>(remainder);
             lo_value = std::bit_cast<std::uint32_t>(quotient);
         }
+        if (timed_execution) {
+            state.start_hilo_operation(hi_value, lo_value, 36U);
+        } else {
+            write_hi = true;
+            write_lo = true;
+        }
         break;
     }
     case Operation::divu:
-        write_hi = true;
-        write_lo = true;
         if (rt_value == 0U) {
             hi_value = rs_value;
             lo_value = 0xFFFFFFFFU;
@@ -180,8 +206,15 @@ static auto execute_instruction_impl(
             hi_value = rs_value % rt_value;
             lo_value = rs_value / rt_value;
         }
+        if (timed_execution) {
+            state.start_hilo_operation(hi_value, lo_value, 36U);
+        } else {
+            write_hi = true;
+            write_lo = true;
+        }
         break;
     case Operation::mtlo:
+        state.cancel_hilo_operation();
         write_lo = true;
         lo_value = rs_value;
         break;
@@ -578,11 +611,22 @@ static auto step_instruction_impl(
             break;
         }
     }
-    auto result = execute_instruction_impl(state, instruction, &memory);
+    const bool starts_hilo = instruction.operation == Operation::mult ||
+        instruction.operation == Operation::multu ||
+        instruction.operation == Operation::div ||
+        instruction.operation == Operation::divu;
+    std::uint32_t hilo_stall_cycles = 0U;
+    if ((instruction.operation == Operation::mfhi ||
+         instruction.operation == Operation::mflo) &&
+        state.hilo_busy_cycles() != 0U) {
+        hilo_stall_cycles = state.hilo_busy_cycles();
+        state.advance_hilo_cycles(hilo_stall_cycles);
+    }
+
+    auto result = execute_instruction_impl(state, instruction, &memory, true);
     if (result != StepResult::executed) instruction_cycles = 1U;
-    // The base issue cycle is already included in instruction_cycles. Add
-    // only the extra fetch latency reported by the instruction-cache model.
-    instruction_cycles += fetch_cycles - 1U;
+    instruction_cycles += (fetch_cycles - 1U) + hilo_stall_cycles;
+    if (!starts_hilo) state.advance_hilo_cycles(instruction_cycles);
     if (elapsed_cycles != nullptr) *elapsed_cycles = instruction_cycles;
     if (result == StepResult::unsupported_instruction) {
         result = StepResult::reserved_instruction;
