@@ -61,6 +61,9 @@ auto make_raw_sector(std::uint16_t size, std::uint8_t mode,
     std::array<std::uint8_t, 2352U> raw{};
     if (size == 2352U) {
         for (std::size_t i = 1U; i < 11U; ++i) raw[i] = 0xFFU;
+        raw[12] = 0x00U;
+        raw[13] = 0x02U;
+        raw[14] = 0x00U;
         raw[15] = mode;
     }
     const std::size_t sub = mode == 2U ? (size == 2352U ? 16U : 0U) : 0U;
@@ -108,6 +111,20 @@ auto check_track(const std::filesystem::path& root, const std::string& name,
         for (std::size_t i = 0U; i < decoded.size(); ++i) {
             if (decoded[i] != static_cast<std::uint8_t>(0x40U + (i & 0x3FU)))
                 return false;
+        }
+        std::array<std::uint8_t, 8U> header{};
+        if (!source.read_sector_header(150U, header) ||
+            header[0] != 0x00U || header[1] != 0x02U ||
+            header[2] != 0x00U || header[3] != mode)
+            return false;
+        if (mode == 2U) {
+            constexpr std::uint8_t subheader[] = {1U, 2U, 0U, 4U};
+            for (std::size_t i = 0U; i < 4U; ++i)
+                if (header[4U + i] != subheader[i]) return false;
+        } else {
+            for (std::size_t i = 0U; i < 4U; ++i)
+                if (header[4U + i] != static_cast<std::uint8_t>(0x40U + i))
+                    return false;
         }
     }
     return true;
