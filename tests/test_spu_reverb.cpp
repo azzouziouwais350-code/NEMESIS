@@ -51,6 +51,21 @@ auto test_spu_reverb() -> bool {
         return false;
     }
 
+    // ESA bounds the circular work area. Advancing past the final halfword
+    // wraps to ESA rather than exposing the lower part of sound RAM.
+    reverb.set_work_area_start(0xFFFFU);
+    if (reverb.current_address() != 0x7FFF8U) {
+        std::cerr << "[SPU-REVERB-TEST] high work-area base failed\\n";
+        return false;
+    }
+    (void)reverb.process(0, 0, false);
+    (void)reverb.process(0, 0, false);
+    (void)reverb.process(0, 0, false);
+    if (reverb.current_address() != 0x7FFF8U) {
+        std::cerr << "[SPU-REVERB-TEST] work-area wrap failed\\n";
+        return false;
+    }
+
     // Reset restores deterministic register/cursor state.
     reverb.reset();
     if (reverb.read_register(SpuReverb::v_comb1) != 0U ||
