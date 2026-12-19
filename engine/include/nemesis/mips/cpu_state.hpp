@@ -26,6 +26,7 @@ public:
         in_delay_slot_ = false;
         clear_pending_load();
         instruction_cache_.reset();
+        cancel_hilo_operation();
     }
 
     [[nodiscard]] auto read_gpr(std::size_t index) const noexcept -> std::uint32_t {
@@ -62,6 +63,40 @@ public:
     auto set_hi(std::uint32_t value) noexcept -> void { hi_ = value; }
     auto set_lo(std::uint32_t value) noexcept -> void { lo_ = value; }
 
+    [[nodiscard]] auto hilo_busy_cycles() const noexcept -> std::uint32_t {
+        return hilo_pending_ ? hilo_cycles_remaining_ : 0U;
+    }
+
+    auto start_hilo_operation(
+        std::uint32_t hi, std::uint32_t lo, std::uint32_t cycles) noexcept -> void {
+        pending_hi_ = hi;
+        pending_lo_ = lo;
+        hilo_cycles_remaining_ = cycles;
+        hilo_pending_ = cycles != 0U;
+        if (!hilo_pending_) {
+            hi_ = hi;
+            lo_ = lo;
+        }
+    }
+
+    auto advance_hilo_cycles(std::uint32_t cycles) noexcept -> void {
+        if (!hilo_pending_) return;
+        if (cycles >= hilo_cycles_remaining_) {
+            hi_ = pending_hi_;
+            lo_ = pending_lo_;
+            cancel_hilo_operation();
+            return;
+        }
+        hilo_cycles_remaining_ -= cycles;
+    }
+
+    auto cancel_hilo_operation() noexcept -> void {
+        hilo_pending_ = false;
+        hilo_cycles_remaining_ = 0U;
+        pending_hi_ = 0U;
+        pending_lo_ = 0U;
+    }
+
     [[nodiscard]] auto pc() const noexcept -> std::uint32_t { return pc_; }
     [[nodiscard]] auto next_pc() const noexcept -> std::uint32_t { return next_pc_; }
     auto set_pc(std::uint32_t value) noexcept -> void { pc_ = value; }
@@ -93,6 +128,10 @@ private:
     std::array<std::uint32_t, cop0_register_count> cop0_{};
     std::uint32_t hi_{};
     std::uint32_t lo_{};
+    std::uint32_t pending_hi_{};
+    std::uint32_t pending_lo_{};
+    std::uint32_t hilo_cycles_remaining_{};
+    bool hilo_pending_{};
     std::uint32_t pc_{};
     std::uint32_t next_pc_{};
     bool in_delay_slot_{};
