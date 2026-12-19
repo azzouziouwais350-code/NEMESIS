@@ -13,9 +13,8 @@ auto test_cdrom_controller() -> bool {
     constexpr std::uint32_t irq = 1U << 2U;
     std::uint8_t value = 0U;
 
-    if (bus.write8(base + 2U, 0x04U) != MemoryAccess::success ||
-        bus.write8(base, 0x01U) != MemoryAccess::success ||
-        bus.write8(base + 2U, 0x01U) != MemoryAccess::success ||
+    if (bus.write8(base, 0x01U) != MemoryAccess::success ||
+        bus.write8(base + 2U, 0x04U) != MemoryAccess::success ||
         bus.write8(base, 0x00U) != MemoryAccess::success ||
         bus.write8(base + 1U, CdromController::command_getstat) != MemoryAccess::success)
         return false;
