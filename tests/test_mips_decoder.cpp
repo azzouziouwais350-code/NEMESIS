@@ -1,0 +1,37 @@
+#include <nemesis/mips/instruction.hpp>
+
+#include <cstdint>
+
+auto test_mips_decoder() -> bool {
+    using nemesis::mips::Operation;
+    using nemesis::mips::decode;
+
+    const auto addiu = decode(0x2408FFFCU); // addiu $t0, $zero, -4
+    if (addiu.operation != Operation::addiu || addiu.rs != 0U ||
+        addiu.rt != 8U || addiu.immediate != -4) return false;
+
+    const auto addu = decode(0x012A4021U); // addu $t0, $t1, $t2
+    if (addu.operation != Operation::addu || addu.rs != 9U ||
+        addu.rt != 10U || addu.rd != 8U) return false;
+
+    const auto branch = decode(0x1500FFFDU); // bne $t0, $zero, -3
+    if (branch.operation != Operation::bne || branch.rs != 8U ||
+        branch.rt != 0U || branch.immediate != -3) return false;
+
+    const auto jump = decode(0x0C123456U);
+    if (jump.operation != Operation::jal || jump.jump_index != 0x00123456U)
+        return false;
+
+    const auto load = decode(0x8FA80010U); // lw $t0, 16($sp)
+    if (load.operation != Operation::lw || load.rs != 29U ||
+        load.rt != 8U || load.immediate != 16) return false;
+
+    const auto mfc0 = decode(0x40086000U);
+    if (mfc0.operation != Operation::mfc0 || mfc0.rt != 8U ||
+        mfc0.coprocessor_register != 12U) return false;
+
+    const auto rfe = decode(0x42000010U);
+    if (rfe.operation != Operation::rfe) return false;
+
+    return !decode(0xFC000000U).supported();
+}
