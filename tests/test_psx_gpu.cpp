@@ -538,7 +538,8 @@ auto test_psx_gpu() -> bool {
 
     // Semi-transparent Gouraud-textured polygons blend only STP-set texels.
     PsxGpu semi_gouraud_textured_gpu{};
-    semi_gouraud_textured_gpu.write_gp0(0xE1000000U);
+    if (semi_gouraud_textured_gpu.write_gp0(0xE1000000U) != MemoryAccess::success)
+        return fail(__LINE__);
     for (std::uint32_t y = 70U; y <= 74U; ++y)
         for (std::uint32_t x = 70U; x <= 74U; ++x)
             semi_gouraud_textured_gpu.vram().write_pixel(x, y, 0x801FU);
