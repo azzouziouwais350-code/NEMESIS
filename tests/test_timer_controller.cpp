@@ -40,9 +40,9 @@ auto test_timer_controller() -> bool {
         return false;
 
     // Timer 1 reports a 16-bit overflow on IRQ line 5.
-    if (timers.write16(timer1, 0xFFFEU) != MemoryAccess::success ||
-        timers.write16(timer1 + 4U, TimerController::mode_irq_overflow |
-            TimerController::mode_irq_repeat) != MemoryAccess::success)
+    if (timers.write16(timer1 + 4U, TimerController::mode_irq_overflow |
+            TimerController::mode_irq_repeat) != MemoryAccess::success ||
+        timers.write16(timer1, 0xFFFEU) != MemoryAccess::success)
         return false;
     timers.advance(nemesis::mips::TimerClock::system, 2U, irq);
     if ((irq.status() & (1U << 5U)) == 0U ||
