@@ -79,9 +79,9 @@ int main() {
     }
 
     if (!mips_exceptions_ok) {
-        std::cerr << "[FAIL] MIPS exception test\\n";
+        std::cerr << "[FAIL] MIPS exception test\n";
     } else {
-        std::cout << "[PASS] MIPS exception test\\n";
+        std::cout << "[PASS] MIPS exception test\n";
     }
 
     return (version_ok && psx_exe_ok && cpu_state_ok && mips_decoder_ok &&
