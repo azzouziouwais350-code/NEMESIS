@@ -232,5 +232,26 @@ auto test_sio0() -> bool {
     if (bus.read32(status, status_value) != MemoryAccess::success ||
         status_value != 0x00000005U)
         return false;
+
+    // DSR is a 100-cycle pulse. It must expire inside a large advance call
+    // when the transfer completes before that call's end.
+    if (bus.write16(mode, 0x0000U) != MemoryAccess::success ||
+        bus.write16(baud, 0x0088U) != MemoryAccess::success ||
+        bus.write16(control, 0x1003U) != MemoryAccess::success ||
+        bus.write8(data, 0x01U) != MemoryAccess::success)
+        return false;
+    bus.advance_cpu_cycles(1360U);
+    if (bus.read32(status, status_value) != MemoryAccess::success ||
+        (status_value & (1U << 7U)) == 0U)
+        return false;
+    bus.advance_cpu_cycles(99U);
+    if (bus.read32(status, status_value) != MemoryAccess::success ||
+        (status_value & (1U << 7U)) == 0U)
+        return false;
+    bus.advance_cpu_cycles(1U);
+    if (bus.read32(status, status_value) != MemoryAccess::success ||
+        (status_value & (1U << 7U)) != 0U)
+        return false;
+
     return true;
 }
