@@ -128,10 +128,13 @@ auto test_sio1() -> bool {
         bus.sio1().pop_transmitted(transmitted))
         return fail(__LINE__);
 
-    // TXEN is latched when DR is written: clearing TXEN does not cancel that byte.
+    // TXEN is latched at the DR write: a byte waiting for CTS still starts
+    // even if TXEN is cleared before CTS becomes available.
+    bus.sio1().set_cts(false, bus.interrupts());
     if (bus.write8(data, 0x70U) != MemoryAccess::success ||
         bus.write16(control, 0x0826U) != MemoryAccess::success)
         return fail(__LINE__);
+    bus.sio1().set_cts(true, bus.interrupts());
     bus.advance_cpu_cycles(2880U);
     if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0x70U ||
         bus.write16(control, 0x0827U) != MemoryAccess::success)
