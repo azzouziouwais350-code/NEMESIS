@@ -143,6 +143,22 @@ auto test_psx_bus() -> bool {
         spu_bus.read16(spu_endx, half) != MemoryAccess::success ||
         (half & 1U) == 0U ||
         spu_bus.write16(spu_endx, 1U) != MemoryAccess::unmapped) return false;
+    // Main SPU volume controls and current-volume readback are bus-visible.
+    constexpr std::uint32_t spu_main_volume_left = 0x1F801D80U;
+    constexpr std::uint32_t spu_main_volume_right = 0x1F801D82U;
+    constexpr std::uint32_t spu_main_volume_left_current = 0x1F801DB8U;
+    if (spu_bus.write16(spu_main_volume_left, 0x2000U) != MemoryAccess::success ||
+        spu_bus.write16(spu_main_volume_right, 0x1000U) != MemoryAccess::success ||
+        spu_bus.read16(spu_main_volume_left, half) != MemoryAccess::success ||
+        half != 0x2000U ||
+        spu_bus.read16(spu_main_volume_right, half) != MemoryAccess::success ||
+        half != 0x1000U) return false;
+    (void)spu_bus.render_spu_stereo_sample();
+    if (spu_bus.read16(spu_main_volume_left_current, half) != MemoryAccess::success ||
+        half != 0x4000U ||
+        spu_bus.write16(spu_main_volume_left_current, 0U) != MemoryAccess::unmapped)
+        return false;
+
     if (spu_bus.read8(spu_voice0, byte) != MemoryAccess::unmapped) return false;
     spu_bus.reset_devices();
     if (spu_bus.spu_playback().playing(0U) ||
