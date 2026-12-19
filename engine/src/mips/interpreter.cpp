@@ -129,6 +129,56 @@ static auto execute_instruction_impl(
         destination = instruction.rd;
         result_value = state.lo();
         break;
+    case Operation::mult: {
+        const auto product = static_cast<std::int64_t>(signed_rs) *
+            static_cast<std::int64_t>(signed_rt);
+        const auto bits = std::bit_cast<std::uint64_t>(product);
+        write_hi = true;
+        write_lo = true;
+        hi_value = static_cast<std::uint32_t>(bits >> 32U);
+        lo_value = static_cast<std::uint32_t>(bits);
+        break;
+    }
+    case Operation::multu: {
+        const auto product = static_cast<std::uint64_t>(rs_value) *
+            static_cast<std::uint64_t>(rt_value);
+        write_hi = true;
+        write_lo = true;
+        hi_value = static_cast<std::uint32_t>(product >> 32U);
+        lo_value = static_cast<std::uint32_t>(product);
+        break;
+    }
+    case Operation::div: {
+        write_hi = true;
+        write_lo = true;
+        if (rt_value == 0U) {
+            // R3000A division-by-zero result: quotient is selected by the
+            // dividend sign; the remainder retains the dividend.
+            hi_value = rs_value;
+            lo_value = signed_rs < 0 ? 1U : 0xFFFFFFFFU;
+        } else if (rs_value == 0x80000000U && rt_value == 0xFFFFFFFFU) {
+            // The only signed quotient that cannot be represented in int32_t.
+            hi_value = 0U;
+            lo_value = 0x80000000U;
+        } else {
+            const auto quotient = signed_rs / signed_rt;
+            const auto remainder = signed_rs % signed_rt;
+            hi_value = std::bit_cast<std::uint32_t>(remainder);
+            lo_value = std::bit_cast<std::uint32_t>(quotient);
+        }
+        break;
+    }
+    case Operation::divu:
+        write_hi = true;
+        write_lo = true;
+        if (rt_value == 0U) {
+            hi_value = rs_value;
+            lo_value = 0xFFFFFFFFU;
+        } else {
+            hi_value = rs_value % rt_value;
+            lo_value = rs_value / rt_value;
+        }
+        break;
     case Operation::mtlo:
         write_lo = true;
         lo_value = rs_value;

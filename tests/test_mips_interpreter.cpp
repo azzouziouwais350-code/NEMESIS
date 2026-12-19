@@ -71,6 +71,38 @@ auto test_mips_interpreter() -> bool {
         state.pc() == 0x800048D0U && state.next_pc() == 0x800048D4U,
         "JAL delay slot")) return false;
 
+    // R3000A signed/unsigned multiply and divide update HI/LO.
+    state.set_pc(0x80040000U);
+    state.set_next_pc(0x80040004U);
+    state.write_gpr(8U, 0xFFFFFFF9U); // -7
+    state.write_gpr(9U, 3U);
+    if (!require(execute_instruction(state, decode(0x01090018U)) ==
+            StepResult::executed && state.hi() == 0xFFFFFFFFU &&
+            state.lo() == 0xFFFFFFEBU, "MULT signed")) return false;
+    if (!require(execute_instruction(state, decode(0x01090019U)) ==
+            StepResult::executed && state.hi() == 2U &&
+            state.lo() == 0xFFFFFFEBU, "MULTU unsigned")) return false;
+    if (!require(execute_instruction(state, decode(0x0109001AU)) ==
+            StepResult::executed && state.hi() == 0xFFFFFFFFU &&
+            state.lo() == 0xFFFFFFFEU, "DIV signed")) return false;
+    if (!require(execute_instruction(state, decode(0x0109001BU)) ==
+            StepResult::executed && state.hi() == 1U &&
+            state.lo() == 0x55555553U, "DIVU unsigned")) return false;
+
+    state.write_gpr(9U, 0U);
+    if (!require(execute_instruction(state, decode(0x0109001AU)) ==
+            StepResult::executed && state.hi() == 0xFFFFFFF9U &&
+            state.lo() == 1U, "DIV by zero signed")) return false;
+    if (!require(execute_instruction(state, decode(0x0109001BU)) ==
+            StepResult::executed && state.hi() == 0xFFFFFFF9U &&
+            state.lo() == 0xFFFFFFFFU, "DIVU by zero")) return false;
+
+    state.write_gpr(8U, 0x80000000U);
+    state.write_gpr(9U, 0xFFFFFFFFU);
+    if (!require(execute_instruction(state, decode(0x0109001AU)) ==
+            StepResult::executed && state.hi() == 0U &&
+            state.lo() == 0x80000000U, "DIV signed overflow")) return false;
+
     const auto unsupported_pc = state.pc();
     const auto unsupported_next_pc = state.next_pc();
     if (!require(execute_instruction(state, decode(0x8FA80010U)) ==
