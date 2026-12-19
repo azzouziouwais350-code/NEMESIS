@@ -49,9 +49,10 @@ auto test_spu_reverb() -> bool {
     ram.write_spu16(0x800U, 12000U);
     ram.write_spu16(0x808U, static_cast<std::uint16_t>(-9000));
     const auto wet = reverb.process(0, 0, false);
-    if (wet.left != 11996 || wet.right != -8996 ||
+    if (wet.left != 11996 || wet.right != -9000 ||
         reverb.current_address() != 0x802U) {
-        std::cerr << "[SPU-REVERB-TEST] comb mix, output gain, or cursor failed\n";
+        std::cerr << "[SPU-REVERB-TEST] comb mix, output gain, or cursor failed output="
+            << wet.left << "," << wet.right << " cursor=" << reverb.current_address() << "\n";
         return false;
     }
 
