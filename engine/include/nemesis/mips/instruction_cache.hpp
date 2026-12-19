@@ -32,6 +32,33 @@ public:
 
     auto invalidate_all() noexcept -> void { reset(); }
 
+    // COP0 Status.IsC + BCC.IS1 route data accesses into I-cache storage.
+    [[nodiscard]] auto isolated_read(
+        std::uint32_t address, bool tag_mode, std::uint32_t& value) const noexcept
+        -> bool {
+        const auto& line = lines_[isolated_index(address)];
+        if (tag_mode) {
+            const auto match = (line.tag & 0xFFFFF000U) == (address & 0xFFFFF000U);
+            value = static_cast<std::uint32_t>(line.valid_words & 0x0FU) |
+                (match ? (1U << 4U) : 0U);
+        } else {
+            value = line.words[isolated_word_index(address)];
+        }
+        return true;
+    }
+
+    auto isolated_write(
+        std::uint32_t address, bool tag_mode, std::uint32_t value) noexcept -> bool {
+        auto& line = lines_[isolated_index(address)];
+        if (tag_mode) {
+            line.tag = (address & 0xFFFFF000U) | (value & 0x0FU);
+            line.valid_words = static_cast<std::uint8_t>(value & 0x0FU);
+        } else {
+            line.words[isolated_word_index(address)] = value;
+        }
+        return true;
+    }
+
     template <typename Reader>
     [[nodiscard]] auto fetch(
         std::uint32_t address,
@@ -121,6 +148,16 @@ private:
     [[nodiscard]] static constexpr auto index(std::uint32_t physical) noexcept
         -> std::size_t {
         return static_cast<std::size_t>((physical >> 4U) & (line_count - 1U));
+    }
+
+    [[nodiscard]] static constexpr auto isolated_index(std::uint32_t address) noexcept
+        -> std::size_t {
+        return static_cast<std::size_t>((address >> 4U) & (line_count - 1U));
+    }
+
+    [[nodiscard]] static constexpr auto isolated_word_index(
+        std::uint32_t address) noexcept -> std::size_t {
+        return static_cast<std::size_t>((address >> 2U) & 3U);
     }
 
     std::array<Line, line_count> lines_{};
