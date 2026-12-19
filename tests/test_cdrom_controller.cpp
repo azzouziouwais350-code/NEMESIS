@@ -22,7 +22,7 @@ auto test_cdrom_controller() -> bool {
         bus.read8(base + 1U, value) != MemoryAccess::success || value != 0U)
         return false;
     if (bus.write8(base, 0x01U) != MemoryAccess::success ||
-        bus.write8(base + 3U, 0x01U) != MemoryAccess::success ||
+        bus.write8(base + 3U, 0x04U) != MemoryAccess::success ||
         (bus.interrupts().status() & irq) != 0U)
         return false;
 
@@ -40,7 +40,7 @@ auto test_cdrom_controller() -> bool {
             value != expected_value) return false;
     }
     if (bus.write8(base, 0x01U) != MemoryAccess::success ||
-        bus.write8(base + 3U, 0x01U) != MemoryAccess::success)
+        bus.write8(base + 3U, 0x04U) != MemoryAccess::success)
         return false;
 
     // BCD MSF location is validated and retained without converting to absolute LBA.
@@ -52,7 +52,7 @@ auto test_cdrom_controller() -> bool {
         bus.read8(base + 1U, value) != MemoryAccess::success || value != 0U)
         return false;
     if (bus.write8(base, 0x01U) != MemoryAccess::success ||
-        bus.write8(base + 3U, 0x01U) != MemoryAccess::success)
+        bus.write8(base + 3U, 0x04U) != MemoryAccess::success)
         return false;
 
     // Invalid BCD generates INT5, sets the error bit and clears stale parameters.
