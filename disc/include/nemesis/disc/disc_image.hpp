@@ -26,6 +26,15 @@ enum class DiscImageError : std::uint8_t {
     sector_read_failed,
 };
 
+struct DiscTrackInfo {
+    std::uint8_t number{};
+    std::uint32_t index01_lba{};
+    std::uint32_t index00_lba{};
+    std::uint32_t end_lba{};
+    std::uint32_t virtual_pregap_frames{};
+    bool has_stored_index00{};
+};
+
 struct DiscImageOpenResult;
 
 class DiscImage final {
@@ -47,6 +56,16 @@ public:
     [[nodiscard]] auto sector_size(std::uint8_t track_number) const noexcept
         -> std::uint16_t;
 
+    [[nodiscard]] auto track_info(std::uint8_t track_number) const noexcept
+        -> const DiscTrackInfo*;
+
+    [[nodiscard]] auto track_at_lba(std::uint32_t absolute_lba) const noexcept
+        -> const DiscTrackInfo*;
+
+    [[nodiscard]] auto read_disc_sector(
+        std::uint32_t absolute_lba,
+        std::span<std::byte> destination) const noexcept -> DiscImageError;
+
 private:
     struct FileInfo {
         std::filesystem::path path;
@@ -57,6 +76,7 @@ private:
 
     CueSheet sheet_;
     std::vector<FileInfo> files_;
+    std::vector<DiscTrackInfo> tracks_;
 };
 
 struct DiscImageOpenResult {
