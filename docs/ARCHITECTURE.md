@@ -125,3 +125,6 @@ This is not a complete GPU: polygon, line, rectangle, texture, VRAM copy, CPU-to
 
 
 The current FillVRAM implementation uses the console 1 MiB layout (1024x512 RGB555 pixels). GP0(02h) converts the command's RGB888 color to RGB555 with bit 15 clear, masks X/Y to the documented VRAM ranges, rounds horizontal position down and width up to 16-pixel units, masks height to 9 bits, treats zero dimensions as no-op, and wraps writes at the VRAM edges. This behavior is limited to the quick-fill command and is not evidence that other primitive or transfer commands are implemented.
+
+
+GPU interrupt mapping: GP0(1Fh) requests the GPU interrupt on I_STAT bit 1 (IRQ1). Bit 0 remains VBlank (IRQ0). Only GP0(00h), GP0(01h), GP0(1Fh), GP0(02h) FillVRAM, and E1h-E6h drawing-environment writes are accepted by the current command subset; unsupported/reserved command groups fail explicitly.
