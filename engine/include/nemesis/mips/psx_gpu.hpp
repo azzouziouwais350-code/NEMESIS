@@ -132,6 +132,11 @@ public:
                  (opcode >= 0x60U && opcode <= 0x7FU)) &&
                 (opcode & 0x06U) != 0U)
                 return MemoryAccess::unmapped;
+            if (opcode >= 0x20U && opcode <= 0x3FU &&
+                opcode != 0x20U && opcode != 0x21U &&
+                opcode != 0x28U && opcode != 0x29U &&
+                opcode != 0x30U && opcode != 0x38U)
+                return MemoryAccess::unmapped;
             if (opcode == 0x48U) {
                 polyline_active_ = true;
                 polyline_color_ = decode_rgb555(value);
@@ -142,8 +147,11 @@ public:
             packet_size_ = 1U;
             if (opcode == 0x02U || opcode == 0xA0U || opcode == 0xC0U)
                 packet_expected_ = 3U;
-            else if (opcode >= 0x20U && opcode <= 0x3FU)
-                packet_expected_ = (opcode & 0x08U) != 0U ? 5U : 4U;
+            else if (opcode >= 0x20U && opcode <= 0x3FU) {
+                if (opcode == 0x30U) packet_expected_ = 6U;
+                else if (opcode == 0x38U) packet_expected_ = 8U;
+                else packet_expected_ = (opcode & 0x08U) != 0U ? 5U : 4U;
+            }
             else if (opcode >= 0x60U && opcode <= 0x7FU)
                 packet_expected_ = ((opcode >> 3U) & 0x3U) == 0U ? 3U : 2U;
             else if (opcode == 0x40U)
@@ -466,9 +474,11 @@ private:
 
     [[nodiscard]] static auto decode_line_point(std::uint32_t value) noexcept
         -> DrawPoint {
-        // GP0 vertex coordinates use signed 11-bit X/Y fields, just like
-        // polygon and rectangle vertices; the upper bits are not coordinates.
-        return decode_draw_point(value);
+        // GP0 line vertices use signed 16-bit X/Y fields.
+        return {
+            static_cast<std::int32_t>(static_cast<std::int16_t>(value & 0xFFFFU)),
+            static_cast<std::int32_t>(static_cast<std::int16_t>(value >> 16U))
+        };
     }
 
     auto draw_flat_line(DrawPoint a, DrawPoint b, std::uint16_t color) noexcept
@@ -701,7 +711,7 @@ private:
 
     GpuVram vram_{};
     InterruptController* interrupts_{};
-    std::array<std::uint32_t, 5U> packet_{};
+    std::array<std::uint32_t, 8U> packet_{};
     std::array<std::uint32_t, 6U> environment_{};
     std::vector<DrawPoint> polyline_points_{};
     std::uint16_t polyline_color_{};
