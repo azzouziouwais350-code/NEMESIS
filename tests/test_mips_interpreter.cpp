@@ -347,7 +347,7 @@ auto test_mips_interpreter() -> bool {
     // IBLKSZ=0 limits a word-zero miss to two words; a later
     // access to word two fills the remaining pair rather than using stale RAM.
     if (!require(bcc_bus.write32(0xFFFE0130U,
-            (bcc_value & ~(1U << 11U)) | (1U << 11U) & ~(3U << 8U)) ==
+            (bcc_value | (1U << 11U)) & ~(3U << 8U)) ==
             nemesis::mips::MemoryAccess::success,
             "enable BCC with two-word refill")) return false;
     if (!require(bcc_bus.memory().write32(0x00020010U, 0x24090001U) ==
