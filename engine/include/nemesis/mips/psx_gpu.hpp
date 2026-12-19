@@ -107,7 +107,9 @@ public:
                 } else if (opcode == 0xC0U) {
                     result = begin_vram_to_cpu();
                 } else if (opcode >= 0x20U && opcode <= 0x3FU) {
-                    result = execute_flat_polygon();
+                    result = (opcode == 0x30U || opcode == 0x38U)
+                        ? execute_gouraud_polygon()
+                        : execute_flat_polygon();
                 } else if (opcode >= 0x60U && opcode <= 0x7FU) {
                     result = execute_flat_rectangle();
                 } else if (opcode == 0x40U) {
@@ -590,6 +592,107 @@ private:
         }
     }
 
+    auto draw_gouraud_triangle(
+        DrawPoint a, DrawPoint b, DrawPoint c,
+        std::array<std::uint32_t, 3U> colors) noexcept -> void {
+        a.x += drawing_offset_x_;
+        a.y += drawing_offset_y_;
+        b.x += drawing_offset_x_;
+        b.y += drawing_offset_y_;
+        c.x += drawing_offset_x_;
+        c.y += drawing_offset_y_;
+
+        const auto edge = [](const DrawPoint& p0, const DrawPoint& p1,
+                             std::int64_t px, std::int64_t py) noexcept {
+            return (static_cast<std::int64_t>(p1.x) - p0.x) *
+                       (py - static_cast<std::int64_t>(p0.y) * 2) -
+                   (static_cast<std::int64_t>(p1.y) - p0.y) *
+                       (px - static_cast<std::int64_t>(p0.x) * 2);
+        };
+
+        auto area = edge(a, b, static_cast<std::int64_t>(c.x) * 2,
+                         static_cast<std::int64_t>(c.y) * 2);
+        if (area == 0) return;
+        if (area < 0) {
+            std::swap(b, c);
+            std::swap(colors[1], colors[2]);
+            area = -area;
+        }
+
+        const auto min_x = std::max<std::int32_t>(
+            std::min({a.x, b.x, c.x}), draw_area_left_);
+        const auto max_x = std::min<std::int32_t>(
+            std::max({a.x, b.x, c.x}), draw_area_right_);
+        const auto min_y = std::max<std::int32_t>(
+            std::min({a.y, b.y, c.y}), draw_area_top_);
+        const auto max_y = std::min<std::int32_t>(
+            std::max({a.y, b.y, c.y}), draw_area_bottom_);
+        if (min_x > max_x || min_y > max_y) return;
+
+        const auto mask = environment_[5] & 0x3U;
+        for (auto y = min_y; y <= max_y; ++y) {
+            for (auto x = min_x; x <= max_x; ++x) {
+                const auto px = static_cast<std::int64_t>(x) * 2 + 1;
+                const auto py = static_cast<std::int64_t>(y) * 2 + 1;
+                const auto w0 = edge(b, c, px, py);
+                const auto w1 = edge(c, a, px, py);
+                const auto w2 = edge(a, b, px, py);
+                if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+
+                const auto old_pixel = vram_.read_pixel(
+                    static_cast<std::uint32_t>(x),
+                    static_cast<std::uint32_t>(y));
+                if ((mask & 0x2U) != 0U && (old_pixel & 0x8000U) != 0U)
+                    continue;
+
+                const auto interpolate = [&](unsigned shift) noexcept {
+                    const auto c0 = static_cast<std::int64_t>(
+                        (colors[0] >> shift) & 0xFFU);
+                    const auto c1 = static_cast<std::int64_t>(
+                        (colors[1] >> shift) & 0xFFU);
+                    const auto c2 = static_cast<std::int64_t>(
+                        (colors[2] >> shift) & 0xFFU);
+                    return static_cast<std::uint16_t>(
+                        ((w0 * c0 + w1 * c1 + w2 * c2) / area) >> 3U);
+                };
+                auto pixel = static_cast<std::uint16_t>(
+                    interpolate(0U) | (interpolate(8U) << 5U) |
+                    (interpolate(16U) << 10U));
+                if ((mask & 0x1U) != 0U)
+                    pixel = static_cast<std::uint16_t>(pixel | 0x8000U);
+                vram_.write_pixel(static_cast<std::uint32_t>(x),
+                                  static_cast<std::uint32_t>(y), pixel);
+            }
+        }
+    }
+
+    [[nodiscard]] auto execute_gouraud_polygon() noexcept -> MemoryAccess {
+        const auto opcode = static_cast<std::uint8_t>(packet_[0] >> 24U);
+        if (opcode != 0x30U && opcode != 0x38U)
+            return MemoryAccess::unmapped;
+
+        const auto a = decode_draw_point(packet_[1]);
+        const auto b = decode_draw_point(packet_[3]);
+        const auto c = decode_draw_point(packet_[5]);
+        const std::array<std::uint32_t, 3U> colors{
+            packet_[0] & 0x00FFFFFFU,
+            packet_[2] & 0x00FFFFFFU,
+            packet_[4] & 0x00FFFFFFU
+        };
+        draw_gouraud_triangle(a, b, c, colors);
+
+        if (opcode == 0x38U) {
+            const auto d = decode_draw_point(packet_[7]);
+            const std::array<std::uint32_t, 3U> second_colors{
+                packet_[2] & 0x00FFFFFFU,
+                packet_[4] & 0x00FFFFFFU,
+                packet_[6] & 0x00FFFFFFU
+            };
+            draw_gouraud_triangle(b, c, d, second_colors);
+        }
+        return MemoryAccess::success;
+    }
+
     [[nodiscard]] auto execute_flat_polygon() noexcept -> MemoryAccess {
         const auto opcode = static_cast<std::uint8_t>(packet_[0] >> 24U);
         if ((opcode & 0x16U) != 0U) return MemoryAccess::unmapped;
@@ -604,7 +707,7 @@ private:
         draw_flat_triangle(a, b, c, color);
         if ((opcode & 0x08U) != 0U) {
             const auto d = decode_draw_point(packet_[4]);
-            draw_flat_triangle(a, c, d, color);
+            draw_flat_triangle(b, c, d, color);
         }
         return MemoryAccess::success;
     }
