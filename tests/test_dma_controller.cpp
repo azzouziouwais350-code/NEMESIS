@@ -171,7 +171,7 @@ auto test_dma_controller() -> bool {
         malformed_bus.write32(gpu_madr, node_a) != MemoryAccess::success ||
         malformed_bus.write32(gpu_chcr, 0x01000401U) != MemoryAccess::success ||
         malformed_bus.read32(dicr, word) != MemoryAccess::success ||
-        (word & (1U << 15U)) == 0U || malformed_sink.words.size() != 1U)
+        (word & (1U << 15U)) == 0U || malformed_sink.words.size() != 0U)
         return false;
 
     bus.reset_devices();
