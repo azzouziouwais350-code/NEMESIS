@@ -1,3 +1,4 @@
+#include <iostream>
 #include <nemesis/mips/psx_bus.hpp>
 
 #include <array>
