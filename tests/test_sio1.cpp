@@ -110,6 +110,28 @@ auto test_sio1() -> bool {
     if (bus.sio1().pop_transmitted(transmitted))
         return false;
 
+    // A full host-output queue must apply backpressure without losing the
+    // next pending byte. Draining one slot and advancing the bus resumes TX.
+    for (std::uint32_t i = 0U; i < nemesis::mips::Sio1Controller::tx_queue_capacity; ++i) {
+        if (bus.write8(data, static_cast<std::uint8_t>(i)) != MemoryAccess::success)
+            return false;
+        bus.advance_cpu_cycles(3456U);
+    }
+    if (bus.write8(data, 0xE7U) != MemoryAccess::success)
+        return false;
+    bus.advance_cpu_cycles(3456U);
+    if (bus.sio1().pop_transmitted(transmitted) == false || transmitted != 0U)
+        return false;
+    bus.advance_cpu_cycles(3456U);
+    for (std::uint32_t i = 1U; i < nemesis::mips::Sio1Controller::tx_queue_capacity; ++i) {
+        if (!bus.sio1().pop_transmitted(transmitted) ||
+            transmitted != static_cast<std::uint8_t>(i))
+            return false;
+    }
+    if (!bus.sio1().pop_transmitted(transmitted) || transmitted != 0xE7U ||
+        bus.sio1().pop_transmitted(transmitted))
+        return false;
+
     // RX interrupt at one byte, with IRQ8 routed into I_STAT.
     bus.sio1().receive_byte(0x31U, bus.interrupts());
     if (bus.read32(status, status_value) != MemoryAccess::success ||
