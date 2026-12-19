@@ -253,5 +253,40 @@ auto test_sio0() -> bool {
         (status_value & (1U << 7U)) != 0U)
         return false;
 
+    // Arm the multitap with TAP=01, then read the next transaction's
+    // 5A80 header and four fixed eight-byte controller slots.
+    auto* multitap_port = bus.sio0().port(0U);
+    if (multitap_port == nullptr ||
+        !multitap_port->set_multitap_slot_present(1U, true))
+        return false;
+    auto* second_pad = multitap_port->multitap_pad(1U);
+    if (second_pad == nullptr) return false;
+    multitap_port->pad().set_pressed_buttons(1U << 4U);
+    second_pad->set_pressed_buttons(1U << 5U);
+
+    if (bus.write16(control, 0x1001U) != MemoryAccess::success ||
+        bus.write16(control, 0x1003U) != MemoryAccess::success ||
+        !transfer(0x01U, received) || received != 0xFFU ||
+        !transfer(0x42U, received) || received != 0x41U ||
+        !transfer(0x01U, received) || received != 0x5AU ||
+        !transfer(0x00U, received) ||
+        !transfer(0x00U, received))
+        return false;
+
+    if (!reselect_pad() ||
+        !transfer(0x42U, received) || received != 0x80U ||
+        !transfer(0x00U, received) || received != 0x5AU)
+        return false;
+
+    constexpr std::array<std::uint8_t, 32U> expected_multitap_slots{
+        0x41U, 0x5AU, 0xEFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU,
+        0x41U, 0x5AU, 0xDFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU,
+        0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU,
+        0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU};
+    for (const auto expected : expected_multitap_slots) {
+        if (!transfer(0x00U, received) || received != expected)
+            return false;
+    }
+
     return true;
 }
