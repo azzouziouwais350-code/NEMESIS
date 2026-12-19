@@ -28,7 +28,7 @@ auto test_timer_controller() -> bool {
         return false;
     timers.advance(nemesis::mips::TimerClock::system, 3U, irq);
     if (timers.read16(timer0, value) != MemoryAccess::success || value != 0U ||
-        !irq.pending() || irq.status() != InterruptController::irq_line_base /* placeholder */)
+        !irq.pending() || irq.status() != (1U << 4U))
         return false;
 
     if (timers.read16(timer0 + 4U, value) != MemoryAccess::success ||
