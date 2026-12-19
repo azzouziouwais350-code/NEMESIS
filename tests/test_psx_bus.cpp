@@ -1,5 +1,6 @@
 #include <nemesis/mips/psx_bus.hpp>
 
+#include <array>
 #include <cstdint>
 
 auto test_psx_bus() -> bool {
@@ -114,6 +115,33 @@ auto test_psx_bus() -> bool {
     bus.advance_cpu_cycles(2U);
     if (bus.read16(timer0, half) != MemoryAccess::success || half != 0U ||
         (bus.interrupts().status() & (1U << 4U)) == 0U)
+        return false;
+
+    // The partial SPU register window is connected to the bus. A write to
+    // KON starts the voice cursor; ENDX becomes visible after the ADPCM block.
+    PsxBus spu_bus{};
+    std::array<std::uint8_t, 16U> spu_block{};
+    spu_block[1U] = 0x01U; // one-shot end marker
+    spu_block[2U] = 0x01U; // first ADPCM nibble
+    spu_bus.spu_ram().write(0U, spu_block);
+    constexpr std::uint32_t spu_voice0 = 0x1F801C00U;
+    constexpr std::uint32_t spu_kon = 0x1F801D88U;
+    constexpr std::uint32_t spu_endx = 0x1F801D9CU;
+    if (spu_bus.write16(spu_voice0 + 4U, 0x1000U) != MemoryAccess::success ||
+        spu_bus.write16(spu_voice0 + 6U, 0U) != MemoryAccess::success ||
+        spu_bus.write16(spu_kon, 1U) != MemoryAccess::success ||
+        !spu_bus.spu_playback().playing(0U) ||
+        spu_bus.read16(spu_voice0 + 4U, half) != MemoryAccess::success ||
+        half != 0x1000U) return false;
+    for (std::size_t i = 0U; i < 28U; ++i) (void)spu_bus.render_spu_sample();
+    if (spu_bus.spu_playback().playing(0U) ||
+        spu_bus.read16(spu_endx, half) != MemoryAccess::success ||
+        (half & 1U) == 0U ||
+        spu_bus.write16(spu_endx, 1U) != MemoryAccess::unmapped) return false;
+    if (spu_bus.read8(spu_voice0, byte) != MemoryAccess::unmapped) return false;
+    spu_bus.reset_devices();
+    if (spu_bus.spu_playback().playing(0U) ||
+        spu_bus.read16(spu_endx, half) != MemoryAccess::success || half != 0U)
         return false;
 
     // Without an attached GPU, GP0 and GPUREAD remain explicitly unmapped.
