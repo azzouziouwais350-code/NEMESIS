@@ -504,6 +504,105 @@ auto test_cdrom_controller() -> bool {
             ((1U << 27U) | (1U << 31U)))
         return false;
 
+    // DEV5 DMA override: N=2 gives 15 clocks for a 32-bit word on
+    // the 8-bit bus, and 7 clocks on the 16-bit bus.
+    constexpr std::uint32_t override_destination = 0x00009000U;
+    if (game_dma_bus.write32(dma_dicr, 1U << 27U) != MemoryAccess::success ||
+        game_dma_bus.write32(0x1F801018U, 0x22000000U) != MemoryAccess::success ||
+        game_dma_bus.write32(override_destination, 0xA5A5A5A5U) !=
+            MemoryAccess::success ||
+        game_dma_bus.write32(dma_madr, override_destination) != MemoryAccess::success ||
+        game_dma_bus.write32(dma_bcr, 1U) != MemoryAccess::success ||
+        game_dma_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success)
+        return false;
+    game_dma_bus.advance_cpu_cycles(14U);
+    if (game_dma_bus.read32(override_destination, dma_word) != MemoryAccess::success ||
+        dma_word != 0xA5A5A5A5U)
+        return false;
+    game_dma_bus.advance_cpu_cycles(1U);
+    if (game_dma_bus.read32(override_destination, dma_word) != MemoryAccess::success ||
+        dma_word != 0x96969696U)
+        return false;
+
+    if (game_dma_bus.write32(dma_dicr, 1U << 27U) != MemoryAccess::success ||
+        game_dma_bus.write32(0x1F801018U, 0x22001000U) != MemoryAccess::success ||
+        game_dma_bus.write32(override_destination, 0xB6B6B6B6U) !=
+            MemoryAccess::success ||
+        game_dma_bus.write32(dma_madr, override_destination) != MemoryAccess::success ||
+        game_dma_bus.write32(dma_bcr, 1U) != MemoryAccess::success ||
+        game_dma_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success)
+        return false;
+    game_dma_bus.advance_cpu_cycles(6U);
+    if (game_dma_bus.read32(override_destination, dma_word) != MemoryAccess::success ||
+        dma_word != 0xB6B6B6B6U)
+        return false;
+    game_dma_bus.advance_cpu_cycles(1U);
+    if (game_dma_bus.read32(override_destination, dma_word) != MemoryAccess::success ||
+        dma_word != 0x96969696U)
+        return false;
+
+    // DPCR disable pauses an active DMA3 without consuming its pending word time.
+    if (game_dma_bus.write32(dma_dicr, 1U << 27U) != MemoryAccess::success ||
+        game_dma_bus.write32(0x1F801018U, 0x22000000U) != MemoryAccess::success ||
+        game_dma_bus.write32(override_destination, 0xC7C7C7C7U) !=
+            MemoryAccess::success ||
+        game_dma_bus.write32(dma_madr, override_destination) != MemoryAccess::success ||
+        game_dma_bus.write32(dma_bcr, 1U) != MemoryAccess::success ||
+        game_dma_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success)
+        return false;
+    game_dma_bus.advance_cpu_cycles(5U);
+    if (game_dma_bus.write32(dma_dpcr, 0x07654321U) != MemoryAccess::success)
+        return false;
+    game_dma_bus.advance_cpu_cycles(100U);
+    if (game_dma_bus.read32(override_destination, dma_word) != MemoryAccess::success ||
+        dma_word != 0xC7C7C7C7U ||
+        game_dma_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
+        (dma_word & (1U << 24U)) == 0U ||
+        game_dma_bus.write32(dma_dpcr, 0x0765C321U) != MemoryAccess::success)
+        return false;
+    game_dma_bus.advance_cpu_cycles(9U);
+    if (game_dma_bus.read32(override_destination, dma_word) != MemoryAccess::success ||
+        dma_word != 0xC7C7C7C7U)
+        return false;
+    game_dma_bus.advance_cpu_cycles(1U);
+    if (game_dma_bus.read32(override_destination, dma_word) != MemoryAccess::success ||
+        dma_word != 0x96969696U)
+        return false;
+
+    // Clearing CHCR cancels the in-flight transfer; reset also clears its state.
+    if (game_dma_bus.write32(dma_dicr, 1U << 27U) != MemoryAccess::success ||
+        game_dma_bus.write32(override_destination, 0xD8D8D8D8U) !=
+            MemoryAccess::success ||
+        game_dma_bus.write32(dma_madr, override_destination) != MemoryAccess::success ||
+        game_dma_bus.write32(dma_bcr, 2U) != MemoryAccess::success ||
+        game_dma_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success)
+        return false;
+    game_dma_bus.advance_cpu_cycles(5U);
+    if (game_dma_bus.write32(dma_chcr, 0U) != MemoryAccess::success)
+        return false;
+    game_dma_bus.advance_cpu_cycles(100U);
+    if (game_dma_bus.read32(override_destination, dma_word) != MemoryAccess::success ||
+        dma_word != 0xD8D8D8D8U ||
+        game_dma_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
+        (dma_word & (1U << 24U)) != 0U ||
+        game_dma_bus.read32(dma_dicr, dma_word) != MemoryAccess::success ||
+        (dma_word & (1U << 27U)) != 0U)
+        return false;
+
+    if (game_dma_bus.write32(dma_madr, override_destination) != MemoryAccess::success ||
+        game_dma_bus.write32(dma_bcr, 1U) != MemoryAccess::success ||
+        game_dma_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success)
+        return false;
+    game_dma_bus.advance_cpu_cycles(5U);
+    game_dma_bus.reset_devices();
+    if (game_dma_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
+        (dma_word & (1U << 24U)) != 0U ||
+        game_dma_bus.read32(0x1F801018U, dma_word) != MemoryAccess::success ||
+        dma_word != nemesis::mips::DmaController::cdrom_dev5_bios ||
+        game_dma_bus.read32(override_destination, dma_word) != MemoryAccess::success ||
+        dma_word != 0xD8D8D8D8U)
+        return false;
+
     if (bus.write8(base + 4U, 0U) != MemoryAccess::unmapped ||
         bus.read8(base + 4U, value) != MemoryAccess::unmapped)
         return false;
