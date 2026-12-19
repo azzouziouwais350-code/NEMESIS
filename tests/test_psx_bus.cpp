@@ -51,6 +51,9 @@ auto test_psx_bus() -> bool {
     nemesis::mips::PsxGpu gpu{};
     PsxBus gpu_bus{&gpu};
     constexpr std::uint32_t gp0 = 0x1F801810U;
+    constexpr std::uint32_t gp1 = 0x1F801814U;
+    if (gpu_bus.read32(gp1, word) != MemoryAccess::success ||
+        word != 0x14802000U) return false;
     if (gpu_bus.write32(gp0, 0xA0000000U) != MemoryAccess::success ||
         gpu_bus.write32(gp0, (12U << 16U) | 300U) != MemoryAccess::success ||
         gpu_bus.write32(gp0, (1U << 16U) | 3U) != MemoryAccess::success ||
@@ -61,11 +64,43 @@ auto test_psx_bus() -> bool {
         gpu_bus.write32(gp0, (12U << 16U) | 300U) != MemoryAccess::success ||
         gpu_bus.write32(gp0, (1U << 16U) | 3U) != MemoryAccess::success)
         return false;
+    if (gpu_bus.read32(gp1, word) != MemoryAccess::success ||
+        (word & (1U << 27U)) == 0U || (word & (1U << 26U)) != 0U)
+        return false;
     if (gpu_bus.read32(gp0, word) != MemoryAccess::success ||
         word != 0xBEEFCAFEU) return false;
     if (gpu_bus.read32(gp0, word) != MemoryAccess::success ||
         (word & 0xFFFFU) != 0x1234U) return false;
     if (gpu_bus.read32(gp0, word) != MemoryAccess::unmapped) return false;
+    if (gpu_bus.read32(gp1, word) != MemoryAccess::success ||
+        (word & (1U << 27U)) != 0U || (word & (1U << 26U)) == 0U)
+        return false;
+
+    // GP1 display/DMA controls and IRQ acknowledge are visible in GPUSTAT
+    // and connected to the PS1 interrupt controller.
+    if (gpu_bus.write32(gp0, 0x1F000000U) != MemoryAccess::success ||
+        gpu_bus.read32(gp1, word) != MemoryAccess::success ||
+        (word & (1U << 24U)) == 0U ||
+        (gpu_bus.interrupts().status() & (1U << 1U)) == 0U)
+        return false;
+    if (gpu_bus.write32(gp1, 0x02000000U) != MemoryAccess::success ||
+        gpu_bus.read32(gp1, word) != MemoryAccess::success ||
+        (word & (1U << 24U)) != 0U ||
+        (gpu_bus.interrupts().status() & (1U << 1U)) != 0U)
+        return false;
+    if (gpu_bus.write32(gp1, 0x03000000U) != MemoryAccess::success ||
+        gpu_bus.read32(gp1, word) != MemoryAccess::success ||
+        (word & (1U << 23U)) != 0U)
+        return false;
+    if (gpu_bus.write32(gp1, 0x03000001U) != MemoryAccess::success ||
+        gpu_bus.write32(gp1, 0x04000002U) != MemoryAccess::success ||
+        gpu_bus.read32(gp1, word) != MemoryAccess::success ||
+        (word & (1U << 23U)) == 0U ||
+        ((word >> 29U) & 0x3U) != 2U)
+        return false;
+    if (gpu_bus.write32(gp1, 0x00000000U) != MemoryAccess::success ||
+        gpu_bus.read32(gp1, word) != MemoryAccess::success ||
+        word != 0x14802000U) return false;
 
     // Without an attached GPU, GP0 and GPUREAD remain explicitly unmapped.
     if (bus.write32(gp0, 0U) != MemoryAccess::unmapped ||
