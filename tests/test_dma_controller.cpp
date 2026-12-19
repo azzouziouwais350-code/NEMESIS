@@ -229,13 +229,13 @@ auto test_dma_controller() -> bool {
         (word & (1U << 24U)) == 0U ||
         spu_dma_bus.spu_ram().read16(16U) != 0U)
         return false;
-    spu_dma_bus.advance_cpu_cycles(1023U);
+    spu_dma_bus.advance_cpu_cycles(219U);
     if (spu_dma_bus.spu_ram().read16(16U) != 0U ||
         spu_dma_bus.read32(spu_dma_bcr, word) != MemoryAccess::success ||
         word != 0x00020010U)
         return false;
 
-    // 32 clocks per halfword means 1024 clocks for a 16-word block.
+    // The first request occurs after the measured ~220-clock startup interval.
     spu_dma_bus.advance_cpu_cycles(1U);
     if (spu_dma_bus.read32(spu_dma_chcr, word) != MemoryAccess::success ||
         (word & (1U << 24U)) == 0U ||
@@ -254,8 +254,8 @@ auto test_dma_controller() -> bool {
     }
     if (spu_dma_bus.spu_ram().read16(80U) != 0U) return false;
 
-    // The second block is a separate DREQ interval.
-    spu_dma_bus.advance_cpu_cycles(1024U);
+    // The next request follows FIFO drain plus measured bus overhead.
+    spu_dma_bus.advance_cpu_cycles(1160U);
     for (std::uint32_t i = 0U; i < 32U; ++i) {
         const auto expected = 0xA5000000U | (i * 0x010101U);
         if (spu_dma_bus.spu_ram().read16(16U + i * 4U) !=
@@ -279,7 +279,7 @@ auto test_dma_controller() -> bool {
         spu_dma_bus.write32(spu_dma_bcr, 0x00020010U) != MemoryAccess::success ||
         spu_dma_bus.write32(spu_dma_chcr, 0x01000200U) != MemoryAccess::success)
         return false;
-    spu_dma_bus.advance_cpu_cycles(2048U);
+    spu_dma_bus.advance_cpu_cycles(1380U);
     for (std::uint32_t i = 0U; i < 32U; ++i) {
         if (spu_dma_bus.read32(spu_dma_destination + i * 4U, word) !=
                 MemoryAccess::success ||
