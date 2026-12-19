@@ -17,8 +17,12 @@ auto test_spu_voice_playback_bank() -> bool {
     ram.write(0U, block0);
     ram.write(16U, block23);
 
-    if (!registers.write(0U, 0x04U, 0x1000U) ||
+    if (!registers.write(0U, 0x00U, 0x3FFFU) ||
+        !registers.write(0U, 0x02U, 0x0000U) ||
+        !registers.write(0U, 0x04U, 0x1000U) ||
         !registers.write(0U, 0x06U, 0U) ||
+        !registers.write(23U, 0x00U, 0x0000U) ||
+        !registers.write(23U, 0x02U, 0x4000U) ||
         !registers.write(23U, 0x04U, 0x1000U) ||
         !registers.write(23U, 0x06U, 2U)) {
         std::cerr << "[SPU-PLAYBACK-BANK-TEST] voice register setup failed\n";
@@ -33,8 +37,10 @@ auto test_spu_voice_playback_bank() -> bool {
         std::cerr << "[SPU-PLAYBACK-BANK-TEST] key-on dispatch failed\n";
         return false;
     }
-    if (players.render_mono() != 5376) {
-        std::cerr << "[SPU-PLAYBACK-BANK-TEST] multi-voice sum failed\n";
+    const auto stereo = players.render_stereo(registers);
+    if (stereo.left != 1791 || stereo.right != -3584) {
+        std::cerr << "[SPU-PLAYBACK-BANK-TEST] fixed volume or stereo pan failed: "
+                  << stereo.left << "," << stereo.right << "\n";
         return false;
     }
 
