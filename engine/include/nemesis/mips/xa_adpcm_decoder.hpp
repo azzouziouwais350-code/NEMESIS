@@ -43,8 +43,8 @@ public:
         const bool stereo = (coding & 0x01U) != 0U;
         output_.channels = stereo ? 2U : 1U;
         output_.sample_rate = (coding & 0x04U) != 0U ? 18900U : 37800U;
-        constexpr std::array<std::int32_t, 4> positive{{0, 60, 115, 98}};
-        constexpr std::array<std::int32_t, 4> negative{{0, 0, -52, -55}};
+        constexpr std::array<std::int32_t, 5> positive{{0, 60, 115, 98, 122}};
+        constexpr std::array<std::int32_t, 5> negative{{0, 0, -52, -55, -60}};
         std::size_t output_position = 0U;
 
         for (std::size_t group = 0U; group < sound_group_count; ++group) {
@@ -54,8 +54,9 @@ public:
                 const auto header_index = unit;
                 const auto header = bytes[4U + header_index];
                 const auto shift_code = static_cast<std::uint8_t>(header & 0x0FU);
-                const auto shift = static_cast<unsigned>(shift_code > 12U ? 9U : shift_code);
-                const auto filter = static_cast<std::size_t>((header >> 4U) & 0x03U);
+                const auto shift = static_cast<unsigned>(shift_code);
+                auto filter = static_cast<std::size_t>((header >> 4U) & 0x07U);
+                if (filter >= positive.size()) filter = 0U;
                 const auto channel = stereo ? (unit & 1U) : 0U;
                 auto& history = history_[channel];
 
@@ -66,8 +67,8 @@ public:
                     const auto signed_sample = raw >= 8 ? raw - 16 : raw;
                     const auto predictor = history.previous * positive[filter] +
                         history.older * negative[filter] + 32;
-                    const auto predicted = arithmetic_shift_right_6(predictor);
-                    const auto expanded = signed_sample * static_cast<std::int32_t>(1U << (12U - shift));
+                    const auto predicted = arithmetic_shift_right(predictor, 6U);
+                    const auto expanded = arithmetic_shift_right(signed_sample * 4096, shift);
                     const auto mixed = std::clamp(expanded + predicted, -32768, 32767);
                     decoded[unit][sample] = static_cast<std::int16_t>(mixed);
                     history.older = history.previous;
@@ -107,10 +108,13 @@ public:
 private:
     struct PredictorHistory { std::int32_t previous{}; std::int32_t older{}; };
 
-    [[nodiscard]] static constexpr auto arithmetic_shift_right_6(std::int32_t value) noexcept
-        -> std::int32_t {
-        return value >= 0 ? value / 64 : -static_cast<std::int32_t>(
-            (static_cast<std::uint32_t>(-value) + 63U) / 64U);
+    [[nodiscard]] static constexpr auto arithmetic_shift_right(
+        std::int32_t value, unsigned shift) noexcept -> std::int32_t {
+        if (shift == 0U) return value;
+        const auto divisor = static_cast<std::uint32_t>(1U) << shift;
+        if (value >= 0) return value / static_cast<std::int32_t>(divisor);
+        const auto magnitude = static_cast<std::uint32_t>(-value);
+        return -static_cast<std::int32_t>((magnitude + divisor - 1U) / divisor);
     }
 
     std::array<PredictorHistory, 2U> history_{};
