@@ -127,6 +127,8 @@ public:
             (static_cast<std::uint32_t>(high.value) << 16U)};
     }
 
+    auto reset() noexcept -> void { transfer_.reset(); }
+
     auto write32(std::uint32_t address, std::uint32_t value) noexcept
         -> SpuRegisterStatus {
         if ((address & 3U) != 0U) return SpuRegisterStatus::unaligned;
