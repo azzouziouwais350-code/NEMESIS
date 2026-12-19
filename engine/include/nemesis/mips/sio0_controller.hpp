@@ -843,6 +843,7 @@ private:
         start_transfer();
         update_receive_interrupt(interrupts);
         update_transmit_interrupt(interrupts);
+        update_ack_interrupt(interrupts);
     }
 
     [[nodiscard]] auto transfer_cycles() const noexcept -> std::uint32_t {
@@ -888,15 +889,22 @@ private:
         if (result.acknowledge) {
             dsr_active_ = true;
             dsr_remaining_ = 100U;
-            if ((control_ & (1U << 12U)) != 0U) {
-                irq_flag_ = true;
-                interrupts.request(1U << 7U);
-            }
         }
         if ((control_ & (1U << 2U)) != 0U)
             control_ = static_cast<std::uint16_t>(control_ & ~(1U << 2U));
         update_receive_interrupt(interrupts);
         update_transmit_interrupt(interrupts);
+        update_ack_interrupt(interrupts);
+    }
+
+    auto update_ack_interrupt(InterruptController& interrupts) noexcept -> void {
+        // SIO0 DSR is wired to the controller/card /ACK line. If ACK remains
+        // asserted when software acknowledges IRQ7, the enabled source
+        // immediately requests the interrupt again.
+        if ((control_ & (1U << 12U)) != 0U && dsr_active_) {
+            irq_flag_ = true;
+            interrupts.request(1U << 7U);
+        }
     }
 
     auto update_receive_interrupt(InterruptController& interrupts) noexcept -> void {
