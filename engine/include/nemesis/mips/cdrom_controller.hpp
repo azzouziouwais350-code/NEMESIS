@@ -45,7 +45,10 @@ public:
 
     auto set_xa_adpcm_sink(XaAdpcmSectorSink* sink) noexcept -> void {
         xa_sink_ = sink;
+        if (xa_sink_ != nullptr) xa_sink_->set_audio_muted(xa_audio_muted_);
     }
+
+    [[nodiscard]] auto xa_audio_muted() const noexcept -> bool { return xa_audio_muted_; }
 
     [[nodiscard]] auto dma_data_available() const noexcept -> std::size_t {
         return request_data_ && data_fifo_position_ <= data_fifo_size_
@@ -470,6 +473,8 @@ private:
             single_sector_read_ = false;
             sector_cycle_accumulator_ = 0U;
             mode_ = 0U;
+            xa_audio_muted_ = false;
+            if (xa_sink_ != nullptr) xa_sink_->set_audio_muted(false);
             filter_file_ = 0U;
             filter_channel_ = 0U;
             target_msf_ = {};
@@ -495,6 +500,8 @@ private:
         case command_mute:
         case command_demute:
             if (parameter_size_ != 0U) { command_error(interrupts); return; }
+            xa_audio_muted_ = command == command_mute;
+            if (xa_sink_ != nullptr) xa_sink_->set_audio_muted(xa_audio_muted_);
             respond_status(3U, interrupts);
             return;
         case command_read_n:
@@ -539,6 +546,7 @@ private:
     std::uint32_t sector_cycle_accumulator_{};
     CdromSectorSource* sector_source_{};
     XaAdpcmSectorSink* xa_sink_{};
+    bool xa_audio_muted_{};
     bool target_valid_{};
     std::size_t response_head_{};
     std::size_t response_size_{};
