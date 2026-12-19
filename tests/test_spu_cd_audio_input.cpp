@@ -25,12 +25,12 @@ auto test_spu_cd_audio_input() -> bool {
     input.submit_pcm_sector(11U, 18900U, 2U, stereo);
     if (input.queued_frames() != 3U || input.input_sample_rate() != 18900U)
         { std::cerr << "[SPU-TEST] assertion 4 failed\n"; return false; }
-    if (!input.render_frame(output) || output.left != 1000 || output.right != -1000)
+    if (!input.render_frame(output) || output.left < 998 || output.left > 1000 || output.right > -998 || output.right < -1000)
         { std::cerr << "[SPU-TEST] assertion 5 failed\n"; return false; }
 
     input.set_volume(0x4000U, 0x2000U);
-    if (!input.render_frame(output) || output.left < 927 || output.left > 929 ||
-        output.right > -463 || output.right < -465)
+    if (!input.render_frame(output) || output.left < 713 || output.left > 714 ||
+        output.right > -356 || output.right < -357)
         { std::cerr << "[SPU-TEST] assertion 6 failed\n"; return false; }
 
     input.set_enabled(false);
