@@ -342,7 +342,8 @@ auto test_psx_bus() -> bool {
     constexpr std::uint32_t evoll = 0x1F801D84U;
     constexpr std::uint32_t evolr = 0x1F801D86U;
     constexpr std::uint32_t rev = 0x1F801DC0U;
-    if (reverb_bus.write16(esa, 0x0100U) != MemoryAccess::success ||
+    if (reverb_bus.write16(0x1F801DACU, 0U) != MemoryAccess::success ||
+        reverb_bus.write16(esa, 0x0100U) != MemoryAccess::success ||
         reverb_bus.write16(eon0, 0U) != MemoryAccess::success ||
         reverb_bus.write16(spu_control, 0x0004U) != MemoryAccess::success ||
         reverb_bus.write16(avoll, 0x3FFFU) != MemoryAccess::success ||
