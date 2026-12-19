@@ -539,12 +539,19 @@ static auto step_instruction_impl(
     }
 
     std::uint32_t word = 0U;
-    if (memory.read32(instruction_address, word) != MemoryAccess::success) {
+    std::uint32_t fetch_cycles = 1U;
+    const auto instruction_reader = [&memory](
+        std::uint32_t address, std::uint32_t& value) noexcept {
+        return memory.read32(address, value) == MemoryAccess::success;
+    };
+    if (!state.instruction_cache().fetch(
+            instruction_address, instruction_reader, word, fetch_cycles)) {
         raise_exception(state, ExceptionCode::instruction_bus_error);
         return StepResult::exception_taken;
     }
 
     if (interrupt_pending(state)) {
+        if (elapsed_cycles != nullptr) *elapsed_cycles = fetch_cycles;
         raise_exception(state, ExceptionCode::interrupt);
         return StepResult::exception_taken;
     }
@@ -573,6 +580,9 @@ static auto step_instruction_impl(
     }
     auto result = execute_instruction_impl(state, instruction, &memory);
     if (result != StepResult::executed) instruction_cycles = 1U;
+    // The base issue cycle is already included in instruction_cycles. Add
+    // only the extra fetch latency reported by the instruction-cache model.
+    instruction_cycles += fetch_cycles - 1U;
     if (elapsed_cycles != nullptr) *elapsed_cycles = instruction_cycles;
     if (result == StepResult::unsupported_instruction) {
         result = StepResult::reserved_instruction;
