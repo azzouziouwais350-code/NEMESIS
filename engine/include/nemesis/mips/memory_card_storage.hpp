@@ -1,10 +1,20 @@
 #pragma once
 
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <string>
+
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+#endif
 #include <utility>
 
 #include <nemesis/mips/sio0_controller.hpp>
@@ -51,17 +61,57 @@ public:
     [[nodiscard]] static auto save(
         const std::filesystem::path& path, const PsxMemoryCard& card)
         -> MemoryCardStorageStatus {
-        std::ofstream output(path, std::ios::binary | std::ios::trunc);
-        if (!output) return MemoryCardStorageStatus::io_error;
+        // Write beside the destination, then replace it only after the full
+        // image has been flushed and the stream has closed successfully.
+        static std::atomic<std::uint64_t> sequence{0U};
+        auto temporary_path = path;
+        const auto nonce = static_cast<std::uint64_t>(
+            std::chrono::steady_clock::now().time_since_epoch().count());
+        temporary_path += ".nemesis-tmp-" +
+            std::to_string(nonce) + "-" +
+            std::to_string(sequence.fetch_add(1U, std::memory_order_relaxed));
 
-        const auto image = card.image();
-        output.write(reinterpret_cast<const char*>(image.data()),
-            static_cast<std::streamsize>(image.size()));
-        output.flush();
-        if (!output) return MemoryCardStorageStatus::io_error;
-        output.close();
-        return output ? MemoryCardStorageStatus::success
-                      : MemoryCardStorageStatus::io_error;
+        const auto cleanup = [&temporary_path]() {
+            std::error_code ignored;
+            std::filesystem::remove(temporary_path, ignored);
+        };
+
+        {
+            std::ofstream output(temporary_path,
+                std::ios::binary | std::ios::trunc);
+            if (!output) return MemoryCardStorageStatus::io_error;
+
+            const auto image = card.image();
+            output.write(reinterpret_cast<const char*>(image.data()),
+                static_cast<std::streamsize>(image.size()));
+            output.flush();
+            if (!output) {
+                output.close();
+                cleanup();
+                return MemoryCardStorageStatus::io_error;
+            }
+            output.close();
+            if (!output) {
+                cleanup();
+                return MemoryCardStorageStatus::io_error;
+            }
+        }
+
+#if defined(_WIN32)
+        if (!::MoveFileExW(temporary_path.c_str(), path.c_str(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            cleanup();
+            return MemoryCardStorageStatus::io_error;
+        }
+#else
+        std::error_code rename_error;
+        std::filesystem::rename(temporary_path, path, rename_error);
+        if (rename_error) {
+            cleanup();
+            return MemoryCardStorageStatus::io_error;
+        }
+#endif
+        return MemoryCardStorageStatus::success;
     }
 };
 
