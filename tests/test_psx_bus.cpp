@@ -160,6 +160,22 @@ auto test_psx_bus() -> bool {
         return false;
 
     if (spu_bus.read8(spu_voice0, byte) != MemoryAccess::unmapped) return false;
+    // SPU IRQA is connected to system IRQ9 through the CPU-visible bus.
+    constexpr std::uint32_t spu_irqa = 0x1F801DA4U;
+    constexpr std::uint32_t spu_status = 0x1F801DAEU;
+    if (spu_bus.write16(spu_irqa, 0U) != MemoryAccess::success ||
+        spu_bus.write16(spu_cnt, 0x0040U) != MemoryAccess::success ||
+        spu_bus.write16(spu_kon, 1U) != MemoryAccess::success ||
+        (spu_bus.interrupts().status() & (1U << 9U)) == 0U ||
+        spu_bus.read16(spu_status, half) != MemoryAccess::success ||
+        (half & 0x0040U) == 0U) return false;
+    if (spu_bus.write16(spu_cnt, 0U) != MemoryAccess::success ||
+        spu_bus.read16(spu_status, half) != MemoryAccess::success ||
+        (half & 0x0040U) != 0U) return false;
+    if (spu_bus.write16(0x1F801070U,
+            static_cast<std::uint16_t>(~(1U << 9U))) != MemoryAccess::success ||
+        (spu_bus.interrupts().status() & (1U << 9U)) != 0U) return false;
+
     spu_bus.reset_devices();
     if (spu_bus.spu_playback().playing(0U) ||
         spu_bus.read16(spu_endx, half) != MemoryAccess::success || half != 0U ||
