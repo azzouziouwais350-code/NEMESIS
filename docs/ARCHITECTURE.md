@@ -225,8 +225,9 @@ which integrity check failed; it does not repair damaged sectors. The
 implementation follows the CD-ROM EDC polynomial and P/Q interleave layout.
 
 Integrity checking is not applicable to MODE1/2048 because its raw header,
-EDC and ECC bytes are absent. MODE2/2336 is currently decoded using its
-subheader/Form 1 checks but does not yet run the raw-sector EDC/ECC validator.
+EDC and ECC bytes are absent. MODE2/2336 is validated by reconstructing the
+omitted sync/header region (with the Mode 2 ECC address/mode bytes zeroed) and
+checking its stored EDC and P/Q parity over the 2336-byte body.
 This is a functional CUE/BIN TOC mapping subset, not full CD mastering support.
 Virtual pregap synthesis, non-BINARY FILE types, mixed sector sizes inside one
 BIN, Form 2 payloads, XA filtering, audio decoding, subchannel data, and
