@@ -8,6 +8,7 @@
 #include <nemesis/mips/timer_controller.hpp>
 #include <nemesis/mips/cdrom_controller.hpp>
 #include <nemesis/mips/spu_register_file.hpp>
+#include <nemesis/mips/psx_audio_pipeline.hpp>
 
 #include <cstdint>
 
@@ -53,7 +54,15 @@ public:
     }
 
     auto set_xa_adpcm_sink(XaAdpcmSectorSink* sink) noexcept -> void {
+        audio_pipeline_ = nullptr;
         cdrom_controller_.set_xa_adpcm_sink(sink);
+    }
+
+    // Attaches the complete XA decoder/CD-input path. Decoded CD PCM is
+    // consumed at SPU sample time and also written to the CD capture rings.
+    auto set_audio_pipeline(PsxAudioPipeline* pipeline) noexcept -> void {
+        audio_pipeline_ = pipeline;
+        cdrom_controller_.set_xa_adpcm_sink(pipeline);
     }
 
     [[nodiscard]] auto read8(std::uint32_t address, std::uint8_t& value) const noexcept
@@ -238,6 +247,16 @@ public:
     [[nodiscard]] auto render_spu_stereo_sample(
         std::int16_t cd_left = 0, std::int16_t cd_right = 0) noexcept
         -> SpuStereoSample {
+        if (audio_pipeline_ != nullptr) {
+            StereoPcmFrame frame{};
+            if (audio_pipeline_->render_cd_input_frame(frame)) {
+                cd_left = frame.left;
+                cd_right = frame.right;
+            } else {
+                cd_left = 0;
+                cd_right = 0;
+            }
+        }
         SpuCaptureVoiceSamples capture{};
         const auto output = spu_playback_bank_.render_stereo(spu_voice_registers_, &capture);
         spu_register_file_.capture_sample(cd_left, cd_right, capture);
@@ -287,6 +306,7 @@ private:
     SpuVoiceRegisterBank spu_voice_registers_{};
     SpuVoicePlaybackBank spu_playback_bank_;
     SpuRegisterFile spu_register_file_;
+    PsxAudioPipeline* audio_pipeline_{};
 };
 
 } // namespace nemesis::mips
