@@ -2,12 +2,14 @@
 #include <nemesis/disc/cdrom_sector_integrity.hpp>
 
 #include <array>
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <span>
 
 namespace {
 void store_le32(std::array<std::uint8_t, 2352U>& raw,
