@@ -275,6 +275,48 @@ auto test_psx_gpu() -> bool {
         indexed_rect_gpu.vram().read_pixel(200U, 200U) != 0x03E0U)
         return false;
 
+    // Opaque textured triangle: UV interpolation, texture-page decode,
+    // modulation and transparent texel preservation.
+    PsxGpu textured_triangle_gpu{};
+    for (std::uint32_t y = 10U; y <= 14U; ++y)
+        for (std::uint32_t x = 10U; x <= 14U; ++x)
+            textured_triangle_gpu.vram().write_pixel(x, y, 0x001FU);
+    textured_triangle_gpu.vram().write_pixel(11U, 10U, 0x0000U);
+    textured_triangle_gpu.vram().write_pixel(101U, 100U, 0x03E0U);
+    const auto tri_words = {
+        0x24808080U, rect_xy(100U, 100U), (10U << 8U) | 10U,
+        rect_xy(104U, 100U), (0x100U << 16U) | (10U << 8U) | 14U,
+        rect_xy(100U, 104U), (14U << 8U) | 10U
+    };
+    bool triangle_ok = true;
+    for (const auto word : tri_words)
+        triangle_ok = triangle_ok &&
+            textured_triangle_gpu.write_gp0(word) == MemoryAccess::success;
+    if (!triangle_ok ||
+        textured_triangle_gpu.vram().read_pixel(100U, 100U) != 0x001FU ||
+        textured_triangle_gpu.vram().read_pixel(101U, 100U) != 0x03E0U)
+        return false;
+
+    // Opaque raw-textured quad consumes all nine packet words and rasterizes
+    // both triangles, including the fourth vertex region.
+    PsxGpu textured_quad_gpu{};
+    for (std::uint32_t y = 30U; y <= 34U; ++y)
+        for (std::uint32_t x = 30U; x <= 34U; ++x)
+            textured_quad_gpu.vram().write_pixel(x, y, 0x7C00U);
+    const auto quad_words = {
+        0x2E808080U, rect_xy(200U, 200U), (30U << 8U) | 30U,
+        rect_xy(204U, 200U), (0x100U << 16U) | (30U << 8U) | 34U,
+        rect_xy(200U, 204U), (34U << 8U) | 30U,
+        rect_xy(204U, 204U), (34U << 8U) | 34U
+    };
+    bool quad_ok = true;
+    for (const auto word : quad_words)
+        quad_ok = quad_ok &&
+            textured_quad_gpu.write_gp0(word) == MemoryAccess::success;
+    if (!quad_ok ||
+        textured_quad_gpu.vram().read_pixel(203U, 203U) != 0x7C00U)
+        return false;
+
     // Drawing-environment state and GPU IRQ1 command.
     nemesis::mips::InterruptController interrupts{};
     PsxGpu irq_gpu{&interrupts};
@@ -289,7 +331,10 @@ auto test_psx_gpu() -> bool {
     // Unsupported textured polygons remain rejected until their rasterizer exists.
     if (irq_gpu.write_gp0(0x03000000U) != MemoryAccess::success ||
         irq_gpu.write_gp0(0xE7000000U) != MemoryAccess::unmapped ||
-        irq_gpu.write_gp0(0x24000000U) != MemoryAccess::unmapped)
+        irq_gpu.write_gp0(0x25000000U) != MemoryAccess::unmapped ||
+        irq_gpu.write_gp0(0x27000000U) != MemoryAccess::unmapped ||
+        irq_gpu.write_gp0(0x2D000000U) != MemoryAccess::unmapped ||
+        irq_gpu.write_gp0(0x2F000000U) != MemoryAccess::unmapped)
         return false;
 
     // Flat opaque untextured triangle: E3/E4 clip rectangle and E5 offset.
