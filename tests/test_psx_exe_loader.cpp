@@ -1,0 +1,107 @@
+#include <nemesis/mips/psx_exe_loader.hpp>
+#include <nemesis/mips/interpreter.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace {
+
+auto write_u32(std::vector<std::byte>& bytes, std::size_t offset, std::uint32_t value)
+    -> void {
+    for (std::uint32_t i = 0; i < 4U; ++i) {
+        bytes[offset + i] = static_cast<std::byte>(value >> (i * 8U));
+    }
+}
+
+auto make_executable() -> std::vector<std::byte> {
+    std::vector<std::byte> file(nemesis::psx_exe_header_size + 8U);
+    constexpr char magic[] = "PS-X EXE";
+    for (std::size_t i = 0; i < sizeof(magic) - 1U; ++i) {
+        file[i] = static_cast<std::byte>(magic[i]);
+    }
+    write_u32(file, 0x10U, 0x80010000U);
+    write_u32(file, 0x14U, 0x12345678U);
+    write_u32(file, 0x18U, 0x80010000U);
+    write_u32(file, 0x1CU, 8U);
+    write_u32(file, 0x28U, 0x80010008U);
+    write_u32(file, 0x2CU, 4U);
+    write_u32(file, 0x30U, 0x801F0000U);
+    write_u32(file, 0x34U, 0x00001000U);
+    write_u32(file, nemesis::psx_exe_header_size, 0x2408002AU);
+    write_u32(file, nemesis::psx_exe_header_size + 4U, 0x25090001U);
+    return file;
+}
+
+} // namespace
+
+auto test_psx_exe_loader() -> bool {
+    using nemesis::mips::CpuState;
+    using nemesis::mips::GuestMemory;
+    using nemesis::mips::PsxExeLoadError;
+    using nemesis::mips::StepResult;
+    using nemesis::mips::load_psx_exe;
+    using nemesis::mips::step_instruction;
+
+    auto file = make_executable();
+    GuestMemory memory;
+    CpuState state{};
+    state.write_gpr(10U, 0xDEADBEEFU);
+    state.write_cop0(12U, 0xFFFFFFFFU);
+
+    if (memory.write32(0x80010008U, 0xFFFFFFFFU) !=
+        nemesis::mips::MemoryAccess::success) return false;
+
+    const auto loaded = load_psx_exe(file, state, memory);
+    if (!loaded || state.pc() != 0x80010000U ||
+        state.next_pc() != 0x80010004U ||
+        state.read_gpr(28U) != 0x12345678U ||
+        state.read_gpr(29U) != 0x801F1000U ||
+        state.read_gpr(10U) != 0U || state.read_cop0(12U) != 0U) return false;
+
+    std::uint32_t word = 0U;
+    if (memory.read32(0x80010008U, word) != nemesis::mips::MemoryAccess::success ||
+        word != 0U) return false;
+
+    if (step_instruction(state, memory) != StepResult::executed ||
+        state.read_gpr(8U) != 42U || state.pc() != 0x80010004U) return false;
+    if (step_instruction(state, memory) != StepResult::executed ||
+        state.read_gpr(9U) != 43U || state.pc() != 0x80010008U) return false;
+
+    const auto old_pc = state.pc();
+    const auto old_next_pc = state.next_pc();
+    state.set_pc(0x80010009U);
+    if (step_instruction(state, memory) != StepResult::address_error ||
+        state.pc() != 0x80010009U) return false;
+
+    state.set_pc(0xBFC00000U);
+    state.set_next_pc(0xBFC00004U);
+    if (step_instruction(state, memory) != StepResult::unmapped_memory ||
+        state.pc() != 0xBFC00000U || state.next_pc() != 0xBFC00004U) return false;
+
+    state.set_pc(old_pc);
+    state.set_next_pc(old_next_pc);
+    auto invalid_magic = file;
+    invalid_magic[0] = std::byte{0};
+    const auto invalid = load_psx_exe(invalid_magic, state, memory);
+    if (invalid.error != PsxExeLoadError::invalid_executable ||
+        invalid.parse_error != nemesis::PsxExeError::invalid_magic) return false;
+
+    auto unmapped = file;
+    write_u32(unmapped, 0x18U, 0xBFC00000U);
+    const auto unmapped_result = load_psx_exe(unmapped, state, memory);
+    if (unmapped_result.error != PsxExeLoadError::memory_unmapped) return false;
+
+    auto bad_stack = file;
+    write_u32(bad_stack, 0x30U, 0xFFFFFFFCU);
+    write_u32(bad_stack, 0x34U, 8U);
+    const auto stack_result = load_psx_exe(bad_stack, state, memory);
+    if (stack_result.error != PsxExeLoadError::stack_overflow) return false;
+
+    auto bad_entry = file;
+    write_u32(bad_entry, 0x10U, 0x80010002U);
+    const auto entry_result = load_psx_exe(bad_entry, state, memory);
+    if (entry_result.error != PsxExeLoadError::invalid_entry_point) return false;
+
+    return true;
+}
