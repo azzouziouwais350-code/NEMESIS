@@ -330,6 +330,45 @@ auto test_psx_bus() -> bool {
         half != 0x3FFFU)
         return false;
 
+    // SPU reverb registers, CD-input send routing and wet output are connected
+    // through the bus. The two-frame decimator advances the 22.05 kHz DSP once.
+    PsxBus reverb_bus{};
+    constexpr std::uint32_t spu_control = 0x1F801DAAU;
+    constexpr std::uint32_t esa = 0x1F801DA2U;
+    constexpr std::uint32_t eon0 = 0x1F801D98U;
+    constexpr std::uint32_t avoll = 0x1F801DB0U;
+    constexpr std::uint32_t avolr = 0x1F801DB2U;
+    constexpr std::uint32_t evoll = 0x1F801D84U;
+    constexpr std::uint32_t evolr = 0x1F801D86U;
+    constexpr std::uint32_t rev = 0x1F801DC0U;
+    if (reverb_bus.write16(esa, 0x0100U) != MemoryAccess::success ||
+        reverb_bus.write16(eon0, 0U) != MemoryAccess::success ||
+        reverb_bus.write16(spu_control, 0x0004U) != MemoryAccess::success ||
+        reverb_bus.write16(avoll, 0x3FFFU) != MemoryAccess::success ||
+        reverb_bus.write16(avolr, 0x3FFFU) != MemoryAccess::success ||
+        reverb_bus.write16(evoll, 0x7FFFU) != MemoryAccess::success ||
+        reverb_bus.write16(evolr, 0x7FFFU) != MemoryAccess::success ||
+        reverb_bus.write16(rev + 3U * 2U, 0x7FFFU) != MemoryAccess::success ||
+        reverb_bus.write16(rev + 4U * 2U, 0U) != MemoryAccess::success ||
+        reverb_bus.write16(rev + 5U * 2U, 0U) != MemoryAccess::success ||
+        reverb_bus.write16(rev + 6U * 2U, 0U) != MemoryAccess::success ||
+        reverb_bus.write16(rev + 8U * 2U, 0x7FFFU) != MemoryAccess::success ||
+        reverb_bus.write16(rev + 9U * 2U, 0x7FFFU) != MemoryAccess::success ||
+        reverb_bus.write16(rev + 12U * 2U, 0U) != MemoryAccess::success ||
+        reverb_bus.write16(rev + 13U * 2U, 1U) != MemoryAccess::success ||
+        reverb_bus.write16(rev + 26U * 2U, 2U) != MemoryAccess::success ||
+        reverb_bus.write16(rev + 27U * 2U, 2U) != MemoryAccess::success ||
+        reverb_bus.write16(rev + 28U * 2U, 3U) != MemoryAccess::success ||
+        reverb_bus.write16(rev + 29U * 2U, 3U) != MemoryAccess::success)
+        return false;
+    reverb_bus.spu_ram().write16(0x0800U, 12000U);
+    reverb_bus.spu_ram().write16(0x0808U, static_cast<std::uint16_t>(-12000));
+    const auto reverb_dry = reverb_bus.render_spu_stereo_sample(12000, -12000);
+    const auto reverb_wet = reverb_bus.render_spu_stereo_sample(12000, -12000);
+    if (reverb_dry.left < 11980 || reverb_wet.left < 23000 ||
+        reverb_dry.right > -11980 || reverb_wet.right > -23000)
+        return false;
+
     // Without an attached GPU, GP0 and GPUREAD remain explicitly unmapped.
     if (bus.write32(gp0, 0U) != MemoryAccess::unmapped ||
         bus.read32(gp0, word) != MemoryAccess::unmapped) return false;
