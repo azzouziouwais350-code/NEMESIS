@@ -83,8 +83,11 @@ auto test_sio0() -> bool {
         !transfer(0x44U, received) || received != 0xF3U ||
         !transfer(0x00U, received) || received != 0x5AU ||
         !transfer(0x01U, received) || received != 0x00U ||
-        !transfer(0x03U, received) || received != 0x00U)
+        !transfer(0x03U, received) || received != 0x00U) {
+        std::cerr << "[SIO0-TEST] DualShock 43h/44h config entry failed, byte="
+            << static_cast<unsigned>(received) << "\\n";
         return false;
+    }
     for (std::size_t i = 0U; i < 4U; ++i) {
         if (!transfer(0x00U, received) || received != 0x00U) return false;
     }
