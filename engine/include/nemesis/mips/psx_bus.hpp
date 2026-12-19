@@ -159,6 +159,10 @@ public:
             return result.status == SpuRegisterStatus::success
                 ? MemoryAccess::success : MemoryAccess::unmapped;
         }
+        if (physical == dev4_delay_address) {
+            value = dev4_delay_;
+            return MemoryAccess::success;
+        }
         if (physical >= DmaController::channel_base &&
             physical <= DmaController::dicr_address)
             return dma_controller_.read32(physical, value);
@@ -253,6 +257,11 @@ public:
             spu_playback_bank_.apply_key_commands(spu_voice_registers_);
             dma_controller_.service_spu_dma(memory_, interrupt_controller_,
                 spu_register_file_.transfer());
+            return MemoryAccess::success;
+        }
+        if (physical == dev4_delay_address) {
+            dev4_delay_ = value;
+            dma_controller_.set_spu_dev4_delay(value);
             return MemoryAccess::success;
         }
         if (physical >= DmaController::channel_base &&
@@ -382,6 +391,8 @@ public:
     }
 
 private:
+    static constexpr std::uint32_t dev4_delay_address = 0x1F801014U;
+
     [[nodiscard]] static auto to_physical(
         std::uint32_t address, std::uint32_t& physical) noexcept -> bool {
         if (address <= 0x1FFFFFFFU) {
@@ -402,6 +413,7 @@ private:
 
     GuestMemory memory_{};
     InterruptController interrupt_controller_{};
+    std::uint32_t dev4_delay_{0x200931E1U};
     mutable TimerController timer_controller_{};
     mutable CdromController cdrom_controller_{};
     mutable Sio0Controller sio0_controller_{};
