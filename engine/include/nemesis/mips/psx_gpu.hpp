@@ -143,9 +143,13 @@ public:
                 } else if (opcode == 0xC0U) {
                     result = begin_vram_to_cpu();
                 } else if (opcode >= 0x20U && opcode <= 0x3FU) {
-                    result = (opcode == 0x30U || opcode == 0x32U || opcode == 0x38U || opcode == 0x3AU)
+                    result = (opcode == 0x30U || opcode == 0x32U ||
+                              opcode == 0x38U || opcode == 0x3AU)
                         ? execute_gouraud_polygon()
-                        : execute_flat_polygon();
+                        : ((opcode >= 0x34U && opcode <= 0x37U) ||
+                           (opcode >= 0x3CU && opcode <= 0x3FU))
+                            ? execute_gouraud_textured_polygon()
+                            : execute_flat_polygon();
                 } else if (opcode >= 0x60U && opcode <= 0x7FU) {
                     result = execute_flat_rectangle();
                 } else if (opcode == 0x40U || opcode == 0x42U) {
@@ -947,7 +951,9 @@ private:
         std::array<std::uint16_t, 3U> v,
         std::uint16_t clut, std::uint16_t texture_page,
         std::uint32_t modulation_color, bool raw_texture,
-        bool semitransparent) noexcept -> void {
+        bool semitransparent,
+        std::array<std::uint32_t, 3U> vertex_colors = {},
+        bool gouraud_modulation = false) noexcept -> void {
         a.x += drawing_offset_x_; a.y += drawing_offset_y_;
         b.x += drawing_offset_x_; b.y += drawing_offset_y_;
         c.x += drawing_offset_x_; c.y += drawing_offset_y_;
@@ -1000,11 +1006,27 @@ private:
                 if (texel == 0U) continue;
                 std::uint16_t pixel = texel;
                 if (!raw_texture) {
-                    const auto channel = [modulation_color, texel](
+                    auto modulation = modulation_color;
+                    if (gouraud_modulation) {
+                        const auto interpolate_color = [&](unsigned shift) noexcept {
+                            const auto c0 = static_cast<std::int64_t>(
+                                (vertex_colors[0] >> shift) & 0xFFU);
+                            const auto c1 = static_cast<std::int64_t>(
+                                (vertex_colors[1] >> shift) & 0xFFU);
+                            const auto c2 = static_cast<std::int64_t>(
+                                (vertex_colors[2] >> shift) & 0xFFU);
+                            return static_cast<std::uint32_t>(
+                                (w0 * c0 + w1 * c1 + w2 * c2) / area);
+                        };
+                        modulation = interpolate_color(0U) |
+                            (interpolate_color(8U) << 8U) |
+                            (interpolate_color(16U) << 16U);
+                    }
+                    const auto channel = [modulation, texel](
                         unsigned texture_shift, unsigned color_shift) noexcept {
                         const auto t = static_cast<std::uint32_t>(
                             (texel >> texture_shift) & 0x1FU) * 8U;
-                        const auto color_channel = (modulation_color >> color_shift) & 0xFFU;
+                        const auto color_channel = (modulation >> color_shift) & 0xFFU;
                         return std::min(255U, (t * color_channel) >> 7U);
                     };
                     const auto red = channel(0U, 0U);
@@ -1306,7 +1328,7 @@ private:
 
     GpuVram vram_{};
     InterruptController* interrupts_{};
-    std::array<std::uint32_t, 9U> packet_{};
+    std::array<std::uint32_t, 12U> packet_{};
     std::array<std::uint32_t, 6U> environment_{};
     std::vector<DrawPoint> polyline_points_{};
     std::vector<GouraudPolylineVertex> gouraud_polyline_vertices_{};
