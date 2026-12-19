@@ -10,6 +10,7 @@
 #include <nemesis/mips/spu_register_file.hpp>
 #include <nemesis/mips/psx_audio_pipeline.hpp>
 #include <nemesis/mips/spu_reverb_resampler.hpp>
+#include <nemesis/mips/sio0_controller.hpp>
 
 #include <cstdint>
 
@@ -75,6 +76,9 @@ public:
             return cdrom_controller_.read_register(
                 physical - CdromController::base_address, value)
                 ? MemoryAccess::success : MemoryAccess::unmapped;
+        if (physical == Sio0Controller::base_address)
+            return sio0_controller_.read_data(value)
+                ? MemoryAccess::success : MemoryAccess::unmapped;
         if (is_io_physical(physical)) return MemoryAccess::unmapped;
         return memory_.read8(address, value);
     }
@@ -91,6 +95,11 @@ public:
             value = static_cast<std::uint16_t>(interrupt_controller_.mask());
             return MemoryAccess::success;
         }
+        if (physical >= Sio0Controller::base_address + Sio0Controller::mode_offset &&
+            physical <= Sio0Controller::base_address + Sio0Controller::baud_offset)
+            return sio0_controller_.read16(
+                physical - Sio0Controller::base_address, value)
+                ? MemoryAccess::success : MemoryAccess::unmapped;
         if (physical >= SpuRegisterFile::voice_base &&
             physical < SpuRegisterFile::implemented_end) {
             const auto result = spu_register_file_.read16(physical);
@@ -115,6 +124,10 @@ public:
         if (physical == 0x1F801814U) {
             if (gpu_device_ == nullptr) return MemoryAccess::unmapped;
             value = gpu_device_->read_gp1_status();
+            return MemoryAccess::success;
+        }
+        if (physical == Sio0Controller::base_address + Sio0Controller::status_offset) {
+            value = sio0_controller_.status();
             return MemoryAccess::success;
         }
         if (physical >= SpuRegisterFile::voice_base &&
@@ -145,6 +158,10 @@ public:
                 memory_, interrupt_controller_, cdrom_controller_);
             return MemoryAccess::success;
         }
+        if (physical == Sio0Controller::base_address) {
+            sio0_controller_.write_data(value, interrupt_controller_);
+            return MemoryAccess::success;
+        }
         if (is_io_physical(physical)) return MemoryAccess::unmapped;
         return memory_.write8(address, value);
     }
@@ -161,6 +178,12 @@ public:
             interrupt_controller_.write_mask(value);
             return MemoryAccess::success;
         }
+        if (physical == Sio0Controller::base_address + Sio0Controller::mode_offset ||
+            physical == Sio0Controller::base_address + Sio0Controller::control_offset ||
+            physical == Sio0Controller::base_address + Sio0Controller::baud_offset)
+            return sio0_controller_.write16(
+                physical - Sio0Controller::base_address, value, interrupt_controller_)
+                ? MemoryAccess::success : MemoryAccess::unmapped;
         if (physical >= TimerController::base_address &&
             physical < TimerController::base_address + 3U * TimerController::timer_stride)
             return timer_controller_.write16(physical, value);
@@ -215,6 +238,7 @@ public:
     }
 
     auto advance_cpu_cycles(std::uint32_t cycles) noexcept -> void {
+        sio0_controller_.advance_cpu_cycles(cycles, interrupt_controller_);
         timer_controller_.advance_cpu_cycles(cycles, interrupt_controller_);
         cdrom_controller_.advance_cpu_cycles(cycles, interrupt_controller_);
         dma_controller_.service_cdrom_dma(
@@ -233,6 +257,10 @@ public:
 
     [[nodiscard]] auto cdrom() noexcept -> CdromController& {
         return cdrom_controller_;
+    }
+
+    [[nodiscard]] auto sio0() noexcept -> Sio0Controller& {
+        return sio0_controller_;
     }
 
     [[nodiscard]] auto spu_ram() noexcept -> SpuRam& { return spu_ram_; }
@@ -303,6 +331,7 @@ public:
         interrupt_controller_.reset();
         timer_controller_.reset();
         cdrom_controller_.reset(interrupt_controller_);
+        sio0_controller_.reset();
         dma_controller_.reset();
         spu_voice_registers_.reset();
         spu_playback_bank_.reset();
@@ -333,6 +362,7 @@ private:
     InterruptController interrupt_controller_{};
     mutable TimerController timer_controller_{};
     mutable CdromController cdrom_controller_{};
+    mutable Sio0Controller sio0_controller_{};
     DmaController dma_controller_{};
     GpuDmaSink* gpu_sink_{};
     PsxGpu* gpu_device_{};
