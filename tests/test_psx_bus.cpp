@@ -144,6 +144,24 @@ auto test_psx_bus() -> bool {
         spu_bus.read16(spu_endx, half) != MemoryAccess::success || half != 0U)
         return false;
 
+    // SPU manual-write transfer: TSA is stored in 8-byte units while the
+    // internal transfer pointer advances by one halfword per FIFO item.
+    constexpr std::uint32_t spu_tsa = 0x1F801DA6U;
+    constexpr std::uint32_t spu_fifo = 0x1F801DA8U;
+    constexpr std::uint32_t spu_cnt = 0x1F801DAAU;
+    constexpr std::uint32_t spu_ramctl = 0x1F801DACU;
+    if (spu_bus.write16(spu_tsa, 2U) != MemoryAccess::success ||
+        spu_bus.write16(spu_ramctl, 0x0004U) != MemoryAccess::success ||
+        spu_bus.write16(spu_fifo, 0xBEEFU) != MemoryAccess::success ||
+        spu_bus.write16(spu_fifo, 0xCAFEU) != MemoryAccess::success ||
+        spu_bus.spu_ram().read16(16U) != 0U) return false;
+    if (spu_bus.write16(spu_cnt, 0x0010U) != MemoryAccess::success ||
+        spu_bus.spu_ram().read16(16U) != 0xBEEFU ||
+        spu_bus.spu_ram().read16(18U) != 0xCAFEU) return false;
+    if (spu_bus.read16(spu_tsa, half) != MemoryAccess::success || half != 2U ||
+        spu_bus.read16(0x1F801DAEU, half) != MemoryAccess::success ||
+        (half & 0x003FU) != 0x0010U) return false;
+
     // Without an attached GPU, GP0 and GPUREAD remain explicitly unmapped.
     if (bus.write32(gp0, 0U) != MemoryAccess::unmapped ||
         bus.read32(gp0, word) != MemoryAccess::unmapped) return false;
