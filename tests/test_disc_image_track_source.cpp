@@ -1,0 +1,84 @@
+#include <nemesis/disc/disc_image_track_source.hpp>
+
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+namespace {
+auto make_raw_sector(std::uint16_t size, std::uint8_t mode,
+                     std::uint8_t fill, bool form2 = false) -> std::array<std::uint8_t, 2352U> {
+    std::array<std::uint8_t, 2352U> raw{};
+    if (size == 2352U) {
+        for (std::size_t i = 1U; i < 11U; ++i) raw[i] = 0xFFU;
+        raw[15] = mode;
+    }
+    const std::size_t sub = mode == 2U ? (size == 2352U ? 16U : 0U) : 0U;
+    if (mode == 2U) {
+        raw[sub + 0U] = 1U;
+        raw[sub + 1U] = 2U;
+        raw[sub + 2U] = form2 ? 0x20U : 0U;
+        raw[sub + 3U] = 4U;
+        for (std::size_t i = 0U; i < 4U; ++i)
+            raw[sub + 4U + i] = raw[sub + i];
+    }
+    const std::size_t data = mode == 2U ? sub + 8U : (size == 2352U ? 16U : 0U);
+    for (std::size_t i = 0U; i < 2048U; ++i)
+        raw[data + i] = static_cast<std::uint8_t>(fill + (i & 0x3FU));
+    return raw;
+}
+
+auto check_track(const std::filesystem::path& root, const std::string& name,
+                 const std::string& mode_name, std::uint16_t sector_size,
+                 std::uint8_t mode, bool form2, bool expected) -> bool {
+    const auto bin_path = root / (name + ".bin");
+    const auto cue_path = root / (name + ".cue");
+    const auto raw = make_raw_sector(sector_size, mode, 0x40U, form2);
+    {
+        std::ofstream bin(bin_path, std::ios::binary);
+        if (!bin) return false;
+        bin.write(reinterpret_cast<const char*>(raw.data()), sector_size);
+    }
+    {
+        std::ofstream cue(cue_path, std::ios::binary);
+        if (!cue) return false;
+        cue << "FILE \"" << name << ".bin\" BINARY\n"
+               "TRACK 01 " << mode_name << "\n"
+               "INDEX 01 00:00:00\n";
+    }
+    auto opened = nemesis::disc::DiscImage::open(cue_path);
+    if (!opened) return false;
+    nemesis::disc::DiscImageTrackSource source(opened.image, 1U);
+    std::array<std::uint8_t, 2048U> decoded{};
+    const bool result = source.read_user_data_sector(150U, decoded);
+    if (result != expected) return false;
+    if (expected) {
+        for (std::size_t i = 0U; i < decoded.size(); ++i) {
+            if (decoded[i] != static_cast<std::uint8_t>(0x40U + (i & 0x3FU)))
+                return false;
+        }
+    }
+    return true;
+}
+} // namespace
+
+auto test_disc_image_track_source() -> bool {
+    const auto unique = std::to_string(
+        std::chrono::steady_clock::now().time_since_epoch().count());
+    const auto root = std::filesystem::temp_directory_path() /
+        ("nemesis-track-source-" + unique);
+    std::error_code ec;
+    std::filesystem::create_directories(root, ec);
+    if (ec) return false;
+    const bool ok =
+        check_track(root, "mode1_2048", "MODE1/2048", 2048U, 1U, false, true) &&
+        check_track(root, "mode1_2352", "MODE1/2352", 2352U, 1U, false, true) &&
+        check_track(root, "mode2_2336", "MODE2/2336", 2336U, 2U, false, true) &&
+        check_track(root, "mode2_2352", "MODE2/2352", 2352U, 2U, false, true) &&
+        check_track(root, "mode2_form2", "MODE2/2352", 2352U, 2U, true, false);
+    std::filesystem::remove_all(root, ec);
+    return ok;
+}

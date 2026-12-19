@@ -20,6 +20,7 @@ auto test_cue_sheet() -> bool;
 auto test_disc_image() -> bool;
 auto test_cdrom_controller() -> bool;
 auto test_cdrom_sector_stream() -> bool;
+auto test_disc_image_track_source() -> bool;
 int main() {
     const bool version_ok = test_version();
     const bool psx_exe_ok = test_psx_exe();
@@ -41,6 +42,7 @@ int main() {
     const bool disc_image_ok = test_disc_image();
     const bool cdrom_controller_ok = test_cdrom_controller();
     const bool cdrom_sector_stream_ok = test_cdrom_sector_stream();
+    const bool disc_image_track_source_ok = test_disc_image_track_source();
     if (!version_ok) std::cerr << "[FAIL] version test\n"; else std::cout << "[PASS] version test\n";
     if (!psx_exe_ok) std::cerr << "[FAIL] PS-X EXE parser test\n"; else std::cout << "[PASS] PS-X EXE parser test\n";
     if (!cpu_state_ok) std::cerr << "[FAIL] MIPS CPU state test\n"; else std::cout << "[PASS] MIPS CPU state test\n";
@@ -66,5 +68,5 @@ int main() {
         mips_memory_ok && psx_exe_loader_ok && mips_exceptions_ok &&
         interrupt_controller_ok && psx_bus_ok && mips_bus_execution_ok &&
         dma_controller_ok && psx_gpu_ok && timer_controller_ok && cue_sheet_ok &&
-        disc_image_ok && cdrom_controller_ok && cdrom_sector_stream_ok) ? EXIT_SUCCESS : EXIT_FAILURE;
+        disc_image_ok && cdrom_controller_ok && cdrom_sector_stream_ok && disc_image_track_source_ok) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

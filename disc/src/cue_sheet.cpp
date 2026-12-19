@@ -29,12 +29,14 @@ auto timestamp(std::string_view v,std::uint64_t& frames) noexcept -> bool {
     frames=static_cast<std::uint64_t>(m)*4500U+static_cast<std::uint64_t>(s)*75U+f;
     return true;
 }
-auto mode_info(std::string_view m,std::uint16_t& size,bool& audio) noexcept -> bool {
+auto mode_info(std::string_view m,std::uint16_t& size,bool& audio,
+               CueTrackMode& mode) noexcept -> bool {
     audio=m=="AUDIO";
-    if(audio){size=2352;return true;}
-    if(m=="MODE1/2048"){size=2048;return true;}
-    if(m=="MODE1/2352"||m=="MODE2/2352"){size=2352;return true;}
-    if(m=="MODE2/2336"){size=2336;return true;}
+    if(audio){size=2352;mode=CueTrackMode::audio;return true;}
+    if(m=="MODE1/2048"){size=2048;mode=CueTrackMode::mode1_2048;return true;}
+    if(m=="MODE1/2352"){size=2352;mode=CueTrackMode::mode1_2352;return true;}
+    if(m=="MODE2/2352"){size=2352;mode=CueTrackMode::mode2_2352;return true;}
+    if(m=="MODE2/2336"){size=2336;mode=CueTrackMode::mode2_2336;return true;}
     return false;
 }
 }
@@ -64,14 +66,14 @@ auto parse_cue_sheet(std::string_view text) -> CueParseResult {
         }else if(cmd=="TRACK"){
             if(!have_file){out.error=CueError::track_without_file;out.line=line_no;return out;}
             unsigned n=0;const auto nt=token(line);const auto mt=token(line);
-            std::uint16_t size=0;bool audio=false;
+            std::uint16_t size=0;bool audio=false;CueTrackMode mode{};
             if(!number(nt,n)||n==0||n>99)out.error=CueError::invalid_track_number;
             else if(std::any_of(out.sheet.tracks.begin(),out.sheet.tracks.end(),
                 [n](const CueTrack& t){return t.number==n;}))out.error=CueError::duplicate_track_number;
-            else if(!mode_info(mt,size,audio)||!trim(line).empty())out.error=CueError::unsupported_track_mode;
+            else if(!mode_info(mt,size,audio,mode)||!trim(line).empty())out.error=CueError::unsupported_track_mode;
             if(out.error!=CueError::none){out.line=line_no;return out;}
             out.sheet.tracks.push_back({static_cast<std::uint8_t>(n),file,size,audio,{},0});
-            track=&out.sheet.tracks.back();
+            track=&out.sheet.tracks.back();track->mode=mode;
         }else if(cmd=="INDEX"){
             if(!track){out.error=CueError::invalid_index;out.line=line_no;return out;}
             unsigned n=0;std::uint64_t frame=0;

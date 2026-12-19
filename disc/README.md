@@ -26,10 +26,11 @@ Current constraints:
 
 ## CD-ROM user-data source adapter
 
-`DiscImageTrackSource` adapts one explicitly selected `MODE1/2048` track
-to the CD-ROM controller's 2048-byte user-data sector interface. The caller
-must provide the absolute disc LBA corresponding to that track's INDEX 01;
-the default of 150 is suitable only for a single-track image beginning at
-file frame zero. This adapter does not infer a multi-track TOC or translate
-other raw sector modes. MODE1/2352, MODE2, AUDIO and mixed layouts are not
-accepted by this adapter yet.
+`DiscImageTrackSource` adapts one explicitly selected track to the CD-ROM
+controller's 2048-byte user-data sector interface. The caller supplies the
+absolute disc LBA corresponding to that track's INDEX 01; the default of 150
+is suitable only for a conventional single-track image whose INDEX 01 begins
+at file frame zero. Supported layouts are MODE1/2048, MODE1/2352,
+MODE2/2336 and MODE2/2352 Form 1. Audio and MODE2 Form 2 sectors are rejected.
+The adapter does not infer a multi-track TOC, validate EDC/ECC, or perform
+error correction.

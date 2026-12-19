@@ -12,7 +12,8 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [x] Resolve CUE FILE paths relative to the CUE file and validate referenced BIN file sizes.
 - [x] Read raw BIN sectors by track-relative LBA, including stored INDEX 00 pregap sectors.
 - [ ] Add robust mixed-sector-size file layout mapping and full track-boundary validation.
-- [ ] Implement CD-ROM sector decoding, error detection/correction and subchannel handling.
+- [x] Decode user data from MODE1/2048, MODE1/2352, MODE2/2336 and MODE2/2352 Form 1 sectors.
+- [ ] Implement CD-ROM EDC/ECC validation/correction and subchannel handling.
 - [ ] Implement disc TOC, lead-in/lead-out, multi-session and virtual pregap behavior.
 - [ ] Add CHD/ECM/PBP and other image-container backends.
 
@@ -34,7 +35,7 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 ## Gate 4 — Game boot and compatibility
 - [x] Initial CD-ROM byte-register, parameter/response FIFO, command and IRQ2 foundation.
 - [x] Single-sector MODE1/2048 ReadN/ReadS data FIFO path with a configured track source.
-- [ ] Multi-sector pacing, track/TOC mapping, raw MODE1/2352 and MODE2 decoding, CD-ROM DMA and cycle timing.
+- [ ] Multi-sector pacing, track/TOC mapping, CD-ROM multi-sector pacing, track/TOC mapping, DMA and cycle timing.
 - [ ] BIOS boot path and executable handoff.
 - [ ] Boot Resident Evil 3 to a reproducible milestone using user-supplied game data.
 - [ ] Validate video, audio, input, saves and transitions independently.

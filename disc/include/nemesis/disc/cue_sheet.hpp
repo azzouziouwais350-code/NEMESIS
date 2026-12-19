@@ -32,6 +32,14 @@ struct CueIndex {
     std::uint64_t frame{};
 };
 
+enum class CueTrackMode : std::uint8_t {
+    audio,
+    mode1_2048,
+    mode1_2352,
+    mode2_2336,
+    mode2_2352,
+};
+
 struct CueTrack {
     std::uint8_t number{};
     std::size_t file_index{};
@@ -39,6 +47,7 @@ struct CueTrack {
     bool audio{};
     std::vector<CueIndex> indices;
     std::uint64_t pregap_frames{};
+    CueTrackMode mode{CueTrackMode::mode1_2048};
 };
 
 struct CueSheet {
