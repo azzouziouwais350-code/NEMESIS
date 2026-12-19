@@ -114,6 +114,8 @@ public:
                     result = execute_flat_rectangle();
                 } else if (opcode == 0x40U) {
                     result = execute_flat_line();
+                } else if (opcode == 0x50U) {
+                    result = execute_gouraud_line();
                 } else {
                     result = execute_vram_copy();
                 }
@@ -129,7 +131,7 @@ public:
             opcode == 0xA0U || opcode == 0xC0U ||
             (opcode >= 0x20U && opcode <= 0x3FU) ||
             (opcode >= 0x60U && opcode <= 0x7FU) ||
-            opcode == 0x40U || opcode == 0x48U) {
+            opcode == 0x40U || opcode == 0x48U || opcode == 0x50U) {
             if (((opcode >= 0x20U && opcode <= 0x3FU) ||
                  (opcode >= 0x60U && opcode <= 0x7FU)) &&
                 (opcode & 0x06U) != 0U)
@@ -556,6 +558,76 @@ private:
         const auto color = packet_[0] & 0x00FFFFFFU;
         draw_flat_line(decode_line_point(packet_[1]),
                        decode_line_point(packet_[2]), color);
+        return MemoryAccess::success;
+    }
+
+    auto draw_gouraud_line(
+        DrawPoint a, DrawPoint b,
+        std::uint32_t color_a, std::uint32_t color_b) noexcept -> void {
+        a.x += drawing_offset_x_;
+        a.y += drawing_offset_y_;
+        b.x += drawing_offset_x_;
+        b.y += drawing_offset_y_;
+
+        auto x = a.x;
+        auto y = a.y;
+        const auto dx = std::abs(b.x - a.x);
+        const auto sx = a.x < b.x ? 1 : -1;
+        const auto dy = -std::abs(b.y - a.y);
+        const auto sy = a.y < b.y ? 1 : -1;
+        const auto error_limit = dx + dy;
+        const auto steps = static_cast<std::uint32_t>(
+            std::max(dx, -dy));
+        const auto mask = environment_[5] & 0x3U;
+        std::uint32_t step = 0U;
+
+        for (;;) {
+            if (x >= draw_area_left_ && x <= draw_area_right_ &&
+                y >= draw_area_top_ && y <= draw_area_bottom_) {
+                const auto interpolate = [&](unsigned shift) noexcept {
+                    const auto first = static_cast<std::int64_t>(
+                        (color_a >> shift) & 0xFFU);
+                    const auto second = static_cast<std::int64_t>(
+                        (color_b >> shift) & 0xFFU);
+                    if (steps == 0U) return static_cast<std::uint32_t>(first);
+                    const auto remaining = static_cast<std::int64_t>(steps - step);
+                    return static_cast<std::uint32_t>(
+                        (first * remaining + second * step) / steps);
+                };
+                const auto red = interpolate(0U);
+                const auto green = interpolate(8U);
+                const auto blue = interpolate(16U);
+                const auto old_pixel = vram_.read_pixel(
+                    static_cast<std::uint32_t>(x),
+                    static_cast<std::uint32_t>(y));
+                if ((mask & 0x2U) == 0U || (old_pixel & 0x8000U) == 0U) {
+                    auto pixel = dither_rgb888_to_rgb555(
+                        red | (green << 8U) | (blue << 16U), x, y,
+                        (environment_[0] & (1U << 9U)) != 0U);
+                    if ((mask & 0x1U) != 0U)
+                        pixel = static_cast<std::uint16_t>(pixel | 0x8000U);
+                    vram_.write_pixel(static_cast<std::uint32_t>(x),
+                                      static_cast<std::uint32_t>(y), pixel);
+                }
+            }
+            if (x == b.x && y == b.y) break;
+            const auto twice_error = 2 * error_limit;
+            if (twice_error >= dy) {
+                error_limit -= 0; // keep the update below explicit and symmetric
+                x += sx;
+            }
+            if (twice_error <= dx)
+                y += sy;
+            ++step;
+        }
+    }
+
+    [[nodiscard]] auto execute_gouraud_line() noexcept -> MemoryAccess {
+        draw_gouraud_line(
+            decode_line_point(packet_[1]),
+            decode_line_point(packet_[3]),
+            packet_[0] & 0x00FFFFFFU,
+            packet_[2] & 0x00FFFFFFU);
         return MemoryAccess::success;
     }
 
