@@ -1,4 +1,5 @@
 #include <nemesis/mips/interpreter.hpp>
+#include <nemesis/mips/guest_memory.hpp>
 
 #include <cstdint>
 #include <iostream>
@@ -109,6 +110,49 @@ auto test_mips_interpreter() -> bool {
             StepResult::unsupported_instruction &&
         state.pc() == unsupported_pc && state.next_pc() == unsupported_next_pc,
         "unimplemented load remains unsupported")) return false;
+
+    // step_instruction uses the CPU-owned I-cache. Writes to backing RAM
+    // do not snoop/invalidate it; an explicit invalidation exposes new code.
+    CpuState cached_state{};
+    nemesis::mips::GuestMemory cached_memory{};
+    if (!require(cached_memory.write32(0x00010000U, 0x24080001U) ==
+            nemesis::mips::MemoryAccess::success &&
+        cached_memory.write32(0x00010004U, 0x24090002U) ==
+            nemesis::mips::MemoryAccess::success,
+        "instruction-cache integration setup")) return false;
+    cached_state.set_pc(0x80010000U);
+    cached_state.set_next_pc(0x80010004U);
+    if (!require(nemesis::mips::step_instruction(cached_state, cached_memory) ==
+            StepResult::executed && cached_state.read_gpr(8U) == 1U,
+            "cached instruction fetch")) return false;
+    if (!require(nemesis::mips::step_instruction(cached_state, cached_memory) ==
+            StepResult::executed && cached_state.read_gpr(9U) == 2U,
+            "second instruction from filled cache line")) return false;
+
+    if (!require(cached_memory.write32(0x00010000U, 0x24080003U) ==
+            nemesis::mips::MemoryAccess::success,
+            "modify cached instruction")) return false;
+    cached_state.set_pc(0x80010000U);
+    cached_state.set_next_pc(0x80010004U);
+    if (!require(nemesis::mips::step_instruction(cached_state, cached_memory) ==
+            StepResult::executed && cached_state.read_gpr(8U) == 1U,
+            "instruction cache is not bus-snooped")) return false;
+
+    cached_state.instruction_cache().invalidate(0x80010000U);
+    cached_state.set_pc(0x80010000U);
+    cached_state.set_next_pc(0x80010004U);
+    if (!require(nemesis::mips::step_instruction(cached_state, cached_memory) ==
+            StepResult::executed && cached_state.read_gpr(8U) == 3U,
+            "explicit instruction-cache invalidation")) return false;
+
+    if (!require(cached_memory.write32(0x00010000U, 0x24080004U) ==
+            nemesis::mips::MemoryAccess::success,
+            "modify uncached mirror instruction")) return false;
+    cached_state.set_pc(0xA0010000U);
+    cached_state.set_next_pc(0xA0010004U);
+    if (!require(nemesis::mips::step_instruction(cached_state, cached_memory) ==
+            StepResult::executed && cached_state.read_gpr(8U) == 4U,
+            "KSEG1 instruction fetch bypasses cache")) return false;
 
     return true;
 }
