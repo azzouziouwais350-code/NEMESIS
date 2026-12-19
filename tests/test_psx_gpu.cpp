@@ -201,21 +201,41 @@ auto test_psx_gpu() -> bool {
     textured_rect_gpu.vram().write_pixel(11U, 20U, 0x0000U);
     textured_rect_gpu.vram().write_pixel(10U, 21U, 0x7C00U);
     textured_rect_gpu.vram().write_pixel(100U, 100U, 0x03E0U);
-    if (textured_rect_gpu.write_gp0(0xE1000100U) != MemoryAccess::success ||
-        textured_rect_gpu.write_gp0(0x64808080U) != MemoryAccess::success ||
-        textured_rect_gpu.write_gp0(rect_xy(100U, 100U)) != MemoryAccess::success ||
-        textured_rect_gpu.write_gp0((20U << 8U) | 10U) != MemoryAccess::success ||
-        textured_rect_gpu.write_gp0((1U << 16U) | 2U) != MemoryAccess::success ||
-        textured_rect_gpu.vram().read_pixel(100U, 100U) != 0x001FU ||
-        textured_rect_gpu.vram().read_pixel(101U, 100U) != 0x03E0U)
+    const auto tex_e1 = textured_rect_gpu.write_gp0(0xE1000100U);
+    const auto tex_cmd = textured_rect_gpu.write_gp0(0x64808080U);
+    const auto tex_xy = textured_rect_gpu.write_gp0(rect_xy(100U, 100U));
+    const auto tex_uv = textured_rect_gpu.write_gp0((20U << 8U) | 10U);
+    const auto tex_wh = textured_rect_gpu.write_gp0((1U << 16U) | 2U);
+    const auto tex_red = textured_rect_gpu.vram().read_pixel(100U, 100U);
+    const auto tex_transparent = textured_rect_gpu.vram().read_pixel(101U, 100U);
+    if (tex_e1 != MemoryAccess::success || tex_cmd != MemoryAccess::success ||
+        tex_xy != MemoryAccess::success || tex_uv != MemoryAccess::success ||
+        tex_wh != MemoryAccess::success || tex_red != 0x001FU ||
+        tex_transparent != 0x03E0U) {
+        std::cerr << "Textured variable rectangle failed: "
+                  << static_cast<int>(tex_e1) << ","
+                  << static_cast<int>(tex_cmd) << ","
+                  << static_cast<int>(tex_xy) << ","
+                  << static_cast<int>(tex_uv) << ","
+                  << static_cast<int>(tex_wh) << ", pixels="
+                  << tex_red << "," << tex_transparent << "\\n";
         return false;
+    }
 
     // Fixed-size 1x1 textured rectangle command.
-    if (textured_rect_gpu.write_gp0(0x6C808080U) != MemoryAccess::success ||
-        textured_rect_gpu.write_gp0(rect_xy(102U, 100U)) != MemoryAccess::success ||
-        textured_rect_gpu.write_gp0((20U << 8U) | 10U) != MemoryAccess::success ||
-        textured_rect_gpu.vram().read_pixel(102U, 100U) != 0x001FU)
+    const auto fixed_cmd = textured_rect_gpu.write_gp0(0x6C808080U);
+    const auto fixed_xy = textured_rect_gpu.write_gp0(rect_xy(102U, 100U));
+    const auto fixed_uv = textured_rect_gpu.write_gp0((20U << 8U) | 10U);
+    const auto fixed_pixel = textured_rect_gpu.vram().read_pixel(102U, 100U);
+    if (fixed_cmd != MemoryAccess::success || fixed_xy != MemoryAccess::success ||
+        fixed_uv != MemoryAccess::success || fixed_pixel != 0x001FU) {
+        std::cerr << "Textured fixed rectangle failed: "
+                  << static_cast<int>(fixed_cmd) << ","
+                  << static_cast<int>(fixed_xy) << ","
+                  << static_cast<int>(fixed_uv) << ", pixel="
+                  << fixed_pixel << "\\n";
         return false;
+    }
 
     // Drawing-environment state and GPU IRQ1 command.
     nemesis::mips::InterruptController interrupts{};
