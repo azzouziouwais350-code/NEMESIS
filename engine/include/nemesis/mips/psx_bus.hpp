@@ -4,6 +4,7 @@
 #include <nemesis/mips/interrupt_controller.hpp>
 #include <nemesis/mips/gpu_dma_sink.hpp>
 #include <nemesis/mips/dma_controller.hpp>
+#include <nemesis/mips/psx_gpu.hpp>
 
 #include <cstdint>
 
@@ -15,10 +16,21 @@ namespace nemesis::mips {
 class PsxBus final {
 public:
     explicit PsxBus(GpuDmaSink* gpu_sink = nullptr) noexcept
-        : dma_controller_(gpu_sink) {}
+        : dma_controller_(gpu_sink), gpu_sink_(gpu_sink) {}
+
+    explicit PsxBus(PsxGpu* gpu) noexcept
+        : dma_controller_(gpu), gpu_sink_(gpu), gpu_device_(gpu) {}
 
     auto set_gpu_dma_sink(GpuDmaSink* sink) noexcept -> void {
         dma_controller_.set_gpu_sink(sink);
+        gpu_sink_ = sink;
+        gpu_device_ = nullptr;
+    }
+
+    auto set_gpu_device(PsxGpu* gpu) noexcept -> void {
+        dma_controller_.set_gpu_sink(gpu);
+        gpu_sink_ = gpu;
+        gpu_device_ = gpu;
     }
 
     [[nodiscard]] auto read8(std::uint32_t address, std::uint8_t& value) const noexcept
@@ -49,6 +61,9 @@ public:
         -> MemoryAccess {
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
+        if (physical == 0x1F801810U)
+            return gpu_device_ != nullptr
+                ? gpu_device_->read_gpuread(value) : MemoryAccess::unmapped;
         if (physical >= DmaController::channel_base &&
             physical <= DmaController::dicr_address)
             return dma_controller_.read32(physical, value);
@@ -84,6 +99,9 @@ public:
         -> MemoryAccess {
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
+        if (physical == 0x1F801810U)
+            return gpu_sink_ != nullptr
+                ? gpu_sink_->write_gp0(value) : MemoryAccess::unmapped;
         if (physical >= DmaController::channel_base &&
             physical <= DmaController::dicr_address)
             return dma_controller_.write32(
@@ -131,6 +149,8 @@ private:
     GuestMemory memory_{};
     InterruptController interrupt_controller_{};
     DmaController dma_controller_{};
+    GpuDmaSink* gpu_sink_{};
+    PsxGpu* gpu_device_{};
 };
 
 } // namespace nemesis::mips
