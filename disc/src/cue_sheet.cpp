@@ -1,6 +1,7 @@
 #include <nemesis/disc/cue_sheet.hpp>
 #include <algorithm>
 #include <charconv>
+#include <iterator>
 #include <string_view>
 namespace nemesis::disc {
 namespace {
