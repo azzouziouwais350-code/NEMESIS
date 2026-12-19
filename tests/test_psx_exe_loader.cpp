@@ -56,7 +56,7 @@ auto test_psx_exe_loader() -> bool {
     if (!loaded || state.pc() != 0x80010000U ||
         state.next_pc() != 0x80010004U ||
         state.read_gpr(28U) != 0x12345678U ||
-        state.read_gpr(29U) != 0x801F1000U ||
+        state.read_gpr(29U) != 0x801F1000U || state.read_gpr(30U) != 0x801F1000U ||
         state.read_gpr(10U) != 0U || state.read_cop0(12U) != 0U) return false;
 
     std::uint32_t word = 0U;
