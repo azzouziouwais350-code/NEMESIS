@@ -197,6 +197,22 @@ auto test_sio0() -> bool {
         readback != written)
         return false;
 
+    // Invalid card reads still return both confirmation address bytes,
+    // with FFh in the invalid low-address confirmation before terminating.
+    if (bus.write16(control, 0x1001U) != MemoryAccess::success ||
+        bus.write16(control, 0x1003U) != MemoryAccess::success ||
+        !transfer(0x81U, received) || received != 0xFFU ||
+        !transfer(0x52U, received) || received != 0x00U ||
+        !transfer(0x00U, received) || received != 0x5AU ||
+        !transfer(0x00U, received) || received != 0x5DU ||
+        !transfer(0x04U, received) || received != 0x00U ||
+        !transfer(0x00U, received) || received != 0x04U ||
+        !transfer(0x00U, received) || received != 0x5CU ||
+        !transfer(0x00U, received) || received != 0x5DU ||
+        !transfer(0x00U, received) || received != 0x04U ||
+        !transfer(0x00U, received) || received != 0xFFU)
+        return false;
+
     // Port-select bit 13 routes the next controller transaction to port 2.
     if (bus.write16(control, 0x3001U) != MemoryAccess::success ||
         bus.write16(control, 0x3003U) != MemoryAccess::success ||
