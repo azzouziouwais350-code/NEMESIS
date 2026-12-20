@@ -15,6 +15,37 @@ public:
     bool fail{};
     std::vector<std::uint32_t> words{};
 };
+constexpr auto dpcr_priority_matrix_is_consistent() noexcept -> bool {
+    using nemesis::mips::DmaController;
+    for (std::size_t first = 0U; first < 7U; ++first) {
+        for (std::size_t second = first + 1U; second < 7U; ++second) {
+            for (std::uint32_t first_priority = 0U; first_priority < 8U; ++first_priority) {
+                for (std::uint32_t second_priority = 0U; second_priority < 8U; ++second_priority) {
+                    const auto first_nibble = (first_priority | 0x8U) << (first * 4U);
+                    const auto second_nibble = (second_priority | 0x8U) << (second * 4U);
+                    const auto dpcr = first_nibble | second_nibble;
+                    const auto expected = first_priority < second_priority
+                        ? static_cast<int>(first)
+                        : static_cast<int>(second);
+                    const auto mask = static_cast<std::uint8_t>(
+                        (1U << first) | (1U << second));
+                    if (DmaController::select_priority_winner(dpcr, mask) != expected)
+                        return false;
+                }
+            }
+        }
+    }
+
+    // Requesting a disabled channel must never create a winner.
+    for (std::size_t channel = 0U; channel < 7U; ++channel) {
+        const auto mask = static_cast<std::uint8_t>(1U << channel);
+        if (DmaController::select_priority_winner(0U, mask) != -1)
+            return false;
+    }
+    return true;
+}
+
+static_assert(dpcr_priority_matrix_is_consistent());
 } // namespace
 
 auto test_dma_controller() -> bool {
