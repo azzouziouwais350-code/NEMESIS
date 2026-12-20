@@ -194,6 +194,10 @@ public:
             return result.status == SpuRegisterStatus::success
                 ? MemoryAccess::success : MemoryAccess::unmapped;
         }
+        if (physical == dev2_delay_address) {
+            value = dev2_delay_;
+            return MemoryAccess::success;
+        }
         if (physical == dev4_delay_address) {
             value = dev4_delay_;
             return MemoryAccess::success;
@@ -341,6 +345,10 @@ public:
             spu_playback_bank_.apply_key_commands(spu_voice_registers_);
             dma_controller_.service_spu_dma(memory_, interrupt_controller_,
                 spu_register_file_.transfer());
+            return MemoryAccess::success;
+        }
+        if (physical == dev2_delay_address) {
+            dev2_delay_ = value;
             return MemoryAccess::success;
         }
         if (physical == dev4_delay_address) {
@@ -549,6 +557,7 @@ public:
         sio1_controller_.reset();
         dma_controller_.reset();
         mdec_controller_.reset();
+        dev2_delay_ = 0x0013243FU;
         dev4_delay_ = 0x200931E1U;
         dev5_delay_ = DmaController::cdrom_dev5_bios;
         com_delay_ = 0x00001325U;
@@ -567,6 +576,7 @@ private:
     // RAM | DS | IBLKSZ=1 (four words) | IS1 | RDPRI | NOPAD | BGNT | LDSCH.
     static constexpr std::uint32_t bcc_address = 0xFFFE0130U;
     static constexpr std::uint32_t bcc_bios_normal = 0x0001E988U;
+    static constexpr std::uint32_t dev2_delay_address = 0x1F801010U;
     static constexpr std::uint32_t dev4_delay_address = 0x1F801014U;
     static constexpr std::uint32_t dev5_delay_address = 0x1F801018U;
     static constexpr std::uint32_t com_delay_address = 0x1F801020U;
@@ -592,6 +602,7 @@ private:
     GuestMemory memory_{};
     InterruptController interrupt_controller_{};
     std::uint32_t bcc_{bcc_bios_normal};
+    std::uint32_t dev2_delay_{0x0013243FU};
     std::uint32_t dev4_delay_{0x200931E1U};
     std::uint32_t dev5_delay_{DmaController::cdrom_dev5_bios};
     std::uint32_t com_delay_{0x00001325U};
