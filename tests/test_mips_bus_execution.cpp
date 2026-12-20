@@ -370,7 +370,7 @@ auto test_mips_bus_execution() -> bool {
         bool saw_dma_released = false;
         bool saw_timer_irq = false;
         std::uint32_t irq_sync_points = 0U;
-        for (std::uint32_t cycle = 0U; cycle < 48U; ++cycle) {
+        for (std::uint32_t cycle = 0U; cycle < 512U; ++cycle) {
             direct_dma4.advance_cpu_cycles(1U);
             if (!dma4_scheduler.advance_cycles(
                     scheduled_dma4, scheduled_dma4_cpu, 1U, [&]() noexcept {
@@ -414,12 +414,13 @@ auto test_mips_bus_execution() -> bool {
             if (direct_dma4.interrupts().pending()) saw_timer_irq = true;
         }
 
-        if (!saw_dma_owned || !saw_dma_released || !saw_timer_irq ||
-            irq_sync_points != 48U ||
-            dma4_scheduler.ledger().total_cycles != 48U ||
-            dma4_scheduler.ledger().bus_cycles != 48U ||
-            dma4_scheduler.ledger().hilo_cycles != 48U ||
-            dma4_scheduler.ledger().irq_sync_points != 48U)
+        if (!saw_dma_owned || !saw_dma_released || !saw_timer_irq)
+            return fail(__LINE__);
+        if (irq_sync_points != 512U ||
+            dma4_scheduler.ledger().total_cycles != 512U ||
+            dma4_scheduler.ledger().bus_cycles != 512U ||
+            dma4_scheduler.ledger().hilo_cycles != 512U ||
+            dma4_scheduler.ledger().irq_sync_points != 512U)
             return fail(__LINE__);
     }
 
