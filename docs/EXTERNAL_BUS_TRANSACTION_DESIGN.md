@@ -456,3 +456,10 @@ The helper does not mutate CPU state, read memory, issue a bus request, or advan
 `begin_cpu_load_transaction_from_memory_request()` now connects the side-effect-free architectural preflight request to a resolved external-bus plan. It verifies CPU ownership class, data-read intent, read direction, exact virtual address, and width compatibility before creating the bus-side load transaction. The physical address is taken from the resolved plan rather than recomputed independently, preventing virtual/physical translation drift between the CPU continuation and bus request.
 
 The helper only creates an `issued` transaction state. It does not request or grant the bus, start a waveform, sample memory, or change CPU architectural state. Regression coverage verifies a BIOS word-load binding, physical address propagation, preservation of destination merge context, and atomic rejection of mismatched addresses and invalid widths. The next step is a dispatcher that owns both persistent states and can suspend/resume an instruction; live interpreter integration remains disabled.
+
+
+### Atomic CPU load pipeline issue
+
+The helper `begin_cpu_memory_load_pipeline()` now creates the architectural continuation and corresponding bus-side load transaction as one atomic operation. It validates both destination states are idle, builds temporary states, validates the preflight request against the resolved bus plan, and publishes both states only after both preparations succeed. A mismatched address or invalid request therefore cannot leave the CPU continuation issued while the bus transaction remains idle (or vice versa).
+
+Tests verify both states enter `issued` together and that a rejected address mismatch leaves both untouched. This is still a pure issue-time state transition: arbitration, waveform start, memory sampling, instruction suspension, and runtime interpreter behavior are not connected.
