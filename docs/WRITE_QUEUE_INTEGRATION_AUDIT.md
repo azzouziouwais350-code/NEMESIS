@@ -45,7 +45,8 @@ The four-entry `CpuWriteQueue` primitive is now connected to timed CPU execution
 - [x] CD-ROM DMA3-to-I-cache visibility: a sector transfer overwrites a previously cached instruction; the CPU continues to execute the stale cached instruction until explicit line invalidation. Four-platform CI passed in workflow 50615355916.
 - [x] Cache TAG-mode integration with a pending W-buffer store: an isolated `SW` updates cache tag/valid metadata while an ordinary RAM store remains queued and RAM-invisible; the queue drains after leaving isolated mode. Four-platform CI passed in workflow `50615526451`.
 - [x] CPU `LH` read from interrupt-controller I_STAT and `SH` write to I_MASK wait for DMA6 OTC bus ownership to end; the integration regression passed all four CI environments in workflow `50615727778`.
-- [ ] Byte-width MMIO wait coverage and timing calibration against reliable hardware measurements or established reference tests.
+- [x] CPU `LBU` read from the CD-ROM status register waits for DMA6 OTC bus ownership to end; the integration regression passed all four CI environments in workflow `50615991482`.
+- [ ] Byte-width MMIO store coverage and timing calibration against reliable hardware measurements or established reference tests.
 
 ## Validation boundary
 
