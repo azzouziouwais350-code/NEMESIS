@@ -367,7 +367,8 @@ public:
             return MemoryAccess::success;
         }
         if (physical == com_delay_address) {
-            com_delay_ = value & 0xFFFFU;
+            // Hardware measurements show bits 16-17 are writable; bits 18-31 read zero.
+            com_delay_ = value & 0x0003FFFFU;
             dma_controller_.set_spu_com_delay(com_delay_);
             return MemoryAccess::success;
         }
