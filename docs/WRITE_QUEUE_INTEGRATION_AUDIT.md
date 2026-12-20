@@ -12,7 +12,7 @@ The four-entry `CpuWriteQueue` primitive is now connected to timed CPU execution
 - A CPU read from a word with pending stores retires through the newest queued store to that canonical RAM word, including all older entries.
 - RAM aliases are canonicalized to the 2 MiB backing-store offset, so reads through another 2 MiB mirror still detect pending writes.
 - Any KSEG1 read or write drains the complete queue before the access.
-- CPU writes to DMA channel-control (CHCR) registers drain older buffered CPU stores before starting the DMA transfer.
+- CPU writes to DMA channel-control (CHCR) registers and DPCR drain older buffered CPU stores before starting or enabling a DMA transfer.
 - Retirement waits for CPU bus availability, writes the masked word to main RAM, then advances the shared bus by one modeled clock.
 - MMIO and scratchpad stores are not enqueued. Non-queueable accesses retain their normal bus/device routing.
 - The `SWR` path no longer bypasses the common masked-store helper.
@@ -20,7 +20,7 @@ The four-entry `CpuWriteQueue` primitive is now connected to timed CPU execution
 ## Validation boundary and remaining work
 
 - The one-clock retirement cost is a provisional functional timing model, not a hardware-calibrated R3000A W-buffer timing result.
-- CPU-issued CHCR writes are ordered against older buffered stores. DMA requests initiated outside timed CPU execution are not automatically coupled to `CpuState` queue ownership.
+- CPU-issued CHCR and DPCR writes are ordered against older buffered stores for explicit channel starts and DPCR re-enables. DMA requests initiated outside timed CPU execution are not automatically coupled to `CpuState` queue ownership.
 - DMA arbitration does not yet have an explicit W-buffer drain/grant handshake for every DMA source and every external bus master.
 - CPU exception/reset interactions with queued writes need further targeted tests.
 - Regression tests now cover all four `SWL`/`SWR` offsets, mirrored RAM read-after-write forwarding, KSEG1 read/write draining, adapter-level fifth-store retirement and CPU-issued OTC CHCR ordering. Instruction-cache-isolated partial stores still need dedicated regression coverage.
