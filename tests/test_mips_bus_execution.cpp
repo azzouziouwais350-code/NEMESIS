@@ -128,16 +128,21 @@ auto test_mips_bus_execution() -> bool {
         // translation before consulting the current memory-control windows.
         ExternalBusRegion region = ExternalBusRegion::unknown;
         if (!memory_control_bus.external_bus_region_for_address(
-                0x1F000000U, region) || region != ExternalBusRegion::expansion_1 ||
-            !memory_control_bus.external_bus_region_for_address(
-                0x9F07FFFFU, region) || region != ExternalBusRegion::expansion_1 ||
-            !memory_control_bus.external_bus_region_for_address(
-                0xBF802000U, region) || region != ExternalBusRegion::expansion_2 ||
-            !memory_control_bus.external_bus_region_for_address(
-                0x1FA00000U, region) || region != ExternalBusRegion::expansion_3 ||
-            !memory_control_bus.external_bus_region_for_address(
-                0x9FC00000U, region) || region != ExternalBusRegion::bios_rom ||
-            !memory_control_bus.external_bus_region_for_address(
+                0x1F000000U, region) || region != ExternalBusRegion::expansion_1)
+            return fail(__LINE__);
+        if (!memory_control_bus.external_bus_region_for_address(
+                0x9F07FFFFU, region) || region != ExternalBusRegion::expansion_1)
+            return fail(__LINE__);
+        if (!memory_control_bus.external_bus_region_for_address(
+                0xBF802000U, region) || region != ExternalBusRegion::expansion_2)
+            return fail(__LINE__);
+        if (!memory_control_bus.external_bus_region_for_address(
+                0x1FA00000U, region) || region != ExternalBusRegion::expansion_3)
+            return fail(__LINE__);
+        if (!memory_control_bus.external_bus_region_for_address(
+                0x9FC00000U, region) || region != ExternalBusRegion::bios_rom)
+            return fail(__LINE__);
+        if (!memory_control_bus.external_bus_region_for_address(
                 0xBFC7FFFFU, region) || region != ExternalBusRegion::bios_rom)
             return fail(__LINE__);
         region = ExternalBusRegion::expansion_2;
