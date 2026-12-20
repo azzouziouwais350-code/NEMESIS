@@ -22,6 +22,25 @@ public:
 
     GuestMemory() : ram_(ram_size) {}
 
+    [[nodiscard]] static auto is_main_ram_address(std::uint32_t address) noexcept -> bool {
+        std::uint32_t physical = 0U;
+        return physical_address(address, physical) && physical < 0x00800000U;
+    }
+
+    [[nodiscard]] auto write_masked_word(
+        std::uint32_t address, std::uint32_t value, std::uint8_t byte_enable) noexcept
+        -> MemoryAccess {
+        if ((address & 3U) != 0U || !is_main_ram_address(address) ||
+            (byte_enable & 0x0FU) == 0U) return MemoryAccess::unmapped;
+        for (std::uint32_t lane = 0U; lane < 4U; ++lane) {
+            if ((byte_enable & (1U << lane)) == 0U) continue;
+            const auto byte = static_cast<std::uint8_t>(value >> (lane * 8U));
+            if (write8(address + lane, byte) != MemoryAccess::success)
+                return MemoryAccess::unmapped;
+        }
+        return MemoryAccess::success;
+    }
+
     [[nodiscard]] auto can_write(std::uint32_t address, std::size_t size) const noexcept
         -> bool {
         if (size == 0U) return true;
