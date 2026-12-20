@@ -18,6 +18,18 @@ auto test_psx_bus() -> bool {
     if (bus.read32(0x00012000U, word) != MemoryAccess::success ||
         word != 0x12345678U) return false;
 
+    // W-buffer retirement primitive accepts main RAM aliases only and
+    // applies byte-enable lanes without touching adjacent bytes.
+    if (!bus.can_queue_cpu_write(0x00012000U) ||
+        !bus.can_queue_cpu_write(0xA0012000U) ||
+        bus.can_queue_cpu_write(0x1F800000U) ||
+        bus.can_queue_cpu_write(0x1F801000U)) return false;
+    nemesis::mips::CpuWriteQueueEntry queued{
+        0x00012000U, 0xAABBCCDDU, 0x05U};
+    if (bus.retire_cpu_write(queued) != MemoryAccess::success ||
+        bus.read32(ram, word) != MemoryAccess::success ||
+        word != 0x12BB34DDU) return false;
+
     // Scratchpad is visible in KUSEG/KSEG0, but not through KSEG1.
     if (bus.write32(0x9F800000U, 0xAABBCCDDU) != MemoryAccess::success) return false;
     if (bus.read32(0x1F800000U, word) != MemoryAccess::success ||
