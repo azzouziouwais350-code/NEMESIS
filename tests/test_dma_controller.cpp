@@ -800,6 +800,22 @@ auto test_dma_controller() -> bool {
             mdec.input_words[0] != 0x11112222U) return fail(__LINE__);
     }
 
+
+    // MDEC rejects unsupported sync modes and clears both BUSY and
+    // FORCE_START while reporting the DMA bus-error flag.
+    {
+        PsxBus invalid_mdec_bus{};
+        TestMdecDmaEndpoint mdec;
+        invalid_mdec_bus.set_mdec_dma_endpoint(&mdec);
+        constexpr std::uint32_t mdec_chcr = DmaController::channel_base + 8U;
+        if (invalid_mdec_bus.write32(dpcr, 0x00000008U) != MemoryAccess::success ||
+            invalid_mdec_bus.write32(mdec_chcr, 0x11000401U) != MemoryAccess::success ||
+            invalid_mdec_bus.read32(mdec_chcr, word) != MemoryAccess::success ||
+            (word & ((1U << 24U) | (1U << 28U))) != 0U ||
+            invalid_mdec_bus.read32(dicr, word) != MemoryAccess::success ||
+            (word & (1U << 15U)) == 0U) return fail(__LINE__);
+    }
+
     bus.reset_devices();
     if (bus.read32(dpcr, word) != MemoryAccess::success ||
         word != 0x07654321U) return fail(__LINE__);
