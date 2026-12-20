@@ -138,6 +138,15 @@ ordering, duplicate issue, pre-grant and duplicate sampling, premature
 completion/consumption, exactly-once result consumption, and preservation of
 the old destination value for merge loads.
 
+The lifecycle state is now owned by `CpuState` through
+`cpu_load_transaction()`, rather than existing only as a temporary local
+object. It therefore survives construction/destruction of the
+`CpuBusMemory` adapter and can be explicitly cancelled with
+`CpuState::cancel_cpu_load()`. A full CPU reset clears it. Regression coverage
+checks that the external transaction can be in the granted phase while the
+architectural `pending_load` slot remains empty, and that reset returns the
+external lifecycle to idle.
+
 This is a lifecycle primitive only. It does not call PsxBus, choose the
 hardware sampling edge, perform an MMIO read, arbitrate or release the bus,
 advance clocks, model cancellation/exception behavior, or integrate with the
