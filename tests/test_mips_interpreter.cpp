@@ -170,6 +170,59 @@ auto test_mips_interpreter() -> bool {
             timed_state.read_gpr(10U) == 0x00300000U,
             "MFLO stalls until slow multiply completes")) return false;
 
+    // Signed MULT latency thresholds are sign-extended ranges, not
+    // unsigned magnitude cutoffs. Exercise both sides of each boundary.
+    {
+        struct MultiplyLatencyCase final {
+            std::uint32_t operand;
+            std::uint32_t expected_cycles;
+        };
+        constexpr MultiplyLatencyCase signed_cases[] = {
+            {0x000007FFU, 6U}, {0xFFFFF800U, 6U},
+            {0x00000800U, 9U}, {0xFFFFF7FFU, 9U},
+            {0x000FFFFFU, 9U}, {0xFFF00000U, 9U},
+            {0x00100000U, 13U}, {0xFFEFFFFFU, 13U}
+        };
+        for (const auto& test : signed_cases) {
+            timed_state.reset();
+            timed_state.write_gpr(8U, test.operand);
+            timed_state.write_gpr(9U, 3U);
+            timed_state.set_pc(timed_code);
+            timed_state.set_next_pc(timed_code + 4U);
+            if (!require(put_instruction(0U, 0x01090018U) &&
+                nemesis::mips::step_instruction(timed_state, timed_memory) ==
+                    StepResult::executed &&
+                timed_state.hilo_busy_cycles() == test.expected_cycles,
+                "signed MULT latency threshold"))
+                return false;
+        }
+    }
+
+    // MULTU uses unsigned thresholds and must not inherit signed sign-extension.
+    {
+        struct MultiplyLatencyCase final {
+            std::uint32_t operand;
+            std::uint32_t expected_cycles;
+        };
+        constexpr MultiplyLatencyCase unsigned_cases[] = {
+            {0x000007FFU, 6U}, {0x00000800U, 9U},
+            {0x000FFFFFU, 9U}, {0x00100000U, 13U}
+        };
+        for (const auto& test : unsigned_cases) {
+            timed_state.reset();
+            timed_state.write_gpr(8U, test.operand);
+            timed_state.write_gpr(9U, 3U);
+            timed_state.set_pc(timed_code);
+            timed_state.set_next_pc(timed_code + 4U);
+            if (!require(put_instruction(0U, 0x01090019U) &&
+                nemesis::mips::step_instruction(timed_state, timed_memory) ==
+                    StepResult::executed &&
+                timed_state.hilo_busy_cycles() == test.expected_cycles,
+                "unsigned MULTU latency threshold"))
+                return false;
+        }
+    }
+
     timed_state.reset();
     timed_state.write_gpr(8U, 100U);
     timed_state.write_gpr(9U, 7U);
