@@ -221,6 +221,9 @@ This helper qualifies the active-strobe window, not the exact silicon sampling
 edge. The future live bus executor must invoke it on the hardware-calibrated
 sampling edge. The lower-level `sample_cpu_load_transaction` and
 `sample_cpu_memory_load_pipeline` remain executor primitives and do not
-themselves establish waveform timing or perform a memory/MMIO read. Sampling
+themselves establish waveform timing or perform a memory/MMIO read. The
+`sample_cpu_memory_load_pipeline_at_active_strobe` variant additionally
+requires the architectural continuation to be pending and correlated with the
+bus request; it commits the bus sample only after all checks pass. Sampling
 still occurs exactly once; cancelling afterward discards the CPU-side result
 but cannot undo a read-side MMIO effect that already happened.
