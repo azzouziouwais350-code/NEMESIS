@@ -196,6 +196,10 @@ auto test_mips_bus_execution() -> bool {
             MemoryAccess::success || // SW [base], r5
         wbuf_bus.write32(wbuf_code_uncached + 20U,
             i_type(0x23U, 7U, 6U, 0U)) != MemoryAccess::success ||
+        wbuf_bus.write32(wbuf_code_uncached + 24U,
+            i_type(0x2BU, 1U, 2U, 4U)) != MemoryAccess::success ||
+        wbuf_bus.write32(wbuf_code_uncached + 28U,
+            i_type(0x2BU, 7U, 5U, 4U)) != MemoryAccess::success ||
         wbuf_bus.write32(wbuf_data + 4U, 0x55667788U) != MemoryAccess::success)
         return false;
     wbuf_cpu.set_pc(wbuf_code);
@@ -228,6 +232,14 @@ auto test_mips_bus_execution() -> bool {
         return false;
     if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
         wbuf_cpu.read_gpr(6U) != 0xDEADBEEFU)
+        return false;
+    // A KSEG1 store also drains an older buffered store before writing.
+    if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
+        wbuf_cpu.write_queue().size() != 1U ||
+        step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
+        !wbuf_cpu.write_queue().empty() ||
+        wbuf_bus.read32(wbuf_data + 4U, dma_status) != MemoryAccess::success ||
+        dma_status != 0xDEADBEEFU)
         return false;
 
 
