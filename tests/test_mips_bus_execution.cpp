@@ -206,14 +206,14 @@ auto test_mips_bus_execution() -> bool {
             uncached_fetch_bus.write32(dpcr, 0x08000000U) !=
                 MemoryAccess::success)
             return fail(__LINE__);
-        if (!uncached_fetch_bus.dma_bus_owned())
+        if (uncached_fetch_bus.cpu_bus_available())
             return fail(__LINE__);
         uncached_fetch_cpu.set_pc(uncached_code);
         uncached_fetch_cpu.set_next_pc(uncached_code + 4U);
         if (step_instruction(uncached_fetch_cpu, uncached_fetch_bus) !=
                 StepResult::executed ||
             uncached_fetch_cpu.read_gpr(1U) != 0x55U ||
-            uncached_fetch_bus.dma_bus_owned())
+            !uncached_fetch_bus.cpu_bus_available())
             return fail(__LINE__);
         std::uint32_t otc_word = 0U;
         if (uncached_fetch_bus.read32(otc_destination, otc_word) !=
@@ -270,13 +270,13 @@ auto test_mips_bus_execution() -> bool {
             mmio_stall_bus.write32(DmaController::dpcr_address,
                 0x08000000U) != MemoryAccess::success)
             return fail(__LINE__);
-        if (!mmio_stall_bus.dma_bus_owned())
+        if (mmio_stall_bus.cpu_bus_available())
             return fail(__LINE__);
         if (step_instruction(mmio_stall_cpu, mmio_stall_bus) !=
                 StepResult::executed ||
             !mmio_stall_cpu.has_pending_load() ||
             mmio_stall_cpu.read_gpr(2U) != 0U ||
-            mmio_stall_bus.dma_bus_owned())
+            !mmio_stall_bus.cpu_bus_available())
             return fail(__LINE__);
 
         if (mmio_stall_bus.write32(DmaController::dpcr_address, 0U) !=
