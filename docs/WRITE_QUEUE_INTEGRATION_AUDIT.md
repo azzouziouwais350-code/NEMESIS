@@ -17,6 +17,7 @@ The four-entry `CpuWriteQueue` primitive is now connected to timed CPU execution
 - If the W-buffer fills during DMA, the next store stalls while the oldest entry waits for CPU bus availability. A RAM or I/O read likewise waits for the DMA to yield/release the bus; KSEG1 accesses additionally drain the complete queue before the access.
 - Retirement waits for CPU bus availability, writes the masked word to main RAM, then advances the shared bus by one modeled clock. This permits progress during modeled DMA yield windows (for example, SPU SyncMode 1 block boundaries), not only after an entire transfer completes.
 - MMIO and scratchpad stores are not enqueued. Non-queueable accesses retain their normal bus/device routing.
+- I_STAT/I_MASK are modeled as 32-bit on-die registers whose byte-enable signals are ignored for `SB`/`SH`: the source value is shifted according to the addressed lane and applied to the full register. I_STAT keeps write-zero-to-clear behavior; I_MASK is limited to the 11 implemented interrupt lines. These partial-store bus semantics are covered by `test_psx_bus` and passed the four-platform CI workflow `50616626500`.
 - The `SWR` path no longer bypasses the common masked-store helper.
 
 ## Validation boundary and remaining work
