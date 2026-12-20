@@ -1437,8 +1437,10 @@ auto test_mips_bus_execution() -> bool {
         BusExecutionGpuSink scheduled_sink{};
         auto reference_bus = std::make_unique<PsxBus>();
         auto scheduled_bus = std::make_unique<PsxBus>();
-        CpuState reference_cpu{};
-        CpuState scheduled_cpu{};
+        auto reference_cpu_storage = std::make_unique<CpuState>();
+        auto scheduled_cpu_storage = std::make_unique<CpuState>();
+        auto& reference_cpu = *reference_cpu_storage;
+        auto& scheduled_cpu = *scheduled_cpu_storage;
         reference_bus->set_gpu_dma_sink(&reference_sink);
         scheduled_bus->set_gpu_dma_sink(&scheduled_sink);
 
