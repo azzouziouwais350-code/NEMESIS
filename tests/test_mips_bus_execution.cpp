@@ -1697,45 +1697,47 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t timer0 = TimerController::base_address;
         constexpr std::uint16_t timer_irq_mode =
             TimerController::mode_irq_target | TimerController::mode_irq_repeat;
-        PsxBus bus{};
+        // PsxBus owns sizeable device memories; keep it off the Windows
+        // runner's limited test-thread stack.
+        auto bus = std::make_unique<PsxBus>();
         CpuState cpu{};
-        if (bus.write32(data, 0x01020304U) != MemoryAccess::success ||
-            bus.write32(uncached_code, i_type(0x2BU, 1U, 2U, 0U)) !=
+        if (bus->write32(data, 0x01020304U) != MemoryAccess::success ||
+            bus->write32(uncached_code, i_type(0x2BU, 1U, 2U, 0U)) !=
                 MemoryAccess::success ||
-            bus.write32(uncached_code + 4U, i_type(0x23U, 1U, 3U, 0U)) !=
+            bus->write32(uncached_code + 4U, i_type(0x23U, 1U, 3U, 0U)) !=
                 MemoryAccess::success ||
-            bus.write32(uncached_code + 8U, 0U) != MemoryAccess::success)
+            bus->write32(uncached_code + 8U, 0U) != MemoryAccess::success)
             return fail(__LINE__);
         cpu.set_pc(code);
         cpu.set_next_pc(code + 4U);
         cpu.write_gpr(1U, data);
         cpu.write_gpr(2U, 0xA1B2C3D4U);
-        if (step_instruction(cpu, bus) != StepResult::executed ||
+        if (step_instruction(cpu, *bus) != StepResult::executed ||
             cpu.write_queue().size() != 1U ||
-            bus.write32(DmaController::dpcr_address, 0U) != MemoryAccess::success ||
-            bus.write32(otc_madr, 0x00007600U) != MemoryAccess::success ||
-            bus.write32(otc_bcr, 3U) != MemoryAccess::success ||
-            bus.write32(otc_chcr, 0x11000000U) != MemoryAccess::success ||
-            bus.write32(DmaController::dpcr_address, 0x08000000U) !=
+            bus->write32(DmaController::dpcr_address, 0U) != MemoryAccess::success ||
+            bus->write32(otc_madr, 0x00007600U) != MemoryAccess::success ||
+            bus->write32(otc_bcr, 3U) != MemoryAccess::success ||
+            bus->write32(otc_chcr, 0x11000000U) != MemoryAccess::success ||
+            bus->write32(DmaController::dpcr_address, 0x08000000U) !=
                 MemoryAccess::success ||
-            bus.cpu_bus_available())
+            bus->cpu_bus_available())
             return fail(__LINE__);
-        bus.interrupts().write_mask(TimerController::irq_line_base);
-        if (bus.write16(timer0 + 4U, timer_irq_mode) != MemoryAccess::success ||
-            bus.write16(timer0 + 8U, 1U) != MemoryAccess::success)
+        bus->interrupts().write_mask(TimerController::irq_line_base);
+        if (bus->write16(timer0 + 4U, timer_irq_mode) != MemoryAccess::success ||
+            bus->write16(timer0 + 8U, 1U) != MemoryAccess::success)
             return fail(__LINE__);
-        if (step_instruction(cpu, bus) != StepResult::executed ||
+        if (step_instruction(cpu, *bus) != StepResult::executed ||
             !cpu.has_pending_load() || cpu.read_gpr(3U) != 0U ||
-            !cpu.write_queue().empty() || !bus.cpu_bus_available() ||
-            (bus.interrupts().status() & TimerController::irq_line_base) == 0U ||
-            !bus.interrupts().pending() ||
+            !cpu.write_queue().empty() || !bus->cpu_bus_available() ||
+            (bus->interrupts().status() & TimerController::irq_line_base) == 0U ||
+            !bus->interrupts().pending() ||
             (cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U)
             return fail(__LINE__);
         std::uint32_t committed = 0U;
-        if (bus.read32(data, committed) != MemoryAccess::success ||
+        if (bus->read32(data, committed) != MemoryAccess::success ||
             committed != 0xA1B2C3D4U)
             return fail(__LINE__);
-        if (step_instruction(cpu, bus) != StepResult::executed ||
+        if (step_instruction(cpu, *bus) != StepResult::executed ||
             cpu.read_gpr(3U) != 0xA1B2C3D4U)
             return fail(__LINE__);
     }
