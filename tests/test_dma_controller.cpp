@@ -1563,7 +1563,11 @@ auto test_dma_controller() -> bool {
                  ((live_dma5_chcr & (1U << 24U)) == 0U)))
                 return fail(__LINE__);
             if (cycle == 4U) {
-                if ((live_dicr & dicr_expected) != dicr_expected)
+                if ((live_dicr & (1U << 31U)) == 0U)
+                    return fail(__LINE__);
+                if ((live_dicr & (1U << 29U)) == 0U)
+                    return fail(__LINE__);
+                if ((live_dicr & (1U << 24U)) == 0U)
                     return fail(__LINE__);
                 if ((live_irq & (1U << 3U)) == 0U)
                     return fail(__LINE__);
