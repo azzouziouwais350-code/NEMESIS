@@ -148,6 +148,7 @@ auto test_dma_controller() -> bool {
     std::uint32_t word = 0U;
 
     // DEV4_DELAY is CPU-visible and defaults to the retail BIOS value.
+    // COM_DELAY retains measured writable bits 16-17 (FFFF4321 -> 00034321).
     PsxBus dev4_register_bus{};
     if (dev4_register_bus.read32(dev4_delay, word) != MemoryAccess::success ||
         word != 0x200931E1U ||
