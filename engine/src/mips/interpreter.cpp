@@ -129,6 +129,10 @@ public:
         -> MemoryAccess {
         if (queueable_store(address))
             return enqueue_store(address, value, byte_enable);
+        if (is_dma_channel_control(address)) {
+            const auto result = drain_all();
+            if (result != MemoryAccess::success) return result;
+        }
         std::uint32_t previous = 0U;
         if (prepare_read(address) != MemoryAccess::success ||
             bus_.read32(address, previous) != MemoryAccess::success)
