@@ -393,10 +393,11 @@ auto test_mips_bus_execution() -> bool {
             if (target.write16(sio1_control, 0x0040U) != MemoryAccess::success ||
                 target.write16(sio1_mode, 0U) != MemoryAccess::success ||
                 target.write16(sio1_baud, 18U) != MemoryAccess::success ||
-                target.write16(sio1_control, 0x0827U) != MemoryAccess::success ||
-                target.write8(sio1_data, 0xA4U) != MemoryAccess::success)
+                target.write16(sio1_control, 0x0827U) != MemoryAccess::success)
                 return false;
             target.sio1().set_cts(true, target.interrupts());
+            if (target.write8(sio1_data, 0xA4U) != MemoryAccess::success)
+                return false;
             if (target.write8(cd_base, 0U) != MemoryAccess::success ||
                 target.write8(cd_base + 2U, 0x00U) != MemoryAccess::success ||
                 target.write8(cd_base + 2U, 0x02U) != MemoryAccess::success ||
@@ -454,8 +455,9 @@ auto test_mips_bus_execution() -> bool {
             direct_sio1_status != scheduled_sio1_status ||
             mixed_direct_cd_status != mixed_scheduled_cd_status ||
             direct_mixed->interrupts().status() != scheduled_mixed->interrupts().status() ||
-            direct_mixed->interrupts().pending() != scheduled_mixed->interrupts().pending() ||
-            mixed_scheduler.ledger().total_cycles != 10000U ||
+            direct_mixed->interrupts().pending() != scheduled_mixed->interrupts().pending())
+            return fail(__LINE__);
+        if (mixed_scheduler.ledger().total_cycles != 10000U ||
             mixed_scheduler.ledger().bus_cycles != 10000U ||
             mixed_scheduler.ledger().hilo_cycles != 10000U ||
             mixed_scheduler.ledger().irq_sync_points != 10000U)
