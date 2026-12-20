@@ -46,6 +46,42 @@ struct CpuLoadExecutionRequest final {
     }
 }
 
+[[nodiscard]] constexpr auto cpu_load_execution_is_coherent(
+    const CpuLoadExecutionState& state) noexcept -> bool {
+    const auto& instruction = state.instruction;
+    const auto& memory = state.dispatch.memory;
+    const auto& bus = state.dispatch.bus;
+    if (instruction.phase == CpuInstructionContinuationPhase::idle ||
+        !instruction.instruction.supported() ||
+        !is_load_operation(instruction.instruction.operation) ||
+        instruction.instruction.raw != memory.request.instruction_word ||
+        instruction.instruction_pc != memory.request.instruction_pc ||
+        instruction.next_pc != memory.request.next_pc ||
+        instruction.in_delay_slot != memory.request.in_delay_slot ||
+        !instruction.effective_address_valid ||
+        instruction.effective_address != memory.request.virtual_address ||
+        instruction.destination_register != memory.request.destination_register ||
+        instruction.destination_value_before !=
+            memory.request.destination_value_before ||
+        instruction.instruction.rt != memory.request.destination_register ||
+        instruction.instruction.rs >= 32U ||
+        instruction.instruction.rt >= 32U ||
+        !cpu_load_execution_width_matches(
+            instruction.instruction.operation, memory.request.transfer_bytes) ||
+        memory.request.merges_destination !=
+            (instruction.instruction.operation == Operation::lwl ||
+             instruction.instruction.operation == Operation::lwr) ||
+        bus.request.virtual_address != memory.request.virtual_address ||
+        bus.request.destination_register != memory.request.destination_register ||
+        bus.request.destination_value_before !=
+            memory.request.destination_value_before ||
+        bus.request.merges_destination != memory.request.merges_destination ||
+        static_cast<std::uint8_t>(bus.request.transfer_width) !=
+            static_cast<std::uint8_t>(memory.request.transfer_bytes * 8U))
+        return false;
+    return true;
+}
+
 [[nodiscard]] constexpr auto begin_cpu_load_execution(
     const CpuLoadExecutionRequest& request,
     const ExternalBusTransactionPlan& plan,
@@ -98,7 +134,8 @@ struct CpuLoadExecutionRequest final {
     const ExternalBusStrobeTiming& timing,
     CpuLoadExecutionState& state) noexcept -> bool {
     if (state.instruction.phase != CpuInstructionContinuationPhase::suspended ||
-        state.instruction.sample_valid || state.result_consumed)
+        state.instruction.sample_valid || state.result_consumed ||
+        !cpu_load_execution_is_coherent(state))
         return false;
     auto next = state;
     if (!start_cpu_load_dispatch_session(
@@ -117,14 +154,7 @@ struct CpuLoadExecutionRequest final {
     CpuLoadExecutionState& state) noexcept -> bool {
     if (state.instruction.phase != CpuInstructionContinuationPhase::suspended ||
         state.instruction.sample_valid || state.result_consumed ||
-        state.dispatch.memory.request.instruction_pc !=
-            state.instruction.instruction_pc ||
-        state.dispatch.memory.request.instruction_word !=
-            state.instruction.instruction.raw ||
-        state.dispatch.memory.request.virtual_address !=
-            state.instruction.effective_address ||
-        state.dispatch.memory.request.destination_register !=
-            state.instruction.destination_register)
+        !cpu_load_execution_is_coherent(state))
         return false;
 
     auto next = state;
@@ -143,7 +173,7 @@ struct CpuLoadExecutionRequest final {
     const ExternalBusStrobeTiming& timing,
     CpuLoadExecutionState& state) noexcept -> bool {
     if (state.instruction.phase != CpuInstructionContinuationPhase::suspended ||
-        state.result_consumed)
+        state.result_consumed || !cpu_load_execution_is_coherent(state))
         return false;
     auto next = state;
     auto next_arbiter = arbiter;
@@ -159,7 +189,8 @@ struct CpuLoadExecutionRequest final {
     std::uint32_t transformed_value,
     CpuLoadExecutionState& state) noexcept -> bool {
     if (state.instruction.phase != CpuInstructionContinuationPhase::suspended ||
-        !state.instruction.sample_valid || state.result_consumed)
+        !state.instruction.sample_valid || state.result_consumed ||
+        !cpu_load_execution_is_coherent(state))
         return false;
     auto next = state;
     if (!complete_cpu_load_dispatch(transformed_value, next.dispatch) ||
@@ -174,7 +205,8 @@ struct CpuLoadExecutionRequest final {
     CpuLoadExecutionState& state) noexcept -> bool {
     if (state.instruction.phase !=
             CpuInstructionContinuationPhase::ready_to_resume ||
-        !state.instruction.result_valid || state.result_consumed)
+        !state.instruction.result_valid || state.result_consumed ||
+        !cpu_load_execution_is_coherent(state))
         return false;
     auto next = state;
     if (!consume_cpu_load_dispatch(next.dispatch, output))
@@ -216,6 +248,23 @@ struct CpuLoadExecutionRequest final {
         return false;
     next.instruction = {};
     state = next;
+    return true;
+}
+
+// A composite reset is legal only after the shared bus scheduler has
+// already returned to idle. This prevents a CPU-local reset from abandoning
+// an active external-bus waveform or silently stealing DMA ownership.
+[[nodiscard]] constexpr auto reset_cpu_load_execution_after_bus_reset(
+    const ExternalBusArbiterState& arbiter,
+    CpuLoadExecutionState& state) noexcept -> bool {
+    if (arbiter.owner != ExternalBusOwner::none ||
+        arbiter.dma_channel != 0xFFU ||
+        state.dispatch.session.active ||
+        state.dispatch.session.owner != ExternalBusOwner::none ||
+        state.dispatch.session.waveform.phase != ExternalBusWaveformPhase::idle ||
+        state.dispatch.session.dma_channel != 0xFFU)
+        return false;
+    state = {};
     return true;
 }
 
