@@ -14,6 +14,10 @@ auto test_external_bus_transaction() -> bool {
         bios_profile.com_phase_enable_mask != 0x04U ||
         bios_profile.region_size_field != 0x13U ||
         bios_profile.device_width != ExternalDeviceBusWidth::bits8 ||
+        bios_profile.com_phase_delay_fields[0] != 5U ||
+        bios_profile.com_phase_delay_fields[1] != 2U ||
+        bios_profile.com_phase_delay_fields[2] != 1U ||
+        bios_profile.com_phase_delay_fields[3] != 1U ||
         !bios_profile.com_phase_enabled(ExternalBusComPhase::com2_floating_release) ||
         bios_profile.com_phase_enabled(ExternalBusComPhase::com0_recovery))
         return false;
