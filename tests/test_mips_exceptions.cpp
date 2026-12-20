@@ -169,5 +169,53 @@ auto test_mips_exceptions() -> bool {
     if (step_instruction(state, memory) != StepResult::executed ||
         state.read_gpr(10U) != 9U) return fail(__LINE__);
 
+
+    // A staged delay-slot exception can be applied atomically to CpuState.
+    state.reset();
+    state.set_pc(base + 64U);
+    state.set_next_pc(base + 68U);
+    state.set_in_delay_slot(true);
+    state.write_cop0(cop0_status, 0x15U);
+    state.write_cop0(cop0_cause, 0x0000A500U);
+    state.write_cop0(cop0_bad_vaddr, 0xDEADBEEFU);
+    state.schedule_load(8U, 0x12345678U);
+    CpuInstructionContinuation continuation{};
+    CpuInstructionException staged{};
+    if (!capture_cpu_instruction_continuation(
+            decode(0x24080001U), base + 64U, base + 68U, true,
+            0U, 0U, continuation) ||
+        !stage_cpu_instruction_exception(
+            5U, false, 0x15U, 0x0000A500U,
+            0x3003U, true, continuation) ||
+        !take_cpu_instruction_exception(staged, continuation) ||
+        !apply_cpu_instruction_exception(staged, state) ||
+        state.read_cop0(cop0_epc) != base + 60U ||
+        (state.read_cop0(cop0_cause) & 0x80000000U) == 0U ||
+        (state.read_cop0(cop0_cause) & 0x7CU) != (5U << 2U) ||
+        (state.read_cop0(cop0_cause) & 0x0000FF00U) != 0x0000A500U ||
+        state.read_cop0(cop0_bad_vaddr) != 0x3003U ||
+        state.read_cop0(cop0_status) !=
+            ((0x15U & ~0x3FU) | ((0x15U << 2U) & 0x3FU)) ||
+        state.pc() != normal_vector || state.next_pc() != normal_vector + 4U ||
+        state.in_delay_slot() || state.has_pending_load())
+        return fail(__LINE__);
+
+    // Invalid staged outcomes are rejected without partially changing state.
+    state.reset();
+    state.set_pc(base + 80U);
+    state.set_next_pc(base + 84U);
+    state.write_cop0(cop0_status, 0x15U);
+    CpuInstructionException invalid_staged{};
+    invalid_staged.valid = true;
+    invalid_staged.code = 10U;
+    invalid_staged.cause = 10U << 2U;
+    invalid_staged.status = 0x15U;
+    invalid_staged.vector_pc = normal_vector + 4U; // Deliberately invalid.
+    invalid_staged.vector_next_pc = normal_vector + 8U;
+    if (apply_cpu_instruction_exception(invalid_staged, state) ||
+        state.pc() != base + 80U || state.next_pc() != base + 84U ||
+        state.read_cop0(cop0_status) != 0x15U)
+        return fail(__LINE__);
+
     return true;
 }
