@@ -1,4 +1,5 @@
 #include <nemesis/mips/interpreter.hpp>
+#include <nemesis/mips/cpu_memory_load_transform.hpp>
 #include <nemesis/mips/guest_memory.hpp>
 #include <nemesis/mips/psx_bus.hpp>
 #include <nemesis/mips/exception.hpp>
@@ -701,10 +702,9 @@ static auto execute_instruction_impl(
         case Operation::lbu:
             access = read_byte(address, byte_value);
             if (access != MemoryAccess::success) return StepResult::unmapped_memory;
-            load_value = operation == Operation::lb
-                ? std::bit_cast<std::uint32_t>(
-                    static_cast<std::int32_t>(std::bit_cast<std::int8_t>(byte_value)))
-                : static_cast<std::uint32_t>(byte_value);
+            if (!transform_cpu_memory_load(
+                    operation, address, byte_value, rt_value, load_value))
+                return StepResult::address_error;
             schedule_load = true;
             break;
         case Operation::lh:
@@ -712,32 +712,27 @@ static auto execute_instruction_impl(
             if ((address & 1U) != 0U) return StepResult::address_error;
             access = read_half(address, half_value);
             if (access != MemoryAccess::success) return StepResult::unmapped_memory;
-            load_value = operation == Operation::lh
-                ? std::bit_cast<std::uint32_t>(
-                    static_cast<std::int32_t>(std::bit_cast<std::int16_t>(half_value)))
-                : static_cast<std::uint32_t>(half_value);
+            if (!transform_cpu_memory_load(
+                    operation, address, half_value, rt_value, load_value))
+                return StepResult::address_error;
             schedule_load = true;
             break;
         case Operation::lw:
             if ((address & 3U) != 0U) return StepResult::address_error;
             access = read_word(address, word_value);
             if (access != MemoryAccess::success) return StepResult::unmapped_memory;
-            load_value = word_value;
+            if (!transform_cpu_memory_load(
+                    operation, address, word_value, rt_value, load_value))
+                return StepResult::address_error;
             schedule_load = true;
             break;
         case Operation::lwl:
         case Operation::lwr:
             access = read_word(aligned_address, word_value);
             if (access != MemoryAccess::success) return StepResult::unmapped_memory;
-            if (operation == Operation::lwl) {
-                const auto shift = (3U - offset) * 8U;
-                const auto mask = 0xFFFFFFFFU << shift;
-                load_value = (rt_value & ~mask) | (word_value << shift);
-            } else {
-                const auto shift = offset * 8U;
-                const auto mask = 0xFFFFFFFFU >> shift;
-                load_value = (rt_value & ~mask) | (word_value >> shift);
-            }
+            if (!transform_cpu_memory_load(
+                    operation, address, word_value, rt_value, load_value))
+                return StepResult::address_error;
             schedule_load = true;
             break;
         case Operation::sb:
