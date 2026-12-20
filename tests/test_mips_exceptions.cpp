@@ -542,19 +542,17 @@ auto test_mips_exceptions() -> bool {
 
     // Finish the already-sampled operation without another reader call,
     // release its waveform, then exception entry may clean the completed pair.
-    if (!complete_cpu_load_transaction(sample_load) ||
-        !complete_cpu_memory_load_pipeline(
-            0x0000A55AU, sample_memory, sample_load))
-        return fail(__LINE__);
     for (unsigned cycle = 0U; sample_session.active && cycle < 8U; ++cycle) {
-        if (!advance_cpu_load_transaction_session_one_cycle(
-                sample_arbiter, sample_plan, sample_timing,
-                sample_load, sample_session))
+        if (!advance_external_bus_transaction_session_one_cycle(
+                sample_arbiter, sample_plan, sample_timing, sample_session))
             return fail(__LINE__);
     }
     if (sample_session.active ||
         sample_session.waveform.phase != ExternalBusWaveformPhase::complete ||
         sample_arbiter.owner != ExternalBusOwner::none ||
+        !complete_cpu_load_transaction(sample_load) ||
+        !complete_cpu_memory_load_pipeline(
+            0x0000A55AU, sample_memory, sample_load) ||
         !apply_cpu_instruction_exception(
             completed_dma_exception, state, sample_memory, sample_load,
             sample_arbiter, sample_session) ||
