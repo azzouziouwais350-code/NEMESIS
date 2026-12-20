@@ -121,12 +121,25 @@ auto test_psx_bus() -> bool {
         bus.interrupts().mask() != gpu)
         return false;
 
-    // Reads are still exposed through the modeled low-halfword register view;
-    // a full 32-bit I_STAT access is not part of this bus adapter contract.
+    // The full-width register path exposes the 11 valid bits and preserves
+    // I_STAT write-zero-to-clear semantics.
+    if (bus.read32(0x1F801070U, word) != MemoryAccess::success || word != 0U)
+        return false;
+    if (bus.read32(0x1F801074U, word) != MemoryAccess::success || word != gpu)
+        return false;
+    bus.interrupts().request(static_cast<std::uint32_t>(vblank | gpu));
+    if (bus.write32(0x1F801070U, ~static_cast<std::uint32_t>(vblank)) !=
+            MemoryAccess::success ||
+        bus.interrupts().status() != gpu)
+        return false;
+    if (bus.write32(0x1F801074U, 0xFFFFFFFFU) != MemoryAccess::success ||
+        bus.interrupts().mask() != InterruptController::valid_lines)
+        return false;
+    if (bus.write32(0x1F801074U, gpu) != MemoryAccess::success) return false;
+
+    // Byte reads remain outside this adapter's currently modeled MMIO widths.
     std::uint8_t byte = 0U;
     if (bus.read8(0x1F801070U, byte) != MemoryAccess::unmapped) return false;
-    if (bus.read32(0x1F801070U, word) != MemoryAccess::unmapped) return false;
-    if (bus.write32(0x1F801070U, 0U) != MemoryAccess::unmapped) return false;
 
     // GP0/GPUREAD share the 1F801810h port. CPU writes stream an A0h
     // upload; C0h then exposes packed VRAM pixels through GPUREAD reads.
