@@ -1464,9 +1464,23 @@ auto test_mips_bus_execution() -> bool {
         gpu_bus.advance_cpu_cycles(1U);
         if (!gpu_bus.dma_bus_owned()) return fail(__LINE__);
 
+        // Timer 0 is armed only after GPU DMA2 owns the bus. Its target IRQ
+        // must synchronize through the CPU's blocked RAM-load wait.
+        constexpr std::uint32_t gpu_timer0 = TimerController::base_address;
+        constexpr std::uint16_t gpu_timer_irq_mode =
+            TimerController::mode_irq_target | TimerController::mode_irq_repeat;
+        gpu_bus.interrupts().write_mask(TimerController::irq_line_base);
+        if (gpu_bus.write16(gpu_timer0 + 4U, gpu_timer_irq_mode) !=
+                MemoryAccess::success ||
+            gpu_bus.write16(gpu_timer0 + 8U, 1U) != MemoryAccess::success)
+            return fail(__LINE__);
+
         if (step_instruction(gpu_cpu, gpu_bus) != StepResult::executed)
             return fail(__LINE__);
-        if (!gpu_cpu.has_pending_load() || gpu_cpu.read_gpr(2U) != 0U)
+        if (!gpu_cpu.has_pending_load() || gpu_cpu.read_gpr(2U) != 0U ||
+            (gpu_bus.interrupts().status() & TimerController::irq_line_base) == 0U ||
+            !gpu_bus.interrupts().pending() ||
+            (gpu_cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U)
             return fail(__LINE__);
         if (sink.count != 1U || sink.words[0] != 0xA0000001U)
             return fail(__LINE__);
