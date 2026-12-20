@@ -1082,7 +1082,7 @@ auto test_mips_interpreter() -> bool {
             return false;
 
         if (!require(nemesis::mips::capture_cpu_instruction_continuation(
-                addiu, 0x80043000U, 0x80043004U, false,
+                decode(0x24080001U), 0x80043000U, 0x80043004U, false,
                 0U, 0U, continuation) &&
             nemesis::mips::stage_cpu_instruction_exception(
                 0U, true, 0x00400001U, 0x00008400U,
