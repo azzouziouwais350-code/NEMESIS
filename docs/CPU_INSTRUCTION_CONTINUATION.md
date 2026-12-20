@@ -78,3 +78,10 @@ rather than requiring it to equal the raw sampled bus word. This is necessary
 for LB/LH sign extension and LWL/LWR merge operations. The regression suite
 covers a transformed LWL result. Store continuations are also checked to retire
 without a read sample or a GPR write.
+
+
+## Non-memory architectural effects
+
+The same staged-retirement record also supports non-memory instructions. `prepare_cpu_non_memory_instruction_resume()` moves a captured non-memory instruction directly to the ready phase without inventing an effective address or bus sample. Dedicated staging functions cover HI/LO writes for MTHI, MTLO, MULT, MULTU, DIV and DIVU, plus MTC0 writes to the decoded COP0 register. The one-shot take operation verifies that the effects required by those decoded operations are present before retiring the context.
+
+Regression tests exercise a MULT HI/LO result and an MTC0 Status-register write. This remains a data/hand-off model: it does not yet calculate multiply or divide results, wait for HI/LO interlocks, apply COP0 side effects such as interrupt masking, or execute RFE.
