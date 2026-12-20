@@ -195,6 +195,7 @@ auto test_mdec_controller() -> bool {
     // consumed by the block decoder using the previously uploaded luma table.
     {
         MdecController stream{};
+        stream.set_auto_decode_enabled(false);
         stream.write_data(2U << 29U);
         stream.write_control(1U << 30U);
         for (std::uint32_t i = 0U; i < 16U; ++i)
@@ -216,6 +217,7 @@ auto test_mdec_controller() -> bool {
     // Status block indices remain Y1..Y4 = 0..3, Cr = 4, Cb = 5.
     {
         MdecController ordered{};
+        ordered.set_auto_decode_enabled(false);
         ordered.write_data((2U << 29U) | 1U);
         ordered.write_control(1U << 30U);
         for (std::uint32_t i = 0U; i < 16U; ++i)
@@ -242,6 +244,7 @@ auto test_mdec_controller() -> bool {
     // End-to-end block path: MDEC(1) FIFO -> RLE/dequantization -> MDEC(3) IDCT.
     {
         MdecController pipeline{};
+        pipeline.set_auto_decode_enabled(false);
         pipeline.write_control(1U << 30U);
         pipeline.write_data(2U << 29U);
         for (std::uint32_t i = 0U; i < 16U; ++i)
