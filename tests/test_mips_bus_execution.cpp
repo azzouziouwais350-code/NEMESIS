@@ -68,8 +68,8 @@ auto test_mips_bus_execution() -> bool {
         bus.read32(0x1F801010U, dev2_delay) != MemoryAccess::success ||
         dev2_delay != 0x0013253FU)
         return fail(__LINE__);
-    bus.reset();
-    if (bus.read32(0x1F801010U, dev2_delay) != MemoryAccess::success ||
+    PsxBus reset_bus{};
+    if (reset_bus.read32(0x1F801010U, dev2_delay) != MemoryAccess::success ||
         dev2_delay != 0x0013243FU)
         return fail(__LINE__);
     // Load timing address decoding must agree across KUSEG, KSEG0 and
