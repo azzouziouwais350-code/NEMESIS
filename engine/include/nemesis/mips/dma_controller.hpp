@@ -568,9 +568,10 @@ private:
         spu_dma_decrement_ = (channel.chcr & decrement_step) != 0U;
         spu_dma_block_words_ = static_cast<std::uint32_t>(block_words);
         spu_dma_blocks_remaining_ = static_cast<std::uint32_t>(block_count);
-        // Initial request latency is device-side wait, not bus ownership.
-        spu_dma_request_wait_cycles_ = spu_initial_request_cycles;
-        spu_dma_bus_cycles_remaining_ = 0U;
+        // The measured first-block latency includes the first block's
+        // bus occupancy; subsequent FIFO/DREQ waits are tracked separately.
+        spu_dma_request_wait_cycles_ = 0U;
+        spu_dma_bus_cycles_remaining_ = spu_initial_request_cycles;
         spu_dma_cycles_until_block_ = 0U;
     }
 
