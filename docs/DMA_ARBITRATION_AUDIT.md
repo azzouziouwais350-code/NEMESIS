@@ -50,4 +50,4 @@ The existing DMA3 and DMA4 schedulers remain useful device-side timing models, b
 - PSX-Wiki DMA priority measurements: https://psx.wiki/tests/dma-priority/
 - PSX-Wiki DMA timing and SPU block-yield observations: https://psx.wiki/tests/dmatime/
 
-The DPCR decode and winner-selection helper are implemented and covered by compile-time assertions. The shared transfer scheduler, bus ownership, and CPU stall model remain unimplemented. These references describe hardware behavior; they do not prove full arbitration is implemented. No cycle-accuracy claim is made by this audit.
+The DPCR decode and winner-selection helper are implemented. Compile-time checks now exhaustively test every pair of the seven DMA channels across all 8×8 priority combinations, equal-priority channel-number tie-breaking, and disabled-channel exclusion. These checks validate only the pure selection helper; the shared transfer scheduler, bus ownership, and CPU stall model remain unimplemented. These references describe hardware behavior; they do not prove full arbitration is implemented. No cycle-accuracy claim is made by this audit.
