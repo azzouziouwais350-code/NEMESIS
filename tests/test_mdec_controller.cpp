@@ -1,4 +1,5 @@
 #include <nemesis/mips/mdec_controller.hpp>
+#include <nemesis/mips/mdec_rle_decoder.hpp>
 #include <nemesis/mips/psx_bus.hpp>
 
 #include <cstdint>
@@ -10,6 +11,46 @@ auto test_mdec_controller() -> bool {
         return false;
     };
     using namespace nemesis::mips;
+    // MDEC RLE expansion, signed 10-bit values, dequantization and zig-zag.
+    {
+        std::array<std::uint8_t, 64U> quantization{};
+        quantization.fill(1U);
+        std::array<std::int16_t, 64U> coefficients{};
+        constexpr std::array<std::uint16_t, 4U> encoded{
+            0xFE00U, 0x2005U, 0x07FDU, 0xFE00U
+        };
+        const auto decoded = MdecRleDecoder::decode_block(
+            encoded, quantization, coefficients);
+        if (decoded.status != MdecRleDecodeStatus::complete ||
+            decoded.consumed_halfwords != encoded.size() ||
+            coefficients[0] != 5 || coefficients[5] != -2 ||
+            coefficients[1] != 0) return fail(__LINE__);
+
+        // Q=0 uses linear coefficient order and doubles signed values.
+        constexpr std::array<std::uint16_t, 3U> raw_encoded{
+            0x0200U, 0x040AU, 0xFE00U
+        };
+        const auto raw_decoded = MdecRleDecoder::decode_block(
+            raw_encoded, quantization, coefficients);
+        if (raw_decoded.status != MdecRleDecodeStatus::complete ||
+            coefficients[0] != -1024 || coefficients[2] != 20)
+            return fail(__LINE__);
+
+        // Incomplete blocks remain distinguishable from a valid EOB.
+        constexpr std::array<std::uint16_t, 1U> truncated{0x2005U};
+        const auto partial = MdecRleDecoder::decode_block(
+            truncated, quantization, coefficients);
+        if (partial.status != MdecRleDecodeStatus::input_exhausted ||
+            coefficients[0] != 5) return fail(__LINE__);
+
+        quantization.fill(255U);
+        constexpr std::array<std::uint16_t, 1U> saturated{0xFC01U};
+        const auto saturated_result = MdecRleDecoder::decode_block(
+            saturated, quantization, coefficients);
+        if (saturated_result.status != MdecRleDecodeStatus::input_exhausted ||
+            coefficients[0] != 1023) return fail(__LINE__);
+    }
+
     MdecController mdec{};
     if (mdec.read_status() != 0x80040000U) return fail(__LINE__);
 
