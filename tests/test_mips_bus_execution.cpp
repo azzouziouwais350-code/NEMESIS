@@ -273,10 +273,13 @@ auto test_mips_bus_execution() -> bool {
         if (mmio_stall_bus.cpu_bus_available())
             return fail(__LINE__);
         if (step_instruction(mmio_stall_cpu, mmio_stall_bus) !=
-                StepResult::executed ||
-            !mmio_stall_cpu.has_pending_load() ||
-            mmio_stall_cpu.read_gpr(2U) != 0U ||
-            !mmio_stall_bus.cpu_bus_available())
+                StepResult::executed)
+            return fail(__LINE__);
+        if (!mmio_stall_cpu.has_pending_load())
+            return fail(__LINE__);
+        if (mmio_stall_cpu.read_gpr(2U) != 0U)
+            return fail(__LINE__);
+        if (!mmio_stall_bus.cpu_bus_available())
             return fail(__LINE__);
 
         if (mmio_stall_bus.write32(DmaController::dpcr_address, 0U) !=
