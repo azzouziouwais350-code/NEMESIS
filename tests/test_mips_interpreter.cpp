@@ -765,5 +765,74 @@ auto test_mips_interpreter() -> bool {
         user_cpu.read_cop0(8U) == 0xFFFE0130U,
         "user-mode BCC store raises AdES")) return false;
 
+    // Persistent continuation captures decoded instruction identity and
+    // operand snapshots without changing the live synchronous interpreter.
+    {
+        CpuState continuation_cpu{};
+        auto& continuation = continuation_cpu.instruction_continuation();
+        const auto load_instruction = decode(0x8D280004U); // LW t0, 4(t1)
+        if (!require(nemesis::mips::capture_cpu_instruction_continuation(
+                load_instruction, 0x80041000U, 0x80041004U, true,
+                0x00002000U, 0xAABBCCDDU, continuation) &&
+            continuation.phase ==
+                nemesis::mips::CpuInstructionContinuationPhase::captured &&
+            continuation.instruction_pc == 0x80041000U &&
+            continuation.next_pc == 0x80041004U &&
+            continuation.in_delay_slot &&
+            continuation.rs_value == 0x00002000U &&
+            continuation.rt_value == 0xAABBCCDDU &&
+            continuation.destination_register == 8U &&
+            continuation.destination_value_before == 0xAABBCCDDU,
+            "continuation captures instruction, PC, delay slot and operands"))
+            return false;
+        if (!require(nemesis::mips::suspend_cpu_instruction_continuation(
+                continuation, 0x00002004U) &&
+            continuation.effective_address_valid &&
+            continuation.effective_address == 0x00002004U,
+            "continuation captures effective address before suspension"))
+            return false;
+        if (!require(nemesis::mips::sample_cpu_instruction_continuation(
+                0x12345678U, continuation) &&
+            !nemesis::mips::sample_cpu_instruction_continuation(
+                0x87654321U, continuation) &&
+            continuation.sample_valid &&
+            continuation.sampled_value == 0x12345678U,
+            "continuation accepts exactly one sampled load value"))
+            return false;
+        if (!require(nemesis::mips::prepare_cpu_instruction_resume(
+                0x12345678U, continuation) &&
+            continuation.phase ==
+                nemesis::mips::CpuInstructionContinuationPhase::ready_to_resume &&
+            continuation.result_value == 0x12345678U &&
+            nemesis::mips::consume_cpu_instruction_continuation(continuation) &&
+            continuation.phase ==
+                nemesis::mips::CpuInstructionContinuationPhase::idle,
+            "continuation prepares and consumes a captured resume"))
+            return false;
+
+        const auto addiu = decode(0x24080001U);
+        if (!require(nemesis::mips::capture_cpu_instruction_continuation(
+                addiu, 0x80042000U, 0x80042004U, false,
+                7U, 0U, continuation) &&
+            !nemesis::mips::suspend_cpu_instruction_continuation(
+                continuation, 0x00002000U) &&
+            nemesis::mips::cancel_cpu_instruction_continuation(continuation) &&
+            continuation.phase ==
+                nemesis::mips::CpuInstructionContinuationPhase::idle,
+            "non-memory continuation cannot suspend and can be cancelled"))
+            return false;
+
+        if (!require(nemesis::mips::capture_cpu_instruction_continuation(
+                load_instruction, 0x80043000U, 0x80043004U, false,
+                0x2000U, 0U, continuation),
+            "CPU state stores a new continuation"))
+            return false;
+        continuation_cpu.reset();
+        if (!require(continuation_cpu.instruction_continuation().phase ==
+                nemesis::mips::CpuInstructionContinuationPhase::idle,
+            "CPU reset clears persistent instruction continuation"))
+            return false;
+    }
+
     return true;
 }
