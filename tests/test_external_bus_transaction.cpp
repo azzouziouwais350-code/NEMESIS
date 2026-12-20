@@ -705,5 +705,32 @@ auto test_external_bus_transaction() -> bool {
         load_result.value != 0xCAFEBABEU ||
         !load_result.merges_destination)
         return false;
+    // Cancellation is valid from every in-flight phase and resets only
+    // CPU-side transaction state. It cannot undo a read already sampled.
+    CpuLoadTransactionState cancelled_load{};
+    if (cancel_cpu_load_transaction(cancelled_load) ||
+        !begin_cpu_load_transaction(load_request, cancelled_load) ||
+        !cancel_cpu_load_transaction(cancelled_load) ||
+        cancelled_load.phase != CpuLoadTransactionPhase::idle ||
+        cancelled_load.sample_valid ||
+        !begin_cpu_load_transaction(load_request, cancelled_load) ||
+        !grant_cpu_load_transaction(cancelled_load) ||
+        !cancel_cpu_load_transaction(cancelled_load) ||
+        cancelled_load.phase != CpuLoadTransactionPhase::idle ||
+        !begin_cpu_load_transaction(load_request, cancelled_load) ||
+        !grant_cpu_load_transaction(cancelled_load) ||
+        !sample_cpu_load_transaction(0x13579BDFU, cancelled_load) ||
+        !cancel_cpu_load_transaction(cancelled_load) ||
+        cancelled_load.phase != CpuLoadTransactionPhase::idle ||
+        cancelled_load.sample_valid ||
+        !begin_cpu_load_transaction(load_request, cancelled_load) ||
+        !grant_cpu_load_transaction(cancelled_load) ||
+        !sample_cpu_load_transaction(0x2468ACE0U, cancelled_load) ||
+        !complete_cpu_load_transaction(cancelled_load) ||
+        !cancel_cpu_load_transaction(cancelled_load) ||
+        cancelled_load.phase != CpuLoadTransactionPhase::idle ||
+        cancelled_load.sample_valid)
+        return false;
+
     return true;
 }
