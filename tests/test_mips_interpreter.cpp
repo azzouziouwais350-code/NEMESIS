@@ -10,6 +10,8 @@
 
 auto test_mips_interpreter() -> bool {
     using nemesis::mips::CpuState;
+    using nemesis::mips::GuestMemory;
+    using nemesis::mips::PsxBus;
     using nemesis::mips::StepResult;
     using nemesis::mips::decode;
     using nemesis::mips::execute_instruction;
