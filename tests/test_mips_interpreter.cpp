@@ -963,6 +963,24 @@ auto test_mips_interpreter() -> bool {
             "SWL continuation validates aligned address and lane mask"))
             return false;
 
+        const auto sw_discard_guard = decode(0xAD280008U);
+        if (!require(nemesis::mips::capture_cpu_instruction_continuation(
+                sw_discard_guard, 0x80041C80U, 0x80041C84U, false,
+                0x2000U, 0xCAFEBABEU, transformed) &&
+            nemesis::mips::suspend_cpu_instruction_continuation(
+                transformed, 0x2008U) &&
+            nemesis::mips::prepare_cpu_instruction_resume(0U, transformed) &&
+            !nemesis::mips::consume_cpu_instruction_continuation(transformed) &&
+            nemesis::mips::stage_cpu_instruction_memory_write(
+                0x2008U, 0xCAFEBABEU, 0x0FU, transformed) &&
+            nemesis::mips::stage_cpu_instruction_pc_update(
+                0x80041C84U, 0x80041C88U, false, transformed) &&
+            nemesis::mips::consume_cpu_instruction_continuation(transformed) &&
+            transformed.phase ==
+                nemesis::mips::CpuInstructionContinuationPhase::idle,
+            "legacy consume cannot bypass required store effects"))
+            return false;
+
         const auto addiu = decode(0x24080001U);
         if (!require(nemesis::mips::capture_cpu_instruction_continuation(
                 addiu, 0x80042000U, 0x80042004U, false,
