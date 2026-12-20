@@ -69,9 +69,10 @@ It must not own DMA arbitration. It must not independently advance DMA, timers, 
 Create a small scheduler/ledger abstraction and unit-test it against fake or instrumented advancement endpoints. Prove:
 
 - a requested cycle is applied once to the bus and once to HI/LO;
+- endpoint and IRQ callbacks satisfy the scheduler's non-throwing contract;
 - zero cycles are a no-op;
 - multi-cycle advancement preserves order;
-- IRQ synchronization occurs only after the relevant bus advancement;
+- the exact per-cycle order is bus/peripherals, HI/LO, then IRQ synchronization;
 - counter overflow is rejected or safely bounded;
 - a failed/invalid scheduler transition leaves its ledger unchanged.
 
