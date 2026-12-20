@@ -526,6 +526,7 @@ auto test_mips_bus_execution() -> bool {
         return fail(__LINE__);
     if (step_instruction(dma_wbuf_cpu, dma_wbuf_bus) != StepResult::executed ||
         !dma_wbuf_cpu.write_queue().empty() ||
+        step_instruction(dma_wbuf_cpu, dma_wbuf_bus) != StepResult::executed ||
         dma_wbuf_cpu.read_gpr(10U) != 0xCAFE0004U)
         return fail(__LINE__);
     for (std::uint32_t i = 0U; i < 5U; ++i) {
