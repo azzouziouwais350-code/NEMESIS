@@ -831,8 +831,8 @@ auto test_dma_controller() -> bool {
     }
 
 
-    // Equal-priority channels take turns at grant boundaries: DMA6 wins
-    // the initial tie, then sits out the next pick so DMA5 can transfer.
+    // Equal-priority DMA5 and DMA6 both request the bus, but DMA5 is
+    // immediately eligible while OTC must finish its three-clock startup.
     {
         PsxBus equal_priority_bus{};
         TestPioDmaEndpoint pio;
@@ -850,7 +850,7 @@ auto test_dma_controller() -> bool {
             equal_priority_bus.write32(pio_bcr, 1U) != MemoryAccess::success ||
             equal_priority_bus.write32(pio_chcr, 0x11000000U) != MemoryAccess::success ||
             equal_priority_bus.write32(otc_madr, shared_destination) != MemoryAccess::success ||
-            equal_priority_bus.write32(otc_bcr, 2U) != MemoryAccess::success ||
+            equal_priority_bus.write32(otc_bcr, 1U) != MemoryAccess::success ||
             equal_priority_bus.write32(otc_chcr, 0x11000000U) != MemoryAccess::success ||
             // DMA5 and DMA6 both priority 0 and enabled.
             equal_priority_bus.write32(dpcr, 0x08800000U) != MemoryAccess::success)
@@ -864,11 +864,11 @@ auto test_dma_controller() -> bool {
             return fail(__LINE__);
 
         equal_priority_bus.advance_cpu_cycles(2U);
-        if (equal_priority_bus.read32(shared_destination - 4U, word) !=
-                MemoryAccess::success || word != 0U)
+        if (equal_priority_bus.read32(shared_destination, word) !=
+                MemoryAccess::success || word != pio_value)
             return fail(__LINE__);
         equal_priority_bus.advance_cpu_cycles(1U);
-        if (equal_priority_bus.read32(shared_destination - 4U, word) !=
+        if (equal_priority_bus.read32(shared_destination, word) !=
                 MemoryAccess::success || word != 0x00FFFFFFU)
             return fail(__LINE__);
     }
