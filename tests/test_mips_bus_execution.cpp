@@ -668,6 +668,41 @@ auto test_mips_bus_execution() -> bool {
     if (dma_status != 0xDEADBEEFU) return fail(__LINE__);
 
 
+    // Regression boundary: unrelated cached instruction execution does not
+    // currently trigger autonomous W-buffer retirement. This test records
+    // the implementation limitation; it is not a claim about hardware timing.
+    {
+        constexpr std::uint32_t idle_code = 0x800E0000U;
+        constexpr std::uint32_t idle_code_uncached = 0xA00E0000U;
+        constexpr std::uint32_t idle_data = 0x00004000U;
+        PsxBus idle_bus{};
+        CpuState idle_cpu{};
+        if (idle_bus.write32(idle_data, 0x11223344U) != MemoryAccess::success ||
+            idle_bus.write32(idle_code_uncached,
+                i_type(0x2BU, 1U, 2U, 0U)) != MemoryAccess::success)
+            return fail(__LINE__);
+        for (std::uint32_t i = 1U; i <= 8U; ++i) {
+            if (idle_bus.write32(idle_code_uncached + i * 4U, 0U) !=
+                MemoryAccess::success) return fail(__LINE__);
+        }
+        idle_cpu.set_pc(idle_code);
+        idle_cpu.set_next_pc(idle_code + 4U);
+        idle_cpu.write_gpr(1U, idle_data);
+        idle_cpu.write_gpr(2U, 0xCAFEBABEU);
+        if (step_instruction(idle_cpu, idle_bus) != StepResult::executed ||
+            idle_cpu.write_queue().size() != 1U)
+            return fail(__LINE__);
+        for (std::uint32_t i = 0U; i < 8U; ++i) {
+            if (step_instruction(idle_cpu, idle_bus) != StepResult::executed ||
+                idle_cpu.write_queue().size() != 1U)
+                return fail(__LINE__);
+        }
+        std::uint32_t visible = 0U;
+        if (idle_bus.read32(idle_data, visible) != MemoryAccess::success ||
+            visible != 0x11223344U)
+            return fail(__LINE__);
+    }
+
     // A read through a different 2 MiB RAM mirror must recognize the same
     // pending word and retire it before returning data.
     constexpr std::uint32_t mirror_code = 0x80040000U;
