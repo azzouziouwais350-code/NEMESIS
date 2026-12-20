@@ -14,7 +14,7 @@ auto test_external_bus_transaction() -> bool {
         bios_profile.com_phase_enable_mask != 0x04U ||
         bios_profile.region_size_field != 0x13U ||
         bios_profile.device_width != ExternalDeviceBusWidth::bits8 ||
-        bios_profile.com_phase_enabled(ExternalBusComPhase::com2_floating_release) ||
+        !bios_profile.com_phase_enabled(ExternalBusComPhase::com2_floating_release) ||
         bios_profile.com_phase_enabled(ExternalBusComPhase::com0_recovery))
         return false;
 
@@ -109,6 +109,18 @@ auto test_external_bus_transaction() -> bool {
     auto invalid_device_width = bios_profile;
     invalid_device_width.device_width = static_cast<ExternalDeviceBusWidth>(32U);
     if (make_external_bus_transaction_plan(bios_lw, invalid_device_width, plan))
+        return false;
+    auto invalid_direction = bios_lw;
+    invalid_direction.direction = static_cast<ExternalBusDirection>(2U);
+    if (make_external_bus_transaction_plan(invalid_direction, bios_profile, plan))
+        return false;
+    auto invalid_master = bios_lw;
+    invalid_master.master = static_cast<ExternalBusMaster>(2U);
+    if (make_external_bus_transaction_plan(invalid_master, bios_profile, plan))
+        return false;
+    auto invalid_region_value = bios_lw;
+    invalid_region_value.region = static_cast<ExternalBusRegion>(0xFFU);
+    if (make_external_bus_transaction_plan(invalid_region_value, bios_profile, plan))
         return false;
 
     return true;
