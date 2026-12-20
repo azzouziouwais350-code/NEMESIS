@@ -232,8 +232,6 @@ public:
             start_mdec_dma_if_ready(0U, interrupts);
             start_mdec_dma_if_ready(1U, interrupts);
             start_gpu_dma_if_ready(interrupts);
-            start_mdec_dma_if_ready(0U, interrupts);
-            start_mdec_dma_if_ready(1U, interrupts);
             service_cdrom_dma(memory, interrupts, cdrom);
             run_spu_dma_if_ready(memory, interrupts, spu);
             return MemoryAccess::success;
