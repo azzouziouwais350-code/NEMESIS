@@ -1511,6 +1511,59 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+    // GPU DMA2 must not block CPU-private scratchpad writes while it owns
+    // the external RAM bus.
+    {
+        constexpr std::uint32_t store_code = 0x800B8000U;
+        constexpr std::uint32_t store_code_uncached = 0xA00B8000U;
+        constexpr std::uint32_t scratchpad = 0x1F800100U;
+        constexpr std::uint32_t node_a = 0x00005000U;
+        constexpr std::uint32_t node_b = 0x00005100U;
+        constexpr std::uint32_t dma_madr = DmaController::channel_base + 0x20U;
+        constexpr std::uint32_t dma_bcr = DmaController::channel_base + 0x24U;
+        constexpr std::uint32_t dma_chcr = DmaController::channel_base + 0x28U;
+        BusExecutionGpuSink sink{};
+        auto bus = std::make_unique<PsxBus>();
+        CpuState cpu{};
+        bus->set_gpu_dma_sink(&sink);
+        if (bus->write32(store_code_uncached, 0U) != MemoryAccess::success ||
+            bus->write32(store_code_uncached + 4U,
+                i_type(0x2BU, 1U, 5U, 4U)) != MemoryAccess::success ||
+            bus->write32(store_code_uncached + 8U, 0U) != MemoryAccess::success ||
+            bus->write32(scratchpad, 0xCAFEBABEU) != MemoryAccess::success ||
+            bus->write32(node_a, (1U << 24U) | node_b) != MemoryAccess::success ||
+            bus->write32(node_a + 4U, 0xC0000003U) != MemoryAccess::success ||
+            bus->write32(node_b, (1U << 24U) | 0x00FFFFFFU) != MemoryAccess::success ||
+            bus->write32(node_b + 4U, 0xD0000004U) != MemoryAccess::success ||
+            bus->write32(DmaController::dpcr_address, 1U << 11U) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+
+        cpu.set_pc(store_code);
+        cpu.set_next_pc(store_code + 4U);
+        if (step_instruction(cpu, *bus) != StepResult::executed)
+            return fail(__LINE__);
+        cpu.set_pc(store_code + 4U);
+        cpu.set_next_pc(store_code + 8U);
+        cpu.write_gpr(1U, scratchpad);
+        cpu.write_gpr(5U, 0xDEADBEEFU);
+
+        if (bus->write32(dma_madr, node_a) != MemoryAccess::success ||
+            bus->write32(dma_bcr, 0U) != MemoryAccess::success ||
+            bus->write32(dma_chcr, 0x01000401U) != MemoryAccess::success)
+            return fail(__LINE__);
+        bus->advance_cpu_cycles(1U);
+        if (!bus->dma_bus_owned() ||
+            step_instruction(cpu, *bus) != StepResult::executed)
+            return fail(__LINE__);
+
+        std::uint32_t scratch_value = 0U;
+        if (bus->read32(scratchpad + 4U, scratch_value) != MemoryAccess::success ||
+            scratch_value != 0xDEADBEEFU || !bus->dma_bus_owned() ||
+            sink.count != 1U || sink.words[0] != 0xC0000003U)
+            return fail(__LINE__);
+    }
+
     // DMA6 startup arbitration: a cached I/O load immediately following
     // the CHCR start is allowed through, while the subsequent RAM load waits
     // for the OTC transfer to finish.
