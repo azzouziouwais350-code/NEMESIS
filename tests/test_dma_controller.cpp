@@ -1278,6 +1278,42 @@ auto test_dma_controller() -> bool {
             mdec.input_words[0] != 0x11112222U) return fail(__LINE__);
     }
 
+    // Reverse the priorities with both device requests immediately ready:
+    // DMA0 must receive the first grant, then DMA5 on the next clock.
+    {
+        PsxBus arbitration_bus{};
+        TestMdecDmaEndpoint mdec;
+        TestPioDmaEndpoint pio;
+        arbitration_bus.set_mdec_dma_endpoint(&mdec);
+        arbitration_bus.set_pio_dma_endpoint(&pio);
+        constexpr std::uint32_t dma0_madr = DmaController::channel_base;
+        constexpr std::uint32_t dma0_bcr = DmaController::channel_base + 4U;
+        constexpr std::uint32_t dma0_chcr = DmaController::channel_base + 8U;
+        constexpr std::uint32_t dma5_madr = DmaController::channel_base + 0x50U;
+        constexpr std::uint32_t dma5_bcr = DmaController::channel_base + 0x54U;
+        constexpr std::uint32_t dma5_chcr = DmaController::channel_base + 0x58U;
+        constexpr std::uint32_t dma0_source = 0x00007D20U;
+        constexpr std::uint32_t dma5_source = 0x00007D24U;
+        if (arbitration_bus.write32(dma0_source, 0x55667788U) != MemoryAccess::success ||
+            arbitration_bus.write32(dma5_source, 0x99AABBCCU) != MemoryAccess::success ||
+            arbitration_bus.write32(dma0_madr, dma0_source) != MemoryAccess::success ||
+            arbitration_bus.write32(dma0_bcr, 1U) != MemoryAccess::success ||
+            arbitration_bus.write32(dma0_chcr, 0x11000001U) != MemoryAccess::success ||
+            arbitration_bus.write32(dma5_madr, dma5_source) != MemoryAccess::success ||
+            arbitration_bus.write32(dma5_bcr, 1U) != MemoryAccess::success ||
+            arbitration_bus.write32(dma5_chcr, 0x11000001U) != MemoryAccess::success ||
+            // DMA0 priority 0 + enable; DMA5 priority 7 + enable.
+            arbitration_bus.write32(dpcr, 0x00F00008U) != MemoryAccess::success)
+            return fail(__LINE__);
+        arbitration_bus.advance_cpu_cycles(1U);
+        if (mdec.input_words.size() != 1U ||
+            mdec.input_words[0] != 0x55667788U ||
+            !pio.input_words.empty()) return fail(__LINE__);
+        arbitration_bus.advance_cpu_cycles(1U);
+        if (pio.input_words.size() != 1U ||
+            pio.input_words[0] != 0x99AABBCCU) return fail(__LINE__);
+    }
+
 
     // Equal-priority DMA5 and DMA6 both request the bus, but DMA5 is
     // immediately eligible while OTC must finish its three-clock startup.
