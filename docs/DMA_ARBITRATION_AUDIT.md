@@ -53,6 +53,7 @@ No cycle-accuracy claim is made.
 - [x] Cached instruction execution with 16-bit MMIO `LH`/`SH` accesses (interrupt-controller I_STAT/I_MASK) waiting for active OTC bus ownership to end; four-platform CI passed in workflow `50615727778`.
 - [x] Cached instruction execution with byte-width `LBU` from the CD-ROM status register waiting for active OTC bus ownership to end; four-platform CI passed in workflow `50615991482`.
 - [x] Cached instruction execution with byte-width `SB` to SIO1 data register waits for DMA6 OTC ownership to end; regression passed all four CI environments in workflow `50616187713`.
+- [x] I_STAT/I_MASK partial-store bus behavior: `SB` and `SH` writes are routed as shifted source data on the full 32-bit on-die register bus; I_STAT retains write-zero-to-clear semantics and I_MASK retains its valid-line mask. Bus-level regression passed all four CI environments in workflow `50616626500`.
 - [ ] Remaining device-specific stall behavior under simultaneous DMA contention.
 - [ ] DMA arbitration against a live CPU write-buffer queue and exception/reset corner cases.
 - [ ] Independent hardware timing traces and long-transfer performance profiling.
