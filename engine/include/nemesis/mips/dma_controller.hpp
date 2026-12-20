@@ -221,6 +221,7 @@ public:
         std::uint32_t cycles) noexcept -> void {
         service_cdrom_dma(memory, interrupts, cdrom);
         service_spu_dma(memory, interrupts, spu);
+        if (!cdrom_dma_active_ && !spu_dma_active_) return;
 
         for (std::uint32_t tick = 0U; tick < cycles; ++tick) {
             // SPU FIFO/DREQ latency is a device-side timer and does not own
