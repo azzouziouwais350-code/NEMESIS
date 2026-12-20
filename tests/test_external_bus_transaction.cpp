@@ -171,9 +171,17 @@ auto test_external_bus_transaction() -> bool {
     const auto preserved_windows = remapped_derived_windows;
     if (make_external_bus_region_windows(
             0x1F000000U, 0x1F802000U, dev0_profile, dev1_profile,
-            bios_window_profile, invalid_dev8_profile, remapped_derived_windows) ||
-        remapped_derived_windows != preserved_windows)
+            bios_window_profile, invalid_dev8_profile, remapped_derived_windows))
         return false;
+    for (std::size_t index = 0U; index < remapped_derived_windows.size(); ++index) {
+        const auto& actual = remapped_derived_windows[index];
+        const auto& expected = preserved_windows[index];
+        if (actual.region != expected.region ||
+            actual.base_address != expected.base_address ||
+            actual.size_bytes != expected.size_bytes ||
+            actual.enabled != expected.enabled)
+            return false;
+    }
 
     // COM1 is selected for writes; COM2 is selected for reads.
     // COM0 and COM3 remain direction-independent when enabled.
