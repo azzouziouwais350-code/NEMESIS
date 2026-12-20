@@ -6,6 +6,22 @@
 #include <cstdint>
 #include <iostream>
 
+namespace {
+struct CpuLoadReadProbe final {
+    std::uint32_t value{};
+    unsigned calls{};
+    bool succeeds{true};
+};
+
+auto read_cpu_load_probe(void* context, std::uint32_t& value) noexcept -> bool {
+    auto& probe = *static_cast<CpuLoadReadProbe*>(context);
+    ++probe.calls;
+    if (!probe.succeeds) return false;
+    value = probe.value;
+    return true;
+}
+} // namespace
+
 auto test_mips_exceptions() -> bool {
     const auto fail = [](int line) noexcept {
         std::cerr << "[MIPS-EXCEPTION-TEST] failure at line " << line << "\n";
@@ -486,20 +502,22 @@ auto test_mips_exceptions() -> bool {
     }
     auto stale_sample_plan = sample_plan;
     stale_sample_plan.request.virtual_address += 2U;
+    CpuLoadReadProbe read_probe{0xA55AU, 0U, true};
     if (sample_session.waveform.phase !=
             ExternalBusWaveformPhase::active_strobe ||
-        sample_cpu_memory_load_pipeline_at_active_strobe(
-            0xA55AU, sample_arbiter, stale_sample_plan, sample_timing,
-            sample_session, sample_memory, sample_load) ||
-        sample_load.sample_valid ||
-        !sample_cpu_memory_load_pipeline_at_active_strobe(
-            0xA55AU, sample_arbiter, sample_plan, sample_timing,
-            sample_session, sample_memory, sample_load) ||
-        !sample_load.sample_valid || sample_load.sampled_value != 0xA55AU ||
-        sample_cpu_memory_load_pipeline_at_active_strobe(
-            0x5AA5U, sample_arbiter, sample_plan, sample_timing,
-            sample_session, sample_memory, sample_load) ||
-        sample_load.sampled_value != 0xA55AU)
+        read_cpu_memory_load_pipeline_at_active_strobe(
+            &read_probe, read_cpu_load_probe, sample_arbiter, stale_sample_plan,
+            sample_timing, sample_session, sample_memory, sample_load) ||
+        read_probe.calls != 0U || sample_load.sample_valid ||
+        !read_cpu_memory_load_pipeline_at_active_strobe(
+            &read_probe, read_cpu_load_probe, sample_arbiter, sample_plan,
+            sample_timing, sample_session, sample_memory, sample_load) ||
+        read_probe.calls != 1U || !sample_load.sample_valid ||
+        sample_load.sampled_value != 0xA55AU ||
+        read_cpu_memory_load_pipeline_at_active_strobe(
+            &read_probe, read_cpu_load_probe, sample_arbiter, sample_plan,
+            sample_timing, sample_session, sample_memory, sample_load) ||
+        read_probe.calls != 1U || sample_load.sampled_value != 0xA55AU)
         return fail(__LINE__);
 
     return true;
