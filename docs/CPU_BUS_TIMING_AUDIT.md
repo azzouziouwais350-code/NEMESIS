@@ -146,7 +146,7 @@ A source-level audit of `interpreter.cpp`, `cpu_state.hpp` and the instruction d
 2. **The data read is currently synchronous.** `CpuBusMemory::read8/read16/read32` first perform W-buffer and bus-availability synchronization, then call the corresponding `PsxBus` read immediately. The interpreter obtains the loaded value during `execute_instruction_impl()`; it does not retain a bus transaction whose data becomes available later.
 3. **Peripheral time is advanced after instruction execution.** `step_instruction(PsxBus&)` calls `step_instruction_impl()`, then advances the bus by the returned elapsed-cycle count. A persistent transfer model therefore cannot be added safely by merely decrementing a counter after each instruction: it needs an explicit start/progress/completion contract that preserves when MMIO values are sampled and when RAM data becomes observable.
 4. **Instruction fetch shares the same memory adapter.** Cache misses and uncached fetches use the adapter's `read32` path; cache hits do not. A pending external transfer must therefore distinguish a cache-hit instruction that can overlap from an instruction-fetch bus access that must serialize. The fetch refill cost is already included separately in `fetch_cycles`.
-5. **The decoder has no operand-access metadata.** `DecodedInstruction` carries raw `rs/rt/rd` fields, but those fields do not universally indicate registers actually read or written. For example, immediate ALU operations read `rs` but not `rt`; stores read `rt`; `LWL/LWR` both read the old `rt` value for merge and later write it; branches read operation-specific operands; and instructions such as `LUI` do not read either encoded source. Load-shadow eligibility must use an operation-aware source/destination classification, not a blanket comparison against `rs` and `rt`.
+5. **Operand-access metadata is now available, but must be used carefully.** The original interpreter audit identified that raw `rs/rt/rd` fields do not universally identify registers actually read or written. The decoder now exposes `gpr_read_mask()`, `gpr_write_mask()`, `reads_gpr()` and `writes_gpr()`, with regressions for immediate ALU operations, stores, `LWL/LWR`, branches and `LUI`. These helpers are metadata only; they are not yet connected to a pending-transfer scheduler. Branch-and-link destinations remain conditional on branch outcome.
 6. **Load-width calibration is absent.** The timed path currently selects `cpu_load_cycles(address)` for `LB/LBU/LH/LHU/LW/LWL/LWR` alike. Until independent measurements establish width-specific behavior, a new timing profile must not claim all widths match the documented `LW` curves.
 
 ### Required design boundary
@@ -217,6 +217,23 @@ The bus-execution test now verifies the current COM_DELAY reset value (00001325h
 
 The hardware references report 27-cycle BIOS ROM LW timing for DEV2=0013243Fh with COM_DELAY=00031125h, and 33 cycles with COM_DELAY=0000132Ch. The current model's COM_DELAY reset value is 00001325h, and its load-cost function does not yet consume either register. The new tests validate register state only; they do not establish that the current reset profile reproduces BIOS boot timing or implement the 27/33-cycle values. See https://psx-spx.consoledev.net/dev/ps1/system/memorycontrol/ and https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/.
 
+
+### External bus transaction-shape foundation
+
+A pure C++ transaction-shape layer now exists in
+`engine/include/nemesis/mips/external_bus_transaction.hpp`. It snapshots raw
+DEVn_DELAY/COM_DELAY values, extracts the documented register fields and
+expands a requested 8/16/32-bit transfer into device-width beats with
+first/sequential markers. The dedicated tests cover 8-bit and 16-bit device
+widths, byte/halfword/word shape, sequential continuation and invalid request
+metadata.
+
+This is not yet a timing implementation: the planner does not calculate COM
+phase clocks, select subword byte lanes, decode physical addresses, arbitrate
+CPU versus DMA, sample reads, commit writes or advance the shared clock. It
+does not change `PsxBus::cpu_load_cycles()` or interpreter behavior. Keep the
+load-shadow and external-bus executor gates closed until those responsibilities
+are implemented and independently validated.
 
 ### DEV2/COM_DELAY timing model evidence (design only)
 
