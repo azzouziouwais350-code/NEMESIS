@@ -233,9 +233,11 @@ auto test_mips_bus_execution() -> bool {
     if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
         wbuf_cpu.read_gpr(6U) != 0xDEADBEEFU)
         return false;
-    // A KSEG1 store also drains an older buffered store before writing.
+    // The first store queues one word; the following KSEG1 store drains
+    // it before performing its own uncached write.
     if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
         wbuf_cpu.write_queue().size() != 1U ||
+        wbuf_cpu.read_gpr(6U) != 0xDEADBEEFU ||
         step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
         !wbuf_cpu.write_queue().empty() ||
         wbuf_bus.read32(wbuf_data + 4U, dma_status) != MemoryAccess::success ||
