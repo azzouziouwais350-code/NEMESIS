@@ -1386,6 +1386,7 @@ auto test_dma_controller() -> bool {
                     live_bus.read32(dma5_bcr, live_dma5_bcr) != MemoryAccess::success ||
                     replay_bus.read32(dma5_bcr, replay_dma5_bcr) != MemoryAccess::success ||
                     live_bus.read32(dma5_chcr, live_dma5_chcr) != MemoryAccess::success ||
+                    replay_bus.read32(dma5_chcr, replay_dma5_chcr) != MemoryAccess::success ||
                     live_bus.read32(dicr, live_dicr) != MemoryAccess::success ||
                     replay_bus.read32(dicr, replay_dicr) != MemoryAccess::success ||
                     live_bus.read16(interrupt_status, live_irq) != MemoryAccess::success ||
