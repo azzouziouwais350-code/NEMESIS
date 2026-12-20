@@ -219,7 +219,7 @@ private:
         // owns the external bus. Instruction-cache hits never call this path;
         // cache refills and uncached fetches do.
         if (is_scratchpad_instruction_address(address)) return;
-        while (!bus_.cpu_bus_available()) {
+        while (!bus_.cpu_bus_available_for(address)) {
             bus_.advance_cpu_cycles(1U);
             state_.advance_hilo_cycles(1U);
             synchronize_interrupt_line();
