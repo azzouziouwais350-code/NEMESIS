@@ -606,6 +606,81 @@ auto test_cdrom_controller() -> bool {
     if (bus.write8(base + 4U, 0U) != MemoryAccess::unmapped ||
         bus.read8(base + 4U, value) != MemoryAccess::unmapped)
         return false;
+    // Shared-bus arbitration: DMA4 has higher DPCR priority than DMA3.
+    // DMA4 owns the first complete 16-word block; DMA3 then uses the bus
+    // during the SPU FIFO/DREQ gap before DMA4 receives its next block.
+    PsxBus arbitration_bus{};
+    TestCdromSectorSource arbitration_source{};
+    arbitration_bus.set_cdrom_sector_source(&arbitration_source);
+    const auto arbitration_cd_write = [&arbitration_bus](
+        std::uint32_t offset, std::uint8_t data) {
+        return arbitration_bus.write8(CdromController::base_address + offset, data) ==
+            MemoryAccess::success;
+    };
+    constexpr std::uint32_t arbitration_dma3_madr = 0x1F8010B0U;
+    constexpr std::uint32_t arbitration_dma3_bcr = 0x1F8010B4U;
+    constexpr std::uint32_t arbitration_dma3_chcr = 0x1F8010B8U;
+    constexpr std::uint32_t arbitration_dma4_madr = 0x1F8010C0U;
+    constexpr std::uint32_t arbitration_dma4_bcr = 0x1F8010C4U;
+    constexpr std::uint32_t arbitration_dma4_chcr = 0x1F8010C8U;
+    constexpr std::uint32_t arbitration_destination = 0x0000A000U;
+    constexpr std::uint32_t arbitration_source_ram = 0x0000B000U;
+    if (!arbitration_cd_write(0U, 0U) || !arbitration_cd_write(2U, 0x00U) ||
+        !arbitration_cd_write(2U, 0x02U) || !arbitration_cd_write(2U, 0x00U) ||
+        !arbitration_cd_write(1U, CdromController::command_setloc) ||
+        !arbitration_cd_write(1U, CdromController::command_read_n))
+        return false;
+    arbitration_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
+    if (!arbitration_cd_write(0U, 0U) || !arbitration_cd_write(3U, 0x80U))
+        return false;
+    for (std::uint32_t i = 0U; i < 32U; ++i) {
+        if (arbitration_bus.write32(arbitration_source_ram + i * 4U,
+                0x5A000000U + i) != MemoryAccess::success)
+            return false;
+    }
+    if (arbitration_bus.write16(0x1F801DA6U, 2U) != MemoryAccess::success ||
+        arbitration_bus.write16(0x1F801DACU, 0x0004U) != MemoryAccess::success ||
+        arbitration_bus.write16(0x1F801DAAU, 0x0020U) != MemoryAccess::success ||
+        // DMA3: priority 7, enabled. DMA4: priority 0, enabled.
+        arbitration_bus.write32(dma_dpcr, 0x0008F000U) != MemoryAccess::success ||
+        arbitration_bus.write32(arbitration_dma3_madr, arbitration_destination) !=
+            MemoryAccess::success ||
+        arbitration_bus.write32(arbitration_dma3_bcr, 1U) != MemoryAccess::success ||
+        arbitration_bus.write32(arbitration_dma3_chcr, 0x11000000U) !=
+            MemoryAccess::success ||
+        arbitration_bus.write32(arbitration_dma4_madr, arbitration_source_ram) !=
+            MemoryAccess::success ||
+        arbitration_bus.write32(arbitration_dma4_bcr, 0x00020010U) !=
+            MemoryAccess::success ||
+        arbitration_bus.write32(arbitration_dma4_chcr, 0x01000201U) !=
+            MemoryAccess::success)
+        return false;
+    arbitration_bus.advance_cpu_cycles(220U);
+    if (arbitration_bus.read32(arbitration_destination, dma_word) !=
+            MemoryAccess::success || dma_word != 0U ||
+        arbitration_bus.read32(arbitration_dma4_madr, dma_word) !=
+            MemoryAccess::success || dma_word != arbitration_source_ram + 64U ||
+        arbitration_bus.read32(arbitration_dma4_bcr, dma_word) !=
+            MemoryAccess::success || dma_word != 0x00010010U)
+        return false;
+    // The lower-priority CD-ROM request is granted during the SPU inter-block wait.
+    arbitration_bus.advance_cpu_cycles(
+        nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
+    if (arbitration_bus.read32(arbitration_destination, dma_word) !=
+            MemoryAccess::success || dma_word != 0x96969696U ||
+        arbitration_bus.read32(arbitration_dma4_madr, dma_word) !=
+            MemoryAccess::success || dma_word != arbitration_source_ram + 64U)
+        return false;
+    // The SPU request matures while DMA3 is using the bus; DMA4 then wins again.
+    arbitration_bus.advance_cpu_cycles(1160U);
+    if (arbitration_bus.read32(arbitration_dma4_madr, dma_word) !=
+            MemoryAccess::success || dma_word != arbitration_source_ram + 128U ||
+        arbitration_bus.read32(arbitration_dma4_chcr, dma_word) !=
+            MemoryAccess::success || (dma_word & (1U << 24U)) != 0U ||
+        arbitration_bus.read32(arbitration_dma3_chcr, dma_word) !=
+            MemoryAccess::success || (dma_word & (1U << 24U)) != 0U)
+        return false;
+
     bus.reset_devices();
     return bus.read8(base + 2U, value) == MemoryAccess::success && value == 0U;
 }
