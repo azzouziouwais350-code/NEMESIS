@@ -97,9 +97,16 @@ enum class ExceptionCode : std::uint8_t {
 
     auto next_memory = memory_load;
     auto next_bus = bus_load;
-    if (!both_idle &&
-        !cancel_cpu_memory_load_pipeline(next_memory, next_bus))
+    if (both_completed) {
+        // The bus read is already irreversible, but exception entry supersedes
+        // the faulting instruction. Discard its retained result only as part of
+        // this atomic architectural exception transition; never retry the read.
+        next_memory = {};
+        next_bus = {};
+    } else if (!both_idle &&
+               !cancel_cpu_memory_load_pipeline(next_memory, next_bus)) {
         return false;
+    }
     if (!apply_cpu_instruction_exception(exception, state))
         return false;
     memory_load = next_memory;
