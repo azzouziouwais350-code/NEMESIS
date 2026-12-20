@@ -80,14 +80,16 @@ Do not yet replace the interpreter's existing advancement sites.
 
 ### Phase B — route eager adapter cycles through scheduler
 
-Give `CpuBusMemory` a scheduler reference instead of directly advancing bus and HI/LO.
+Status: initial integration implemented; differential CI validation required.
+
+`CpuBusMemory` now receives a per-instruction `CpuSharedClockScheduler` and routes eager wait/W-buffer retirement cycles through it instead of directly advancing bus and HI/LO. The scheduler remains scoped to the current instruction. Deferred instruction cycles still use the existing outer wrapper and are intentionally not migrated in this phase.
 
 Preserve exact ordering:
 
 - wait cycle: bus/peripherals advance, HI/LO advances, then Cause.IP2 synchronization;
 - W-buffer retirement: RAM write succeeds, queue entry is removed, then one bus/HI/LO cycle advances, then Cause.IP2 synchronization.
 
-A failed W-buffer write must not consume a retirement cycle.
+A failed W-buffer write must not consume a retirement cycle. Scheduler overflow is propagated as an unmapped memory result rather than allowing a stalled wait loop to continue without advancing time.
 
 ### Phase C — route instruction cycles through scheduler
 
