@@ -113,7 +113,11 @@ auto test_mdec_controller() -> bool {
     {
         const MdecColorConverter::RgbPixel pixel{255U, 128U, 64U};
         if (MdecOutputPacker::pack_rgb15(pixel, false) != 0x221FU ||
-            MdecOutputPacker::pack_rgb15(pixel, true) != 0xA21FU)
+            MdecOutputPacker::pack_rgb15(pixel, true) != 0xA21FU ||
+            MdecOutputPacker::pack_rgb15(
+                MdecColorConverter::RgbPixel{4U, 12U, 20U}, false) != 0x0C41U ||
+            MdecOutputPacker::pack_rgb15(
+                MdecColorConverter::RgbPixel{4U, 12U, 20U}, true) != 0x8C41U)
             return fail(__LINE__);
         const auto rgb24 = MdecOutputPacker::pack_rgb24(pixel);
         constexpr std::array<std::uint8_t, 8U> gray_samples{
