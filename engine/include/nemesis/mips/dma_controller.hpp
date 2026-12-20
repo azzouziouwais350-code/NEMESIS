@@ -33,6 +33,11 @@ public:
     static constexpr std::uint32_t cdrom_dev5_game = 0x00020943U;
     static constexpr std::uint32_t spu_initial_request_cycles = 220U;
     static constexpr std::uint32_t spu_request_bus_overhead_cycles = 72U;
+    // Measured GPU linked-list timing is approximately 10 clocks per node
+    // plus 1.07 clocks per payload word; the integer model uses 1 clock/word.
+    static constexpr std::uint32_t gpu_linked_list_node_overhead_cycles = 10U;
+    static constexpr std::uint32_t gpu_dma_cycles_per_word = 1U;
+    static constexpr std::uint32_t gpu_dma_cpu_gap_cycles = 1U;
     static constexpr std::uint32_t max_gpu_linked_list_words = 1U << 20U;
     static constexpr std::uint32_t max_cdrom_dma_words = 1U << 20U;
 
@@ -96,7 +101,11 @@ public:
              (!spu_dma_ram_to_spu_ && spu.dma_read_enabled()));
         const bool otc_request_ready = otc_dma_active_ &&
             (dpcr_ & (1U << 27U)) != 0U;
-        return !cdrom_request_ready && !spu_request_ready && !otc_request_ready;
+        const bool gpu_request_ready = gpu_dma_active_ &&
+            (dpcr_ & (1U << 11U)) != 0U &&
+            gpu_dma_cpu_gap_cycles_remaining_ == 0U;
+        return !cdrom_request_ready && !spu_request_ready &&
+            !otc_request_ready && !gpu_request_ready;
     }
 
     auto set_spu_dev4_delay(std::uint32_t value) noexcept -> void {
@@ -189,7 +198,11 @@ public:
                         if (dma_bus_owner_ == 4) dma_bus_owner_ = -1;
                     }
                     channels_[channel].chcr = value & 0x7FFFFFFFU;
-                    if (channel == 2U) run_gpu_linked_list_if_ready(memory, interrupts);
+                    if (channel == 2U) {
+                        gpu_dma_active_ = false;
+                        if (dma_bus_owner_ == 2) dma_bus_owner_ = -1;
+                        start_gpu_dma_if_ready(interrupts);
+                    }
                     if (channel == 3U)
                         service_cdrom_dma(memory, interrupts, cdrom);
                     if (channel == 4U)
@@ -203,7 +216,7 @@ public:
         if (address == dpcr_address) {
             dpcr_ = value;
             start_otc_dma_if_ready(interrupts);
-            run_gpu_linked_list_if_ready(memory, interrupts);
+            start_gpu_dma_if_ready(interrupts);
             service_cdrom_dma(memory, interrupts, cdrom);
             run_spu_dma_if_ready(memory, interrupts, spu);
             return MemoryAccess::success;
@@ -244,7 +257,9 @@ public:
         std::uint32_t cycles) noexcept -> void {
         service_cdrom_dma(memory, interrupts, cdrom);
         service_spu_dma(memory, interrupts, spu);
-        if (!cdrom_dma_active_ && !spu_dma_active_ && !otc_dma_active_) return;
+        start_gpu_dma_if_ready(interrupts);
+        if (!cdrom_dma_active_ && !spu_dma_active_ && !otc_dma_active_ &&
+            !gpu_dma_active_) return;
 
         const bool cdrom_request_ready = cdrom_dma_active_ &&
             (dpcr_ & (1U << 15U)) != 0U &&
@@ -255,16 +270,27 @@ public:
              (!spu_dma_ram_to_spu_ && spu.dma_read_enabled()));
         const bool otc_request_ready = otc_dma_active_ &&
             (dpcr_ & (1U << 27U)) != 0U;
-        if (!cdrom_request_ready && !spu_request_possible && !otc_request_ready) return;
-
-        // If only the SPU device-side request timer is active, fast-forward
-        // that wait in bulk. It does not own the bus and cannot be pre-empted.
-        if (!cdrom_request_ready && !otc_request_ready && spu_request_possible &&
-            spu_dma_bus_cycles_remaining_ == 0U &&
-            spu_dma_request_wait_cycles_ != 0U) {
-            const auto skipped = cycles < spu_dma_request_wait_cycles_
-                ? cycles : spu_dma_request_wait_cycles_;
-            spu_dma_request_wait_cycles_ -= skipped;
+        const bool gpu_request_possible = gpu_dma_active_ &&
+            (dpcr_ & (1U << 11U)) != 0U && gpu_sink_ != nullptr;
+        const bool gpu_request_ready = gpu_request_possible &&
+            gpu_dma_cpu_gap_cycles_remaining_ == 0U;
+        if (!cdrom_request_ready && !spu_request_possible &&
+            !otc_request_ready && !gpu_request_ready) {
+            // Device waits and the GPU's between-node CPU window advance
+            // independently when no DMA channel currently requests the bus.
+            auto skipped = cycles;
+            if (spu_request_possible && spu_dma_bus_cycles_remaining_ == 0U &&
+                spu_dma_request_wait_cycles_ != 0U &&
+                skipped > spu_dma_request_wait_cycles_)
+                skipped = spu_dma_request_wait_cycles_;
+            if (gpu_request_possible && gpu_dma_cpu_gap_cycles_remaining_ != 0U &&
+                skipped > gpu_dma_cpu_gap_cycles_remaining_)
+                skipped = gpu_dma_cpu_gap_cycles_remaining_;
+            if (skipped == 0U) return;
+            if (spu_request_possible && spu_dma_bus_cycles_remaining_ == 0U)
+                spu_dma_request_wait_cycles_ -= skipped;
+            if (gpu_request_possible)
+                gpu_dma_cpu_gap_cycles_remaining_ -= skipped;
             cycles -= skipped;
             if (cycles == 0U) return;
         }
@@ -277,6 +303,11 @@ public:
                 spu_dma_active_ && spu_dma_request_wait_cycles_ == 0U;
             const bool otc_request_ready_at_tick_start = otc_dma_active_ &&
                 (dpcr_ & (1U << 27U)) != 0U;
+            const bool gpu_request_ready_at_tick_start = gpu_dma_active_ &&
+                (dpcr_ & (1U << 11U)) != 0U &&
+                gpu_dma_cpu_gap_cycles_remaining_ == 0U;
+            if (gpu_dma_active_ && gpu_dma_cpu_gap_cycles_remaining_ != 0U)
+                --gpu_dma_cpu_gap_cycles_remaining_;
             if (spu_dma_active_ && spu_dma_bus_cycles_remaining_ == 0U &&
                 spu_dma_request_wait_cycles_ != 0U) {
                 --spu_dma_request_wait_cycles_;
@@ -296,6 +327,9 @@ public:
             } else if (dma_bus_owner_ == 6 &&
                 (!otc_dma_active_ || (dpcr_ & (1U << 27U)) == 0U)) {
                 dma_bus_owner_ = -1;
+            } else if (dma_bus_owner_ == 2 &&
+                (!gpu_dma_active_ || (dpcr_ & (1U << 11U)) == 0U)) {
+                dma_bus_owner_ = -1;
             }
 
             std::uint8_t requesting_mask = 0U;
@@ -311,11 +345,15 @@ public:
             }
             if (otc_request_ready_at_tick_start)
                 requesting_mask |= static_cast<std::uint8_t>(1U << 6U);
+            if (gpu_request_ready_at_tick_start)
+                requesting_mask |= static_cast<std::uint8_t>(1U << 2U);
 
             if (dma_bus_owner_ < 0)
                 dma_bus_owner_ = select_priority_winner(dpcr_, requesting_mask);
             const auto winner = dma_bus_owner_;
-            if (winner == 3) {
+            if (winner == 2) {
+                advance_gpu_dma_unit(memory, interrupts);
+            } else if (winner == 3) {
                 if (cdrom_dma_cycles_until_word_ == 0U)
                     cdrom_dma_cycles_until_word_ = cdrom_dma_word_cycles();
                 --cdrom_dma_cycles_until_word_;
@@ -403,6 +441,16 @@ public:
         otc_dma_active_ = false;
         otc_dma_address_ = 0U;
         otc_dma_words_remaining_ = 0U;
+        gpu_dma_active_ = false;
+        gpu_dma_node_address_ = 0U;
+        gpu_dma_node_next_ = 0x00FFFFFFU;
+        gpu_dma_node_words_remaining_ = 0U;
+        gpu_dma_node_word_index_ = 0U;
+        gpu_dma_total_words_ = 0U;
+        gpu_dma_nodes_ = 0U;
+        gpu_dma_node_overhead_remaining_ = 0U;
+        gpu_dma_cpu_gap_cycles_remaining_ = 0U;
+        gpu_dma_node_loaded_ = false;
         dma_bus_owner_ = -1;
         cdrom_dma_address_ = 0U;
         cdrom_dma_words_remaining_ = 0U;
@@ -671,8 +719,7 @@ private:
         return true;
     }
 
-    auto run_gpu_linked_list_if_ready(
-        GuestMemory& memory, InterruptController& interrupts) noexcept -> void {
+    auto start_gpu_dma_if_ready(InterruptController& interrupts) noexcept -> void {
         auto& gpu = channels_[2];
         constexpr std::uint32_t start_busy = 1U << 24U;
         constexpr std::uint32_t direction_from_ram = 1U;
@@ -681,8 +728,8 @@ private:
         constexpr std::uint32_t gpu_enable = 1U << 11U;
         constexpr std::uint32_t terminal = 0x00FFFFFFU;
 
-        if ((gpu.chcr & start_busy) == 0U || (dpcr_ & gpu_enable) == 0U)
-            return;
+        if (gpu_dma_active_ || (gpu.chcr & start_busy) == 0U ||
+            (dpcr_ & gpu_enable) == 0U) return;
         if ((gpu.chcr & 1U) != direction_from_ram ||
             (gpu.chcr & mode_mask) != linked_list_mode || gpu_sink_ == nullptr) {
             fail_transfer(interrupts);
@@ -690,58 +737,99 @@ private:
             return;
         }
 
-        auto node = gpu.madr & 0x00FFFFFFU;
-        std::uint32_t nodes = 0U;
-        std::uint32_t total_words = 0U;
-        while (node != terminal) {
-            if (++nodes > max_gpu_linked_list_nodes || (node & 3U) != 0U ||
-                node > 0x00FFFFFCU) {
-                fail_transfer(interrupts);
-                gpu.chcr &= ~start_busy;
+        gpu_dma_node_address_ = gpu.madr & 0x00FFFFFFU;
+        if (gpu_dma_node_address_ == terminal) {
+            gpu.chcr &= ~start_busy;
+            complete_channel(2U, interrupts);
+            return;
+        }
+        gpu_dma_active_ = true;
+        gpu_dma_node_next_ = terminal;
+        gpu_dma_node_words_remaining_ = 0U;
+        gpu_dma_node_word_index_ = 0U;
+        gpu_dma_total_words_ = 0U;
+        gpu_dma_nodes_ = 0U;
+        gpu_dma_node_overhead_remaining_ = 0U;
+        gpu_dma_cpu_gap_cycles_remaining_ = 0U;
+        gpu_dma_node_loaded_ = false;
+    }
+
+    auto advance_gpu_dma_unit(
+        GuestMemory& memory, InterruptController& interrupts) noexcept -> void {
+        auto& gpu = channels_[2];
+        constexpr std::uint32_t terminal = 0x00FFFFFFU;
+        const auto fail_gpu_transfer = [&]() noexcept {
+            fail_transfer(interrupts);
+            gpu.chcr &= ~(1U << 24U);
+            gpu_dma_active_ = false;
+            gpu_dma_node_loaded_ = false;
+            dma_bus_owner_ = -1;
+        };
+
+        if (!gpu_dma_node_loaded_) {
+            if (++gpu_dma_nodes_ > max_gpu_linked_list_nodes ||
+                (gpu_dma_node_address_ & 3U) != 0U ||
+                gpu_dma_node_address_ > 0x00FFFFFCU) {
+                fail_gpu_transfer();
                 return;
             }
-
             std::uint32_t header = 0U;
-            if (memory.read32(node, header) != MemoryAccess::success) {
-                fail_transfer(interrupts);
-                gpu.chcr &= ~start_busy;
+            if (memory.read32(gpu_dma_node_address_, header) != MemoryAccess::success) {
+                fail_gpu_transfer();
                 return;
             }
-
             const auto word_count = header >> 24U;
             const auto next = header & 0x00FFFFFFU;
-            if (word_count > max_gpu_linked_list_words - total_words ||
+            if (word_count > max_gpu_linked_list_words - gpu_dma_total_words_ ||
                 (next != terminal && (next & 3U) != 0U)) {
-                fail_transfer(interrupts);
-                gpu.chcr &= ~start_busy;
+                fail_gpu_transfer();
                 return;
             }
-
-            for (std::uint32_t i = 0U; i < word_count; ++i) {
-                const auto data_address =
-                    static_cast<std::uint64_t>(node) + 4ULL +
-                    static_cast<std::uint64_t>(i) * 4ULL;
-                if (data_address > 0x00FFFFFCULL) {
-                    fail_transfer(interrupts);
-                    gpu.chcr &= ~start_busy;
-                    return;
-                }
-                std::uint32_t command = 0U;
-                if (memory.read32(static_cast<std::uint32_t>(data_address), command) !=
-                        MemoryAccess::success ||
-                    gpu_sink_->write_gp0(command) != MemoryAccess::success) {
-                    fail_transfer(interrupts);
-                    gpu.chcr &= ~start_busy;
-                    return;
-                }
-            }
-
-            total_words += word_count;
-            node = next;
+            gpu_dma_total_words_ += word_count;
+            gpu_dma_node_next_ = next;
+            gpu_dma_node_words_remaining_ = word_count;
+            gpu_dma_node_word_index_ = 0U;
+            gpu_dma_node_overhead_remaining_ = gpu_linked_list_node_overhead_cycles;
+            gpu_dma_node_loaded_ = true;
         }
 
-        gpu.chcr &= ~start_busy;
-        complete_channel(2U, interrupts);
+        if (gpu_dma_node_overhead_remaining_ != 0U) {
+            --gpu_dma_node_overhead_remaining_;
+            if (gpu_dma_node_overhead_remaining_ != 0U ||
+                gpu_dma_node_words_remaining_ != 0U) return;
+        } else if (gpu_dma_node_words_remaining_ != 0U) {
+            const auto data_address =
+                static_cast<std::uint64_t>(gpu_dma_node_address_) + 4ULL +
+                static_cast<std::uint64_t>(gpu_dma_node_word_index_) * 4ULL;
+            if (data_address > 0x00FFFFFCULL) {
+                fail_gpu_transfer();
+                return;
+            }
+            std::uint32_t command = 0U;
+            if (memory.read32(static_cast<std::uint32_t>(data_address), command) !=
+                    MemoryAccess::success ||
+                gpu_sink_->write_gp0(command) != MemoryAccess::success) {
+                fail_gpu_transfer();
+                return;
+            }
+            ++gpu_dma_node_word_index_;
+            --gpu_dma_node_words_remaining_;
+            if (gpu_dma_node_words_remaining_ != 0U) return;
+        }
+
+        gpu_dma_node_address_ = gpu_dma_node_next_;
+        gpu_dma_node_loaded_ = false;
+        gpu_dma_node_word_index_ = 0U;
+        gpu_dma_node_overhead_remaining_ = 0U;
+        dma_bus_owner_ = -1;
+        if (gpu_dma_node_address_ == terminal) {
+            gpu.chcr &= ~(1U << 24U);
+            gpu_dma_active_ = false;
+            complete_channel(2U, interrupts);
+        } else {
+            // The PS1 allows the CPU to run between linked-list nodes.
+            gpu_dma_cpu_gap_cycles_remaining_ = gpu_dma_cpu_gap_cycles;
+        }
     }
 
     Channel channels_[7]{};
@@ -753,6 +841,16 @@ private:
     bool otc_dma_active_{};
     std::uint32_t otc_dma_address_{};
     std::uint32_t otc_dma_words_remaining_{};
+    bool gpu_dma_active_{};
+    std::uint32_t gpu_dma_node_address_{};
+    std::uint32_t gpu_dma_node_next_{0x00FFFFFFU};
+    std::uint32_t gpu_dma_node_words_remaining_{};
+    std::uint32_t gpu_dma_node_word_index_{};
+    std::uint32_t gpu_dma_total_words_{};
+    std::uint32_t gpu_dma_nodes_{};
+    std::uint32_t gpu_dma_node_overhead_remaining_{};
+    std::uint32_t gpu_dma_cpu_gap_cycles_remaining_{};
+    bool gpu_dma_node_loaded_{};
     bool cdrom_dma_active_{};
     std::uint32_t cdrom_dma_address_{};
     std::uint32_t cdrom_dma_words_remaining_{};
