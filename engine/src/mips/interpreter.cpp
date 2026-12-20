@@ -152,6 +152,11 @@ private:
             ? address & 0x1FFFFFFFU : address;
     }
 
+    [[nodiscard]] static auto canonical_ram_address(std::uint32_t address) noexcept
+        -> std::uint32_t {
+        return physical_address(address) & 0x001FFFFFU;
+    }
+
     [[nodiscard]] static auto is_dma_channel_control(std::uint32_t address) noexcept
         -> bool {
         const auto physical = physical_address(address);
@@ -209,7 +214,7 @@ private:
     }
 
     auto drain_through(std::uint32_t address) const noexcept -> MemoryAccess {
-        const auto count = state_.write_queue().entries_through(physical_address(address));
+        const auto count = state_.write_queue().entries_through(canonical_ram_address(address));
         for (std::size_t i = 0U; i < count; ++i) {
             const auto result = retire_one();
             if (result != MemoryAccess::success) return result;
@@ -242,7 +247,7 @@ private:
             const auto result = retire_one();
             if (result != MemoryAccess::success) return result;
         }
-        return queue.enqueue(physical_address(address), value, byte_enable)
+        return queue.enqueue(canonical_ram_address(address), value, byte_enable)
             ? MemoryAccess::success : MemoryAccess::unmapped;
     }
 
