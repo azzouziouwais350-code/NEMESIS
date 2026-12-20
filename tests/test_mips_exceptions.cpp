@@ -502,22 +502,28 @@ auto test_mips_exceptions() -> bool {
     }
     auto stale_sample_plan = sample_plan;
     stale_sample_plan.request.virtual_address += 2U;
-    CpuLoadReadProbe read_probe{0xA55AU, 0U, true};
+    CpuLoadReadProbe read_probe{0xA55AU, 0U, false};
     if (sample_session.waveform.phase !=
             ExternalBusWaveformPhase::active_strobe ||
         read_cpu_memory_load_pipeline_at_active_strobe(
             &read_probe, read_cpu_load_probe, sample_arbiter, stale_sample_plan,
             sample_timing, sample_session, sample_memory, sample_load) ||
         read_probe.calls != 0U || sample_load.sample_valid ||
-        !read_cpu_memory_load_pipeline_at_active_strobe(
+        read_cpu_memory_load_pipeline_at_active_strobe(
             &read_probe, read_cpu_load_probe, sample_arbiter, sample_plan,
             sample_timing, sample_session, sample_memory, sample_load) ||
-        read_probe.calls != 1U || !sample_load.sample_valid ||
+        read_probe.calls != 1U || sample_load.sample_valid)
+        return fail(__LINE__);
+    read_probe.succeeds = true;
+    if (!read_cpu_memory_load_pipeline_at_active_strobe(
+            &read_probe, read_cpu_load_probe, sample_arbiter, sample_plan,
+            sample_timing, sample_session, sample_memory, sample_load) ||
+        read_probe.calls != 2U || !sample_load.sample_valid ||
         sample_load.sampled_value != 0xA55AU ||
         read_cpu_memory_load_pipeline_at_active_strobe(
             &read_probe, read_cpu_load_probe, sample_arbiter, sample_plan,
             sample_timing, sample_session, sample_memory, sample_load) ||
-        read_probe.calls != 1U || sample_load.sampled_value != 0xA55AU)
+        read_probe.calls != 2U || sample_load.sampled_value != 0xA55AU)
         return fail(__LINE__);
 
     return true;
