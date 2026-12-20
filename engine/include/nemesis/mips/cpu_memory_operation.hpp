@@ -30,6 +30,13 @@ struct CpuMemoryLoadRequest final {
     std::uint8_t destination_register{};
     std::uint8_t transfer_bytes{};
     bool merges_destination{};
+    // Dispatcher context needed to resume the same instruction without
+    // reconstructing branch-delay or prior architectural load state.
+    std::uint32_t next_pc{};
+    std::uint32_t pending_load_value{};
+    std::uint8_t pending_load_register{};
+    bool in_delay_slot{};
+    bool pending_load_valid{};
 };
 
 struct CpuMemoryLoadState final {
@@ -47,6 +54,11 @@ struct CpuMemoryLoadResult final {
     std::uint32_t destination_value_before{};
     std::uint8_t destination_register{};
     bool merges_destination{};
+    std::uint32_t next_pc{};
+    std::uint32_t pending_load_value{};
+    std::uint8_t pending_load_register{};
+    bool in_delay_slot{};
+    bool pending_load_valid{};
 };
 
 // Issue captures the exact instruction and old destination value once. A
@@ -110,7 +122,12 @@ struct CpuMemoryLoadResult final {
         state.result_value,
         state.request.destination_value_before,
         state.request.destination_register,
-        state.request.merges_destination
+        state.request.merges_destination,
+        state.request.next_pc,
+        state.request.pending_load_value,
+        state.request.pending_load_register,
+        state.request.in_delay_slot,
+        state.request.pending_load_valid
     };
     output = result;
     state = {};
