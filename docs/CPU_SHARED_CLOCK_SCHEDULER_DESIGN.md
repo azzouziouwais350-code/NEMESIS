@@ -131,6 +131,8 @@ The live bus-execution suite also contains a shared-clock I-cache timing regress
 
 The scheduler primitive also has a focused bus-only accounting regression: three bus-only cycles advance the bus and IRQ synchronization ledger without aging HI/LO, a zero-cycle request is a no-op, and subsequent ordinary cycles advance both bus and HI/LO counters. Workflow run `50667638096` passed Build and Test on GCC, Clang, AppleClang, and MSVC.
 
+A live-device bus-only differential now compares two independent `PsxBus` instances cycle by cycle across Timer 0 target IRQ assertion. It verifies timer counter/mode, interrupt status/pending, COP0 Cause.IP2 synchronization, and scheduler ledger accounting while HI/LO remains untouched. The two large bus fixtures are heap-allocated to stay within the Windows test-thread stack. Workflow run `50668099250` passed Build and Test on GCC, Clang, AppleClang, and MSVC.
+
 The current set is materially broader, but it is still not a complete per-subsystem timing ledger or a proof of full device-state equivalence.
 
 Continue with explicit accounting and differential checks for:
