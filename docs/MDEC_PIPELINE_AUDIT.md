@@ -16,12 +16,12 @@ Status: **RLE block expansion/dequantization and a provisional two-pass matrix I
 - `MdecIdct` implements the documented two-pass matrix structure using the MDEC(3) table's signed upper 13 bits, 64-bit accumulators, and the published provisional `(sum + 0x0FFF) / 0x2000` rounding. `MdecController::decode_next_block_samples()` connects the RLE/dequantization stage to this transform.
 - `MdecColorConverter` implements the documented YUV-to-RGB equations with explicit Q16 coefficients and signed/unsigned output handling, plus monochrome signed-9-bit wrapping and signed-8-bit saturation. The source documents the decimal matrix but says the hardware's exact fixed-point precision is unknown; this implementation is therefore provisional, not bit-exact.
 - `MdecMacroblockAssembler` assembles Cr/Cb plus Y1..Y4 into a row-major 16×16 RGB pixel array, reusing each chroma sample for its corresponding 2×2 luma pixels. It also converts one monochrome 8×8 block to signed/unsigned 8-bit samples.
-- `MdecOutputPacker` packs RGB pixels into the documented PS1 15-bit channel layout with optional bit 15, emits RGB24 bytes in component order, and preserves monochrome 8-bit samples. Four-bit nibble packing is intentionally not implemented until its ordering is independently verified.
-- `MdecController::service_decode_pipeline()` now consumes complete RLE blocks as input arrives, stores Cr/Cb/Y1..Y4 in sequence, assembles each colored macroblock, and stages packed output words. The 192-word staging array feeds the 32-word output FIFO incrementally; reads pump more staged words, so DMA1 can drain large RGB24 macroblocks without dropping output. Monochrome 8-bit blocks use the same staged-FIFO path.
+- `MdecOutputPacker` packs RGB pixels into the documented PS1 15-bit channel layout with optional bit 15, emits RGB24 bytes in component order, preserves monochrome 8-bit samples, and packs eight monochrome 4-bit pixels per word using high-nibble reduction and low-nibble-first ordering. The 4-bit nibble order is cross-checked against an established emulator implementation; physical-hardware equivalence remains unverified.
+- `MdecController::service_decode_pipeline()` now consumes complete RLE blocks as input arrives, stores Cr/Cb/Y1..Y4 in sequence, assembles each colored macroblock, and stages packed output words. The 192-word staging array feeds the 32-word output FIFO incrementally; reads pump more staged words, so DMA1 can drain large RGB24 macroblocks without dropping output. Monochrome 4-bit and 8-bit blocks use the same staged-FIFO path, with 8 and 16 output words respectively.
 - Deterministic IDCT tests cover a DC-only vector and a zero vector. These validate the implemented arithmetic path, not physical-console equivalence.
 - Color conversion tests cover neutral chroma, signed/unsigned output, red/blue clipping, monochrome 9-bit wrap and signed-byte saturation.
 - Macroblock tests cover Y1..Y4 quadrant placement, 2×2 chroma reuse and monochrome sample conversion.
-- Output-packing tests cover 15-bit R/G/B lanes, optional bit 15, RGB24 byte order and monochrome 8-bit passthrough.
+- Output-packing tests cover 15-bit R/G/B lanes, optional bit 15, RGB24 byte order, monochrome 8-bit passthrough and 4-bit high-nibble/low-first word packing.
 - Full bus integration test programs MDEC(2)/(3), transfers twelve compressed blocks through DMA0, and verifies two 192-word RGB24 macroblocks are streamed through the 32-word output FIFO and DMA1 into guest RAM, including the second macroblock boundary, DMA1 completion and FIFO empty state.
 - End-to-end controller tests load quantization and scale tables, feed six RLE blocks, validate the first RGB24 output word, drain all 192 words through the bounded FIFO and verify BUSY completion; a separate monochrome test drains all 16 words from one 8×8 block.
 - Regression tests cover decoder edge cases, the controller-to-decoder FIFO path, colored block order, IDCT smoke vectors and color conversion boundaries.
@@ -39,7 +39,7 @@ Status: **RLE block expansion/dequantization and a provisional two-pass matrix I
 
 - Validate the provisional integer IDCT against independent coefficient-to-sample vectors, including DC-only, impulse, negative coefficient, mixed-frequency and saturation cases; refine rounding only when supported by evidence.
 - Add direct DMA1 end-to-end tests for staged RGB24 output and FIFO backpressure/resume.
-- Verify 4-bit monochrome nibble ordering, then implement it; verify exact byte/word order for all output depths.
+- Validate 4-bit monochrome nibble order on hardware or trusted reference traces; verify exact byte/word order for all output depths.
 - Feed the output FIFO from the completed pixel pipeline and verify DMA1 drains the expected words under backpressure.
 - Keep command BUSY, word count and DREQ state coherent while data is buffered, decoded and emitted.
 - Run the full CI matrix before marking any stage complete.
