@@ -304,10 +304,26 @@ enum class ExternalBusWaveformPhase : std::uint8_t {
 struct ExternalBusWaveformState final {
     ExternalBusWaveformPhase phase{ExternalBusWaveformPhase::idle};
     std::uint8_t strobe_index{};
+    std::uint8_t strobe_count_snapshot{};
+    ExternalBusDirection direction_snapshot{ExternalBusDirection::read};
+    ExternalBusStrobeTiming timing_snapshot{};
     std::uint32_t remaining_phase_cycles{};
     std::uint32_t elapsed_cycles{};
     bool active{};
 };
+
+[[nodiscard]] constexpr auto external_bus_strobe_timing_matches(
+    const ExternalBusStrobeTiming& lhs,
+    const ExternalBusStrobeTiming& rhs) noexcept -> bool {
+    return lhs.direction == rhs.direction &&
+        lhs.access_delay_field == rhs.access_delay_field &&
+        lhs.chip_select_setup_cycles == rhs.chip_select_setup_cycles &&
+        lhs.pre_strobe_delay_cycles == rhs.pre_strobe_delay_cycles &&
+        lhs.strobe_active_cycles == rhs.strobe_active_cycles &&
+        lhs.post_strobe_release_cycles == rhs.post_strobe_release_cycles &&
+        lhs.inter_strobe_gap_cycles == rhs.inter_strobe_gap_cycles &&
+        lhs.post_write_recovery_cycles == rhs.post_write_recovery_cycles;
+}
 
 [[nodiscard]] constexpr auto begin_external_bus_waveform(
     const ExternalBusTransactionPlan& plan,
@@ -335,6 +351,9 @@ struct ExternalBusWaveformState final {
     output = ExternalBusWaveformState{
         ExternalBusWaveformPhase::chip_select_setup,
         0U,
+        plan.strobe_count,
+        timing.direction,
+        timing,
         timing.chip_select_setup_cycles,
         0U,
         true
@@ -348,8 +367,14 @@ struct ExternalBusWaveformState final {
     const ExternalBusTransactionPlan& plan,
     const ExternalBusStrobeTiming& timing,
     ExternalBusWaveformState& state) noexcept -> bool {
+    // A transaction uses the timing and transfer shape captured at begin.
+    // Reject caller-side mutation before consuming a clock or changing state.
     if (!state.active || state.phase == ExternalBusWaveformPhase::complete ||
-        state.remaining_phase_cycles == 0U)
+        state.remaining_phase_cycles == 0U ||
+        plan.strobe_count != state.strobe_count_snapshot ||
+        plan.request.direction != state.direction_snapshot ||
+        timing.direction != state.direction_snapshot ||
+        !external_bus_strobe_timing_matches(timing, state.timing_snapshot))
         return false;
 
     --state.remaining_phase_cycles;
