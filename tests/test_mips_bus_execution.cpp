@@ -268,8 +268,10 @@ auto test_mips_bus_execution() -> bool {
                 MemoryAccess::success ||
             mmio_stall_bus.write32(mmio_otc_bcr, 3U) != MemoryAccess::success ||
             mmio_stall_bus.write32(mmio_otc_chcr, 0x11000000U) !=
-                MemoryAccess::success ||
-            !mmio_stall_bus.dma_bus_owned())
+                MemoryAccess::success)
+            return fail(__LINE__);
+        mmio_stall_bus.advance_cpu_cycles(1U);
+        if (!mmio_stall_bus.dma_bus_owned())
             return fail(__LINE__);
         if (step_instruction(mmio_stall_cpu, mmio_stall_bus) !=
                 StepResult::executed ||
@@ -282,8 +284,10 @@ auto test_mips_bus_execution() -> bool {
                 MemoryAccess::success ||
             mmio_stall_bus.write32(mmio_otc_bcr, 3U) != MemoryAccess::success ||
             mmio_stall_bus.write32(mmio_otc_chcr, 0x11000000U) !=
-                MemoryAccess::success ||
-            !mmio_stall_bus.dma_bus_owned())
+                MemoryAccess::success)
+            return fail(__LINE__);
+        mmio_stall_bus.advance_cpu_cycles(1U);
+        if (!mmio_stall_bus.dma_bus_owned())
             return fail(__LINE__);
         if (step_instruction(mmio_stall_cpu, mmio_stall_bus) !=
                 StepResult::executed ||
