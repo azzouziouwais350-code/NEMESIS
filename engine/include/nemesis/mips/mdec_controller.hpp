@@ -56,6 +56,7 @@ public:
         staged_output_size_ = 0U;
         macroblock_blocks_ = {};
         staged_output_words_.fill(0U);
+        auto_decode_enabled_ = true;
     }
 
     [[nodiscard]] auto read_data() noexcept -> std::uint32_t {
@@ -179,6 +180,10 @@ public:
         return true;
     }
 
+    auto set_auto_decode_enabled(bool enabled) noexcept -> void {
+        auto_decode_enabled_ = enabled;
+    }
+
     auto set_current_block(std::uint8_t block) noexcept -> void {
         current_block_ = static_cast<std::uint8_t>(block & 0x7U);
     }
@@ -254,7 +259,8 @@ public:
 private:
     auto service_decode_pipeline() noexcept -> void {
         pump_staged_output();
-        if (staged_output_size_ != 0U || parameter_kind_ != 1U ||
+        if (!auto_decode_enabled_ || staged_output_size_ != 0U ||
+            parameter_kind_ != 1U ||
             output_depth_ == 0U) return;
 
         if (output_depth_ < 2U) {
@@ -396,6 +402,7 @@ private:
     std::size_t staged_output_read_{};
     std::size_t staged_output_size_{};
     std::uint8_t macroblock_blocks_decoded_{};
+    bool auto_decode_enabled_{true};
     std::uint32_t parameter_kind_{};
     std::uint32_t parameter_words_received_{};
     std::size_t input_read_{};
