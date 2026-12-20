@@ -1026,6 +1026,7 @@ auto test_mips_interpreter() -> bool {
             "legacy consume cannot bypass required store effects"))
             return false;
 
+        nemesis::mips::CpuInstructionException staged_exception{};
         if (!require(nemesis::mips::capture_cpu_instruction_continuation(
                 decode(0x24080001U), 0x80041FF0U, 0x80041FF4U, false,
                 0U, 0U, continuation) &&
@@ -1080,7 +1081,6 @@ auto test_mips_interpreter() -> bool {
                 committed_effects, continuation),
             "store exception supersedes normal staged instruction effects"))
             return false;
-        nemesis::mips::CpuInstructionException staged_exception{};
         if (!require(nemesis::mips::take_cpu_instruction_exception(
                 staged_exception, continuation) &&
             staged_exception.valid && !staged_exception.interrupt &&
