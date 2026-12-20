@@ -206,6 +206,8 @@ auto test_mips_bus_execution() -> bool {
             uncached_fetch_bus.write32(otc_chcr, 0x11000000U) !=
                 MemoryAccess::success)
             return fail(__LINE__);
+        // Advance the scheduler once so DMA6 receives its first grant.
+        uncached_fetch_bus.advance_cpu_cycles(1U);
         if (!uncached_fetch_bus.dma_bus_owned())
             return fail(__LINE__);
         uncached_fetch_cpu.set_pc(uncached_code);
