@@ -136,6 +136,10 @@ A live-device bus-only differential now compares two independent `PsxBus` instan
 A mixed eager/deferred live Timer 0 differential now compares the scheduled bus against an independently advanced `PsxBus` reference. The first three cycles are consumed eagerly through `advance_bus_cycles` (peripherals and IRQ synchronization, without HI/LO aging); the following four use ordinary `advance_cycles` (bus, HI/LO, then IRQ synchronization). Every boundary compares timer counter/mode, interrupt status/pending, COP0 Cause.IP2, and all scheduler ledger counters. Workflow run `50668171643` passed Build and Test on GCC, Clang, AppleClang, and MSVC.
 
 
+
+
+A concurrent serial/CD-ROM differential now advances SIO0 controller polling, SIO1 UART transmission, and CD-ROM read timing over the same shared bus clock while comparing an independently advanced `PsxBus` reference. The test checks the SIO0 response sequence, SIO1 transmitted byte, device status, interrupt-controller status/pending state, and scheduler ledger. SIO1 is configured with a running baud clock before transmission begins. Workflow run `50669694108` passed Build and Test on GCC, Clang, AppleClang, and MSVC.
+
 The full W-buffer queue IRQ boundary now has a focused live-device regression. Four stores fill the queue; Timer 0 is then armed with its target IRQ, and a fifth store forces the oldest queued write to retire. The test verifies that the retired write is visible, the next entry remains buffered, Timer 0 asserts its interrupt, the interrupt controller reports it pending, and COP0 Cause.IP2 is synchronized during that retirement boundary. Workflow run `50668542390` passed Build and Test on GCC, Clang, AppleClang, and MSVC.
 
 The current set is materially broader, but it is still not a complete per-subsystem timing ledger or a proof of full device-state equivalence.
@@ -145,7 +149,6 @@ The following remain explicit differential or integration checks, rather than cl
 - DMA-owned bus wait followed by CPU access, comparing all relevant DMA registers, CPU-visible results, and peripheral state at each boundary;
 - W-buffer full-queue retirement and read-after-write ordering under scheduler timing, including IRQ visibility at the retirement boundary;
 - scratchpad accesses while DMA owns main RAM, compared against the reference execution path;
-- simultaneous SIO0, SIO1, and CD-ROM progression on one shared bus clock. Current SIO0, SIO1, and CD-ROM regressions exercise each device independently;
 - IRQ assertion and Cause.IP2 synchronization at every distinct wait, MMIO, and retirement boundary;
 - exception entry combined with instruction-fetch/cache-refill cycles, including peripheral-clock and IRQ state;
 - complete device-visible state comparison across mixed eager waits and deferred instruction cycles.
