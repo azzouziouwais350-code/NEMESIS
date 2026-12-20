@@ -743,7 +743,7 @@ auto test_dma_controller() -> bool {
         auto live_bus = std::make_unique<PsxBus>();
         if (!configure_full_dma4(*live_bus)) return fail(__LINE__);
         bool completed = false;
-        for (std::uint32_t cycle = 1U; cycle <= 1024U; ++cycle) {
+        for (std::uint32_t cycle = 1U; cycle <= 2048U; ++cycle) {
             live_bus->advance_cpu_cycles(1U);
             auto replay_bus = std::make_unique<PsxBus>();
             if (!configure_full_dma4(*replay_bus)) return fail(__LINE__);
