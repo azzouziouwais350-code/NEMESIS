@@ -50,6 +50,10 @@ public:
         dma_controller_.set_mdec_dma_endpoint(endpoint);
     }
 
+    auto set_pio_dma_endpoint(PioDmaEndpoint* endpoint) noexcept -> void {
+        dma_controller_.set_pio_dma_endpoint(endpoint);
+    }
+
     auto set_gpu_device(PsxGpu* gpu) noexcept -> void {
         dma_controller_.set_gpu_sink(gpu);
         gpu_sink_ = gpu;
