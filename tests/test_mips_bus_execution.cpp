@@ -735,7 +735,7 @@ auto test_mips_bus_execution() -> bool {
     // not at the step boundary before the wait begins.
     stall_bus.interrupts().write_mask(TimerController::irq_line_base);
     if (stall_bus.write16(timer0 + 4U, timer_irq_mode) != MemoryAccess::success ||
-        stall_bus.write16(timer0 + 8U, 5U) != MemoryAccess::success ||
+        stall_bus.write16(timer0 + 8U, 1U) != MemoryAccess::success ||
         stall_bus.timers().read16(timer0, timer_before_dma_wait) !=
             MemoryAccess::success ||
         step_instruction(stall_cpu, stall_bus) != StepResult::executed ||
@@ -743,10 +743,13 @@ auto test_mips_bus_execution() -> bool {
         !stall_cpu.has_pending_load() || stall_bus.dma_bus_owned() ||
         stall_bus.timers().read16(timer0, timer_after_dma_wait) !=
             MemoryAccess::success ||
-        timer_after_dma_wait <= timer_before_dma_wait ||
-        (stall_bus.interrupts().status() & TimerController::irq_line_base) == 0U ||
-        !stall_bus.interrupts().pending() ||
-        (stall_cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U)
+        timer_after_dma_wait <= timer_before_dma_wait)
+        return fail(__LINE__);
+    if ((stall_bus.interrupts().status() & TimerController::irq_line_base) == 0U)
+        return fail(__LINE__);
+    if (!stall_bus.interrupts().pending())
+        return fail(__LINE__);
+    if ((stall_cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U)
         return fail(__LINE__);
     if (stall_bus.read32(spu_dma_chcr, dma_status) != MemoryAccess::success ||
         (dma_status & (1U << 24U)) == 0U ||
