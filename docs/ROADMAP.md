@@ -51,7 +51,7 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [x] Integrate the four-entry R3000A CPU write queue for timed CPU stores, dependent reads, KSEG1 drains and CPU-issued DMA CHCR/DPCR ordering; timing calibration and full DMA grant coupling remain open.
 - [x] Add CPU-visible MDEC0/MDEC1 registers, reset/status/control, MDEC(1)/(2)/(3) parameter-word accounting, retained packed quantization tables and signed scale coefficients, bounded output FIFO and internal DMA0/1 endpoint wiring.
 - [x] Add MDEC RLE/dequantization, provisional IDCT, YUV/monochrome conversion, six-block macroblock assembly, integrated monochrome 4/8-bit and RGB 15/24-bit staged output, and DMA0→MDEC→DMA1 tests for all output depths. RGB24 coverage spans two macroblocks and splits DMA1 across requests to exercise staged FIFO refill and DREQ1 transitions. Hardware-reference vectors, exact fixed-point rounding and hardware FIFO timing remain open. See `docs/MDEC_PIPELINE_AUDIT.md`.
-- [x] Add MDEC DMA0/1 transfers through the MDEC endpoint, including DPCR arbitration, manual/request sync modes and DREQ backpressure.
+- [x] Add MDEC DMA0/1 transfers through the MDEC endpoint, including DPCR arbitration, manual/request sync modes, DMA0 request-mode pause/resume against a full MDEC input FIFO, and DMA1 staged-output refill across split transfers. Hardware DREQ thresholds/timing remain unverified.
 - [x] Add PIO DMA5 manual-mode bidirectional transfers through an injected expansion endpoint, including DREQ backpressure and shared DPCR arbitration; peripheral-specific behavior and timing remain open. See `docs/DMA_ARBITRATION_AUDIT.md`.
 
 ## Gate 4 — Game boot and compatibility
