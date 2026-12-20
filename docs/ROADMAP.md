@@ -50,7 +50,7 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [x] Extend shared bus grants to GPU linked-list DMA2 with node-boundary arbitration and a CPU yield slot.
 - [x] Integrate the four-entry R3000A CPU write queue for timed CPU stores, dependent reads, KSEG1 drains and CPU-issued DMA CHCR/DPCR ordering; timing calibration and full DMA grant coupling remain open.
 - [x] Add CPU-visible MDEC0/MDEC1 registers, reset/status/control, MDEC(1)/(2)/(3) parameter-word accounting, retained packed quantization tables and signed scale coefficients, bounded output FIFO and internal DMA0/1 endpoint wiring.
-- [x] Add a tested MDEC RLE/dequantization decoder, provisional IDCT, YUV/monochrome conversion, six-block 16×16 macroblock assembly and 8/15/24-bit sample packers. Autonomous command/FIFO integration, verified 4-bit packing, hardware-reference vectors, exact fixed-point rounding and hardware FIFO timing remain open. See `docs/MDEC_PIPELINE_AUDIT.md`.
+- [x] Add MDEC RLE/dequantization, provisional IDCT, YUV/monochrome conversion, six-block macroblock assembly and integrated MDEC(1) 8/15/24-bit output staging into the bounded FIFO. Direct DMA1 integration tests, 4-bit packing, hardware-reference vectors, exact fixed-point rounding and hardware FIFO timing remain open. See `docs/MDEC_PIPELINE_AUDIT.md`.
 - [x] Add MDEC DMA0/1 transfers through the MDEC endpoint, including DPCR arbitration, manual/request sync modes and DREQ backpressure.
 - [x] Add PIO DMA5 manual-mode bidirectional transfers through an injected expansion endpoint, including DREQ backpressure and shared DPCR arbitration; peripheral-specific behavior and timing remain open. See `docs/DMA_ARBITRATION_AUDIT.md`.
 
