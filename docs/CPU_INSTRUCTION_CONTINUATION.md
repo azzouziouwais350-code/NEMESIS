@@ -224,6 +224,11 @@ sampling edge. The lower-level `sample_cpu_load_transaction` and
 themselves establish waveform timing or perform a memory/MMIO read. The
 `sample_cpu_memory_load_pipeline_at_active_strobe` variant additionally
 requires the architectural continuation to be pending and correlated with the
-bus request; it commits the bus sample only after all checks pass. Sampling
-still occurs exactly once; cancelling afterward discards the CPU-side result
-but cannot undo a read-side MMIO effect that already happened.
+bus request; it commits the bus sample only after all checks pass.
+`read_cpu_memory_load_pipeline_at_active_strobe` performs those checks before
+invoking a supplied read callback, so an invalid plan cannot trigger an MMIO
+read. The callback's false return contract requires that it performed no
+externally visible read-side effect. A successful callback is invoked once;
+a later duplicate attempt is rejected before callback invocation. Cancelling
+after a successful sample discards the CPU-side result but cannot undo a
+read-side MMIO effect that already happened.
