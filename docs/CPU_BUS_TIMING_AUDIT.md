@@ -15,7 +15,7 @@ This note records the current CPU-side memory timing approximation and the evide
 | Main RAM mirrors | 7 cycles | PSX-SPX measured `lw` cost including the issue cycle; occasional DRAM-refresh stalls can add cycles |
 | Other regions | 1 cycle | Uncharacterized fallback |
 
-These values are used as fixed per-instruction costs for timed CPU loads. The 7-cycle main-RAM baseline and 5-cycle on-die baseline follow the measured PSX-SPX load-timing description. The model does not yet reproduce DRAM-refresh variation, the partial overlap of a load with independent following instructions, or the additional stall when a second load starts before the first has completed. The same region cost is currently applied to byte, halfword, unaligned and word loads; equivalence across all load widths is not independently established.
+These values are used as fixed per-instruction costs for timed CPU loads. The 7-cycle main-RAM baseline and 5-cycle on-die baseline follow the measured PSX-SPX load-timing description. The current interpreter charges the full region cost to the load instruction and advances peripherals after that instruction; it does not yet model the measured load-shadow overlap described below. It also does not reproduce DRAM-refresh variation or the additional stall when a second bus access starts before the first has completed. The same region cost is currently applied to byte, halfword, unaligned and word loads; equivalence across all load widths is not independently established.
 
 ### CPU write queue integration
 
@@ -39,6 +39,30 @@ The current scheduler has no per-cycle callback into the CPU-local W-buffer. Con
 A regression test queues an ordinary cached-RAM `SW`, executes eight unrelated cached NOPs across instruction-cache lines, and verifies that the queue entry remains pending and backing RAM remains unchanged. This test locks down the current implementation boundary; it is not a claim about real hardware behavior or an eight-cycle hardware threshold.
 
 DMA visibility/order relative to CPU stores still pending in the W-buffer is also unresolved. CPU-issued CHCR/DPCR ordering is covered, but DMA requests initiated outside timed CPU execution are not automatically coupled to `CpuState` queue ownership.
+
+## Measured load-shadow behavior
+
+PSX-SPX reports that the load-delay slot and the memory-transfer wait are separate. A slow load can overlap following instructions only while those instructions neither read the loaded register nor start another bus access. This is not a full pipeline overlap.
+
+For an on-die I/O `LW` with a five-cycle back-to-back baseline, the documented additional cost beyond the following independent NOPs is:
+
+| Independent NOPs after `LW` | Additional cycles per load |
+|---:|---:|
+| 0 | 4 |
+| 1–3 | Decreases progressively |
+| 4 | 2 |
+| 7 | 2 |
+
+The reported saturation means that roughly two cycles of the on-die transfer remain exposed after four independent instructions; the total effective cost with enough independent work is approximately three cycles (one issue plus two residual), not the full five. This table is a measured on-die case. It must not be copied as an assumed identical curve for main RAM, BIOS ROM, scratchpad, every load width, or DMA-contention cases.
+
+The current implementation is intentionally not called load-shadow accurate: `step_instruction_impl()` assigns the entire `cpu_load_cycles(address)` result to the load instruction, then `step_instruction(PsxBus&)` advances the bus by that elapsed amount after execution. It has no persistent pending memory-transfer state that later independent instructions can overlap. A correct implementation needs to distinguish at least:
+- the architectural one-instruction load delay (when the destination GPR becomes visible);
+- the remaining memory-transfer/bus occupancy;
+- instructions eligible to overlap (not using the pending destination and not initiating another bus access);
+- a subsequent load/store or MMIO access that must wait for outstanding transfer work;
+- DMA ownership and interrupt/exception boundaries while a transfer is outstanding.
+
+Do not simply subtract two cycles from every load or shorten the global region constants. That would improve one measured sequence while breaking back-to-back loads and independent instruction streams.
 
 ## Evidence and discrepancy
 
@@ -64,7 +88,8 @@ Sources:
 
 ## Required validation
 
-- [ ] Model the measured load-shadow overlap, back-to-back load serialization, DRAM-refresh variation and independently verify byte/halfword/unaligned load timing.
+- [ ] Model the measured load-shadow overlap as persistent pending bus work, including eligible instructions, back-to-back access serialization, DMA/interrupt interaction and independently verified load-width behavior.
+- [ ] Add timed instruction-sequence regressions for the documented on-die `LW + NOP` curve (0, 1–3, 4 and 7 independent NOPs) before implementing any overlap optimization.
 - [ ] Measure instruction fetch, data load and device-register read costs separately.
 - [ ] Add a distinct W-buffer retirement state and timing policy, including per-store commit cost, sequential-store and 1 KiB page effects. Keep the flush-start condition explicit and provisional until hardware evidence exists.
 - [ ] Integrate the CPU-local W-buffer with shared bus arbitration without making DMA observe uncommitted stores prematurely; establish DMA visibility/order from reliable references or hardware traces.
@@ -78,4 +103,5 @@ Sources:
 - [V] The four-entry CPU W-buffer is integrated into timed CPU memory accesses with the ordering and synchronization behavior listed above.
 - [V] Targeted tests cover queue capacity/FIFO behavior, partial stores, mirrored RAM, KSEG1 drains, DMA CHCR/DPCR ordering, reset/exception behavior, and the current absence of autonomous retirement.
 - [V] Sony's primary-source note provides enqueue and per-word retirement cost bounds, but not a deterministic flush-start rule.
+- [V] PSX-SPX documents a measured on-die load-shadow curve; the current timed interpreter does not yet model it.
 - [R] Do not describe CPU bus timing, W-buffer retirement scheduling or DMA/CPU arbitration as cycle-accurate until the above discrepancies and open behaviors are resolved.
