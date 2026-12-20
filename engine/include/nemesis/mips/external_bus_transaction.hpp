@@ -50,6 +50,7 @@ struct ExternalBusTimingProfile final {
     std::uint8_t com_phase_enable_mask{};
     std::uint8_t region_size_field{};
     ExternalDeviceBusWidth device_width{ExternalDeviceBusWidth::bits8};
+    std::array<std::uint8_t, 4U> com_phase_delay_fields{};
 
     [[nodiscard]] constexpr auto com_phase_enabled(
         ExternalBusComPhase phase) const noexcept -> bool {
@@ -71,7 +72,13 @@ struct ExternalBusTimingProfile final {
         static_cast<std::uint8_t>((dev_delay >> 16U) & 0x1FU),
         (dev_delay & (1U << 12U)) != 0U
             ? ExternalDeviceBusWidth::bits16
-            : ExternalDeviceBusWidth::bits8
+            : ExternalDeviceBusWidth::bits8,
+        {
+            static_cast<std::uint8_t>(com_delay & 0x0FU),
+            static_cast<std::uint8_t>((com_delay >> 4U) & 0x0FU),
+            static_cast<std::uint8_t>((com_delay >> 8U) & 0x0FU),
+            static_cast<std::uint8_t>((com_delay >> 12U) & 0x0FU)
+        }
     };
 }
 
