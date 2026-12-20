@@ -1257,9 +1257,9 @@ auto test_mips_bus_execution() -> bool {
 
         const auto configure = [&](PsxBus& bus) {
             return bus.write32(code_uncached, 0U) == MemoryAccess::success &&
-                bus.write32(code_uncached + 4U, 0U) == MemoryAccess::success &&
-                bus.write32(code_uncached + 8U, lw_scratch) == MemoryAccess::success &&
-                bus.write32(code_uncached + 12U, lw_main) == MemoryAccess::success &&
+                bus.write32(code_uncached + 4U, lw_scratch) == MemoryAccess::success &&
+                bus.write32(code_uncached + 8U, lw_main) == MemoryAccess::success &&
+                bus.write32(code_uncached + 12U, 0U) == MemoryAccess::success &&
                 bus.write32(code_uncached + 16U, 0U) == MemoryAccess::success &&
                 bus.write32(scratchpad_data, 0xCAFEBABEU) == MemoryAccess::success &&
                 bus.write32(main_ram_data, 0x12345678U) == MemoryAccess::success &&
@@ -1278,11 +1278,11 @@ auto test_mips_bus_execution() -> bool {
         std::uint32_t direct_scratch_word = 0U;
         std::uint32_t direct_main_word = 0U;
         std::uint32_t direct_nop_word = 0U;
-        if (reference_bus->read32(code_uncached + 8U, direct_scratch_word) !=
+        if (reference_bus->read32(code_uncached + 4U, direct_scratch_word) !=
                 MemoryAccess::success ||
-            reference_bus->read32(code_uncached + 12U, direct_main_word) !=
+            reference_bus->read32(code_uncached + 8U, direct_main_word) !=
                 MemoryAccess::success ||
-            reference_bus->read32(code_uncached + 16U, direct_nop_word) !=
+            reference_bus->read32(code_uncached + 12U, direct_nop_word) !=
                 MemoryAccess::success)
             return fail(__LINE__);
         const auto direct_scratch_instruction = decode(direct_scratch_word);
@@ -1300,10 +1300,10 @@ auto test_mips_bus_execution() -> bool {
                 StepResult::executed)
             return fail(__LINE__);
         reference_bus->advance_cpu_cycles(InstructionCache::miss_cycles);
-        reference_cpu.set_pc(code + 8U);
-        reference_cpu.set_next_pc(code + 12U);
-        scheduled_cpu.set_pc(code + 8U);
-        scheduled_cpu.set_next_pc(code + 12U);
+        reference_cpu.set_pc(code + 4U);
+        reference_cpu.set_next_pc(code + 8U);
+        scheduled_cpu.set_pc(code + 4U);
+        scheduled_cpu.set_next_pc(code + 8U);
         reference_cpu.write_gpr(1U, scratchpad_data);
         reference_cpu.write_gpr(4U, main_ram_data);
         scheduled_cpu.write_gpr(1U, scratchpad_data);
