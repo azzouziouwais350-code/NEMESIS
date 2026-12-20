@@ -12,7 +12,7 @@ Status: **RLE block expansion and dequantization are implemented and connected t
 - Bounded output FIFO with a producer API and DMA1 drain path.
 - DMA0 input endpoint checks capacity before accepting packed words; request-mode DREQ follows available input capacity.
 - `MdecRleDecoder` expands one 8×8 coefficient block, handles signed 10-bit DC/AC values, run lengths, EOB, qscale-zero linear ordering, quantization, signed 11-bit saturation and zig-zag placement.
-- `MdecController::decode_next_block()` passes buffered halfwords and the selected quantization table to the RLE decoder, then consumes only the halfwords reported as consumed.
+- `MdecController::decode_next_block()` passes buffered halfwords and the selected quantization table to the RLE decoder, then consumes only the halfwords reported as consumed. Colored block status/quantization selection follows the documented input sequence Cr (status 4), Cb (status 5), Y1..Y4 (status 0..3); monochrome remains at block 4. Regression vectors distinguish chroma and luma quantization tables and verify all six status transitions.
 - Regression tests cover decoder edge cases and the controller-to-decoder FIFO path.
 
 ## Explicitly incomplete
