@@ -1432,11 +1432,14 @@ auto test_mips_bus_execution() -> bool {
         PsxBus gpu_bus{};
         CpuState gpu_cpu{};
         gpu_bus.set_gpu_dma_sink(&sink);
+        constexpr std::uint32_t gpu_scratchpad = 0x1F800100U;
         if (gpu_bus.write32(gpu_code_uncached, 0U) != MemoryAccess::success ||
-            gpu_bus.write32(gpu_code_uncached + 4U, 0U) != MemoryAccess::success ||
-            gpu_bus.write32(gpu_code_uncached + 8U,
+            gpu_bus.write32(gpu_code_uncached + 4U,
                 i_type(0x23U, 1U, 2U, 0U)) != MemoryAccess::success ||
+            gpu_bus.write32(gpu_code_uncached + 8U,
+                i_type(0x23U, 4U, 3U, 0U)) != MemoryAccess::success ||
             gpu_bus.write32(gpu_code_uncached + 12U, 0U) != MemoryAccess::success ||
+            gpu_bus.write32(gpu_scratchpad, 0xCAFEBABEU) != MemoryAccess::success ||
             gpu_bus.write32(gpu_data, 0x12345678U) != MemoryAccess::success ||
             gpu_bus.write32(gpu_node_a, (1U << 24U) | gpu_node_b) !=
                 MemoryAccess::success ||
@@ -1452,9 +1455,10 @@ auto test_mips_bus_execution() -> bool {
         gpu_cpu.set_next_pc(gpu_code + 4U);
         if (step_instruction(gpu_cpu, gpu_bus) != StepResult::executed)
             return fail(__LINE__); // Prime the complete instruction-cache line.
-        gpu_cpu.set_pc(gpu_code + 8U);
-        gpu_cpu.set_next_pc(gpu_code + 12U);
-        gpu_cpu.write_gpr(1U, gpu_data);
+        gpu_cpu.set_pc(gpu_code + 4U);
+        gpu_cpu.set_next_pc(gpu_code + 8U);
+        gpu_cpu.write_gpr(1U, gpu_scratchpad);
+        gpu_cpu.write_gpr(4U, gpu_data);
 
         if (gpu_bus.write32(dpcr, 1U << 11U) != MemoryAccess::success ||
             gpu_bus.write32(gpu_madr, gpu_node_a) != MemoryAccess::success ||
@@ -1464,8 +1468,16 @@ auto test_mips_bus_execution() -> bool {
         gpu_bus.advance_cpu_cycles(1U);
         if (!gpu_bus.dma_bus_owned()) return fail(__LINE__);
 
-        // Timer 0 is armed only after GPU DMA2 owns the bus. Its target IRQ
-        // must synchronize through the CPU's blocked RAM-load wait.
+        // Scratchpad is CPU-private: it remains accessible while GPU DMA2
+        // owns the external RAM bus.
+        if (step_instruction(gpu_cpu, gpu_bus) != StepResult::executed ||
+            !gpu_cpu.has_pending_load() || gpu_cpu.read_gpr(2U) != 0U ||
+            !gpu_bus.dma_bus_owned())
+            return fail(__LINE__);
+
+        // Timer 0 is armed only after GPU DMA2 owns the bus and after the
+        // scratchpad access. Its IRQ must synchronize through the following
+        // blocked main-RAM load.
         constexpr std::uint32_t gpu_timer0 = TimerController::base_address;
         constexpr std::uint16_t gpu_timer_irq_mode =
             TimerController::mode_irq_target | TimerController::mode_irq_repeat;
@@ -1477,7 +1489,8 @@ auto test_mips_bus_execution() -> bool {
 
         if (step_instruction(gpu_cpu, gpu_bus) != StepResult::executed)
             return fail(__LINE__);
-        if (!gpu_cpu.has_pending_load() || gpu_cpu.read_gpr(2U) != 0U ||
+        if (!gpu_cpu.has_pending_load() || gpu_cpu.read_gpr(2U) != 0xCAFEBABEU ||
+            gpu_cpu.read_gpr(3U) != 0U ||
             (gpu_bus.interrupts().status() & TimerController::irq_line_base) == 0U ||
             !gpu_bus.interrupts().pending() ||
             (gpu_cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U)
