@@ -70,7 +70,7 @@ auto test_dma_controller() -> bool {
     static_assert(DmaController::select_priority_winner(
         equal_priority_dpcr, (1U << 3U) | (1U << 4U)) == 4);
     static_assert(DmaController::select_priority_winner(
-        0x00009000U, 1U << 3U) == -1);
+        0x00001000U, 1U << 3U) == -1);
     static_assert(DmaController::channel_priority(0U, 7U) == 0xFFU);
 
     constexpr std::uint32_t madr = 0x1F8010E0U;
