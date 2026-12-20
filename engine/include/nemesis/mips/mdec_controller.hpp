@@ -1,0 +1,174 @@
+#pragma once
+
+#include <nemesis/mips/mdec_dma_endpoint.hpp>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+namespace nemesis::mips {
+
+// CPU-visible MDEC register and DMA-handshake foundation.
+//
+// This models command/parameter accounting, request enables, status bits and
+// the output FIFO contract. It does not yet perform RLE decoding, IDCT or
+// YUV-to-pixel conversion; incoming parameter words are accounted for but are
+// not decoded into output pixels.
+class MdecController final : public MdecDmaEndpoint {
+public:
+    static constexpr std::uint32_t data_address = 0x1F801820U;
+    static constexpr std::uint32_t control_status_address = 0x1F801824U;
+    static constexpr std::size_t output_fifo_capacity = 32U;
+
+    MdecController() noexcept { reset(); }
+
+    auto reset() noexcept -> void {
+        output_fifo_.fill(0U);
+        output_read_ = 0U;
+        output_size_ = 0U;
+        data_in_enabled_ = false;
+        data_out_enabled_ = false;
+        busy_ = false;
+        last_input_word_ = false;
+        output_depth_ = 0U;
+        output_signed_ = false;
+        output_bit15_ = false;
+        current_block_ = 4U;
+        parameter_words_remaining_ = 0U;
+        last_output_word_ = 0U;
+    }
+
+    [[nodiscard]] auto read_data() noexcept -> std::uint32_t {
+        std::uint32_t value = last_output_word_;
+        (void)read_output(value);
+        return value;
+    }
+
+    auto write_data(std::uint32_t value) noexcept -> void {
+        if (busy_) {
+            accept_parameter(value);
+            return;
+        }
+
+        const auto opcode = (value >> 29U) & 0x7U;
+        output_depth_ = static_cast<std::uint8_t>((value >> 27U) & 0x3U);
+        output_signed_ = (value & (1U << 26U)) != 0U;
+        output_bit15_ = (value & (1U << 25U)) != 0U;
+        last_input_word_ = false;
+
+        switch (opcode) {
+        case 1U: // Decode macroblock(s).
+            parameter_words_remaining_ = value & 0xFFFFU;
+            current_block_ = 0U;
+            busy_ = parameter_words_remaining_ != 0U;
+            break;
+        case 2U: // Load luminance and optional chroma quantization tables.
+            parameter_words_remaining_ = (value & 1U) != 0U ? 32U : 16U;
+            current_block_ = 4U;
+            busy_ = true;
+            break;
+        case 3U: // Load 64 signed 16-bit scale coefficients.
+            parameter_words_remaining_ = 32U;
+            current_block_ = 4U;
+            busy_ = true;
+            break;
+        default: // No-op and reserved opcodes behave as no-op commands.
+            parameter_words_remaining_ = 0U;
+            current_block_ = 4U;
+            busy_ = false;
+            break;
+        }
+    }
+
+    [[nodiscard]] auto read_status() const noexcept -> std::uint32_t {
+        std::uint32_t status = output_size_ == 0U ? (1U << 31U) : 0U;
+        if (last_input_word_) status |= 1U << 30U;
+        if (busy_) status |= 1U << 29U;
+        if (data_in_enabled_ && busy_ && parameter_words_remaining_ != 0U)
+            status |= 1U << 28U;
+        if (data_out_enabled_ && output_size_ != 0U)
+            status |= 1U << 27U;
+        status |= static_cast<std::uint32_t>(output_depth_) << 25U;
+        if (output_signed_) status |= 1U << 24U;
+        if (output_bit15_) status |= 1U << 23U;
+        status |= static_cast<std::uint32_t>(current_block_ & 0x7U) << 16U;
+        const auto remaining = parameter_words_remaining_ == 0U
+            ? 0xFFFFU : parameter_words_remaining_ - 1U;
+        status |= remaining & 0xFFFFU;
+        return status;
+    }
+
+    auto write_control(std::uint32_t value) noexcept -> void {
+        if ((value & (1U << 31U)) != 0U) reset();
+        data_in_enabled_ = (value & (1U << 30U)) != 0U;
+        data_out_enabled_ = (value & (1U << 29U)) != 0U;
+    }
+
+    [[nodiscard]] auto can_accept_input() const noexcept -> bool override {
+        return data_in_enabled_ && busy_ && parameter_words_remaining_ != 0U;
+    }
+
+    auto write_input(std::uint32_t word) noexcept -> bool override {
+        if (!can_accept_input()) return false;
+        accept_parameter(word);
+        return true;
+    }
+
+    [[nodiscard]] auto has_output() const noexcept -> bool override {
+        return data_out_enabled_ && output_size_ != 0U;
+    }
+
+    auto read_output(std::uint32_t& word) noexcept -> bool override {
+        if (output_size_ == 0U || !data_out_enabled_) return false;
+        word = output_fifo_[output_read_];
+        last_output_word_ = word;
+        output_read_ = (output_read_ + 1U) % output_fifo_capacity;
+        --output_size_;
+        return true;
+    }
+
+    // Decoder-side producer API. Backpressure is explicit when the FIFO is full.
+    auto push_output(std::uint32_t word) noexcept -> bool {
+        if (output_size_ == output_fifo_capacity) return false;
+        const auto write_index = (output_read_ + output_size_) % output_fifo_capacity;
+        output_fifo_[write_index] = word;
+        ++output_size_;
+        return true;
+    }
+
+    auto set_current_block(std::uint8_t block) noexcept -> void {
+        current_block_ = static_cast<std::uint8_t>(block & 0x7U);
+    }
+
+    [[nodiscard]] auto parameter_words_remaining() const noexcept -> std::uint32_t {
+        return parameter_words_remaining_;
+    }
+
+    [[nodiscard]] auto output_fifo_size() const noexcept -> std::size_t {
+        return output_size_;
+    }
+
+private:
+    auto accept_parameter(std::uint32_t) noexcept -> void {
+        if (parameter_words_remaining_ == 0U) return;
+        --parameter_words_remaining_;
+        last_input_word_ = parameter_words_remaining_ == 0U;
+        if (last_input_word_) busy_ = false;
+    }
+
+    std::array<std::uint32_t, output_fifo_capacity> output_fifo_{};
+    std::size_t output_read_{};
+    std::size_t output_size_{};
+    bool data_in_enabled_{};
+    bool data_out_enabled_{};
+    bool busy_{};
+    bool last_input_word_{};
+    std::uint8_t output_depth_{};
+    bool output_signed_{};
+    bool output_bit15_{};
+    std::uint8_t current_block_{4U};
+    std::uint32_t parameter_words_remaining_{};
+    std::uint32_t last_output_word_{};
+};
+
+} // namespace nemesis::mips
