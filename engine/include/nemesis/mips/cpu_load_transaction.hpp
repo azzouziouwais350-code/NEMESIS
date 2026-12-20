@@ -185,6 +185,60 @@ struct CpuLoadTransactionResult final {
     return true;
 }
 
+// Capture a CPU load only while its matching CPU-owned read waveform is
+// inside an active data strobe. The live bus executor remains responsible for
+// invoking this helper on the hardware-qualified sampling edge; this helper
+// prevents sampling before/after the strobe or against a stale/mutated plan.
+[[nodiscard]] constexpr auto sample_cpu_load_transaction_at_active_strobe(
+    std::uint32_t value,
+    const ExternalBusArbiterState& arbiter,
+    const ExternalBusTransactionPlan& plan,
+    const ExternalBusStrobeTiming& timing,
+    const ExternalBusTransactionSession& session,
+    CpuLoadTransactionState& load) noexcept -> bool {
+    if (load.phase != CpuLoadTransactionPhase::granted ||
+        load.sample_valid ||
+        !external_bus_session_matches_owner(arbiter, session) ||
+        session.owner != ExternalBusOwner::cpu ||
+        !session.waveform.active ||
+        session.waveform.phase != ExternalBusWaveformPhase::active_strobe ||
+        session.waveform.direction_snapshot != ExternalBusDirection::read ||
+        !external_bus_strobe_timing_matches(
+            session.waveform.timing_snapshot, timing) ||
+        timing.direction != ExternalBusDirection::read ||
+        plan.request.master != ExternalBusMaster::cpu ||
+        plan.request.intent != ExternalBusIntent::data_read ||
+        plan.request.direction != ExternalBusDirection::read ||
+        plan.request.virtual_address != load.request.virtual_address ||
+        plan.request.physical_address != load.request.physical_address ||
+        plan.request.transfer_width != load.request.transfer_width ||
+        session.waveform.strobe_count_snapshot != plan.strobe_count ||
+        session.waveform.strobe_index >= plan.strobe_count ||
+        session.waveform.request_snapshot.master != plan.request.master ||
+        session.waveform.request_snapshot.intent != plan.request.intent ||
+        session.waveform.request_snapshot.direction != plan.request.direction ||
+        session.waveform.request_snapshot.region != plan.request.region ||
+        session.waveform.request_snapshot.virtual_address !=
+            plan.request.virtual_address ||
+        session.waveform.request_snapshot.physical_address !=
+            plan.request.physical_address ||
+        session.waveform.request_snapshot.transfer_width !=
+            plan.request.transfer_width ||
+        session.waveform.request_snapshot.continues_sequential_burst !=
+            plan.request.continues_sequential_burst)
+        return false;
+
+    const auto index = session.waveform.strobe_index;
+    const auto& active = session.waveform.strobes_snapshot[index];
+    const auto& expected = plan.strobes[index];
+    if (active.byte_offset != expected.byte_offset ||
+        active.payload_bits != expected.payload_bits ||
+        active.kind != expected.kind)
+        return false;
+
+    return sample_cpu_load_transaction(value, load);
+}
+
 [[nodiscard]] constexpr auto complete_cpu_load_transaction(
     CpuLoadTransactionState& state) noexcept -> bool {
     if (state.phase != CpuLoadTransactionPhase::sampled || !state.sample_valid)
