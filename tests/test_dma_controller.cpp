@@ -271,6 +271,7 @@ auto test_dma_controller() -> bool {
         gpu_bus.write32(dpcr, 1U << 11U) != MemoryAccess::success ||
         gpu_bus.write32(gpu_chcr, 0x01000401U) != MemoryAccess::success)
         return fail(__LINE__);
+    gpu_bus.advance_cpu_cycles(24U); // 10 clocks/node, 1/word, one CPU gap.
     if (sink.words.size() != 3U || sink.words[0] != 0xA0000001U ||
         sink.words[1] != 0xB0000002U || sink.words[2] != 0xC0000003U)
         return fail(__LINE__);
@@ -298,8 +299,10 @@ auto test_dma_controller() -> bool {
     PsxBus unmapped_bus{&unmapped_sink};
     if (unmapped_bus.write32(dpcr, 1U << 11U) != MemoryAccess::success ||
         unmapped_bus.write32(gpu_madr, 0x00F00000U) != MemoryAccess::success ||
-        unmapped_bus.write32(gpu_chcr, 0x01000401U) != MemoryAccess::success ||
-        unmapped_bus.read32(dicr, word) != MemoryAccess::success ||
+        unmapped_bus.write32(gpu_chcr, 0x01000401U) != MemoryAccess::success)
+        return fail(__LINE__);
+    unmapped_bus.advance_cpu_cycles(1U);
+    if (unmapped_bus.read32(dicr, word) != MemoryAccess::success ||
         (word & (1U << 15U)) == 0U) return fail(__LINE__);
 
     // A sink rejection aborts the transfer and is not silently discarded.
@@ -311,8 +314,10 @@ auto test_dma_controller() -> bool {
         rejecting_bus.write32(node_a + 4U, 0x12345678U) != MemoryAccess::success ||
         rejecting_bus.write32(dpcr, 1U << 11U) != MemoryAccess::success ||
         rejecting_bus.write32(gpu_madr, node_a) != MemoryAccess::success ||
-        rejecting_bus.write32(gpu_chcr, 0x01000401U) != MemoryAccess::success ||
-        rejecting_bus.read32(dicr, word) != MemoryAccess::success ||
+        rejecting_bus.write32(gpu_chcr, 0x01000401U) != MemoryAccess::success)
+        return fail(__LINE__);
+    rejecting_bus.advance_cpu_cycles(11U);
+    if (rejecting_bus.read32(dicr, word) != MemoryAccess::success ||
         (word & (1U << 15U)) == 0U) return fail(__LINE__);
 
     // An unaligned next-node pointer is rejected without following it.
@@ -323,8 +328,10 @@ auto test_dma_controller() -> bool {
         malformed_bus.write32(node_a + 4U, 0x87654321U) != MemoryAccess::success ||
         malformed_bus.write32(dpcr, 1U << 11U) != MemoryAccess::success ||
         malformed_bus.write32(gpu_madr, node_a) != MemoryAccess::success ||
-        malformed_bus.write32(gpu_chcr, 0x01000401U) != MemoryAccess::success ||
-        malformed_bus.read32(dicr, word) != MemoryAccess::success ||
+        malformed_bus.write32(gpu_chcr, 0x01000401U) != MemoryAccess::success)
+        return fail(__LINE__);
+    malformed_bus.advance_cpu_cycles(1U);
+    if (malformed_bus.read32(dicr, word) != MemoryAccess::success ||
         (word & (1U << 15U)) == 0U || malformed_sink.words.size() != 0U)
         return fail(__LINE__);
 
