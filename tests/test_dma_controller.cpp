@@ -293,15 +293,18 @@ auto test_dma_controller() -> bool {
             priority_gpu_bus.write32(bcr, 1U) != MemoryAccess::success ||
             priority_gpu_bus.write32(chcr, 0x11000000U) != MemoryAccess::success)
             return fail(__LINE__);
-        priority_gpu_bus.advance_cpu_cycles(1U);
-        if (priority_gpu_bus.read32(priority_otc_destination, word) !=
-                MemoryAccess::success || word != 0x00FFFFFFU ||
-            !priority_gpu_sink.words.empty() ||
-            priority_gpu_bus.cpu_bus_available())
-            return fail(__LINE__);
+        // DMA6's startup delay lets the already-ready GPU node take its
+        // first grant despite OTC's higher programmed priority.
         priority_gpu_bus.advance_cpu_cycles(11U);
         if (priority_gpu_sink.words.size() != 1U ||
             priority_gpu_sink.words[0] != 0xDEADBEEFU ||
+            priority_gpu_bus.read32(priority_otc_destination, word) !=
+                MemoryAccess::success || word != 0xDEADBEEFU ||
+            priority_gpu_bus.cpu_bus_available())
+            return fail(__LINE__);
+        priority_gpu_bus.advance_cpu_cycles(1U);
+        if (priority_gpu_bus.read32(priority_otc_destination, word) !=
+                MemoryAccess::success || word != 0x00FFFFFFU ||
             priority_gpu_bus.read32(priority_gpu_chcr, word) !=
                 MemoryAccess::success || (word & (1U << 24U)) != 0U ||
             !priority_gpu_bus.cpu_bus_available())
@@ -840,19 +843,21 @@ auto test_dma_controller() -> bool {
             equal_priority_bus.write32(dpcr, 0x08800000U) != MemoryAccess::success)
             return fail(__LINE__);
 
-        equal_priority_bus.advance_cpu_cycles(1U);
-        if (equal_priority_bus.read32(shared_destination, word) != MemoryAccess::success ||
-            word != shared_destination - 4U || pio.output_index != 0U)
-            return fail(__LINE__);
-
+        // DMA5 is ready immediately; DMA6 is not eligible until its
+        // three-clock startup window has elapsed.
         equal_priority_bus.advance_cpu_cycles(1U);
         if (equal_priority_bus.read32(shared_destination, word) != MemoryAccess::success ||
             word != pio_value || pio.output_index != 1U)
             return fail(__LINE__);
 
+        equal_priority_bus.advance_cpu_cycles(2U);
+        if (equal_priority_bus.read32(shared_destination - 4U, word) !=
+                MemoryAccess::success || word != 0U)
+            return fail(__LINE__);
         equal_priority_bus.advance_cpu_cycles(1U);
-        if (equal_priority_bus.read32(shared_destination - 4U, word) != MemoryAccess::success ||
-            word != 0x00FFFFFFU) return fail(__LINE__);
+        if (equal_priority_bus.read32(shared_destination - 4U, word) !=
+                MemoryAccess::success || word != 0x00FFFFFFU)
+            return fail(__LINE__);
     }
 
     // MDEC rejects unsupported sync modes and clears both BUSY and
