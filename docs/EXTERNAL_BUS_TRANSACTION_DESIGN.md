@@ -144,6 +144,15 @@ advance clocks, model cancellation/exception behavior, or integrate with the
 interpreter. In particular, exactly-once state capture is not itself proof
 that the underlying MMIO side effect occurs exactly once; the future executor
 must call the real read at one qualified sampling edge and retain its result.
+The CPU load-result lifecycle also exposes an explicit cancellation
+operation for exception/reset paths. It can discard an in-flight result from
+any non-idle phase and returns the state to idle. Cancellation is strictly
+CPU-side: if an MMIO read has already reached its sampling edge, its peripheral
+side effect cannot be rolled back. The future executor must therefore define
+the sampling edge and exception boundary together, and must never retry a
+sampled MMIO transaction merely because its destination load was cancelled.
+Tests cover cancellation from issued, granted, sampled, and completed phases.
+
 Runtime load-shadow remains disabled.
 
 ## CPU pipeline integration
