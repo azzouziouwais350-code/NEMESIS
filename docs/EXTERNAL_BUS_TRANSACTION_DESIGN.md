@@ -100,8 +100,8 @@ Use the operation-aware GPR masks already present in `instruction.hpp`; do not i
 
 ## Implementation sequence
 
-1. Add pure region/decode helpers and a transaction-plan type; no runtime behavior change. (Shape and direction-specific COM selection implemented.)
-2. Add table-driven tests for DEV2 8/16-bit width, LB/LH/LW strobe counts, read/write direction, COM phase enables, region-size boundaries and first-versus-sequential access. (Shape/phase selection tests implemented; address-region decoding remains open.)
+1. Add pure region/decode helpers and a transaction-plan type; no runtime behavior change. (Transfer shape, phase selection and per-strobe signal fragments implemented.)
+2. Add table-driven tests for DEV2 8/16-bit width, LB/LH/LW strobe counts, read/write direction, COM phase enables, region-size boundaries and first-versus-sequential access. (Shape, phase and waveform-fragment tests implemented; address-region decoding remains open.)
 3. Add a cycle-stepped executor using the existing shared arbiter, initially behind a test-only harness.
 4. Validate BIOS reference vectors and uncached-RAM variation without hard-coding the reference totals.
 5. Integrate CPU data accesses and instruction fetch/refill paths, preserving architectural load delay and MMIO exactly-once semantics.
@@ -131,18 +131,29 @@ selected only for writes, and COM2 floating release only for reads. The
 selected nibble values are retained individually. This follows the documented
 read/write asymmetry of the device strobes.
 
-The planner deliberately does **not** calculate aggregate cycle counts or
-infer the ordering/overlap of COM phases, select byte lanes for transfers
-narrower than the device bus, decode addresses into regions, acquire the shared
-bus, sample data, commit writes or advance peripherals. Region selection and address translation remain caller
+The planner now also builds a per-strobe waveform fragment with separate
+chip-select setup, pre-strobe offset, active strobe width, read floating-release
+or write hold interval, inter-unit gap, and post-write recovery. The pulse
+width is shortened by COM3 but clamped to at least one cycle; the inter-unit
+gap combines the selected COM0 recovery, direction-specific release, and the
+COM3 setup cycle. This matches the signal-level observations documented by
+PSX-SPX, including the BIOS 8-bit read and SPU 16-bit read examples.
+
+This remains a signal-fragment model, not an aggregate CPU access latency.
+The planner deliberately does **not** infer CPU issue/retirement overhead,
+uncached-code overhead, refresh stalls, DMA override timing, or the full
+ordering/overlap of all bus events. It also does not select byte lanes for
+transfers narrower than the device bus, decode addresses into regions, acquire
+the shared bus, sample data, commit writes or advance peripherals. Region selection and address translation remain caller
 responsibilities. In particular, the BIOS 27/33-cycle observations are not
 used as constants or as a formula.
 
 `tests/test_external_bus_transaction.cpp` covers the BIOS-normal 8-bit DEV2
 profile, the 16-bit width setting, LB/LH/LW beat shapes, first versus sequential
 beats, COM enable and nibble extraction, direction-specific COM1/COM2
-selection, direction/owner validation and invalid metadata. These tests
-validate only deterministic transaction and phase selection.
+selection, strobe pulse width, pre-strobe minimum, read release, write hold,
+inter-unit gaps, and invalid metadata. These tests validate deterministic
+signal-fragment construction, not a complete cycle-accurate bus.
 
 ## Explicit non-goals
 
@@ -155,8 +166,19 @@ validate only deterministic transaction and phase selection.
 ## Current implementation status
 
 - DEV2, DEV4, DEV5 and COM_DELAY register state is exposed in `PsxBus`.
-- The pure transaction-shape planner and register-profile decoder are implemented and covered by the dedicated test target; they do not alter runtime bus behavior.
+- The pure transaction-shape planner, register-profile decoder, direction-specific COM phase selection and per-strobe waveform-fragment builder are implemented and covered by the dedicated test target; they do not alter runtime bus behavior.
 - COM_DELAY retains bits 0–17 based on direct hardware readback evidence.
 - `cpu_load_cycles()` still uses provisional fixed classes for scratchpad, on-die I/O and main RAM; BIOS timing remains a one-cycle fallback.
 - The interpreter performs synchronous memory reads and advances bus/peripherals after instruction execution. This is not yet a safe transaction executor.
 - Load-shadow remains gated by `docs/CPU_BUS_TIMING_AUDIT.md`.
+
+
+### Timing-fragment evidence
+
+The waveform fragment follows the signal descriptions and measured examples in
+[PSX-SPX Memory Control](https://psx-spx.consoledev.net/dev/ps1/system/memorycontrol/):
+/CS setup precedes /RD or /WR; the active pulse begins after COM3 and is
+shortened by the same amount (minimum one cycle); COM1 holds writes; COM2
+extends reads; COM0 contributes to inter-unit recovery; and COM3 contributes
+the documented extra inter-unit setup cycle. The builder intentionally exposes
+these components instead of presenting their sum as a universal CPU latency.
