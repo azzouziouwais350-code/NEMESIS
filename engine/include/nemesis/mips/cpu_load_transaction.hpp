@@ -254,7 +254,12 @@ struct CpuLoadTransactionResult final {
 // that has already occurred at the sampling edge.
 [[nodiscard]] constexpr auto cancel_cpu_load_transaction(
     CpuLoadTransactionState& state) noexcept -> bool {
-    if (state.phase == CpuLoadTransactionPhase::idle)
+    // Once sampled, the read may already have consumed a FIFO or changed
+    // device state. Keep the captured value until it is consumed or reset;
+    // silently clearing it could cause a retry and duplicate the side effect.
+    if (state.phase == CpuLoadTransactionPhase::idle || state.sample_valid ||
+        state.phase == CpuLoadTransactionPhase::sampled ||
+        state.phase == CpuLoadTransactionPhase::completed)
         return false;
     state = {};
     return true;
@@ -470,8 +475,12 @@ using CpuLoadSampleReader = bool (*)(void*, std::uint32_t&) noexcept;
 [[nodiscard]] constexpr auto cancel_cpu_memory_load_pipeline(
     CpuMemoryLoadState& memory,
     CpuLoadTransactionState& bus) noexcept -> bool {
-    if (memory.phase == CpuMemoryOperationPhase::idle &&
-        bus.phase == CpuLoadTransactionPhase::idle)
+    if ((memory.phase == CpuMemoryOperationPhase::idle &&
+         bus.phase == CpuLoadTransactionPhase::idle) ||
+        bus.sample_valid ||
+        bus.phase == CpuLoadTransactionPhase::sampled ||
+        bus.phase == CpuLoadTransactionPhase::completed ||
+        memory.phase == CpuMemoryOperationPhase::completed)
         return false;
     auto next_memory = memory;
     auto next_bus = bus;
