@@ -1,10 +1,10 @@
 # DMA Bus Arbitration Audit
 
-Status: **GPU DMA2, CD-ROM DMA3, SPU DMA4 and OTC DMA6 share the bus arbiter; basic CPU external-bus stalls implemented; timing validation remains open**
+Status: **DMA0–DMA6 have shared-arbiter transfer paths; MDEC and expansion PIO use injected endpoints; device completeness and timing validation remain open**
 
 ## Verified implementation gap
 
-`PsxBus::advance_cpu_cycles()` now advances one `DmaController::advance_dma_bus()` scheduler. GPU linked-list DMA2, CD-ROM DMA3, SPU DMA4 and OTC DMA6 submit requests to one DPCR-based selector. DMA3/OTC retain the bus through one word; DMA4 retains it through one block; DMA2 retains it through one linked-list node, then yields a modeled CPU bus slot before the next node. GPU node timing uses 10 setup clocks plus one clock per payload word (the measured word cost is about 1.07 clocks, rounded here); the inter-node CPU slot is a provisional one-clock model. SPU request wait advances independently, allowing CPU and other DMA requests to use the bus during the SPU inter-block gap. OTC transfers one word per granted system clock; its measured long-table rate is approximately 1.06 clocks/word, so fixed startup/DRAM overhead is not yet calibrated. This is a partial four-channel arbiter, not a complete seven-channel PS1 DMA controller.
+`PsxBus::advance_cpu_cycles()` advances one `DmaController::advance_dma_bus()` scheduler. DMA0/1 MDEC, DMA2 GPU, DMA3 CD-ROM, DMA4 SPU, DMA5 expansion PIO and DMA6 OTC submit requests to one DPCR-based selector. MDEC and PIO data paths use injected endpoint contracts; they do not imply that the MDEC decoder or a specific expansion peripheral is implemented. DMA0/1/5 and OTC re-arbitrate at word boundaries; DMA3 re-arbitrates after each timed word; DMA4 retains the bus through one block; DMA2 retains it through one linked-list node, then yields a modeled CPU bus slot before the next node. GPU node timing uses 10 setup clocks plus one clock per payload word (the measured word cost is about 1.07 clocks, rounded here); the inter-node CPU slot is a provisional one-clock model. SPU request wait advances independently, allowing CPU and other DMA requests to use the bus during the SPU inter-block gap. OTC transfers one word per granted system clock; its measured long-table rate is approximately 1.06 clocks/word, so fixed startup/DRAM overhead is not yet calibrated. The arbiter now has a request/grant path for all seven channels, but full device behavior, bus timing calibration and hardware validation remain open.
 
 ## Hardware rules to preserve
 
@@ -12,7 +12,7 @@ Status: **GPU DMA2, CD-ROM DMA3, SPU DMA4 and OTC DMA6 share the bus arbiter; ba
 - When priorities tie, the higher channel number wins (DMA6 outranks DMA4, which outranks DMA2). The PSX-Wiki priority test records this ordering; there is no verified round-robin/post-service exclusion rule in the cited PS1 sources.
 - Arbitration is reconsidered at request boundaries. In particular, SyncMode 1 SPU transfers release the bus between blocks; the CPU can run in those gaps.
 - A continuously requesting higher-priority channel can keep lower-priority channels waiting. A lower-priority transfer must not be advanced concurrently merely because its own device timer elapsed.
-- CPU accesses now wait while DMA2/DMA3/DMA4/OTC owns or continuously requests the external bus, except during modeled DMA2 inter-node and DMA4 inter-block windows. Instruction-cache hits and scratchpad accesses bypass that wait; cache refills, uncached instruction fetches, main-RAM accesses and I/O accesses wait for the current DMA grant to end. This is a conservative bus-ownership model; write-queue behavior and detailed access-class exceptions remain open.
+- CPU accesses now wait while DMA0/DMA1/DMA2/DMA3/DMA4/DMA5/OTC owns or continuously requests the external bus, except during modeled DMA2 inter-node and DMA4 inter-block windows. Instruction-cache hits and scratchpad accesses bypass that wait; cache refills, uncached instruction fetches, main-RAM accesses and I/O accesses wait for the current DMA grant to end. This is a conservative bus-ownership model; write-queue behavior and detailed access-class exceptions remain open.
 
 ## Current code limitations
 
