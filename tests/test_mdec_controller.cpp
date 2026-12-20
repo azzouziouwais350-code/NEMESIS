@@ -146,6 +146,34 @@ auto test_mdec_controller() -> bool {
         MdecIdct::transform(coefficients, scale_table, samples);
         for (const auto sample : samples)
             if (sample != 0) return fail(__LINE__);
+
+        // A sparse scale matrix makes the impulse response independently
+        // observable at one sample, including the negative rounding path.
+        scale_table.fill(0);
+        scale_table[0] = 0x4000;
+        coefficients.fill(0);
+        coefficients[0] = 32;
+        MdecIdct::transform(coefficients, scale_table, samples);
+        for (std::size_t i = 0U; i < samples.size(); ++i)
+            if (samples[i] != (i == 0U ? 2 : 0)) return fail(__LINE__);
+
+        coefficients[0] = -32;
+        MdecIdct::transform(coefficients, scale_table, samples);
+        for (std::size_t i = 0U; i < samples.size(); ++i)
+            if (samples[i] != (i == 0U ? -1 : 0)) return fail(__LINE__);
+
+        // Two adjacent input coefficients produce a 2x2 output footprint.
+        scale_table[1] = 0x4000;
+        coefficients.fill(0);
+        coefficients[0] = 32;
+        coefficients[1] = 32;
+        MdecIdct::transform(coefficients, scale_table, samples);
+        for (std::size_t y = 0U; y < 8U; ++y) {
+            for (std::size_t x = 0U; x < 8U; ++x) {
+                const auto expected = (x < 2U && y < 2U) ? 2 : 0;
+                if (samples[y * 8U + x] != expected) return fail(__LINE__);
+            }
+        }
     }
 
     // Full MDEC(1) path: six decoded blocks -> 16x16 RGB24 -> output FIFO.
