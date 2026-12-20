@@ -30,6 +30,30 @@ public:
     std::size_t output_index{};
 };
 
+class TestPioDmaEndpoint final : public nemesis::mips::PioDmaEndpoint {
+public:
+    [[nodiscard]] auto can_accept_input() const noexcept -> bool override {
+        return accept_input;
+    }
+    [[nodiscard]] auto write_input(std::uint32_t word) noexcept -> bool override {
+        if (!accept_input) return false;
+        input_words.push_back(word);
+        return true;
+    }
+    [[nodiscard]] auto has_output() const noexcept -> bool override {
+        return output_index < output_words.size();
+    }
+    [[nodiscard]] auto read_output(std::uint32_t& word) noexcept -> bool override {
+        if (!has_output()) return false;
+        word = output_words[output_index++];
+        return true;
+    }
+    bool accept_input{true};
+    std::vector<std::uint32_t> input_words{};
+    std::vector<std::uint32_t> output_words{};
+    std::size_t output_index{};
+};
+
 class TestGpuDmaSink final : public nemesis::mips::GpuDmaSink {
 public:
     [[nodiscard]] auto write_gp0(std::uint32_t value) noexcept
@@ -148,6 +172,40 @@ constexpr auto dpcr_priority_matrix_is_consistent() noexcept -> bool {
             mdec_out_bus.read32(mdec_destination + 4U, word) != MemoryAccess::success ||
             word != 0xCAFEBABEU ||
             mdec_out_bus.read32(mdec_dma1_chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) != 0U) return fail(__LINE__);
+    }
+
+
+    // PIO DMA5 supports manual RAM-to-expansion and expansion-to-RAM paths.
+    {
+        PsxBus pio_bus{};
+        TestPioDmaEndpoint pio;
+        pio.output_words = {0x13579BDFU};
+        pio_bus.set_pio_dma_endpoint(&pio);
+        constexpr std::uint32_t pio_madr = DmaController::channel_base + 0x50U;
+        constexpr std::uint32_t pio_bcr = DmaController::channel_base + 0x54U;
+        constexpr std::uint32_t pio_chcr = DmaController::channel_base + 0x58U;
+        constexpr std::uint32_t pio_ram = 0x00007800U;
+        if (pio_bus.write32(pio_ram, 0x2468ACE0U) != MemoryAccess::success ||
+            pio_bus.write32(dpcr, 0x00800000U) != MemoryAccess::success ||
+            pio_bus.write32(pio_madr, pio_ram) != MemoryAccess::success ||
+            pio_bus.write32(pio_bcr, 1U) != MemoryAccess::success ||
+            pio_bus.write32(pio_chcr, 0x11000001U) != MemoryAccess::success ||
+            pio_bus.cpu_bus_available()) return fail(__LINE__);
+        pio_bus.advance_cpu_cycles(1U);
+        if (pio.input_words.size() != 1U ||
+            pio.input_words[0] != 0x2468ACE0U ||
+            pio_bus.read32(pio_chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) != 0U) return fail(__LINE__);
+
+        if (pio_bus.write32(pio_madr, pio_ram + 4U) != MemoryAccess::success ||
+            pio_bus.write32(pio_bcr, 1U) != MemoryAccess::success ||
+            pio_bus.write32(pio_chcr, 0x11000000U) != MemoryAccess::success)
+            return fail(__LINE__);
+        pio_bus.advance_cpu_cycles(1U);
+        if (pio_bus.read32(pio_ram + 4U, word) != MemoryAccess::success ||
+            word != 0x13579BDFU ||
+            pio_bus.read32(pio_chcr, word) != MemoryAccess::success ||
             (word & (1U << 24U)) != 0U) return fail(__LINE__);
     }
 
