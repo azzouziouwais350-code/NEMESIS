@@ -1,5 +1,6 @@
 #include <nemesis/mips/external_bus_transaction.hpp>
 
+#include <array>
 #include <cstdint>
 
 auto test_external_bus_transaction() -> bool {
