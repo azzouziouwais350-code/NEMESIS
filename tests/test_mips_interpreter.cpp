@@ -1,4 +1,5 @@
 #include <nemesis/mips/interpreter.hpp>
+#include <nemesis/mips/instruction_cache.hpp>
 #include <nemesis/mips/exception.hpp>
 #include <nemesis/mips/guest_memory.hpp>
 #include <nemesis/mips/psx_bus.hpp>
@@ -1416,6 +1417,69 @@ auto test_mips_interpreter() -> bool {
                 ((reference_cpu.read_cop0(13U) >> 2U) & 0x1FU) == 4U &&
                 reference_cpu.read_cop0(8U) == 0x00000101U,
                 "AdEL in branch delay slot records branch EPC and Cause.BD"))
+            return false;
+    }
+
+
+    // Instruction-cache differential timing contract: a cold line fetch
+    // reads the configured words and reports miss latency; subsequent words
+    // and KUSEG/KSEG0 aliases hit, while KSEG1 bypasses the cache.
+    {
+        nemesis::mips::InstructionCache cache{};
+        constexpr std::uint32_t physical_base = 0x00010000U;
+        constexpr std::array<std::uint32_t, 4U> source_words{{
+            0x24080001U, 0x24090002U, 0x240A0003U, 0x240B0004U
+        }};
+        std::uint32_t reader_calls = 0U;
+        const auto reader = [&source_words, &reader_calls](
+            std::uint32_t address, std::uint32_t& value) noexcept {
+            if (address < physical_base ||
+                address >= physical_base + 16U || (address & 3U) != 0U)
+                return false;
+            ++reader_calls;
+            value = source_words[(address - physical_base) / 4U];
+            return true;
+        };
+        std::uint32_t instruction = 0U;
+        std::uint32_t elapsed_cycles = 0U;
+        if (!require(cache.fetch(0x80010000U, reader, instruction,
+                    elapsed_cycles, 4U, true) &&
+                instruction == source_words[0] && elapsed_cycles == 4U &&
+                reader_calls == 4U,
+                "I-cache cold four-word refill latency and read count"))
+            return false;
+        if (!require(cache.fetch(0x80010004U, reader, instruction,
+                    elapsed_cycles, 4U, true) &&
+                instruction == source_words[1] && elapsed_cycles == 1U &&
+                reader_calls == 4U,
+                "I-cache resident word hit has no backing reads"))
+            return false;
+        if (!require(cache.fetch(0x00010008U, reader, instruction,
+                    elapsed_cycles, 4U, true) &&
+                instruction == source_words[2] && elapsed_cycles == 1U &&
+                reader_calls == 4U,
+                "KUSEG and KSEG0 instruction aliases share cache line"))
+            return false;
+        if (!require(cache.fetch(0xA0010000U, reader, instruction,
+                    elapsed_cycles, 4U, true) &&
+                instruction == source_words[0] && elapsed_cycles == 1U &&
+                reader_calls == 5U,
+                "KSEG1 instruction fetch bypasses I-cache"))
+            return false;
+
+        cache.reset();
+        reader_calls = 0U;
+        if (!require(cache.fetch(0x80010008U, reader, instruction,
+                    elapsed_cycles, 4U, true) &&
+                instruction == source_words[2] && elapsed_cycles == 4U &&
+                reader_calls == 2U,
+                "I-cache miss from word two fills only remaining words"))
+            return false;
+        if (!require(cache.fetch(0x80010000U, reader, instruction,
+                    elapsed_cycles, 4U, true) &&
+                instruction == source_words[0] && elapsed_cycles == 4U &&
+                reader_calls == 4U,
+                "I-cache earlier-word miss fills missing prefix only"))
             return false;
     }
 
