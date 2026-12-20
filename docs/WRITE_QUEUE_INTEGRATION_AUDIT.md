@@ -43,7 +43,7 @@ The four-entry `CpuWriteQueue` primitive is now connected to timed CPU execution
 - [x] A pending store survives a SYSCALL exception and is drained by the handler's KSEG1 read.
 - [x] Cache-isolated `SWL`/`SWR` data-path regression: verifies isolated cache words are updated, a pre-existing RAM W-buffer entry remains queued and RAM-invisible, and the queued store drains after leaving isolated mode. Four-platform CI passed for commit `30b58aca`.
 - [x] CD-ROM DMA3-to-I-cache visibility: a sector transfer overwrites a previously cached instruction; the CPU continues to execute the stale cached instruction until explicit line invalidation. Four-platform CI passed in workflow 50615355916.
-- [ ] Cache TAG-mode integration with a pending W-buffer store: a new regression now exercises an isolated `SW` in TAG mode while an ordinary RAM store is queued. It must pass all four CI environments before being marked validated.
+- [x] Cache TAG-mode integration with a pending W-buffer store: an isolated `SW` updates cache tag/valid metadata while an ordinary RAM store remains queued and RAM-invisible; the queue drains after leaving isolated mode. Four-platform CI passed in workflow `50615526451`.
 - [ ] Timing calibration against reliable hardware measurements or established reference tests.
 
 ## Validation boundary
