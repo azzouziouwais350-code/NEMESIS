@@ -799,15 +799,36 @@ auto test_mips_interpreter() -> bool {
             continuation.sampled_value == 0x12345678U,
             "continuation accepts exactly one sampled load value"))
             return false;
+        nemesis::mips::CpuInstructionContinuationEffects committed_effects{};
         if (!require(nemesis::mips::prepare_cpu_instruction_resume(
                 0x12345678U, continuation) &&
             continuation.phase ==
                 nemesis::mips::CpuInstructionContinuationPhase::ready_to_resume &&
             continuation.result_value == 0x12345678U &&
-            nemesis::mips::consume_cpu_instruction_continuation(continuation) &&
+            nemesis::mips::stage_cpu_instruction_gpr_write(
+                8U, continuation.result_value, continuation) &&
+            !nemesis::mips::stage_cpu_instruction_gpr_write(
+                8U, 0x87654321U, continuation) &&
+            nemesis::mips::stage_cpu_instruction_pc_update(
+                0x80041004U, 0x80041008U, false, continuation) &&
+            !nemesis::mips::stage_cpu_instruction_pc_update(
+                0x80041008U, 0x8004100CU, false, continuation),
+            "continuation stages one GPR and one PC effect"))
+            return false;
+        if (!require(nemesis::mips::take_cpu_instruction_continuation_effects(
+                committed_effects, continuation) &&
+            committed_effects.gpr_write_valid &&
+            committed_effects.gpr_destination == 8U &&
+            committed_effects.gpr_value == 0x12345678U &&
+            committed_effects.pc_update_valid &&
+            committed_effects.pc_value == 0x80041004U &&
+            committed_effects.next_pc_value == 0x80041008U &&
+            !committed_effects.delay_slot_after &&
             continuation.phase ==
-                nemesis::mips::CpuInstructionContinuationPhase::idle,
-            "continuation prepares and consumes a captured resume"))
+                nemesis::mips::CpuInstructionContinuationPhase::idle &&
+            !nemesis::mips::take_cpu_instruction_continuation_effects(
+                committed_effects, continuation),
+            "continuation publishes staged effects exactly once"))
             return false;
 
         const auto addiu = decode(0x24080001U);
