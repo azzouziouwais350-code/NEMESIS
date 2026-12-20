@@ -949,6 +949,8 @@ auto test_mips_interpreter() -> bool {
             nemesis::mips::prepare_cpu_instruction_resume(0U, transformed) &&
             !nemesis::mips::stage_cpu_instruction_memory_write(
                 0x2000U, 0x00AABBCCU, 0x03U, transformed) &&
+            !nemesis::mips::stage_cpu_instruction_memory_write(
+                0x2000U, 0x00AABB00U, 0x07U, transformed) &&
             nemesis::mips::stage_cpu_instruction_memory_write(
                 0x2000U, 0x00AABBCCU, 0x07U, transformed) &&
             nemesis::mips::stage_cpu_instruction_pc_update(
