@@ -250,3 +250,14 @@ asynchronous interrupt may be taken at an arbitrary point inside an MMIO
 strobe; the CPU scheduler must defer exception dispatch until the sampled
 instruction has reached the modeled completion boundary. A pre-sample bus
 fault remains a separate fault path and must never manufacture a sample.
+
+The persistent `CpuLoadDispatcherState` now also exposes
+`read_cpu_load_dispatch_at_active_strobe`. This is the preferred dispatcher
+entry point when the read itself can have MMIO side effects: it requires the
+final active read strobe, then delegates to the lower-level preflight that
+checks arbiter/session ownership, plan and timing snapshots, and architectural
+continuation correlation before invoking the callback. A stale plan and a
+duplicate read are rejected without a second callback. The older
+`sample_cpu_load_dispatch` remains a value-injection primitive for tests or
+callers that already captured a value; it does not perform device access and
+must not be used as a substitute for the guarded callback path.
