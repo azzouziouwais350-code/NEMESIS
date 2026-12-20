@@ -68,6 +68,8 @@ struct CpuMemoryLoadResult final {
     CpuMemoryLoadState& state) noexcept -> bool {
     if (state.phase != CpuMemoryOperationPhase::idle ||
         request.destination_register >= 32U ||
+        request.pending_load_register >= 32U ||
+        (request.pending_load_valid && request.pending_load_register == 0U) ||
         (request.transfer_bytes != 1U &&
          request.transfer_bytes != 2U &&
          request.transfer_bytes != 4U))
