@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <cstdio>
 
 auto test_external_bus_transaction() -> bool {
     using namespace nemesis::mips;
@@ -751,16 +752,28 @@ auto test_external_bus_transaction() -> bool {
     prepared_memory_load.transfer_bytes = 4U;
     prepared_memory_load.next_pc = 0x80001004U;
     CpuLoadTransactionState bridged_load{};
-    if (!begin_cpu_load_transaction_from_memory_request(
-            prepared_memory_load, plan, bridged_load) ||
+    const auto bridge_ok = begin_cpu_load_transaction_from_memory_request(
+        prepared_memory_load, plan, bridged_load);
+    if (!bridge_ok ||
         bridged_load.phase != CpuLoadTransactionPhase::issued ||
         bridged_load.request.virtual_address != 0xBFC00000U ||
         bridged_load.request.physical_address != 0x1FC00000U ||
         bridged_load.request.transfer_width != ExternalBusTransferWidth::bits32 ||
         bridged_load.request.destination_value_before != 0x12345678U ||
         bridged_load.request.destination_register != 8U ||
-        bridged_load.sample_valid)
+        bridged_load.sample_valid) {
+        std::fprintf(stderr, "bridge=%d master=%u intent=%u dir=%u va=%08x pva=%08x width=%u pwidth=%u dest=%u phase=%u\\n",
+            bridge_ok ? 1 : 0,
+            static_cast<unsigned>(plan.request.master),
+            static_cast<unsigned>(plan.request.intent),
+            static_cast<unsigned>(plan.request.direction),
+            plan.request.virtual_address, prepared_memory_load.virtual_address,
+            static_cast<unsigned>(plan.request.transfer_width),
+            prepared_memory_load.transfer_bytes,
+            static_cast<unsigned>(plan.request.destination_register),
+            static_cast<unsigned>(bridged_load.phase));
         return false;
+    }
 
     CpuMemoryLoadState pipeline_memory_state{};
     CpuLoadTransactionState pipeline_bus_state{};
