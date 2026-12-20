@@ -218,6 +218,21 @@ auto test_mips_exceptions() -> bool {
         return fail(__LINE__);
 
 
+    CpuInstructionException invalid_interrupt{};
+    invalid_interrupt.valid = true;
+    invalid_interrupt.interrupt = true;
+    invalid_interrupt.code = 0U;
+    invalid_interrupt.cause = 0x00000100U;
+    invalid_interrupt.status = 0x00000004U; // IEp set, but IM0 is masked.
+    invalid_interrupt.vector_pc = normal_vector;
+    invalid_interrupt.vector_next_pc = normal_vector + 4U;
+    state.reset();
+    state.set_pc(base + 84U);
+    state.set_next_pc(base + 88U);
+    if (apply_cpu_instruction_exception(invalid_interrupt, state) ||
+        state.pc() != base + 84U || state.next_pc() != base + 88U)
+        return fail(__LINE__);
+
     // A pre-sample data-bus fault can retire with its paired CPU load state.
     state.reset();
     state.set_pc(base + 88U);
