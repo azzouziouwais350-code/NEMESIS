@@ -319,6 +319,7 @@ auto test_mips_bus_execution() -> bool {
     constexpr std::uint32_t otc_chcr = 0x1F8010E8U;
     PsxBus ordering_bus{};
     CpuState ordering_cpu{};
+    std::uint32_t ordering_value = 0U;
     if (ordering_bus.write32(ordering_destination, 0x12345678U) !=
             MemoryAccess::success ||
         ordering_bus.write32(0x1F8010E0U, ordering_destination) !=
@@ -346,8 +347,8 @@ auto test_mips_bus_execution() -> bool {
         ordering_cpu.write_queue().size() != 1U ||
         step_instruction(ordering_cpu, ordering_bus) != StepResult::executed ||
         !ordering_cpu.write_queue().empty() ||
-        ordering_bus.read32(ordering_destination, word) != MemoryAccess::success ||
-        word != 0x00FFFFFFU)
+        ordering_bus.read32(ordering_destination, ordering_value) != MemoryAccess::success ||
+        ordering_value != 0x00FFFFFFU)
         return false;
     if (step_instruction(ordering_cpu, ordering_bus) != StepResult::executed ||
         !ordering_cpu.has_pending_load() ||
