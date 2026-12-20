@@ -768,12 +768,23 @@ auto test_external_bus_transaction() -> bool {
 
     // Invalid requests and out-of-order transitions fail without changing
     // either the lifecycle state or the caller's previous result.
-    auto invalid_load_request = load_request;
-    invalid_load_request.destination_register = 0U;
-    if (begin_cpu_load_transaction(invalid_load_request, load_transaction) ||
-        load_transaction.phase != CpuLoadTransactionPhase::idle)
+    // $zero is a legal load destination: the bus read and its side effects
+    // still occur even though architectural retirement discards the value.
+    auto zero_load_request = load_request;
+    zero_load_request.destination_register = 0U;
+    CpuLoadTransactionState zero_load{};
+    CpuLoadTransactionResult zero_result{};
+    if (!begin_cpu_load_transaction(zero_load_request, zero_load) ||
+        !grant_cpu_load_transaction(zero_load) ||
+        !sample_cpu_load_transaction(0xFEEDBEEFU, zero_load) ||
+        !complete_cpu_load_transaction(zero_load) ||
+        !consume_cpu_load_transaction(zero_load, zero_result) ||
+        zero_result.destination_register != 0U ||
+        zero_result.value != 0xFEEDBEEFU ||
+        zero_load.phase != CpuLoadTransactionPhase::idle)
         return false;
-    invalid_load_request = load_request;
+
+    auto invalid_load_request = load_request;
     invalid_load_request.destination_register = 32U;
     if (begin_cpu_load_transaction(invalid_load_request, load_transaction))
         return false;
