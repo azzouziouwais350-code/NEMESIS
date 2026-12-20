@@ -232,3 +232,21 @@ externally visible read-side effect. A successful callback is invoked once;
 a later duplicate attempt is rejected before callback invocation. Cancelling
 after a successful sample discards the CPU-side result but cannot undo a
 read-side MMIO effect that already happened.
+
+## Exception boundary after a sampled CPU load
+
+A CPU load whose read callback has succeeded has crossed an irreversible
+device-side boundary: a read-to-clear register, FIFO pop, or other MMIO side
+effect cannot be rolled back by clearing CPU continuation state. Therefore
+the paired exception API rejects the intermediate state where the bus load is
+`sampled` but the architectural memory continuation is still `pending`.
+The executor must not retry the read. It must finish the already-captured
+transaction and architectural transformation, release the bus waveform, and
+then dispatch an exception at a legal instruction boundary. The completed
+memory/bus pair can then be cleaned atomically by exception entry.
+
+This rule is intentionally conservative. It does not claim that every
+asynchronous interrupt may be taken at an arbitrary point inside an MMIO
+strobe; the CPU scheduler must defer exception dispatch until the sampled
+instruction has reached the modeled completion boundary. A pre-sample bus
+fault remains a separate fault path and must never manufacture a sample.
