@@ -467,7 +467,7 @@ auto test_dma_controller() -> bool {
         constexpr std::uint32_t replay_bcr = DmaController::channel_base + 0x24U;
         constexpr std::uint32_t replay_chcr = DmaController::channel_base + 0x28U;
         constexpr std::uint32_t replay_dicr = DmaController::dicr_address;
-        constexpr std::uint32_t replay_dicr_enable = 1U << 18U;
+        constexpr std::uint32_t replay_dicr_enable = (1U << 18U) | (1U << 23U);
         TestGpuDmaSink live_sink{};
         PsxBus live_bus{&live_sink};
         const auto configure_replay = [&](PsxBus& replay_bus,
