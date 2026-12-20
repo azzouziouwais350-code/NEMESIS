@@ -117,8 +117,7 @@ struct CpuInstructionContinuation final {
         state.effects.gpr_write_valid ||
         !writes_gpr(state.instruction, destination) ||
         (is_load_operation(state.instruction.operation) &&
-            (destination != state.destination_register ||
-             value != state.result_value)))
+            destination != state.destination_register))
         return false;
     state.effects.gpr_write_valid = true;
     state.effects.gpr_destination = destination;
