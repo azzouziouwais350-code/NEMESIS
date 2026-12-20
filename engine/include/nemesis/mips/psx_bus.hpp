@@ -372,6 +372,17 @@ public:
         return memory_.write32(address, value);
     }
 
+    // Certain 32-bit on-die registers ignore byte enables. SWL/SWR still
+    // drive a shifted full-width value onto the bus for these devices.
+    [[nodiscard]] auto mmio_ignores_byte_enables(std::uint32_t address) const noexcept
+        -> bool {
+        std::uint32_t physical = 0U;
+        if (!to_physical(address, physical)) return false;
+        const auto register_address = physical & ~3U;
+        return register_address == InterruptController::status_address ||
+            register_address == InterruptController::mask_address;
+    }
+
     // Queue eligibility is deliberately limited to ordinary mirrored main RAM.
     // MMIO and scratchpad writes must retain their immediate device semantics.
     [[nodiscard]] auto can_queue_cpu_write(std::uint32_t address) const noexcept -> bool {
