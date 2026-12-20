@@ -24,7 +24,7 @@ The four-entry `CpuWriteQueue` primitive is now connected to timed CPU execution
 - The one-clock retirement cost is a provisional functional timing model, not a hardware-calibrated R3000A W-buffer timing result.
 - CPU-issued CHCR and DPCR writes are ordered against older buffered stores for explicit channel starts and DPCR re-enables. DMA requests initiated outside timed CPU execution are not automatically coupled to `CpuState` queue ownership.
 - The W-buffer is CPU-local rather than a DMA request channel. DMA owns the external bus independently; CPU stores may queue during DMA but cannot retire until a CPU bus window. The model still needs hardware-trace validation of exact grant windows, queue-retirement latency, and interactions with every DMA mode/channel.
-- CPU exception/reset interactions with queued writes need further targeted tests.
+- CPU exception/reset functional behavior now has targeted coverage: `CpuState::reset()` clears a pending entry, while a queued RAM store survives a SYSCALL exception and is committed when the handler performs a KSEG1 read. These tests establish queue preservation/drain ordering, not hardware-specific exception latency.
 - Regression tests now cover all four `SWL`/`SWR` offsets, mirrored RAM read-after-write forwarding, KSEG1 read/write draining, adapter-level fifth-store retirement and CPU-issued OTC CHCR ordering. Instruction-cache-isolated partial stores still need dedicated regression coverage.
 - The current `execute_instruction` non-timed APIs intentionally retain their direct memory semantics; the integrated queue is used by `step_instruction(CpuState&, PsxBus&)`.
 
@@ -38,9 +38,10 @@ The four-entry `CpuWriteQueue` primitive is now connected to timed CPU execution
 - [x] DMA CHCR and DPCR ordering before explicit CPU-triggered starts (OTC DMA path covered).
 - [x] CPU can fill the W-buffer while DMA4 owns the bus; a fifth store waits for a modeled DMA yield window before retiring the oldest entry.
 - [x] KSEG1 read drains queued stores and waits for bus availability after DMA yields.
-- Reset and exception behavior with pending queue entries.
-- Cache-isolated stores and instruction-cache coherence.
-- Timing calibration against reliable hardware measurements or established reference tests.
+- [x] Reset clears pending queue entries.
+- [x] A pending store survives a SYSCALL exception and is drained by the handler's KSEG1 read.
+- [ ] Cache-isolated stores and instruction-cache coherence.
+- [ ] Timing calibration against reliable hardware measurements or established reference tests.
 
 ## Validation boundary
 
