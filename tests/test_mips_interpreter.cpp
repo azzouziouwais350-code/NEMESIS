@@ -1221,7 +1221,7 @@ auto test_mips_interpreter() -> bool {
         CpuState scheduled_cpu{};
         constexpr std::uint32_t reference_code = 0x00010000U;
         constexpr std::uint32_t scheduled_code = 0xA0010000U;
-        constexpr std::array<std::uint32_t, 8U> program{{
+        constexpr std::array<std::uint32_t, 12U> program{{
             0x24080005U, // ADDIU r8, r0, 5
             0x24090007U, // ADDIU r9, r0, 7
             0x01095021U, // ADDU r10, r8, r9
@@ -1229,7 +1229,11 @@ auto test_mips_interpreter() -> bool {
             0x01686021U, // ADDU r12, r11, r8 (load-delay slot)
             0x01686821U, // ADDU r13, r11, r8
             0x11AD0001U, // BEQ r13, r13, +1
-            0x00000000U  // branch delay-slot NOP
+            0x00000000U, // branch delay-slot NOP
+            0x01090019U, // MULTU r8, r9
+            0x00007012U, // MFLO r14 (HI/LO interlock)
+            0x0128001BU, // DIVU r9, r8
+            0x00007812U  // MFLO r15 (HI/LO interlock)
         }};
         if (reference_memory.write32(0x100U, 0x11223344U) !=
                 nemesis::mips::MemoryAccess::success ||
@@ -1257,6 +1261,7 @@ auto test_mips_interpreter() -> bool {
                 reference_cpu.next_pc() != scheduled_cpu.next_pc() ||
                 reference_cpu.hi() != scheduled_cpu.hi() ||
                 reference_cpu.lo() != scheduled_cpu.lo() ||
+                reference_cpu.hilo_busy_cycles() != scheduled_cpu.hilo_busy_cycles() ||
                 reference_cpu.in_delay_slot() != scheduled_cpu.in_delay_slot() ||
                 reference_cpu.has_pending_load() != scheduled_cpu.has_pending_load())
                 return false;
@@ -1293,7 +1298,10 @@ auto test_mips_interpreter() -> bool {
                 reference_data == scheduled_data &&
                 scheduled_cpu.read_gpr(10U) == 12U &&
                 scheduled_cpu.read_gpr(12U) == 8U &&
-                scheduled_cpu.read_gpr(13U) == 0x11223349U,
+                scheduled_cpu.read_gpr(13U) == 0x11223349U &&
+                scheduled_cpu.read_gpr(14U) == 35U &&
+                scheduled_cpu.read_gpr(15U) == 1U &&
+                scheduled_cpu.hi() == 2U && scheduled_cpu.lo() == 1U,
                 "differential RAM result and R3000A load/branch delays"))
             return false;
     }
