@@ -1439,7 +1439,7 @@ auto test_dma_controller() -> bool {
             (1U << 20U) | (1U << 22U) | (1U << 23U);
 
         const auto configure_competing_dma = [&](PsxBus& replay_bus) {
-            return replay_bus.write32(spu_source, 0xA1B2C3D4U) ==
+            return replay_bus->write32(spu_source, 0xA1B2C3D4U) ==
                        MemoryAccess::success &&
                 replay_bus.write16(0x1F801DA6U, 2U) == MemoryAccess::success &&
                 replay_bus.write16(0x1F801DACU, 0x0004U) == MemoryAccess::success &&
@@ -1455,16 +1455,16 @@ auto test_dma_controller() -> bool {
                 replay_bus.write32(dpcr, 0x080F0000U) == MemoryAccess::success;
         };
 
-        PsxBus live_bus{};
-        if (!configure_competing_dma(live_bus)) return fail(__LINE__);
+        auto live_bus = std::make_unique<PsxBus>();
+        if (!configure_competing_dma(*live_bus)) return fail(__LINE__);
         constexpr std::uint32_t replay_limit = 1024U;
         bool completed = false;
         for (std::uint32_t cycle = 1U; cycle <= replay_limit; ++cycle) {
-            live_bus.advance_cpu_cycles(1U);
+            live_bus->advance_cpu_cycles(1U);
 
-            PsxBus replay_bus{};
-            if (!configure_competing_dma(replay_bus)) return fail(__LINE__);
-            replay_bus.advance_cpu_cycles(cycle);
+            auto replay_bus = std::make_unique<PsxBus>();
+            if (!configure_competing_dma(*replay_bus)) return fail(__LINE__);
+            replay_bus->advance_cpu_cycles(cycle);
 
             std::uint32_t live_spu_madr = 0U, replay_spu_madr = 0U;
             std::uint32_t live_spu_bcr = 0U, replay_spu_bcr = 0U;
@@ -1475,7 +1475,7 @@ auto test_dma_controller() -> bool {
             std::uint32_t live_dicr = 0U, replay_dicr = 0U;
             std::uint32_t live_otc_word = 0U, replay_otc_word = 0U;
             std::uint16_t live_irq = 0U, replay_irq = 0U;
-            if (live_bus.read32(spu_madr, live_spu_madr) != MemoryAccess::success ||
+            if (live_bus->read32(spu_madr, live_spu_madr) != MemoryAccess::success ||
                 replay_bus.read32(spu_madr, replay_spu_madr) != MemoryAccess::success ||
                 live_bus.read32(spu_bcr, live_spu_bcr) != MemoryAccess::success ||
                 replay_bus.read32(spu_bcr, replay_spu_bcr) != MemoryAccess::success ||
