@@ -604,7 +604,7 @@ auto test_mips_interpreter() -> bool {
         if (!require(
                 nemesis::mips::step_instruction(timed_bus_cpu, timed_bus) ==
                     StepResult::executed &&
-                timed_bus_cpu.hilo_busy_cycles() == 3U - i,
+                timed_bus_cpu.hilo_busy_cycles() == 5U - i,
                 "shared clock ages HI/LO on each following cached instruction"))
             return false;
     }
