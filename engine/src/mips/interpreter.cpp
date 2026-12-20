@@ -67,6 +67,77 @@ namespace {
     }
 }
 
+class CpuBusMemory final {
+public:
+    CpuBusMemory(PsxBus& bus, CpuState& state) noexcept
+        : bus_(bus), state_(state) {}
+
+    [[nodiscard]] auto read8(std::uint32_t address, std::uint8_t& value) const noexcept
+        -> MemoryAccess {
+        wait_for_bus(address);
+        return bus_.read8(address, value);
+    }
+
+    [[nodiscard]] auto read16(std::uint32_t address, std::uint16_t& value) const noexcept
+        -> MemoryAccess {
+        wait_for_bus(address);
+        return bus_.read16(address, value);
+    }
+
+    [[nodiscard]] auto read32(std::uint32_t address, std::uint32_t& value) const noexcept
+        -> MemoryAccess {
+        wait_for_bus(address);
+        return bus_.read32(address, value);
+    }
+
+    auto write8(std::uint32_t address, std::uint8_t value) noexcept -> MemoryAccess {
+        wait_for_bus(address);
+        return bus_.write8(address, value);
+    }
+
+    auto write16(std::uint32_t address, std::uint16_t value) noexcept -> MemoryAccess {
+        wait_for_bus(address);
+        return bus_.write16(address, value);
+    }
+
+    auto write32(std::uint32_t address, std::uint32_t value) noexcept -> MemoryAccess {
+        wait_for_bus(address);
+        return bus_.write32(address, value);
+    }
+
+    [[nodiscard]] auto instruction_cache_enabled() const noexcept -> bool {
+        return bus_.instruction_cache_enabled();
+    }
+
+    [[nodiscard]] auto instruction_cache_refill_words() const noexcept -> std::size_t {
+        return bus_.instruction_cache_refill_words();
+    }
+
+    [[nodiscard]] auto instruction_cache_tag_mode() const noexcept -> bool {
+        return bus_.instruction_cache_tag_mode();
+    }
+
+    [[nodiscard]] auto cpu_load_cycles(std::uint32_t address) const noexcept
+        -> std::uint32_t {
+        return bus_.cpu_load_cycles(address);
+    }
+
+private:
+    auto wait_for_bus(std::uint32_t address) const noexcept -> void {
+        // Scratchpad is private to the CPU and remains accessible while DMA
+        // owns the external bus. Instruction-cache hits never call this path;
+        // cache refills and uncached fetches do.
+        if (is_scratchpad_instruction_address(address)) return;
+        while (bus_.dma_bus_owned()) {
+            bus_.advance_cpu_cycles(1U);
+            state_.advance_hilo_cycles(1U);
+        }
+    }
+
+    PsxBus& bus_;
+    CpuState& state_;
+};
+
 } // namespace
 
 template <typename Memory>
@@ -788,7 +859,8 @@ auto step_instruction(CpuState& state, PsxBus& bus) noexcept -> StepResult {
     // Elapsed time includes instruction-cache refill latency, modeled memory
     // wait states, and HI/LO interlocks. Peripherals advance on the shared clock.
     std::uint32_t elapsed_cycles = 1U;
-    const auto result = step_instruction_impl(state, bus, &elapsed_cycles);
+    CpuBusMemory cpu_memory{bus, state};
+    const auto result = step_instruction_impl(state, cpu_memory, &elapsed_cycles);
     bus.advance_cpu_cycles(elapsed_cycles);
     return result;
 }
