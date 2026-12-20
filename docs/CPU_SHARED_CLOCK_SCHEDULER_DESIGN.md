@@ -129,6 +129,8 @@ Existing live-interpreter regressions additionally cover DMA-owned CPU waits, sc
 
 The live bus-execution suite also contains a shared-clock I-cache timing regression: identical ADDIU instruction streams are fetched through cached KSEG0 and uncached KSEG1 mappings, with Timer 0 observing the cold cached refill (`InstructionCache::miss_cycles`), the uncached one-cycle fetch, and the subsequent cached hit. This verifies that refill latency reaches the peripheral clock once and that a resident hit does not repeat the refill cost. The two `PsxBus` fixtures are heap-allocated to avoid exhausting the smaller default Windows test stack. Workflow run `50667184894` passed GCC, Clang, AppleClang, and MSVC, including the Windows test executable after moving the large bus fixtures off the stack.
 
+The scheduler primitive also has a focused bus-only accounting regression: three bus-only cycles advance the bus and IRQ synchronization ledger without aging HI/LO, a zero-cycle request is a no-op, and subsequent ordinary cycles advance both bus and HI/LO counters. Workflow run `50667638096` passed Build and Test on GCC, Clang, AppleClang, and MSVC.
+
 The current set is materially broader, but it is still not a complete per-subsystem timing ledger or a proof of full device-state equivalence.
 
 Continue with explicit accounting and differential checks for:
