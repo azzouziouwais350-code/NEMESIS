@@ -1,6 +1,8 @@
 #pragma once
 
 #include <nemesis/mips/mdec_dma_endpoint.hpp>
+#include <nemesis/mips/mdec_macroblock.hpp>
+#include <nemesis/mips/mdec_output_packer.hpp>
 #include <nemesis/mips/mdec_idct.hpp>
 #include <nemesis/mips/mdec_rle_decoder.hpp>
 
@@ -49,6 +51,11 @@ public:
         parameter_words_remaining_ = 0U;
         status_word_count_ = 0U;
         last_output_word_ = 0U;
+        macroblock_blocks_decoded_ = 0U;
+        staged_output_read_ = 0U;
+        staged_output_size_ = 0U;
+        macroblock_blocks_ = {};
+        staged_output_words_.fill(0U);
     }
 
     [[nodiscard]] auto read_data() noexcept -> std::uint32_t {
@@ -145,6 +152,7 @@ public:
             push_input_halfword(static_cast<std::uint16_t>(word >> 16U));
         }
         accept_parameter(word);
+        service_decode_pipeline();
         return true;
     }
 
@@ -158,6 +166,7 @@ public:
         last_output_word_ = word;
         output_read_ = (output_read_ + 1U) % output_fifo_capacity;
         --output_size_;
+        service_decode_pipeline();
         return true;
     }
 
@@ -243,6 +252,111 @@ public:
     }
 
 private:
+    auto service_decode_pipeline() noexcept -> void {
+        pump_staged_output();
+        if (parameter_kind_ != 1U || output_depth_ == 0U) return;
+
+        if (output_depth_ < 2U) {
+            if (macroblock_blocks_decoded_ != 0U || input_size_ == 0U)
+                return;
+            MdecIdct::Samples samples{};
+            if (!decode_next_block_samples(samples)) return;
+            MdecMacroblockAssembler::Block mono{};
+            for (std::size_t i = 0U; i < mono.size(); ++i)
+                mono[i] = samples[i];
+            const auto pixels = MdecMacroblockAssembler::convert_monochrome(
+                mono, output_signed_);
+            std::array<std::uint32_t, 16U> words{};
+            for (std::size_t i = 0U; i < pixels.size(); ++i)
+                words[i / 4U] |= static_cast<std::uint32_t>(pixels[i]) <<
+                    ((i % 4U) * 8U);
+            stage_output(words.data(), words.size());
+            pump_staged_output();
+        } else {
+            while (input_size_ != 0U && macroblock_blocks_decoded_ < 6U) {
+                const auto block = current_block_;
+                MdecIdct::Samples samples{};
+                if (!decode_next_block_samples(samples)) break;
+                MdecMacroblockAssembler::Block* destination = nullptr;
+                switch (block) {
+                case 4U: destination = &macroblock_blocks_.cr; break;
+                case 5U: destination = &macroblock_blocks_.cb; break;
+                case 0U: destination = &macroblock_blocks_.y1; break;
+                case 1U: destination = &macroblock_blocks_.y2; break;
+                case 2U: destination = &macroblock_blocks_.y3; break;
+                case 3U: destination = &macroblock_blocks_.y4; break;
+                default: break;
+                }
+                if (destination == nullptr) {
+                    busy_ = false;
+                    return;
+                }
+                for (std::size_t i = 0U; i < samples.size(); ++i)
+                    (*destination)[i] = samples[i];
+                ++macroblock_blocks_decoded_;
+            }
+            if (macroblock_blocks_decoded_ == 6U) {
+                const auto pixels = MdecMacroblockAssembler::assemble_colored(
+                    macroblock_blocks_, output_signed_);
+                if (output_depth_ == 3U) {
+                    std::array<std::uint32_t, 128U> words{};
+                    for (std::size_t i = 0U; i < pixels.size(); ++i) {
+                        const auto packed = MdecOutputPacker::pack_rgb15(
+                            pixels[i], output_bit15_);
+                        words[i / 2U] |= static_cast<std::uint32_t>(packed) <<
+                            ((i % 2U) * 16U);
+                    }
+                    stage_output(words.data(), words.size());
+                } else {
+                    std::array<std::uint8_t, 768U> bytes{};
+                    for (std::size_t i = 0U; i < pixels.size(); ++i) {
+                        const auto packed = MdecOutputPacker::pack_rgb24(pixels[i]);
+                        bytes[i * 3U] = packed[0];
+                        bytes[i * 3U + 1U] = packed[1];
+                        bytes[i * 3U + 2U] = packed[2];
+                    }
+                    std::array<std::uint32_t, 192U> words{};
+                    for (std::size_t i = 0U; i < bytes.size(); ++i)
+                        words[i / 4U] |= static_cast<std::uint32_t>(bytes[i]) <<
+                            ((i % 4U) * 8U);
+                    stage_output(words.data(), words.size());
+                }
+                macroblock_blocks_decoded_ = 0U;
+                macroblock_blocks_ = {};
+                pump_staged_output();
+            }
+        }
+
+        if (parameter_words_remaining_ == 0U &&
+            macroblock_blocks_decoded_ == 0U &&
+            staged_output_size_ == 0U)
+            busy_ = false;
+    }
+
+    auto stage_output(
+        const std::uint32_t* words,
+        std::size_t count) noexcept -> void {
+        staged_output_read_ = 0U;
+        staged_output_size_ = count;
+        for (std::size_t i = 0U; i < count; ++i)
+            staged_output_words_[i] = words[i];
+    }
+
+    auto pump_staged_output() noexcept -> void {
+        while (staged_output_size_ != 0U &&
+            output_size_ < output_fifo_capacity) {
+            const auto write_index =
+                (output_read_ + output_size_) % output_fifo_capacity;
+            output_fifo_[write_index] =
+                staged_output_words_[staged_output_read_++];
+            ++output_size_;
+            --staged_output_size_;
+        }
+        if (parameter_kind_ == 1U && parameter_words_remaining_ == 0U &&
+            macroblock_blocks_decoded_ == 0U && staged_output_size_ == 0U)
+            busy_ = false;
+    }
+
     auto push_input_halfword(std::uint16_t value) noexcept -> void {
         const auto write_index = (input_read_ + input_size_) %
             input_fifo_halfword_capacity;
@@ -268,13 +382,18 @@ private:
         status_word_count_ = parameter_words_remaining_ == 0U
             ? 0xFFFFU : parameter_words_remaining_ - 1U;
         last_input_word_ = parameter_words_remaining_ == 0U;
-        if (last_input_word_) busy_ = false;
+        if (last_input_word_ && parameter_kind_ != 1U) busy_ = false;
     }
 
     std::array<std::uint32_t, output_fifo_capacity> output_fifo_{};
     std::array<std::uint16_t, input_fifo_halfword_capacity> input_fifo_{};
     std::array<std::uint8_t, 128U> quantization_tables_{};
     std::array<std::int16_t, 64U> scale_table_{};
+    MdecMacroblockAssembler::ColoredBlocks macroblock_blocks_{};
+    std::array<std::uint32_t, 192U> staged_output_words_{};
+    std::size_t staged_output_read_{};
+    std::size_t staged_output_size_{};
+    std::uint8_t macroblock_blocks_decoded_{};
     std::uint32_t parameter_kind_{};
     std::uint32_t parameter_words_received_{};
     std::size_t input_read_{};
