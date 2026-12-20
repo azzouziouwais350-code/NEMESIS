@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <cstdio>
 
 auto test_external_bus_transaction() -> bool {
     using namespace nemesis::mips;
@@ -542,6 +543,7 @@ auto test_external_bus_transaction() -> bool {
         return false;
 
 
+    const auto fail_session = [](int stage) { std::fprintf(stderr, "session stage %d\\n", stage); return false; };
     // The session layer couples a granted owner to one immutable waveform,
     // then releases the arbiter only after the final waveform clock.
     ExternalBusTransactionRequest session_request{
@@ -554,7 +556,7 @@ auto test_external_bus_transaction() -> bool {
             session_request, bios_profile, session_plan) ||
         !make_external_bus_strobe_timing(
             bios_profile, ExternalBusDirection::read, session_timing))
-        return false;
+        return fail_session(1);
 
     ExternalBusArbiterState session_arbiter{};
     ExternalBusTransactionSession session{};
@@ -562,19 +564,19 @@ auto test_external_bus_transaction() -> bool {
         !grant_external_bus(session_arbiter) ||
         !begin_external_bus_transaction_session(
             session_arbiter, session_plan, session_timing, session))
-        return false;
+        return fail_session(2);
     // A DMA request arriving during the CPU waveform cannot preempt it.
     if (!request_external_bus_dma(session_arbiter, 2U, 0U) ||
         session_arbiter.owner != ExternalBusOwner::cpu ||
         !begin_external_bus_transaction_session(
             ExternalBusArbiterState{}, session_plan, session_timing, session))
-        return false;
+        return fail_session(3);
 
     std::uint32_t session_clocks = 0U;
     while (session.active && session_clocks < 64U) {
         if (!advance_external_bus_transaction_session_one_cycle(
                 session_arbiter, session_plan, session_timing, session))
-            return false;
+            return fail_session(4);
         ++session_clocks;
     }
     if (session.active || session_clocks == 0U ||
@@ -582,7 +584,7 @@ auto test_external_bus_transaction() -> bool {
         !grant_external_bus(session_arbiter) ||
         session_arbiter.owner != ExternalBusOwner::dma ||
         session_arbiter.dma_channel != 2U)
-        return false;
+        return fail_session(5);
 
     auto dma_session_request = session_request;
     dma_session_request.master = ExternalBusMaster::dma;
@@ -593,36 +595,36 @@ auto test_external_bus_transaction() -> bool {
             dma_session_request, bios_profile, dma_session_plan) ||
         !make_external_bus_strobe_timing(
             bios_profile, ExternalBusDirection::read, dma_session_timing))
-        return false;
+        return fail_session(6);
     ExternalBusTransactionSession dma_session{};
     if (!begin_external_bus_transaction_session(
             session_arbiter, dma_session_plan, dma_session_timing, dma_session))
-        return false;
+        return fail_session(7);
     std::uint32_t dma_session_clocks = 0U;
     while (dma_session.active && dma_session_clocks < 64U) {
         if (!advance_external_bus_transaction_session_one_cycle(
                 session_arbiter, dma_session_plan, dma_session_timing,
                 dma_session))
-            return false;
+            return fail_session(8);
         ++dma_session_clocks;
     }
     if (dma_session.active || dma_session_clocks == 0U ||
         session_arbiter.owner != ExternalBusOwner::none)
-        return false;
+        return fail_session(9);
 
     // A mutated waveform is rejected without releasing its owner's grant.
     if (!request_external_bus_cpu(session_arbiter) ||
         !grant_external_bus(session_arbiter) ||
         !begin_external_bus_transaction_session(
             session_arbiter, session_plan, session_timing, session))
-        return false;
+        return fail_session(10);
     auto changed_session_timing = session_timing;
     ++changed_session_timing.strobe_active_cycles;
     if (advance_external_bus_transaction_session_one_cycle(
             session_arbiter, session_plan, changed_session_timing, session) ||
         session_arbiter.owner != ExternalBusOwner::cpu ||
         !session.active)
-        return false;
+        return fail_session(11);
 
     return true;
 }
