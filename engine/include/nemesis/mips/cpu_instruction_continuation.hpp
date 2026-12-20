@@ -310,7 +310,10 @@ struct CpuInstructionContinuation final {
         return false;
 
     const bool address_error = exception_code == 4U || exception_code == 5U;
-    if (update_bad_vaddr && !address_error) return false;
+    if ((update_bad_vaddr && !address_error) ||
+        (interrupt && ((old_status & 1U) == 0U ||
+            (old_status & old_cause & 0x0000FF00U) == 0U)))
+        return false;
 
     CpuInstructionException exception{};
     exception.valid = true;
