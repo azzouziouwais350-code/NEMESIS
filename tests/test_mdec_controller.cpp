@@ -119,6 +119,30 @@ auto test_mdec_controller() -> bool {
         if (ordered.input_fifo_size() != 0U) return fail(__LINE__);
     }
 
+    // End-to-end block path: MDEC(1) FIFO -> RLE/dequantization -> MDEC(3) IDCT.
+    {
+        MdecController pipeline{};
+        pipeline.write_control(1U << 30U);
+        pipeline.write_data(2U << 29U);
+        for (std::uint32_t i = 0U; i < 16U; ++i)
+            if (!pipeline.write_input(0x01010101U)) return fail(__LINE__);
+        pipeline.write_data(3U << 29U);
+        for (std::uint32_t i = 0U; i < 32U; ++i)
+            if (!pipeline.write_input(0x5A825A82U)) return fail(__LINE__);
+        pipeline.write_data((1U << 29U) | (1U << 27U) | 1U);
+        if (!pipeline.write_input(0xFE000408U)) return fail(__LINE__);
+
+        MdecIdct::Samples samples{};
+        if (!pipeline.decode_next_block_samples(samples)) return fail(__LINE__);
+        for (std::size_t i = 0U; i < samples.size(); ++i) {
+            const auto expected = i < 8U ? 1 : 0;
+            if (samples[i] != expected) return fail(__LINE__);
+        }
+        if (pipeline.input_fifo_size() != 0U ||
+            ((pipeline.read_status() >> 16U) & 0x7U) != 4U)
+            return fail(__LINE__);
+    }
+
     MdecController mdec{};
     if (mdec.read_status() != 0x80040000U) return fail(__LINE__);
 
