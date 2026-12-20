@@ -374,10 +374,19 @@ auto test_mips_bus_execution() -> bool {
 
         std::uint32_t direct_chcr = 0U;
         std::uint32_t scheduled_chcr = 0U;
+        std::uint32_t direct_madr = 0U;
+        std::uint32_t scheduled_madr = 0U;
+        std::uint32_t direct_bcr = 0U;
+        std::uint32_t scheduled_bcr = 0U;
         if (!saw_dma_owned || !saw_dma_released ||
             direct_dma4->read32(spu_dma_chcr, direct_chcr) != MemoryAccess::success ||
             scheduled_dma4->read32(spu_dma_chcr, scheduled_chcr) != MemoryAccess::success ||
+            direct_dma4->read32(spu_dma_madr, direct_madr) != MemoryAccess::success ||
+            scheduled_dma4->read32(spu_dma_madr, scheduled_madr) != MemoryAccess::success ||
+            direct_dma4->read32(spu_dma_bcr, direct_bcr) != MemoryAccess::success ||
+            scheduled_dma4->read32(spu_dma_bcr, scheduled_bcr) != MemoryAccess::success ||
             direct_chcr != scheduled_chcr || (direct_chcr & (1U << 24U)) != 0U ||
+            direct_madr != scheduled_madr || direct_bcr != scheduled_bcr ||
             direct_dma4->interrupts().status() != scheduled_dma4->interrupts().status() ||
             direct_dma4->interrupts().pending() != scheduled_dma4->interrupts().pending() ||
             direct_dma4->spu_ram().read16(16U) != scheduled_dma4->spu_ram().read16(16U) ||
@@ -445,6 +454,10 @@ auto test_mips_bus_execution() -> bool {
 
         std::uint32_t direct_chcr = 0U;
         std::uint32_t scheduled_chcr = 0U;
+        std::uint32_t direct_madr = 0U;
+        std::uint32_t scheduled_madr = 0U;
+        std::uint32_t direct_bcr = 0U;
+        std::uint32_t scheduled_bcr = 0U;
         std::uint32_t direct_word0 = 0U;
         std::uint32_t scheduled_word0 = 0U;
         std::uint32_t direct_word1 = 0U;
@@ -452,11 +465,16 @@ auto test_mips_bus_execution() -> bool {
         if (!saw_dma_owned || !saw_dma_released ||
             direct_dma4->read32(spu_dma_chcr, direct_chcr) != MemoryAccess::success ||
             scheduled_dma4->read32(spu_dma_chcr, scheduled_chcr) != MemoryAccess::success ||
+            direct_dma4->read32(spu_dma_madr, direct_madr) != MemoryAccess::success ||
+            scheduled_dma4->read32(spu_dma_madr, scheduled_madr) != MemoryAccess::success ||
+            direct_dma4->read32(spu_dma_bcr, direct_bcr) != MemoryAccess::success ||
+            scheduled_dma4->read32(spu_dma_bcr, scheduled_bcr) != MemoryAccess::success ||
             direct_dma4->read32(destination, direct_word0) != MemoryAccess::success ||
             scheduled_dma4->read32(destination, scheduled_word0) != MemoryAccess::success ||
             direct_dma4->read32(destination + 4U, direct_word1) != MemoryAccess::success ||
             scheduled_dma4->read32(destination + 4U, scheduled_word1) != MemoryAccess::success ||
             direct_chcr != scheduled_chcr || (direct_chcr & (1U << 24U)) != 0U ||
+            direct_madr != scheduled_madr || direct_bcr != scheduled_bcr ||
             direct_word0 != scheduled_word0 || direct_word1 != scheduled_word1 ||
             direct_word0 != 0xA1B2C3D4U || direct_word1 != 0x55667788U ||
             direct_dma4->interrupts().status() != scheduled_dma4->interrupts().status() ||
