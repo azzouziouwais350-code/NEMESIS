@@ -1031,9 +1031,10 @@ auto test_external_bus_transaction() -> bool {
         load_result.value != 0xCAFEBABEU ||
         !load_result.merges_destination)
         return false;
-    // Cancellation is valid from every in-flight phase and resets only
-    // CPU-side transaction state. It cannot undo a read already sampled.
+    // Cancellation is permitted only before the irreversible sample.
+    // Once sampled, the raw value must survive until it is consumed.
     CpuLoadTransactionState cancelled_load{};
+    CpuLoadTransactionResult retained_cancel_result{};
     if (cancel_cpu_load_transaction(cancelled_load) ||
         !begin_cpu_load_transaction(load_request, cancelled_load) ||
         !cancel_cpu_load_transaction(cancelled_load) ||
@@ -1046,16 +1047,15 @@ auto test_external_bus_transaction() -> bool {
         !begin_cpu_load_transaction(load_request, cancelled_load) ||
         !grant_cpu_load_transaction(cancelled_load) ||
         !sample_cpu_load_transaction(0x13579BDFU, cancelled_load) ||
-        !cancel_cpu_load_transaction(cancelled_load) ||
-        cancelled_load.phase != CpuLoadTransactionPhase::idle ||
-        cancelled_load.sample_valid ||
-        !begin_cpu_load_transaction(load_request, cancelled_load) ||
-        !grant_cpu_load_transaction(cancelled_load) ||
-        !sample_cpu_load_transaction(0x2468ACE0U, cancelled_load) ||
+        cancel_cpu_load_transaction(cancelled_load) ||
+        cancelled_load.phase != CpuLoadTransactionPhase::sampled ||
+        !cancelled_load.sample_valid ||
+        cancelled_load.sampled_value != 0x13579BDFU ||
         !complete_cpu_load_transaction(cancelled_load) ||
-        !cancel_cpu_load_transaction(cancelled_load) ||
-        cancelled_load.phase != CpuLoadTransactionPhase::idle ||
-        cancelled_load.sample_valid)
+        cancel_cpu_load_transaction(cancelled_load) ||
+        !consume_cpu_load_transaction(cancelled_load, retained_cancel_result) ||
+        retained_cancel_result.value != 0x13579BDFU ||
+        cancelled_load.phase != CpuLoadTransactionPhase::idle)
         return false;
 
 
@@ -1146,6 +1146,16 @@ auto test_external_bus_transaction() -> bool {
         cancel_cpu_memory_load(invalid_load))
         return false;
 
+    CpuMemoryLoadState completed_cancel_guard{};
+    if (!begin_cpu_memory_load(resumable_request, completed_cancel_guard) ||
+        !complete_cpu_memory_load(0xC001D00DU, completed_cancel_guard) ||
+        cancel_cpu_memory_load(completed_cancel_guard) ||
+        completed_cancel_guard.phase != CpuMemoryOperationPhase::completed ||
+        completed_cancel_guard.result_value != 0xC001D00DU ||
+        !consume_cpu_memory_load(completed_cancel_guard, resumable_result) ||
+        resumable_result.value != 0xC001D00DU)
+        return false;
+
 
     // Paired pipeline progression: grant -> pending -> exactly one sample ->
     // waveform completion -> transformed architectural result -> atomic consume.
@@ -1180,22 +1190,38 @@ auto test_external_bus_transaction() -> bool {
         paired_result.bus.destination_register != resumable_request.destination_register)
         return false;
 
-    // Exception/reset cleanup clears both CPU-side halves together.
+    // Paired cancellation is safe before sampling, but must preserve both
+    // halves once a read has been captured.
     CpuMemoryLoadState cancelled_pipeline_memory{};
     CpuLoadTransactionState cancelled_pipeline_bus{};
     if (!begin_cpu_memory_load(resumable_request, cancelled_pipeline_memory) ||
+        !begin_cpu_load_transaction(paired_bus_request, cancelled_pipeline_bus) ||
+        !cancel_cpu_memory_load_pipeline(
+            cancelled_pipeline_memory, cancelled_pipeline_bus) ||
+        cancelled_pipeline_memory.phase != CpuMemoryOperationPhase::idle ||
+        cancelled_pipeline_bus.phase != CpuLoadTransactionPhase::idle ||
+        !begin_cpu_memory_load(resumable_request, cancelled_pipeline_memory) ||
         !begin_cpu_load_transaction(paired_bus_request, cancelled_pipeline_bus) ||
         !grant_cpu_load_transaction(cancelled_pipeline_bus) ||
         !mark_cpu_memory_load_pipeline_pending(
             cancelled_pipeline_memory, cancelled_pipeline_bus) ||
         !sample_cpu_memory_load_pipeline(
             0xDEADC0DEU, cancelled_pipeline_memory, cancelled_pipeline_bus) ||
-        !cancel_cpu_memory_load_pipeline(
-            cancelled_pipeline_memory, cancelled_pipeline_bus) ||
-        cancelled_pipeline_memory.phase != CpuMemoryOperationPhase::idle ||
-        cancelled_pipeline_bus.phase != CpuLoadTransactionPhase::idle ||
         cancel_cpu_memory_load_pipeline(
-            cancelled_pipeline_memory, cancelled_pipeline_bus))
+            cancelled_pipeline_memory, cancelled_pipeline_bus) ||
+        cancelled_pipeline_memory.phase != CpuMemoryOperationPhase::pending ||
+        cancelled_pipeline_bus.phase != CpuLoadTransactionPhase::sampled ||
+        !cancelled_pipeline_bus.sample_valid ||
+        !complete_cpu_load_transaction(cancelled_pipeline_bus) ||
+        !complete_cpu_memory_load_pipeline(
+            0xDEADC0DEU, cancelled_pipeline_memory, cancelled_pipeline_bus))
+        return false;
+    CpuMemoryLoadPipelineResult retained_pipeline_result{};
+    if (!consume_cpu_memory_load_pipeline(
+            cancelled_pipeline_memory, cancelled_pipeline_bus,
+            retained_pipeline_result) ||
+        retained_pipeline_result.bus.value != 0xDEADC0DEU ||
+        retained_pipeline_result.memory.value != 0xDEADC0DEU)
         return false;
 
     // A pre-sample bus fault preserves the architectural fault while
