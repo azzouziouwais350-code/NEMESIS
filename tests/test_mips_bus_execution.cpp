@@ -127,28 +127,30 @@ auto test_mips_bus_execution() -> bool {
     // untouched while each peripheral/IRQ boundary matches direct bus time.
     {
         constexpr std::uint32_t timer0 = TimerController::base_address;
-        PsxBus direct_bus{};
-        PsxBus scheduled_bus{};
+        // PsxBus owns sizeable device memories; keep both fixtures off the
+        // Windows runner's limited test-thread stack.
+        auto direct_bus = std::make_unique<PsxBus>();
+        auto scheduled_bus = std::make_unique<PsxBus>();
         CpuState scheduled_cpu{};
         constexpr std::uint16_t timer_mode =
             TimerController::mode_irq_target | TimerController::mode_irq_repeat;
-        direct_bus.interrupts().write_mask(TimerController::irq_line_base);
-        scheduled_bus.interrupts().write_mask(TimerController::irq_line_base);
-        if (direct_bus.write16(timer0 + 4U, timer_mode) != MemoryAccess::success ||
-            scheduled_bus.write16(timer0 + 4U, timer_mode) != MemoryAccess::success ||
-            direct_bus.write16(timer0 + 8U, 5U) != MemoryAccess::success ||
-            scheduled_bus.write16(timer0 + 8U, 5U) != MemoryAccess::success)
+        direct_bus->interrupts().write_mask(TimerController::irq_line_base);
+        scheduled_bus->interrupts().write_mask(TimerController::irq_line_base);
+        if (direct_bus->write16(timer0 + 4U, timer_mode) != MemoryAccess::success ||
+            scheduled_bus->write16(timer0 + 4U, timer_mode) != MemoryAccess::success ||
+            direct_bus->write16(timer0 + 8U, 5U) != MemoryAccess::success ||
+            scheduled_bus->write16(timer0 + 8U, 5U) != MemoryAccess::success)
             return fail(__LINE__);
 
         CpuSharedClockScheduler scheduler{};
         std::uint32_t irq_sync_points = 0U;
         for (std::uint32_t cycle = 0U; cycle < 7U; ++cycle) {
-            direct_bus.advance_cpu_cycles(1U);
+            direct_bus->advance_cpu_cycles(1U);
             if (!scheduler.advance_bus_cycles(
-                    scheduled_bus, 1U, [&]() noexcept {
+                    *scheduled_bus, 1U, [&]() noexcept {
                         ++irq_sync_points;
                         auto cause = scheduled_cpu.read_cop0(cop0_cause);
-                        if (scheduled_bus.interrupts().pending()) cause |= (1U << 10U);
+                        if (scheduled_bus->interrupts().pending()) cause |= (1U << 10U);
                         else cause &= ~(1U << 10U);
                         scheduled_cpu.write_cop0(cop0_cause, cause);
                     }))
@@ -158,15 +160,15 @@ auto test_mips_bus_execution() -> bool {
             std::uint16_t scheduled_counter = 0U;
             std::uint16_t direct_mode = 0U;
             std::uint16_t scheduled_mode = 0U;
-            if (direct_bus.read16(timer0, direct_counter) != MemoryAccess::success ||
-                scheduled_bus.read16(timer0, scheduled_counter) != MemoryAccess::success ||
-                direct_bus.read16(timer0 + 4U, direct_mode) != MemoryAccess::success ||
-                scheduled_bus.read16(timer0 + 4U, scheduled_mode) != MemoryAccess::success ||
+            if (direct_bus->read16(timer0, direct_counter) != MemoryAccess::success ||
+                scheduled_bus->read16(timer0, scheduled_counter) != MemoryAccess::success ||
+                direct_bus->read16(timer0 + 4U, direct_mode) != MemoryAccess::success ||
+                scheduled_bus->read16(timer0 + 4U, scheduled_mode) != MemoryAccess::success ||
                 direct_counter != scheduled_counter || direct_mode != scheduled_mode ||
-                direct_bus.interrupts().status() != scheduled_bus.interrupts().status() ||
-                direct_bus.interrupts().pending() != scheduled_bus.interrupts().pending() ||
+                direct_bus->interrupts().status() != scheduled_bus->interrupts().status() ||
+                direct_bus->interrupts().pending() != scheduled_bus->interrupts().pending() ||
                 (((scheduled_cpu.read_cop0(cop0_cause) & (1U << 10U)) != 0U) !=
-                    scheduled_bus.interrupts().pending()) ||
+                    scheduled_bus->interrupts().pending()) ||
                 irq_sync_points != cycle + 1U ||
                 scheduler.ledger().total_cycles != cycle + 1U ||
                 scheduler.ledger().bus_cycles != cycle + 1U ||
@@ -175,10 +177,10 @@ auto test_mips_bus_execution() -> bool {
                 return fail(__LINE__);
         }
         std::uint16_t final_counter = 0U;
-        if (direct_bus.read16(timer0, final_counter) != MemoryAccess::success ||
+        if (direct_bus->read16(timer0, final_counter) != MemoryAccess::success ||
             final_counter != 7U ||
-            (direct_bus.interrupts().status() & TimerController::irq_line_base) == 0U ||
-            !direct_bus.interrupts().pending() ||
+            (direct_bus->interrupts().status() & TimerController::irq_line_base) == 0U ||
+            !direct_bus->interrupts().pending() ||
             (scheduled_cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U)
             return fail(__LINE__);
     }
