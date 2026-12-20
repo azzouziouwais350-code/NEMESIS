@@ -1,12 +1,53 @@
 #include <nemesis/mips/external_bus_transaction.hpp>
 #include <nemesis/mips/cpu_load_transaction.hpp>
 #include <nemesis/mips/cpu_memory_operation.hpp>
+#include <nemesis/mips/cpu_memory_load_transform.hpp>
 
 #include <array>
 #include <cstdint>
 
 auto test_external_bus_transaction() -> bool {
     using namespace nemesis::mips;
+
+    std::uint32_t transformed = 0xDEADBEEFU;
+    if (!transform_cpu_memory_load(Operation::lb, 0U, 0x00000080U,
+            0U, transformed) || transformed != 0xFFFFFF80U)
+        return false;
+    if (!transform_cpu_memory_load(Operation::lbu, 0U, 0x000001FEU,
+            0U, transformed) || transformed != 0x000000FEU)
+        return false;
+    if (!transform_cpu_memory_load(Operation::lh, 0U, 0x00008001U,
+            0U, transformed) || transformed != 0xFFFF8001U)
+        return false;
+    if (!transform_cpu_memory_load(Operation::lhu, 2U, 0x1234ABCDU,
+            0U, transformed) || transformed != 0x0000ABCDU)
+        return false;
+    if (!transform_cpu_memory_load(Operation::lw, 0U, 0x89ABCDEFU,
+            0U, transformed) || transformed != 0x89ABCDEFU)
+        return false;
+    constexpr std::array<std::uint32_t, 4U> lwl_expected{
+        0x11223344U, 0x223344AAU, 0x3344AABB, 0x44AABBCCU};
+    constexpr std::array<std::uint32_t, 4U> lwr_expected{
+        0xAABBCC11U, 0xBBAA1122U, 0xAA112233U, 0x11223344U};
+    for (std::uint32_t offset = 0U; offset < 4U; ++offset) {
+        if (!transform_cpu_memory_load(Operation::lwl, offset,
+                0xAABBCCDDU, 0x11223344U, transformed) ||
+            transformed != lwl_expected[offset])
+            return false;
+        if (!transform_cpu_memory_load(Operation::lwr, offset,
+                0xAABBCCDDU, 0x11223344U, transformed) ||
+            transformed != lwr_expected[offset])
+            return false;
+    }
+    transformed = 0xDEADBEEFU;
+    if (transform_cpu_memory_load(Operation::lh, 1U, 0x1234U,
+            0U, transformed) || transformed != 0xDEADBEEFU)
+        return false;
+    if (transform_cpu_memory_load(Operation::lw, 2U, 0x12345678U,
+            0U, transformed) || transformed != 0xDEADBEEFU)
+        return false;
+    if (transform_cpu_memory_load(Operation::sw, 0U, 0U, 0U, transformed))
+        return false;
 
     constexpr auto bios_profile = decode_external_bus_timing_profile(
         0x0013243FU, 0x00031125U);
