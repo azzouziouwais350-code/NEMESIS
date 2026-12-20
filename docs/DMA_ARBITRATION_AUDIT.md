@@ -52,7 +52,8 @@ No cycle-accuracy claim is made.
 - [x] Cached instruction execution with 32-bit MMIO `LW`/`SW` accesses (DMA6 CHCR/DICR) waiting for active OTC bus ownership to end.
 - [x] Cached instruction execution with 16-bit MMIO `LH`/`SH` accesses (interrupt-controller I_STAT/I_MASK) waiting for active OTC bus ownership to end; four-platform CI passed in workflow `50615727778`.
 - [x] Cached instruction execution with byte-width `LBU` from the CD-ROM status register waiting for active OTC bus ownership to end; four-platform CI passed in workflow `50615991482`.
-- [ ] Byte-width `SB` MMIO stores and remaining device-specific stall behavior under simultaneous DMA contention.
+- [x] Cached instruction execution with byte-width `SB` to SIO1 data register waits for DMA6 OTC ownership to end; regression passed all four CI environments in workflow `50616187713`.
+- [ ] Remaining device-specific stall behavior under simultaneous DMA contention.
 - [ ] DMA arbitration against a live CPU write-buffer queue and exception/reset corner cases.
 - [ ] Independent hardware timing traces and long-transfer performance profiling.
 
