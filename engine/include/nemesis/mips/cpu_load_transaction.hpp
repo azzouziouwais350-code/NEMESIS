@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nemesis/mips/external_bus_transaction.hpp>
+#include <nemesis/mips/cpu_memory_operation.hpp>
 
 #include <cstdint>
 
@@ -55,6 +56,39 @@ struct CpuLoadTransactionResult final {
     next.request = request;
     state = next;
     return true;
+}
+
+// Convert a fully captured CPU memory-load request plus a resolved
+// external-bus plan into the bus-side load lifecycle. The plan is authoritative
+// for the physical address and access width; no memory read or bus grant occurs.
+[[nodiscard]] constexpr auto begin_cpu_load_transaction_from_memory_request(
+    const CpuMemoryLoadRequest& memory_request,
+    const ExternalBusTransactionPlan& plan,
+    CpuLoadTransactionState& state) noexcept -> bool {
+    if (plan.request.master != ExternalBusMaster::cpu ||
+        plan.request.intent != ExternalBusIntent::data_read ||
+        plan.request.direction != ExternalBusDirection::read ||
+        plan.request.virtual_address != memory_request.virtual_address ||
+        plan.request.transfer_width !=
+            (memory_request.transfer_bytes == 1U
+                ? ExternalBusTransferWidth::bits8
+                : memory_request.transfer_bytes == 2U
+                    ? ExternalBusTransferWidth::bits16
+                    : memory_request.transfer_bytes == 4U
+                        ? ExternalBusTransferWidth::bits32
+                        : static_cast<ExternalBusTransferWidth>(0U)) ||
+        memory_request.destination_register >= 32U)
+        return false;
+
+    const CpuLoadTransactionRequest request{
+        memory_request.virtual_address,
+        plan.request.physical_address,
+        memory_request.destination_value_before,
+        memory_request.destination_register,
+        plan.request.transfer_width,
+        memory_request.merges_destination
+    };
+    return begin_cpu_load_transaction(request, state);
 }
 
 [[nodiscard]] constexpr auto grant_cpu_load_transaction(
