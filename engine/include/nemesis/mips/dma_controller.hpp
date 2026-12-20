@@ -223,6 +223,27 @@ public:
         service_spu_dma(memory, interrupts, spu);
         if (!cdrom_dma_active_ && !spu_dma_active_) return;
 
+        const bool cdrom_request_ready = cdrom_dma_active_ &&
+            (dpcr_ & (1U << 15U)) != 0U &&
+            cdrom.dma_data_available() >= sizeof(std::uint32_t);
+        const bool spu_request_possible = spu_dma_active_ &&
+            (dpcr_ & (1U << 19U)) != 0U &&
+            ((spu_dma_ram_to_spu_ && spu.dma_write_enabled()) ||
+             (!spu_dma_ram_to_spu_ && spu.dma_read_enabled()));
+        if (!cdrom_request_ready && !spu_request_possible) return;
+
+        // If only the SPU device-side request timer is active, fast-forward
+        // that wait in bulk. It does not own the bus and cannot be pre-empted.
+        if (!cdrom_request_ready && spu_request_possible &&
+            spu_dma_bus_cycles_remaining_ == 0U &&
+            spu_dma_request_wait_cycles_ != 0U) {
+            const auto skipped = cycles < spu_dma_request_wait_cycles_
+                ? cycles : spu_dma_request_wait_cycles_;
+            spu_dma_request_wait_cycles_ -= skipped;
+            cycles -= skipped;
+            if (cycles == 0U) return;
+        }
+
         for (std::uint32_t tick = 0U; tick < cycles; ++tick) {
             // SPU FIFO/DREQ latency is a device-side timer and does not own
             // the bus. A request becoming ready on this tick is arbitrated
