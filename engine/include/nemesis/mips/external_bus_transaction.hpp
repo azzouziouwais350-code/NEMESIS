@@ -702,4 +702,79 @@ struct ExternalBusArbiterState final {
     return true;
 }
 
+
+// A transaction session couples the isolated arbiter grant to the waveform
+// sequencer. It performs no memory access or peripheral work; its only runtime
+// effect is to retain exclusive ownership until the waveform boundary.
+struct ExternalBusTransactionSession final {
+    ExternalBusWaveformState waveform{};
+    ExternalBusOwner owner{ExternalBusOwner::none};
+    std::uint8_t dma_channel{0xFFU};
+    bool active{};
+};
+
+[[nodiscard]] constexpr auto external_bus_session_matches_owner(
+    const ExternalBusArbiterState& arbiter,
+    const ExternalBusTransactionSession& session) noexcept -> bool {
+    return session.active && arbiter.owner == session.owner &&
+        (session.owner == ExternalBusOwner::cpu
+            ? session.dma_channel == 0xFFU && arbiter.dma_channel == 0xFFU
+            : session.owner == ExternalBusOwner::dma &&
+                session.dma_channel < arbiter.requests.dma_pending.size() &&
+                arbiter.dma_channel == session.dma_channel);
+}
+
+// Begin only after grant_external_bus() has selected an owner. The plan's
+// master must agree with that owner; DMA plans must explicitly identify a DMA
+// transfer. Failure leaves the caller's session unchanged.
+[[nodiscard]] constexpr auto begin_external_bus_transaction_session(
+    const ExternalBusArbiterState& arbiter,
+    const ExternalBusTransactionPlan& plan,
+    const ExternalBusStrobeTiming& timing,
+    ExternalBusTransactionSession& output) noexcept -> bool {
+    if (arbiter.owner == ExternalBusOwner::none) return false;
+    if ((arbiter.owner == ExternalBusOwner::cpu &&
+         (arbiter.dma_channel != 0xFFU ||
+          plan.request.master != ExternalBusMaster::cpu ||
+          plan.request.intent == ExternalBusIntent::dma_transfer)) ||
+        (arbiter.owner == ExternalBusOwner::dma &&
+         (arbiter.dma_channel >= arbiter.requests.dma_pending.size() ||
+          plan.request.master != ExternalBusMaster::dma ||
+          plan.request.intent != ExternalBusIntent::dma_transfer)) ||
+        (arbiter.owner != ExternalBusOwner::cpu &&
+         arbiter.owner != ExternalBusOwner::dma))
+        return false;
+
+    ExternalBusTransactionSession session{};
+    session.owner = arbiter.owner;
+    session.dma_channel = arbiter.dma_channel;
+    if (!begin_external_bus_waveform(plan, timing, session.waveform))
+        return false;
+    session.active = true;
+    output = session;
+    return true;
+}
+
+// One successful call consumes exactly one waveform clock. The arbiter is
+// released automatically at the final waveform boundary, ready for the
+// caller to re-arbitrate. A rejected/mutated waveform keeps ownership intact.
+[[nodiscard]] constexpr auto advance_external_bus_transaction_session_one_cycle(
+    ExternalBusArbiterState& arbiter,
+    const ExternalBusTransactionPlan& plan,
+    const ExternalBusStrobeTiming& timing,
+    ExternalBusTransactionSession& session) noexcept -> bool {
+    if (!external_bus_session_matches_owner(arbiter, session)) return false;
+    if (!advance_external_bus_waveform_one_cycle(
+            plan, timing, session.waveform))
+        return false;
+    if (session.waveform.phase == ExternalBusWaveformPhase::complete) {
+        if (!release_external_bus_at_boundary(
+                arbiter, session.owner, session.dma_channel))
+            return false;
+        session.active = false;
+    }
+    return true;
+}
+
+
 } // namespace nemesis::mips
