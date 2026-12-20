@@ -291,10 +291,15 @@ auto test_mdec_controller() -> bool {
     if (!mdec.write_input(0x55667788U) ||
         mdec.parameter_words_remaining() != 0U) return fail(__LINE__);
     status = mdec.read_status();
-    if ((status & (1U << 29U)) != 0U ||
+    if ((status & (1U << 29U)) == 0U ||
         (status & (1U << 30U)) == 0U ||
         (status & (1U << 28U)) != 0U ||
         mdec.write_input(0xDEADBEEFU)) return fail(__LINE__);
+
+    // A decode command remains busy while its accepted bitstream has not
+    // produced a complete block. Reset before testing independent table loads.
+    mdec.write_control(1U << 31U);
+    mdec.write_control(1U << 30U);
 
     // MDEC(2) consumes 16 or 32 parameter words; MDEC(3) consumes 32.
     mdec.write_data(2U << 29U);
