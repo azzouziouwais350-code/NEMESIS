@@ -1,4 +1,5 @@
 #include <nemesis/mips/exception.hpp>
+#include <nemesis/mips/cpu_load_transaction.hpp>
 #include <nemesis/mips/guest_memory.hpp>
 #include <nemesis/mips/interpreter.hpp>
 
@@ -428,6 +429,74 @@ auto test_mips_exceptions() -> bool {
         dma_session.active ||
         dma_session.owner != ExternalBusOwner::dma ||
         dma_session.waveform.phase != ExternalBusWaveformPhase::complete)
+        return fail(__LINE__);
+
+
+    // A CPU load result may be sampled only inside the matching active read
+    // strobe, not during setup or against a stale plan.
+    ExternalBusTransactionRequest sample_request{};
+    sample_request.master = ExternalBusMaster::cpu;
+    sample_request.intent = ExternalBusIntent::data_read;
+    sample_request.direction = ExternalBusDirection::read;
+    sample_request.region = ExternalBusRegion::expansion_1;
+    sample_request.virtual_address = 0x1F000100U;
+    sample_request.physical_address = 0x1F000100U;
+    sample_request.transfer_width = ExternalBusTransferWidth::bits16;
+    ExternalBusTimingProfile sample_profile{};
+    sample_profile.device_width = ExternalDeviceBusWidth::bits16;
+    ExternalBusTransactionPlan sample_plan{};
+    ExternalBusStrobeTiming sample_timing{};
+    sample_timing.direction = ExternalBusDirection::read;
+    sample_timing.chip_select_setup_cycles = 1U;
+    sample_timing.pre_strobe_delay_cycles = 1U;
+    sample_timing.strobe_active_cycles = 2U;
+    ExternalBusArbiterState sample_arbiter{};
+    sample_arbiter.owner = ExternalBusOwner::cpu;
+    CpuLoadTransactionRequest sample_load_request{};
+    sample_load_request.virtual_address = sample_request.virtual_address;
+    sample_load_request.physical_address = sample_request.physical_address;
+    sample_load_request.destination_register = 9U;
+    sample_load_request.transfer_width = ExternalBusTransferWidth::bits16;
+    CpuLoadTransactionState sample_load{};
+    ExternalBusTransactionSession sample_session{};
+    if (!make_external_bus_transaction_plan(
+            sample_request, sample_profile, sample_plan) ||
+        !begin_cpu_load_transaction(sample_load_request, sample_load) ||
+        !begin_cpu_load_transaction_session(
+            sample_arbiter, sample_plan, sample_timing,
+            sample_load, sample_session) ||
+        sample_cpu_load_transaction_at_active_strobe(
+            0xA55AU, sample_arbiter, sample_plan, sample_timing,
+            sample_session, sample_load) ||
+        sample_load.sample_valid)
+        return fail(__LINE__);
+
+    for (unsigned cycle = 0U;
+         cycle < 4U &&
+             sample_session.waveform.phase !=
+                 ExternalBusWaveformPhase::active_strobe;
+         ++cycle) {
+        if (!advance_cpu_load_transaction_session_one_cycle(
+                sample_arbiter, sample_plan, sample_timing,
+                sample_load, sample_session))
+            return fail(__LINE__);
+    }
+    auto stale_sample_plan = sample_plan;
+    stale_sample_plan.request.virtual_address += 2U;
+    if (sample_session.waveform.phase !=
+            ExternalBusWaveformPhase::active_strobe ||
+        sample_cpu_load_transaction_at_active_strobe(
+            0xA55AU, sample_arbiter, stale_sample_plan, sample_timing,
+            sample_session, sample_load) ||
+        sample_load.sample_valid ||
+        !sample_cpu_load_transaction_at_active_strobe(
+            0xA55AU, sample_arbiter, sample_plan, sample_timing,
+            sample_session, sample_load) ||
+        !sample_load.sample_valid || sample_load.sampled_value != 0xA55AU ||
+        sample_cpu_load_transaction_at_active_strobe(
+            0x5AA5U, sample_arbiter, sample_plan, sample_timing,
+            sample_session, sample_load) ||
+        sample_load.sampled_value != 0xA55AU)
         return fail(__LINE__);
 
     return true;
