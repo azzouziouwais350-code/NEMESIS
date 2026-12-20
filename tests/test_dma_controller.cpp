@@ -252,11 +252,14 @@ auto test_dma_controller() -> bool {
             return fail(__LINE__);
         priority_bus.advance_cpu_cycles(4U);
         if (priority_bus.read32(priority_otc_destination, word) !=
-                MemoryAccess::success || word != 0x00FFFFFFU ||
-            priority_bus.read32(priority_spu_chcr, word) != MemoryAccess::success ||
-            (word & (1U << 24U)) == 0U ||
-            priority_bus.spu_ram().read16(16U) != 0U ||
-            priority_bus.cpu_bus_available())
+                MemoryAccess::success || word != 0x00FFFFFFU)
+            return fail(__LINE__);
+        if (priority_bus.read32(priority_spu_chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) == 0U)
+            return fail(__LINE__);
+        if (priority_bus.spu_ram().read16(16U) != 0U)
+            return fail(__LINE__);
+        if (priority_bus.cpu_bus_available())
             return fail(__LINE__);
         priority_bus.advance_cpu_cycles(220U);
         if (priority_bus.read32(priority_spu_chcr, word) !=
