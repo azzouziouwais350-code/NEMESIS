@@ -1,4 +1,5 @@
 #include <nemesis/mips/exception.hpp>
+#include <nemesis/mips/instruction_cache.hpp>
 #include <nemesis/mips/interpreter.hpp>
 #include <nemesis/mips/psx_bus.hpp>
 #include <nemesis/mips/cpu_shared_clock_scheduler.hpp>
