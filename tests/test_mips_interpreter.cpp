@@ -1043,6 +1043,27 @@ auto test_mips_interpreter() -> bool {
             "exception staging rejects invalid code, type and BadVAddr updates"))
             return false;
 
+        if (!require(nemesis::mips::capture_cpu_instruction_continuation(
+                decode(0x24080001U), 0x80041FE0U, 0x80041FE4U, false,
+                0U, 0U, continuation) &&
+            nemesis::mips::prepare_cpu_non_memory_instruction_resume(
+                1U, continuation) &&
+            nemesis::mips::stage_cpu_instruction_gpr_write(
+                8U, 1U, continuation) &&
+            nemesis::mips::stage_cpu_instruction_pc_update(
+                0x80041FE4U, 0x80041FE8U, false, continuation) &&
+            nemesis::mips::stage_cpu_instruction_exception(
+                10U, false, 0U, 0U, 0U, false, continuation) &&
+            !continuation.effects.gpr_write_valid &&
+            !continuation.effects.pc_update_valid &&
+            !nemesis::mips::take_cpu_instruction_continuation_effects(
+                committed_effects, continuation) &&
+            nemesis::mips::take_cpu_instruction_exception(
+                staged_exception, continuation) &&
+            staged_exception.code == 10U,
+            "synchronous exception discards already staged GPR and PC effects"))
+            return false;
+
         const auto interrupted_store = decode(0xAD280010U);
         if (!require(nemesis::mips::capture_cpu_instruction_continuation(
                 interrupted_store, 0x80042004U, 0x80042008U, true,
