@@ -5,9 +5,8 @@
 
 namespace nemesis::mips {
 
-// Phase-A clock owner. It is intentionally not wired into the interpreter:
-// callers must first classify which cycles have already been consumed and
-// preserve HI/LO operation-start semantics before migrating live timing.
+// Per-instruction shared clock owner. Eager adapter cycles use this scheduler;
+// deferred instruction-cycle migration remains a separate, explicitly gated phase.
 struct CpuSharedClockLedger final {
     std::uint64_t total_cycles{};
     std::uint64_t bus_cycles{};
