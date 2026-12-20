@@ -186,6 +186,15 @@ bits. Tests cover a pre-sample data-bus fault being retired and cleaned up,
 an in-flight issued request being protected from premature cancellation,
 and rejection of a malformed interrupt with no enabled pending source.
 
-This is still not live interpreter integration. External bus session ownership,
-DMA arbitration, CPU write-queue retirement, and precise sampling of
-asynchronous interrupts remain separate executor responsibilities.
+The external-session-aware overload additionally accepts the arbiter and
+session snapshots. It rejects a still-active CPU-owned waveform and any
+untracked or inconsistent arbiter owner. A matching active DMA-owned session
+is allowed to continue while the CPU exception is applied: the helper does not
+advance, release, or mutate the DMA session, its arbiter grant, or queued DMA
+requests. Tests verify both rejection of a CPU-owned active waveform and
+preservation of an independent DMA-owned waveform and pending request.
+
+This is still not live interpreter integration. The caller must provide
+coherent arbiter/session state; DMA device readiness and scheduling remain
+owned by the DMA executor. CPU write-queue retirement and precise sampling of
+asynchronous interrupts also remain separate executor responsibilities.
