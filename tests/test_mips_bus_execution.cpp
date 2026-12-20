@@ -144,17 +144,21 @@ auto test_mips_bus_execution() -> bool {
 
         CpuSharedClockScheduler scheduler{};
         std::uint32_t irq_sync_points = 0U;
+        const auto synchronize = [&]() noexcept {
+            ++irq_sync_points;
+            auto cause = scheduled_cpu.read_cop0(cop0_cause);
+            if (scheduled_bus->interrupts().pending()) cause |= (1U << 10U);
+            else cause &= ~(1U << 10U);
+            scheduled_cpu.write_cop0(cop0_cause, cause);
+        };
         for (std::uint32_t cycle = 0U; cycle < 7U; ++cycle) {
             direct_bus->advance_cpu_cycles(1U);
-            if (!scheduler.advance_bus_cycles(
-                    *scheduled_bus, 1U, [&]() noexcept {
-                        ++irq_sync_points;
-                        auto cause = scheduled_cpu.read_cop0(cop0_cause);
-                        if (scheduled_bus->interrupts().pending()) cause |= (1U << 10U);
-                        else cause &= ~(1U << 10U);
-                        scheduled_cpu.write_cop0(cop0_cause, cause);
-                    }))
-                return fail(__LINE__);
+            // The first three cycles model eager bus-only work; the remaining
+            // cycles model deferred instruction time and must age HI/LO once.
+            const auto advanced = cycle < 3U
+                ? scheduler.advance_bus_cycles(*scheduled_bus, 1U, synchronize)
+                : scheduler.advance_cycles(*scheduled_bus, scheduled_cpu, 1U, synchronize);
+            if (!advanced) return fail(__LINE__);
 
             std::uint16_t direct_counter = 0U;
             std::uint16_t scheduled_counter = 0U;
@@ -172,7 +176,7 @@ auto test_mips_bus_execution() -> bool {
                 irq_sync_points != cycle + 1U ||
                 scheduler.ledger().total_cycles != cycle + 1U ||
                 scheduler.ledger().bus_cycles != cycle + 1U ||
-                scheduler.ledger().hilo_cycles != 0U ||
+                scheduler.ledger().hilo_cycles != (cycle < 3U ? 0U : cycle - 2U) ||
                 scheduler.ledger().irq_sync_points != cycle + 1U)
                 return fail(__LINE__);
         }
