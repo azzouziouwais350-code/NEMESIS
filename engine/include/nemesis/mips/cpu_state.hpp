@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nemesis/mips/cpu_load_transaction.hpp>
+#include <nemesis/mips/cpu_memory_operation.hpp>
 #include <nemesis/mips/instruction_cache.hpp>
 #include <nemesis/mips/write_queue.hpp>
 
@@ -28,6 +29,7 @@ public:
         in_delay_slot_ = false;
         clear_pending_load();
         cpu_load_transaction_ = {};
+        cpu_memory_load_ = {};
         instruction_cache_.reset();
         write_queue_.clear();
         instruction_cache_refill_words_ = 4U;
@@ -70,6 +72,21 @@ public:
 
     auto cancel_cpu_load() noexcept -> bool {
         return cancel_cpu_load_transaction(cpu_load_transaction_);
+    }
+
+    // Suspended memory-operation context is persistent CPU state, distinct
+    // from the external bus waveform and architectural delayed-load register.
+    [[nodiscard]] auto cpu_memory_load() noexcept -> CpuMemoryLoadState& {
+        return cpu_memory_load_;
+    }
+
+    [[nodiscard]] auto cpu_memory_load() const noexcept
+        -> const CpuMemoryLoadState& {
+        return cpu_memory_load_;
+    }
+
+    auto cancel_cpu_memory_load() noexcept -> bool {
+        return cancel_cpu_memory_load(cpu_memory_load_);
     }
 
     // The W-buffer is CPU state and therefore persists across interpreter
@@ -180,6 +197,7 @@ private:
     std::uint8_t pending_load_register_{};
     std::uint32_t pending_load_value_{};
     CpuLoadTransactionState cpu_load_transaction_{};
+    CpuMemoryLoadState cpu_memory_load_{};
     InstructionCache instruction_cache_{};
     CpuWriteQueue write_queue_{};
     std::size_t instruction_cache_refill_words_{4U};
