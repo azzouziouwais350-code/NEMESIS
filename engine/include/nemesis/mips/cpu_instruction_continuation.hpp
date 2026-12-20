@@ -23,6 +23,13 @@ struct CpuInstructionContinuationEffects final {
     std::uint32_t pc_value{};
     std::uint32_t next_pc_value{};
     bool delay_slot_after{};
+    bool hi_write_valid{};
+    std::uint32_t hi_value{};
+    bool lo_write_valid{};
+    std::uint32_t lo_value{};
+    bool cop0_write_valid{};
+    std::uint8_t cop0_destination{};
+    std::uint32_t cop0_value{};
 };
 
 struct CpuInstructionContinuation final {
@@ -141,6 +148,48 @@ struct CpuInstructionContinuation final {
     return true;
 }
 
+[[nodiscard]] constexpr auto stage_cpu_instruction_hilo_write(
+    bool write_hi,
+    std::uint32_t hi_value,
+    bool write_lo,
+    std::uint32_t lo_value,
+    CpuInstructionContinuation& state) noexcept -> bool {
+    if (state.phase != CpuInstructionContinuationPhase::ready_to_resume ||
+        !state.result_valid || (!write_hi && !write_lo) ||
+        state.effects.hi_write_valid || state.effects.lo_write_valid)
+        return false;
+    const auto operation = state.instruction.operation;
+    const bool permits_hi = operation == Operation::mthi ||
+        operation == Operation::mult || operation == Operation::multu ||
+        operation == Operation::div || operation == Operation::divu;
+    const bool permits_lo = operation == Operation::mtlo ||
+        operation == Operation::mult || operation == Operation::multu ||
+        operation == Operation::div || operation == Operation::divu;
+    if ((write_hi && !permits_hi) || (write_lo && !permits_lo) ||
+        (permits_hi != write_hi) || (permits_lo != write_lo))
+        return false;
+    state.effects.hi_write_valid = write_hi;
+    state.effects.hi_value = hi_value;
+    state.effects.lo_write_valid = write_lo;
+    state.effects.lo_value = lo_value;
+    return true;
+}
+
+[[nodiscard]] constexpr auto stage_cpu_instruction_cop0_write(
+    std::uint8_t destination,
+    std::uint32_t value,
+    CpuInstructionContinuation& state) noexcept -> bool {
+    if (state.phase != CpuInstructionContinuationPhase::ready_to_resume ||
+        !state.result_valid || state.instruction.operation != Operation::mtc0 ||
+        destination != state.instruction.coprocessor_register ||
+        destination >= 16U || state.effects.cop0_write_valid)
+        return false;
+    state.effects.cop0_write_valid = true;
+    state.effects.cop0_destination = destination;
+    state.effects.cop0_value = value;
+    return true;
+}
+
 // Transfers the complete staged effect record once, then retires the context.
 // The caller applies the record; this helper does not mutate CpuState registers.
 [[nodiscard]] constexpr auto take_cpu_instruction_continuation_effects(
@@ -151,6 +200,17 @@ struct CpuInstructionContinuation final {
         return false;
     if (gpr_write_mask(state.instruction) != 0U &&
         !state.effects.gpr_write_valid)
+        return false;
+    const auto operation = state.instruction.operation;
+    const bool requires_hi = operation == Operation::mthi ||
+        operation == Operation::mult || operation == Operation::multu ||
+        operation == Operation::div || operation == Operation::divu;
+    const bool requires_lo = operation == Operation::mtlo ||
+        operation == Operation::mult || operation == Operation::multu ||
+        operation == Operation::div || operation == Operation::divu;
+    if (requires_hi != state.effects.hi_write_valid ||
+        requires_lo != state.effects.lo_write_valid ||
+        (operation == Operation::mtc0) != state.effects.cop0_write_valid)
         return false;
     output = state.effects;
     state = {};
