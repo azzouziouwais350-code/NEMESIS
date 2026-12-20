@@ -46,7 +46,6 @@ struct CpuLoadTransactionResult final {
     CpuLoadTransactionState& state) noexcept -> bool {
     const auto width = static_cast<std::uint8_t>(request.transfer_width);
     if (state.phase != CpuLoadTransactionPhase::idle ||
-        request.destination_register == 0U ||
         request.destination_register >= 32U ||
         (width != 8U && width != 16U && width != 32U))
         return false;
