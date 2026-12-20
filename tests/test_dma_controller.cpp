@@ -1423,6 +1423,108 @@ auto test_dma_controller() -> bool {
         }
     }
 
+    // Differential replay for competing DMA4/SPU and DMA6/OTC requests.
+    // DMA6 has priority 0; DMA4 remains pending across the SPU FIFO drain.
+    {
+        constexpr std::uint32_t spu_madr = DmaController::channel_base + 0x40U;
+        constexpr std::uint32_t spu_bcr = DmaController::channel_base + 0x44U;
+        constexpr std::uint32_t spu_chcr = DmaController::channel_base + 0x48U;
+        constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
+        constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
+        constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
+        constexpr std::uint32_t spu_source = 0x00005000U;
+        constexpr std::uint32_t otc_destination = 0x00003000U;
+        constexpr std::uint32_t interrupt_status = 0x1F801070U;
+        constexpr std::uint32_t dicr_enable =
+            (1U << 20U) | (1U << 22U) | (1U << 23U);
+
+        const auto configure_competing_dma = [&](PsxBus& replay_bus) {
+            return replay_bus.write32(spu_source, 0xA1B2C3D4U) ==
+                       MemoryAccess::success &&
+                replay_bus.write16(0x1F801DA6U, 2U) == MemoryAccess::success &&
+                replay_bus.write16(0x1F801DACU, 0x0004U) == MemoryAccess::success &&
+                replay_bus.write16(0x1F801DAAU, 0x0020U) == MemoryAccess::success &&
+                replay_bus.write32(dicr, dicr_enable) == MemoryAccess::success &&
+                replay_bus.write32(spu_madr, spu_source) == MemoryAccess::success &&
+                replay_bus.write32(spu_bcr, 0x00020001U) == MemoryAccess::success &&
+                replay_bus.write32(spu_chcr, 0x01000201U) == MemoryAccess::success &&
+                replay_bus.write32(otc_madr, otc_destination) == MemoryAccess::success &&
+                replay_bus.write32(otc_bcr, 1U) == MemoryAccess::success &&
+                replay_bus.write32(otc_chcr, 0x11000000U) == MemoryAccess::success &&
+                // DMA4 priority 7; DMA6 priority 0. Enable both channels.
+                replay_bus.write32(dpcr, 0x080F0000U) == MemoryAccess::success;
+        };
+
+        PsxBus live_bus{};
+        if (!configure_competing_dma(live_bus)) return fail(__LINE__);
+        constexpr std::uint32_t replay_limit = 1024U;
+        bool completed = false;
+        for (std::uint32_t cycle = 1U; cycle <= replay_limit; ++cycle) {
+            live_bus.advance_cpu_cycles(1U);
+
+            PsxBus replay_bus{};
+            if (!configure_competing_dma(replay_bus)) return fail(__LINE__);
+            replay_bus.advance_cpu_cycles(cycle);
+
+            std::uint32_t live_spu_madr = 0U, replay_spu_madr = 0U;
+            std::uint32_t live_spu_bcr = 0U, replay_spu_bcr = 0U;
+            std::uint32_t live_spu_chcr = 0U, replay_spu_chcr = 0U;
+            std::uint32_t live_otc_madr = 0U, replay_otc_madr = 0U;
+            std::uint32_t live_otc_bcr = 0U, replay_otc_bcr = 0U;
+            std::uint32_t live_otc_chcr = 0U, replay_otc_chcr = 0U;
+            std::uint32_t live_dicr = 0U, replay_dicr = 0U;
+            std::uint32_t live_otc_word = 0U, replay_otc_word = 0U;
+            std::uint16_t live_irq = 0U, replay_irq = 0U;
+            if (live_bus.read32(spu_madr, live_spu_madr) != MemoryAccess::success ||
+                replay_bus.read32(spu_madr, replay_spu_madr) != MemoryAccess::success ||
+                live_bus.read32(spu_bcr, live_spu_bcr) != MemoryAccess::success ||
+                replay_bus.read32(spu_bcr, replay_spu_bcr) != MemoryAccess::success ||
+                live_bus.read32(spu_chcr, live_spu_chcr) != MemoryAccess::success ||
+                replay_bus.read32(spu_chcr, replay_spu_chcr) != MemoryAccess::success ||
+                live_bus.read32(otc_madr, live_otc_madr) != MemoryAccess::success ||
+                replay_bus.read32(otc_madr, replay_otc_madr) != MemoryAccess::success ||
+                live_bus.read32(otc_bcr, live_otc_bcr) != MemoryAccess::success ||
+                replay_bus.read32(otc_bcr, replay_otc_bcr) != MemoryAccess::success ||
+                live_bus.read32(otc_chcr, live_otc_chcr) != MemoryAccess::success ||
+                replay_bus.read32(otc_chcr, replay_otc_chcr) != MemoryAccess::success ||
+                live_bus.read32(dicr, live_dicr) != MemoryAccess::success ||
+                replay_bus.read32(dicr, replay_dicr) != MemoryAccess::success ||
+                live_bus.read32(otc_destination, live_otc_word) != MemoryAccess::success ||
+                replay_bus.read32(otc_destination, replay_otc_word) != MemoryAccess::success ||
+                live_bus.read16(interrupt_status, live_irq) != MemoryAccess::success ||
+                replay_bus.read16(interrupt_status, replay_irq) != MemoryAccess::success ||
+                live_spu_madr != replay_spu_madr ||
+                live_spu_bcr != replay_spu_bcr ||
+                live_spu_chcr != replay_spu_chcr ||
+                live_otc_madr != replay_otc_madr ||
+                live_otc_bcr != replay_otc_bcr ||
+                live_otc_chcr != replay_otc_chcr ||
+                live_dicr != replay_dicr || live_otc_word != replay_otc_word ||
+                live_irq != replay_irq ||
+                live_bus.dma_bus_owned() != replay_bus.dma_bus_owned() ||
+                live_bus.cpu_bus_available() != replay_bus.cpu_bus_available() ||
+                live_bus.spu_ram().read16(16U) != replay_bus.spu_ram().read16(16U) ||
+                live_bus.spu_ram().read16(18U) != replay_bus.spu_ram().read16(18U))
+                return fail(__LINE__);
+
+            const auto spu_busy = (live_spu_chcr & (1U << 24U)) != 0U;
+            const auto otc_busy = (live_otc_chcr & (1U << 24U)) != 0U;
+            if (!spu_busy && !otc_busy && live_bus.cpu_bus_available()) {
+                completed = true;
+                if (live_otc_word != 0x00FFFFFFU ||
+                    live_bus.spu_ram().read16(16U) != 0xC3D4U ||
+                    live_bus.spu_ram().read16(18U) != 0xA1B2U ||
+                    (live_dicr & (1U << 28U)) == 0U ||
+                    (live_dicr & (1U << 30U)) == 0U ||
+                    (live_dicr & (1U << 31U)) == 0U ||
+                    (live_irq & (1U << 3U)) == 0U)
+                    return fail(__LINE__);
+                break;
+            }
+        }
+        if (!completed) return fail(__LINE__);
+    }
+
     // Full DMA6 OTC replay oracle: compare every startup and word-grant
     // boundary against a fresh replay, including the complete reverse chain.
     {
