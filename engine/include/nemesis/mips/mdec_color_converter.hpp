@@ -20,7 +20,6 @@ public:
         std::int32_t cr,
         std::int32_t cb,
         bool signed_output) noexcept -> RgbPixel {
-        constexpr std::int64_t q16 = 1LL << 16U;
         constexpr std::int64_t red_cr = 91881;       // 1.402 * 65536
         constexpr std::int64_t green_cb = -22525;    // -0.3437 * 65536
         constexpr std::int64_t green_cr = -46812;    // -0.7143 * 65536
