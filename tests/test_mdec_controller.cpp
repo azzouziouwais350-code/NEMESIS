@@ -1,4 +1,5 @@
 #include <nemesis/mips/mdec_controller.hpp>
+#include <nemesis/mips/mdec_idct.hpp>
 #include <nemesis/mips/mdec_rle_decoder.hpp>
 #include <nemesis/mips/psx_bus.hpp>
 
@@ -49,6 +50,25 @@ auto test_mdec_controller() -> bool {
             saturated, quantization, coefficients);
         if (saturated_result.status != MdecRleDecodeStatus::input_exhausted ||
             coefficients[0] != 1023) return fail(__LINE__);
+    }
+
+    // Programmable two-pass IDCT: deterministic DC-only and zero vectors.
+    {
+        MdecIdct::Coefficients coefficients{};
+        MdecIdct::ScaleTable scale_table{};
+        MdecIdct::Samples samples{};
+        coefficients[0] = 8;
+        scale_table.fill(0x5A82);
+        MdecIdct::transform(coefficients, scale_table, samples);
+        for (std::size_t i = 0U; i < samples.size(); ++i) {
+            const auto expected = i < 8U ? 1 : 0;
+            if (samples[i] != expected) return fail(__LINE__);
+        }
+        coefficients.fill(0);
+        scale_table.fill(0);
+        MdecIdct::transform(coefficients, scale_table, samples);
+        for (const auto sample : samples)
+            if (sample != 0) return fail(__LINE__);
     }
 
     // Controller integration: packed MDEC(1) words enter the FIFO and are
