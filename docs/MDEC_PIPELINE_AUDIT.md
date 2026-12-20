@@ -1,6 +1,6 @@
 # MDEC Pipeline Audit
 
-Status: **RLE block expansion and dequantization are implemented and connected to the controller input FIFO. The image reconstruction pipeline is incomplete.**
+Status: **RLE block expansion/dequantization and a provisional two-pass matrix IDCT are implemented. The image reconstruction pipeline is incomplete; IDCT rounding is not yet hardware-validated.**
 
 ## Verified implementation
 
@@ -13,11 +13,13 @@ Status: **RLE block expansion and dequantization are implemented and connected t
 - DMA0 input endpoint checks capacity before accepting packed words; request-mode DREQ follows available input capacity.
 - `MdecRleDecoder` expands one 8×8 coefficient block, handles signed 10-bit DC/AC values, run lengths, EOB, qscale-zero linear ordering, quantization, signed 11-bit saturation and zig-zag placement.
 - `MdecController::decode_next_block()` passes buffered halfwords and the selected quantization table to the RLE decoder, then consumes only the halfwords reported as consumed. Colored block status/quantization selection follows the documented input sequence Cr (status 4), Cb (status 5), Y1..Y4 (status 0..3); monochrome remains at block 4. Regression vectors distinguish chroma and luma quantization tables and verify all six status transitions.
-- Regression tests cover decoder edge cases and the controller-to-decoder FIFO path.
+- `MdecIdct` implements the documented two-pass matrix structure using the MDEC(3) table's signed upper 13 bits, 64-bit accumulators, and the published provisional `(sum + 0x0FFF) / 0x2000` rounding. `MdecController::decode_next_block_samples()` connects the RLE/dequantization stage to this transform.
+- Deterministic IDCT tests cover a DC-only vector and a zero vector. These validate the implemented arithmetic path, not physical-console equivalence.
+- Regression tests cover decoder edge cases, the controller-to-decoder FIFO path, colored block order and IDCT smoke vectors.
 
 ## Explicitly incomplete
 
-1. **IDCT:** the MDEC(3) scale table is retained but not yet used to transform frequency coefficients into spatial samples. The exact integer rounding, intermediate precision and saturation points must be established before claiming hardware equivalence.
+1. **IDCT fidelity:** the provisional two-pass matrix transform is present, but the reference explicitly describes its rounding as approximate. Independent vectors are still needed for negative coefficients, impulses, mixed frequencies, overflow/saturation and comparison against hardware or a trusted emulator. Do not claim pixel-exact output.
 2. **Macroblock sequencing:** no autonomous six-block Y/Cb/Cr scheduler coordinates the four luma blocks and two chroma blocks for a macroblock.
 3. **Color reconstruction:** no YUV-to-RGB conversion, chroma reconstruction, clipping or output-format packing is implemented.
 4. **Output production:** no completed macroblock path pushes reconstructed pixels into the output FIFO. The FIFO API and DMA1 drain exist, but a decoder producer is still missing.
@@ -26,8 +28,7 @@ Status: **RLE block expansion and dequantization are implemented and connected t
 
 ## Acceptance criteria for the next MDEC milestone
 
-- Implement an integer IDCT using the loaded scale table, with explicit fixed-width intermediate arithmetic and documented rounding.
-- Add independent golden coefficient-to-sample vectors, including DC-only, impulse, negative coefficient and saturation cases.
+- Validate the provisional integer IDCT against independent coefficient-to-sample vectors, including DC-only, impulse, negative coefficient, mixed-frequency and saturation cases; refine rounding only when supported by evidence.
 - Implement six-block macroblock assembly and verify Y/Cb/Cr block ordering.
 - Implement the documented output depths and signed/bit-15 options, with byte/word packing tests.
 - Feed the output FIFO from the completed pixel pipeline and verify DMA1 drains the expected words under backpressure.
