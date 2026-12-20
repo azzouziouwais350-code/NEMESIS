@@ -3,6 +3,7 @@
 #include <nemesis/mips/psx_bus.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <span>
@@ -13,6 +14,18 @@ constexpr auto i_type(
     std::uint16_t immediate) noexcept -> std::uint32_t {
     return (opcode << 26U) | (rs << 21U) | (rt << 16U) | immediate;
 }
+
+class BusExecutionGpuSink final : public nemesis::mips::GpuDmaSink {
+public:
+    [[nodiscard]] auto write_gp0(std::uint32_t value) noexcept
+        -> nemesis::mips::MemoryAccess override {
+        if (count >= words.size()) return nemesis::mips::MemoryAccess::unmapped;
+        words[count++] = value;
+        return nemesis::mips::MemoryAccess::success;
+    }
+    std::array<std::uint32_t, 2U> words{};
+    std::size_t count{};
+};
 
 class CacheFlushSectorSource final : public nemesis::mips::CdromSectorSource {
 public:
@@ -200,6 +213,71 @@ auto test_mips_bus_execution() -> bool {
         dma_status != 0x00010001U)
         return fail(__LINE__);
 
+
+    // A cached CPU load must wait for GPU DMA2's active linked-list node,
+    // then use the documented CPU slot between nodes rather than waiting for
+    // the complete linked-list transfer.
+    {
+        constexpr std::uint32_t gpu_code = 0x800A0000U;
+        constexpr std::uint32_t gpu_code_uncached = 0xA00A0000U;
+        constexpr std::uint32_t gpu_data = 0x0000B000U;
+        constexpr std::uint32_t gpu_node_a = 0x00003000U;
+        constexpr std::uint32_t gpu_node_b = 0x00003100U;
+        constexpr std::uint32_t gpu_madr = DmaController::channel_base + 0x20U;
+        constexpr std::uint32_t gpu_bcr = DmaController::channel_base + 0x24U;
+        constexpr std::uint32_t gpu_chcr = DmaController::channel_base + 0x28U;
+        constexpr std::uint32_t dpcr = DmaController::dpcr_address;
+        BusExecutionGpuSink sink{};
+        PsxBus gpu_bus{};
+        CpuState gpu_cpu{};
+        gpu_bus.set_gpu_dma_sink(&sink);
+        if (gpu_bus.write32(gpu_code_uncached, 0U) != MemoryAccess::success ||
+            gpu_bus.write32(gpu_code_uncached + 4U, 0U) != MemoryAccess::success ||
+            gpu_bus.write32(gpu_code_uncached + 8U,
+                i_type(0x23U, 1U, 2U, 0U)) != MemoryAccess::success ||
+            gpu_bus.write32(gpu_code_uncached + 12U, 0U) != MemoryAccess::success ||
+            gpu_bus.write32(gpu_data, 0x12345678U) != MemoryAccess::success ||
+            gpu_bus.write32(gpu_node_a, (1U << 24U) | gpu_node_b) !=
+                MemoryAccess::success ||
+            gpu_bus.write32(gpu_node_a + 4U, 0xA0000001U) !=
+                MemoryAccess::success ||
+            gpu_bus.write32(gpu_node_b, (1U << 24U) | 0x00FFFFFFU) !=
+                MemoryAccess::success ||
+            gpu_bus.write32(gpu_node_b + 4U, 0xB0000002U) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+
+        gpu_cpu.set_pc(gpu_code);
+        gpu_cpu.set_next_pc(gpu_code + 4U);
+        if (step_instruction(gpu_cpu, gpu_bus) != StepResult::executed)
+            return fail(__LINE__); // Prime the complete instruction-cache line.
+        gpu_cpu.set_pc(gpu_code + 8U);
+        gpu_cpu.set_next_pc(gpu_code + 12U);
+        gpu_cpu.write_gpr(1U, gpu_data);
+
+        if (gpu_bus.write32(dpcr, 1U << 11U) != MemoryAccess::success ||
+            gpu_bus.write32(gpu_madr, gpu_node_a) != MemoryAccess::success ||
+            gpu_bus.write32(gpu_bcr, 0U) != MemoryAccess::success ||
+            gpu_bus.write32(gpu_chcr, 0x01000401U) != MemoryAccess::success)
+            return fail(__LINE__);
+        gpu_bus.advance_cpu_cycles(1U);
+        if (!gpu_bus.dma_bus_owned()) return fail(__LINE__);
+
+        if (step_instruction(gpu_cpu, gpu_bus) != StepResult::executed ||
+            !gpu_cpu.has_pending_load() || gpu_cpu.read_gpr(2U) != 0U ||
+            sink.count != 1U || sink.words[0] != 0xA0000001U ||
+            gpu_bus.dma_bus_owned() || gpu_bus.cpu_bus_available())
+            return fail(__LINE__);
+
+        // The second node must still be pending after the CPU consumed the
+        // inter-node slot; complete it and retire the delayed LW result.
+        gpu_bus.advance_cpu_cycles(11U);
+        if (sink.count != 2U || sink.words[1] != 0xB0000002U)
+            return fail(__LINE__);
+        if (step_instruction(gpu_cpu, gpu_bus) != StepResult::executed ||
+            gpu_cpu.read_gpr(2U) != 0x12345678U)
+            return fail(__LINE__);
+    }
 
     // An uncached KSEG1 instruction fetch is an external-bus access and
     // must wait while OTC DMA6 owns the bus. Unlike a cached KSEG0 hit, it
