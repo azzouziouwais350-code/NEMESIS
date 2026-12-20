@@ -616,10 +616,10 @@ auto test_external_bus_transaction() -> bool {
         !begin_external_bus_transaction_session(
             session_arbiter, session_plan, session_timing, session))
         return false;
-    auto changed_timing = session_timing;
-    ++changed_timing.strobe_active_cycles;
+    auto changed_session_timing = session_timing;
+    ++changed_session_timing.strobe_active_cycles;
     if (advance_external_bus_transaction_session_one_cycle(
-            session_arbiter, session_plan, changed_timing, session) ||
+            session_arbiter, session_plan, changed_session_timing, session) ||
         session_arbiter.owner != ExternalBusOwner::cpu ||
         !session.active)
         return false;
