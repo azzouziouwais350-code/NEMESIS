@@ -39,10 +39,16 @@ auto test_mdec_controller() -> bool {
     mdec.write_data(2U << 29U);
     if (mdec.parameter_words_remaining() != 16U ||
         (mdec.read_status() & 0xFFFFU) != 15U) return false;
+    for (std::uint32_t i = 0U; i < 16U; ++i)
+        if (!mdec.write_input(i)) return false;
     mdec.write_data((2U << 29U) | 1U);
     if (mdec.parameter_words_remaining() != 32U) return false;
+    for (std::uint32_t i = 0U; i < 32U; ++i)
+        if (!mdec.write_input(i)) return false;
     mdec.write_data(3U << 29U);
     if (mdec.parameter_words_remaining() != 32U) return false;
+    for (std::uint32_t i = 0U; i < 32U; ++i)
+        if (!mdec.write_input(i)) return false;
 
     // Output FIFO backpressure, DMA enable and FIFO pop order.
     if (!mdec.push_output(0xAABBCCDDU) ||
