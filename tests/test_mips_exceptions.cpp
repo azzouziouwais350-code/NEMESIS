@@ -526,5 +526,43 @@ auto test_mips_exceptions() -> bool {
         read_probe.calls != 2U || sample_load.sampled_value != 0xA55AU)
         return fail(__LINE__);
 
+    // An already-sampled MMIO read is not an exception-safe cancellation
+    // point while its architectural continuation is still pending.
+    state.reset();
+    state.set_pc(base + 160U);
+    state.set_next_pc(base + 164U);
+    const auto sampled_pc = state.pc();
+    if (apply_cpu_instruction_exception(
+            completed_dma_exception, state, sample_memory, sample_load) ||
+        state.pc() != sampled_pc ||
+        sample_memory.phase != CpuMemoryOperationPhase::pending ||
+        sample_load.phase != CpuLoadTransactionPhase::sampled ||
+        !sample_load.sample_valid || sample_load.sampled_value != 0xA55AU)
+        return fail(__LINE__);
+
+    // Finish the already-sampled operation without another reader call,
+    // release its waveform, then exception entry may clean the completed pair.
+    if (!complete_cpu_load_transaction(sample_load) ||
+        !complete_cpu_memory_load_pipeline(
+            0x0000A55AU, sample_memory, sample_load))
+        return fail(__LINE__);
+    for (unsigned cycle = 0U; sample_session.active && cycle < 8U; ++cycle) {
+        if (!advance_cpu_load_transaction_session_one_cycle(
+                sample_arbiter, sample_plan, sample_timing,
+                sample_load, sample_session))
+            return fail(__LINE__);
+    }
+    if (sample_session.active ||
+        sample_session.waveform.phase != ExternalBusWaveformPhase::complete ||
+        sample_arbiter.owner != ExternalBusOwner::none ||
+        !apply_cpu_instruction_exception(
+            completed_dma_exception, state, sample_memory, sample_load,
+            sample_arbiter, sample_session) ||
+        state.pc() != normal_vector ||
+        sample_memory.phase != CpuMemoryOperationPhase::idle ||
+        sample_load.phase != CpuLoadTransactionPhase::idle ||
+        read_probe.calls != 2U)
+        return fail(__LINE__);
+
     return true;
 }
