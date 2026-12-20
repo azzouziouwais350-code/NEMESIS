@@ -328,6 +328,64 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+    // DMA6 startup arbitration: a cached I/O load immediately following
+    // the CHCR start is allowed through, while the subsequent RAM load waits
+    // for the OTC transfer to finish.
+    {
+        constexpr std::uint32_t startup_code = 0x800A0000U;
+        constexpr std::uint32_t startup_code_uncached = 0xA00A0000U;
+        constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
+        constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
+        constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
+        constexpr std::uint32_t ram_terminal = 0x00008000U;
+        constexpr std::uint32_t io_mask = 0x1F801074U;
+        PsxBus startup_bus{};
+        CpuState startup_cpu{};
+        startup_bus.interrupts().write_mask(0x155U);
+        if (startup_bus.write32(otc_madr, 0x0000801CU) != MemoryAccess::success ||
+            startup_bus.write32(otc_bcr, 8U) != MemoryAccess::success ||
+            startup_bus.write32(startup_code_uncached, 0U) != MemoryAccess::success ||
+            startup_bus.write32(startup_code_uncached + 4U,
+                i_type(0x2BU, 1U, 2U, 0U)) != MemoryAccess::success ||
+            startup_bus.write32(startup_code_uncached + 8U,
+                i_type(0x23U, 4U, 3U, 0U)) != MemoryAccess::success ||
+            startup_bus.write32(startup_code_uncached + 12U,
+                i_type(0x23U, 6U, 5U, 0U)) != MemoryAccess::success)
+            return fail(__LINE__);
+        startup_cpu.write_gpr(1U, otc_chcr);
+        startup_cpu.write_gpr(2U, 0x11000000U);
+        startup_cpu.write_gpr(4U, io_mask);
+        startup_cpu.write_gpr(6U, ram_terminal);
+        startup_cpu.set_pc(startup_code);
+        startup_cpu.set_next_pc(startup_code + 4U);
+        // Execute the leading NOP to fill the whole 16-byte instruction line.
+        if (step_instruction(startup_cpu, startup_bus) != StepResult::executed)
+            return fail(__LINE__);
+        startup_cpu.set_pc(startup_code + 4U);
+        startup_cpu.set_next_pc(startup_code + 8U);
+        if (step_instruction(startup_cpu, startup_bus) != StepResult::executed ||
+            startup_bus.cpu_bus_available())
+            return fail(__LINE__);
+
+        // The I/O load is issued inside the three-clock startup window. Its
+        // five-clock device timing advances DMA6, but it must not wait for the
+        // entire eight-word OTC transfer to finish.
+        if (step_instruction(startup_cpu, startup_bus) != StepResult::executed ||
+            !startup_cpu.has_pending_load() ||
+            startup_bus.cpu_bus_available())
+            return fail(__LINE__);
+
+        // The next RAM read is serialized behind the remaining OTC transfer.
+        if (step_instruction(startup_cpu, startup_bus) != StepResult::executed ||
+            startup_bus.cpu_bus_available() == false ||
+            startup_cpu.read_gpr(3U) != 0x155U ||
+            startup_cpu.read_gpr(5U) != 0U)
+            return fail(__LINE__);
+        if (step_instruction(startup_cpu, startup_bus) != StepResult::executed ||
+            startup_cpu.read_gpr(5U) != 0x00FFFFFFU)
+            return fail(__LINE__);
+    }
+
     // An uncached KSEG1 instruction fetch is an external-bus access and
     // must wait while OTC DMA6 owns the bus. Unlike a cached KSEG0 hit, it
     // cannot execute from the instruction cache during DMA ownership.
