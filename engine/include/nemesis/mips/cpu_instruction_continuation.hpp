@@ -303,7 +303,10 @@ struct CpuInstructionContinuation final {
     bool update_bad_vaddr,
     CpuInstructionContinuation& state) noexcept -> bool {
     if (state.phase == CpuInstructionContinuationPhase::idle ||
-        state.phase == CpuInstructionContinuationPhase::exception_pending)
+        state.phase == CpuInstructionContinuationPhase::exception_pending ||
+        exception_code > 12U ||
+        (exception_code != 0U && exception_code < 4U) ||
+        (interrupt != (exception_code == 0U)))
         return false;
 
     const bool address_error = exception_code == 4U || exception_code == 5U;
