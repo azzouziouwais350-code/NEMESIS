@@ -1599,6 +1599,9 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t mmio_otc_bcr = DmaController::channel_base + 0x64U;
         constexpr std::uint32_t mmio_otc_chcr = DmaController::channel_base + 0x68U;
         constexpr std::uint32_t mmio_dicr = DmaController::dicr_address;
+        constexpr std::uint32_t mmio_timer0 = TimerController::base_address;
+        constexpr std::uint16_t mmio_timer_irq_mode =
+            TimerController::mode_irq_target | TimerController::mode_irq_repeat;
         PsxBus mmio_stall_bus{};
         CpuState mmio_stall_cpu{};
         if (mmio_stall_bus.write32(mmio_code_uncached, 0U) !=
@@ -1635,6 +1638,15 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
         if (mmio_stall_bus.cpu_bus_available())
             return fail(__LINE__);
+        // Timer 0 must continue advancing while the cached MMIO read waits
+        // behind DMA6. Its IRQ must reach both I_STAT and COP0 Cause.IP2
+        // before the blocked instruction returns.
+        mmio_stall_bus.interrupts().write_mask(TimerController::irq_line_base);
+        if (mmio_stall_bus.write16(mmio_timer0 + 4U, mmio_timer_irq_mode) !=
+                MemoryAccess::success ||
+            mmio_stall_bus.write16(mmio_timer0 + 8U, 1U) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
         if (step_instruction(mmio_stall_cpu, mmio_stall_bus) !=
                 StepResult::executed)
             return fail(__LINE__);
@@ -1642,7 +1654,10 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
         if (mmio_stall_cpu.read_gpr(2U) != 0U)
             return fail(__LINE__);
-        if (mmio_stall_bus.cpu_bus_available())
+        if (mmio_stall_bus.cpu_bus_available() ||
+            (mmio_stall_bus.interrupts().status() & TimerController::irq_line_base) == 0U ||
+            !mmio_stall_bus.interrupts().pending() ||
+            (mmio_stall_cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U)
             return fail(__LINE__);
 
         if (mmio_stall_bus.write32(DmaController::dpcr_address, 0U) !=
