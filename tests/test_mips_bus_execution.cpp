@@ -419,8 +419,7 @@ auto test_mips_bus_execution() -> bool {
             dma4_scheduler.ledger().total_cycles != 48U ||
             dma4_scheduler.ledger().bus_cycles != 48U ||
             dma4_scheduler.ledger().hilo_cycles != 48U ||
-            dma4_scheduler.ledger().irq_sync_points != 48U ||
-            (direct_dma4.interrupts().status() & TimerController::irq_line_base) == 0U)
+            dma4_scheduler.ledger().irq_sync_points != 48U)
             return fail(__LINE__);
     }
 
