@@ -76,6 +76,41 @@ struct CpuLoadDispatcherState final {
     return true;
 }
 
+// Perform the actual read callback only on the final active read strobe.
+// Unlike sample_cpu_load_dispatch(), this entry point validates the arbiter,
+// immutable transaction plan, timing snapshot, active strobe and correlated
+// architectural continuation before invoking the callback. A rejected
+// preflight never touches the device. The callback's false-return contract is
+// inherited from read_cpu_memory_load_pipeline_at_active_strobe: it must mean
+// no externally visible read-side effect occurred.
+[[nodiscard]] constexpr auto read_cpu_load_dispatch_at_active_strobe(
+    void* context,
+    CpuLoadSampleReader reader,
+    const ExternalBusArbiterState& arbiter,
+    const ExternalBusTransactionPlan& plan,
+    const ExternalBusStrobeTiming& timing,
+    CpuLoadDispatcherState& state) noexcept -> bool {
+    if (reader == nullptr || !state.session.active ||
+        state.session.owner != ExternalBusOwner::cpu ||
+        !state.session.waveform.active ||
+        state.session.waveform.phase != ExternalBusWaveformPhase::active_strobe ||
+        state.session.waveform.direction_snapshot != ExternalBusDirection::read ||
+        state.session.waveform.strobe_count_snapshot == 0U ||
+        state.session.waveform.strobe_index + 1U !=
+            state.session.waveform.strobe_count_snapshot ||
+        state.memory.phase != CpuMemoryOperationPhase::pending ||
+        state.bus.phase != CpuLoadTransactionPhase::granted)
+        return false;
+
+    auto next_bus = state.bus;
+    if (!read_cpu_memory_load_pipeline_at_active_strobe(
+            context, reader, arbiter, plan, timing, state.session,
+            state.memory, next_bus))
+        return false;
+    state.bus = next_bus;
+    return true;
+}
+
 // A read can be sampled before the waveform's final release. Continue stepping
 // after sampling, and release ownership only at the waveform boundary.
 [[nodiscard]] constexpr auto advance_cpu_load_dispatch_one_cycle(
