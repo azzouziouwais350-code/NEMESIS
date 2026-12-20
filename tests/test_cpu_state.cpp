@@ -72,7 +72,9 @@ auto test_cpu_state() -> bool {
 
     const bool transaction_persisted =
         state.cpu_load_transaction().phase == nemesis::mips::CpuLoadTransactionPhase::granted &&
-        !state.has_pending_load() &&\n        state.cpu_memory_load().phase ==\n            nemesis::mips::CpuMemoryOperationPhase::pending;
+        !state.has_pending_load() &&
+        state.cpu_memory_load().phase ==
+            nemesis::mips::CpuMemoryOperationPhase::pending;
     const bool preserved_queue = state.write_queue().size() == 1U &&
         state.write_queue().front() != nullptr &&
         state.write_queue().front()->address == 0x00000100U;
@@ -86,6 +88,8 @@ auto test_cpu_state() -> bool {
         state.write_queue().empty() && state.pc() == 0U &&
         state.read_gpr(1U) == 0U &&
         state.cpu_load_transaction().phase == nemesis::mips::CpuLoadTransactionPhase::idle &&
-        !state.cpu_load_transaction().sample_valid &&\n        state.cpu_memory_load().phase ==\n            nemesis::mips::CpuMemoryOperationPhase::idle;
+        !state.cpu_load_transaction().sample_valid &&
+        state.cpu_memory_load().phase ==
+            nemesis::mips::CpuMemoryOperationPhase::idle;
 
 }
