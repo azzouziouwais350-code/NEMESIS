@@ -388,10 +388,8 @@ auto test_mips_bus_execution() -> bool {
                 target.write16(sio0_baud, 0x0088U) != MemoryAccess::success ||
                 target.write16(sio0_control, 0x1003U) != MemoryAccess::success)
                 return false;
-            constexpr std::array<std::uint8_t, 5U> pad_tx{{0x01U, 0x42U, 0U, 0U, 0U}};
-            for (const auto byte : pad_tx)
-                if (target.write8(sio0_data, byte) != MemoryAccess::success)
-                    return false;
+            if (target.write8(sio0_data, 0x01U) != MemoryAccess::success)
+                return false;
             if (target.write16(sio1_control, 0x0040U) != MemoryAccess::success ||
                 target.write16(sio1_mode, 0U) != MemoryAccess::success ||
                 target.write16(sio1_baud, 18U) != MemoryAccess::success ||
@@ -413,18 +411,24 @@ auto test_mips_bus_execution() -> bool {
         };
         if (!configure_mixed(*direct_mixed) || !configure_mixed(*scheduled_mixed))
             return fail(__LINE__);
-        direct_mixed->advance_cpu_cycles(10000U);
         CpuSharedClockScheduler mixed_scheduler{};
-        if (!mixed_scheduler.advance_cycles(
-                *scheduled_mixed, mixed_cpu, 10000U, []() noexcept {}))
-            return fail(__LINE__);
         std::array<std::uint8_t, 5U> direct_pad_rx{};
         std::array<std::uint8_t, 5U> scheduled_pad_rx{};
-        for (std::size_t i = 0U; i < direct_pad_rx.size(); ++i)
-            if (direct_mixed->read8(sio0_data, direct_pad_rx[i]) != MemoryAccess::success ||
+        constexpr std::array<std::uint8_t, 5U> pad_tx{{0x01U, 0x42U, 0U, 0U, 0U}};
+        for (std::size_t i = 0U; i < direct_pad_rx.size(); ++i) {
+            direct_mixed->advance_cpu_cycles(2000U);
+            if (!mixed_scheduler.advance_cycles(
+                    *scheduled_mixed, mixed_cpu, 2000U, []() noexcept {}) ||
+                direct_mixed->read8(sio0_data, direct_pad_rx[i]) != MemoryAccess::success ||
                 scheduled_mixed->read8(sio0_data, scheduled_pad_rx[i]) !=
                     MemoryAccess::success)
                 return fail(__LINE__);
+            if (i + 1U < pad_tx.size() &&
+                (direct_mixed->write8(sio0_data, pad_tx[i + 1U]) != MemoryAccess::success ||
+                 scheduled_mixed->write8(sio0_data, pad_tx[i + 1U]) !=
+                    MemoryAccess::success))
+                return fail(__LINE__);
+        }
         std::uint8_t direct_serial_tx = 0U;
         std::uint8_t scheduled_serial_tx = 0U;
         std::uint32_t direct_sio0_status = 0U;
