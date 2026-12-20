@@ -1,6 +1,6 @@
 # CPU Shared Clock Scheduler — Design and Integration Contract
 
-Status: source-level architecture decision. No runtime behavior is changed by this document.
+Status: Phases A–C are implemented incrementally on the feature branch; the full differential gate in Phase D remains outstanding.
 
 ## Scope
 
@@ -95,7 +95,7 @@ A failed W-buffer write must not consume a retirement cycle. Scheduler overflow 
 
 The scheduler now provides `advance_bus_cycles` for the cycle budget consumed by a newly-started MULT/DIV operation. Its unit test proves that peripherals and IRQ synchronization advance while the HI/LO ledger remains unchanged. This API is additive and is not yet used by the live interpreter.
 
-Refactor `step_instruction_impl` to report cycle categories rather than independently advancing HI/LO. Keep the existing distinction between:
+`step_instruction_impl` now reports a `CpuInstructionTiming` result for the bus-backed path rather than independently advancing HI/LO. The `GuestMemory` reference path retains its existing synchronous timing behavior. The bus-backed wrapper applies deferred cycles through `advance_cycles` or `advance_bus_cycles` according to whether the decoded instruction starts a new HI/LO operation. Keep the existing distinction between:
 
 - base instruction cycle;
 - instruction-cache refill cycles;
@@ -104,7 +104,7 @@ Refactor `step_instruction_impl` to report cycle categories rather than independ
 - eager bus wait cycles already applied by the adapter;
 - instructions that start a new HI/LO operation.
 
-The public step boundary applies only the not-yet-accounted deferred cycles. It must not replay eager cycles.
+The public step boundary applies only the not-yet-accounted deferred cycles through the shared scheduler. It must not replay eager cycles. Pre-decode failures and interrupt entry advance bus/peripherals without aging HI/LO, while decoded ordinary instructions advance both domains and MULT/DIV start cycles use the bus-only path.
 
 HI/LO operation completion ordering must match the current synchronous interpreter exactly. The scheduler's bus-only advancement path is reserved for cycles consumed by an instruction that starts a new MULT/DIV operation, so those cycles cannot immediately age the newly-created result latency. In particular, starting MULT/DIV must not immediately consume the newly created operation's latency as if it were a pre-existing operation.
 
