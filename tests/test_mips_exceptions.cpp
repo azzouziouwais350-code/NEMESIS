@@ -351,6 +351,8 @@ auto test_mips_exceptions() -> bool {
     dma_session.waveform.phase = ExternalBusWaveformPhase::active_strobe;
     dma_session.waveform.remaining_phase_cycles = 3U;
     state.reset();
+    if (!state.write_queue().enqueue(0x00001000U, 0xDEADBEEFU, 0x0FU))
+        return fail(__LINE__);
     state.set_pc(base + 112U);
     state.set_next_pc(base + 116U);
     if (!capture_cpu_instruction_continuation(
@@ -376,6 +378,10 @@ auto test_mips_exceptions() -> bool {
             dma_exception, state, memory_load, bus_load,
             dma_arbiter, dma_session) ||
         state.pc() != normal_vector ||
+        state.write_queue().size() != 1U ||
+        state.write_queue().front() == nullptr ||
+        state.write_queue().front()->address != 0x00001000U ||
+        state.write_queue().front()->value != 0xDEADBEEFU ||
         dma_arbiter.owner != ExternalBusOwner::dma ||
         dma_arbiter.dma_channel != 2U ||
         !dma_arbiter.requests.dma_pending[4U] ||
