@@ -163,3 +163,29 @@ This apply helper does not cancel or rewind an external bus transaction,
 write-queue entry, DMA operation, or an already-visible MMIO side effect.
 Those require transaction-specific commit/rollback rules before the helper can
 be wired into live suspended execution.
+
+## Exception retirement and CPU load-transaction cleanup
+
+The exception apply boundary now has an overload that accepts the paired
+`CpuMemoryLoadState` and `CpuLoadTransactionState`. It only permits three
+safe lifecycle combinations: both idle, both completed, or a pre-sample
+bus-faulted memory request with an idle bus request. In those cases the
+CPU-side pair is discarded together with architectural exception entry.
+
+An issued, pending, granted, or sampled request is not silently discarded:
+it may still be associated with an external bus waveform or an already
+sampled device read. The overload rejects these states without changing the
+CPU or transaction records. The bus executor must first reach a defined
+completion or pre-sample fault boundary. A completed MMIO read is never
+reissued by this cleanup path; its already-visible read side effect cannot be
+rolled back.
+
+The apply path also rechecks interrupt eligibility from the stacked Status
+snapshot (previous IEc now represented by IEp) and the enabled pending Cause
+bits. Tests cover a pre-sample data-bus fault being retired and cleaned up,
+an in-flight issued request being protected from premature cancellation,
+and rejection of a malformed interrupt with no enabled pending source.
+
+This is still not live interpreter integration. External bus session ownership,
+DMA arbitration, CPU write-queue retirement, and precise sampling of
+asynchronous interrupts remain separate executor responsibilities.
