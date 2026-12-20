@@ -1423,6 +1423,87 @@ auto test_dma_controller() -> bool {
         }
     }
 
+    // Full DMA6 OTC replay oracle: compare every startup and word-grant
+    // boundary against a fresh replay, including the complete reverse chain.
+    {
+        constexpr std::uint32_t destination = 0x00008000U;
+        constexpr std::uint32_t word_count = 8U;
+        constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
+        constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
+        constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
+        constexpr std::uint32_t interrupt_status = 0x1F801070U;
+        constexpr std::uint32_t dicr_enable = (1U << 22U) | (1U << 23U);
+        const auto configure_otc = [&](PsxBus& replay_bus) {
+            return replay_bus.write32(dicr, dicr_enable) == MemoryAccess::success &&
+                replay_bus.write32(dpcr, 1U << 27U) == MemoryAccess::success &&
+                replay_bus.write32(otc_madr, destination + (word_count - 1U) * 4U) ==
+                    MemoryAccess::success &&
+                replay_bus.write32(otc_bcr, word_count) == MemoryAccess::success &&
+                replay_bus.write32(otc_chcr, 0x11000000U) == MemoryAccess::success;
+        };
+
+        PsxBus live_bus{};
+        if (!configure_otc(live_bus)) return fail(__LINE__);
+        constexpr std::uint32_t completion_cycle = 3U + word_count;
+        for (std::uint32_t cycle = 1U; cycle <= completion_cycle; ++cycle) {
+            live_bus.advance_cpu_cycles(1U);
+            PsxBus replay_bus{};
+            if (!configure_otc(replay_bus)) return fail(__LINE__);
+            replay_bus.advance_cpu_cycles(cycle);
+
+            std::uint32_t live_madr = 0U, replay_madr = 0U;
+            std::uint32_t live_bcr = 0U, replay_bcr = 0U;
+            std::uint32_t live_chcr = 0U, replay_chcr = 0U;
+            std::uint32_t live_dicr = 0U, replay_dicr = 0U;
+            std::uint16_t live_irq = 0U, replay_irq = 0U;
+            if (live_bus.read32(otc_madr, live_madr) != MemoryAccess::success ||
+                replay_bus.read32(otc_madr, replay_madr) != MemoryAccess::success ||
+                live_bus.read32(otc_bcr, live_bcr) != MemoryAccess::success ||
+                replay_bus.read32(otc_bcr, replay_bcr) != MemoryAccess::success ||
+                live_bus.read32(otc_chcr, live_chcr) != MemoryAccess::success ||
+                replay_bus.read32(otc_chcr, replay_chcr) != MemoryAccess::success ||
+                live_bus.read32(dicr, live_dicr) != MemoryAccess::success ||
+                replay_bus.read32(dicr, replay_dicr) != MemoryAccess::success ||
+                live_bus.read16(interrupt_status, live_irq) != MemoryAccess::success ||
+                replay_bus.read16(interrupt_status, replay_irq) != MemoryAccess::success ||
+                live_madr != replay_madr || live_bcr != replay_bcr ||
+                live_chcr != replay_chcr || live_dicr != replay_dicr ||
+                live_irq != replay_irq ||
+                live_bus.dma_bus_owned() != replay_bus.dma_bus_owned() ||
+                live_bus.cpu_bus_available() != replay_bus.cpu_bus_available())
+                return fail(__LINE__);
+
+            for (std::uint32_t i = 0U; i < word_count; ++i) {
+                std::uint32_t live_word = 0U, replay_word = 0U;
+                const auto address = destination + (word_count - 1U - i) * 4U;
+                if (live_bus.read32(address, live_word) != MemoryAccess::success ||
+                    replay_bus.read32(address, replay_word) != MemoryAccess::success ||
+                    live_word != replay_word)
+                    return fail(__LINE__);
+                const auto expected = cycle >= 4U + i
+                    ? (i + 1U == word_count ? 0x00FFFFFFU : address - 4U)
+                    : 0U;
+                if (live_word != expected) return fail(__LINE__);
+            }
+
+            const auto busy = (live_chcr & (1U << 24U)) != 0U;
+            if (cycle <= 3U &&
+                (!busy || !live_bus.dma_bus_owned() ||
+                 live_bus.cpu_bus_available() || (live_dicr & (1U << 30U)) != 0U))
+                return fail(__LINE__);
+            if (cycle >= 4U && cycle < completion_cycle &&
+                (!busy || live_bus.dma_bus_owned() ||
+                 !live_bus.cpu_bus_available() || (live_dicr & (1U << 30U)) != 0U))
+                return fail(__LINE__);
+            if (cycle == completion_cycle &&
+                (busy || live_bus.dma_bus_owned() || !live_bus.cpu_bus_available() ||
+                 (live_dicr & (1U << 30U)) == 0U ||
+                 (live_dicr & (1U << 31U)) == 0U ||
+                 (live_irq & (1U << 3U)) == 0U))
+                return fail(__LINE__);
+        }
+    }
+
     // MDEC rejects unsupported sync modes and clears both BUSY and
     // FORCE_START while reporting the DMA bus-error flag.
     {
