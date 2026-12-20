@@ -45,15 +45,23 @@ auto test_mdec_controller() -> bool {
     if (mdec.parameter_words_remaining() != 16U ||
         (mdec.read_status() & 0xFFFFU) != 15U) return fail(__LINE__);
     for (std::uint32_t i = 0U; i < 16U; ++i)
-        if (!mdec.write_input(i)) return fail(__LINE__);
+        if (!mdec.write_input(0x03020100U + i * 0x04040404U)) return fail(__LINE__);
+    if (mdec.quantization_tables()[0] != 0U ||
+        mdec.quantization_tables()[1] != 1U ||
+        mdec.quantization_tables()[63] != 63U) return fail(__LINE__);
     mdec.write_data((2U << 29U) | 1U);
     if (mdec.parameter_words_remaining() != 32U) return fail(__LINE__);
     for (std::uint32_t i = 0U; i < 32U; ++i)
-        if (!mdec.write_input(i)) return fail(__LINE__);
+        if (!mdec.write_input(0x03020100U + i * 0x04040404U)) return fail(__LINE__);
+    if (mdec.quantization_tables()[64] != 0U ||
+        mdec.quantization_tables()[127] != 63U) return fail(__LINE__);
     mdec.write_data(3U << 29U);
     if (mdec.parameter_words_remaining() != 32U) return fail(__LINE__);
     for (std::uint32_t i = 0U; i < 32U; ++i)
-        if (!mdec.write_input(i)) return fail(__LINE__);
+        if (!mdec.write_input(i == 0U ? 0xFFFE0001U : i)) return fail(__LINE__);
+    if (mdec.scale_table()[0] != 1 || mdec.scale_table()[1] != -2 ||
+        mdec.scale_table()[2] != 1 || mdec.scale_table()[63] != 31)
+        return fail(__LINE__);
 
     // Output FIFO backpressure, DMA enable and FIFO pop order.
     if (!mdec.push_output(0xAABBCCDDU) ||
