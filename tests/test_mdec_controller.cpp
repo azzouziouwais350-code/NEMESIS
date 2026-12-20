@@ -53,8 +53,8 @@ auto test_mdec_controller() -> bool {
     if (mdec.parameter_words_remaining() != 32U) return fail(__LINE__);
     for (std::uint32_t i = 0U; i < 32U; ++i)
         if (!mdec.write_input(0x03020100U + i * 0x04040404U)) return fail(__LINE__);
-    if (mdec.quantization_tables()[64] != 0U ||
-        mdec.quantization_tables()[127] != 63U) return fail(__LINE__);
+    if (mdec.quantization_tables()[64] != 64U ||
+        mdec.quantization_tables()[127] != 127U) return fail(__LINE__);
     mdec.write_data(3U << 29U);
     if (mdec.parameter_words_remaining() != 32U) return fail(__LINE__);
     for (std::uint32_t i = 0U; i < 32U; ++i)
