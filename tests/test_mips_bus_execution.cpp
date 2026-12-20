@@ -250,6 +250,7 @@ auto test_mips_bus_execution() -> bool {
         mmio_stall_cpu.set_pc(mmio_code);
         mmio_stall_cpu.set_next_pc(mmio_code + 4U);
         mmio_stall_cpu.write_gpr(1U, mmio_i_stat);
+        mmio_stall_cpu.write_gpr(2U, 0xDEADBEEFU);
         mmio_stall_cpu.write_gpr(3U, 0x5U);
         mmio_stall_cpu.write_gpr(4U, mmio_i_mask);
         // Execute two NOPs to fill the cached line containing LW and SW.
@@ -277,7 +278,7 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
         if (!mmio_stall_cpu.has_pending_load())
             return fail(__LINE__);
-        if (mmio_stall_cpu.read_gpr(2U) != 0U)
+        if (mmio_stall_cpu.read_gpr(2U) != 0xDEADBEEFU)
             return fail(__LINE__);
         if (!mmio_stall_bus.cpu_bus_available())
             return fail(__LINE__);
