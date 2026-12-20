@@ -45,8 +45,8 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [x] DualShock-compatible analog mode, four 8-bit stick axes, configuration mode, mode-state query and initial rumble-byte mapping protocol.
 - [ ] Exact SIO0 FIFO/IRQ timing, analog-button watchdog, rumble output backend, pressure-sensitive DualShock 2 reports, memory-card directory/filesystem validation, frontend integration and hardware validation. Initial SIO1 register/FIFO/IRQ and CPU-cycle TX framing, persistent memory-card image storage, and four-slot multitap protocol are implemented; their remaining host integration and hardware fidelity are tracked separately.
 - [ ] Complete MMIO map, BIOS services and device timing integration.
-- [x] Add a central DMA3/DMA4/OTC bus arbiter using DPCR priority, DMA3/OTC word and DMA4 block grant boundaries, and separate SPU inter-block request wait; see `docs/DMA_ARBITRATION_AUDIT.md`.
-- [x] Add basic CPU external-bus waits while DMA3/DMA4/OTC owns or continuously requests the bus; instruction-cache hits and scratchpad accesses bypass the wait.
+- [x] Add a central DMA2/DMA3/DMA4/OTC bus arbiter using DPCR priority, GPU node, DMA3/OTC word and DMA4 block grant boundaries, and separate SPU inter-block request wait; see `docs/DMA_ARBITRATION_AUDIT.md`.
+- [x] Add basic CPU external-bus waits while DMA2/DMA3/DMA4/OTC owns or continuously requests the bus; instruction-cache hits and scratchpad accesses bypass the wait, as do modeled GPU/SPU yield windows.
 - [x] Extend shared bus grants to GPU linked-list DMA2 with node-boundary arbitration and a CPU yield slot.
 - [ ] Model the R3000A write queue/KSEG1 drain behavior; extend shared bus grants to MDEC input/output DMA0/1 and PIO DMA5.
 
