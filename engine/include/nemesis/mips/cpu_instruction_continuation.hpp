@@ -304,13 +304,12 @@ struct CpuInstructionContinuation final {
     return true;
 }
 
+// Legacy discard path. It may only consume a continuation that satisfies
+// the same complete-effect requirements as the one-shot publication API.
 [[nodiscard]] constexpr auto consume_cpu_instruction_continuation(
     CpuInstructionContinuation& state) noexcept -> bool {
-    if (state.phase != CpuInstructionContinuationPhase::ready_to_resume ||
-        !state.result_valid)
-        return false;
-    state = {};
-    return true;
+    CpuInstructionContinuationEffects discarded{};
+    return take_cpu_instruction_continuation_effects(discarded, state);
 }
 
 [[nodiscard]] constexpr auto cancel_cpu_instruction_continuation(
