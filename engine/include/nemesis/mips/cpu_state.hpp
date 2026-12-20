@@ -1,5 +1,6 @@
 #pragma once
 
+#include <nemesis/mips/cpu_load_transaction.hpp>
 #include <nemesis/mips/instruction_cache.hpp>
 #include <nemesis/mips/write_queue.hpp>
 
@@ -26,6 +27,7 @@ public:
         next_pc_ = 0U;
         in_delay_slot_ = false;
         clear_pending_load();
+        cpu_load_transaction_ = {};
         instruction_cache_.reset();
         write_queue_.clear();
         instruction_cache_refill_words_ = 4U;
@@ -51,6 +53,23 @@ public:
         if (index < cop0_register_count) {
             cop0_[index] = value;
         }
+    }
+
+    // External load-transaction state persists across interpreter adapter
+    // instances. It is intentionally separate from the architectural
+    // one-instruction pending-load register above.
+    [[nodiscard]] auto cpu_load_transaction() noexcept
+        -> CpuLoadTransactionState& {
+        return cpu_load_transaction_;
+    }
+
+    [[nodiscard]] auto cpu_load_transaction() const noexcept
+        -> const CpuLoadTransactionState& {
+        return cpu_load_transaction_;
+    }
+
+    auto cancel_cpu_load() noexcept -> bool {
+        return cancel_cpu_load_transaction(cpu_load_transaction_);
     }
 
     // The W-buffer is CPU state and therefore persists across interpreter
@@ -160,6 +179,7 @@ private:
     bool pending_load_valid_{};
     std::uint8_t pending_load_register_{};
     std::uint32_t pending_load_value_{};
+    CpuLoadTransactionState cpu_load_transaction_{};
     InstructionCache instruction_cache_{};
     CpuWriteQueue write_queue_{};
     std::size_t instruction_cache_refill_words_{4U};
