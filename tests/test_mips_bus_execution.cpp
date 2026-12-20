@@ -476,6 +476,50 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+    // SWL/SWR on I_MASK drive the complete shifted source word onto the
+    // internal bus; they are not byte-enable read/modify/write operations.
+    {
+        constexpr std::uint32_t code = 0xA00B3000U;
+        constexpr std::uint32_t mask = InterruptController::mask_address;
+        constexpr std::uint32_t source = 0xAABBCCDDU;
+        constexpr std::uint32_t swl_expected[4] = {
+            0x0AAU, 0x2BBU, 0x3CCU, 0x4DDU
+        };
+        constexpr std::uint32_t swr_expected[4] = {
+            0x4DDU, 0x500U, 0x000U, 0x000U
+        };
+        PsxBus partial_store_bus{};
+        CpuState partial_store_cpu{};
+        for (std::uint32_t offset = 0U; offset < 4U; ++offset) {
+            if (partial_store_bus.write32(code + offset * 4U,
+                    i_type(0x2AU, 1U, 2U, static_cast<std::int16_t>(offset))) !=
+                    MemoryAccess::success ||
+                partial_store_bus.write32(code + 16U + offset * 4U,
+                    i_type(0x2EU, 1U, 2U, static_cast<std::int16_t>(offset))) !=
+                    MemoryAccess::success)
+                return fail(__LINE__);
+        }
+        partial_store_cpu.set_pc(code);
+        partial_store_cpu.set_next_pc(code + 4U);
+        partial_store_cpu.write_gpr(1U, mask);
+        partial_store_cpu.write_gpr(2U, source);
+        std::uint32_t actual_mask = 0U;
+        for (std::uint32_t offset = 0U; offset < 4U; ++offset) {
+            if (step_instruction(partial_store_cpu, partial_store_bus) !=
+                    StepResult::executed ||
+                partial_store_bus.read32(mask, actual_mask) != MemoryAccess::success ||
+                actual_mask != swl_expected[offset])
+                return fail(__LINE__);
+        }
+        for (std::uint32_t offset = 0U; offset < 4U; ++offset) {
+            if (step_instruction(partial_store_cpu, partial_store_bus) !=
+                    StepResult::executed ||
+                partial_store_bus.read32(mask, actual_mask) != MemoryAccess::success ||
+                actual_mask != swr_expected[offset])
+                return fail(__LINE__);
+        }
+    }
+
     // The four-entry CPU W-buffer delays ordinary RAM stores, preserves
     // byte lanes in FIFO order, and drains dependent reads before forwarding.
     constexpr std::uint32_t wbuf_code = 0x80030000U;
