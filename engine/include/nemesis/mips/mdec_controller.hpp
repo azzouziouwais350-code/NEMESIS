@@ -74,7 +74,9 @@ public:
             parameter_words_remaining_ = value & 0xFFFFU;
             status_word_count_ = parameter_words_remaining_ == 0U
                 ? 0xFFFFU : parameter_words_remaining_ - 1U;
-            current_block_ = 0U;
+            // Colored macroblocks are consumed Cr, Cb, then Y1..Y4;
+            // monochrome output uses block index 4 for its single Y block.
+            current_block_ = 4U;
             busy_ = parameter_words_remaining_ != 0U;
             break;
         case 2U: // Load luminance and optional chroma quantization tables.
@@ -202,7 +204,9 @@ public:
             pending[i] = input_fifo_[(input_read_ + i) %
                 input_fifo_halfword_capacity];
 
-        const bool chroma_block = output_depth_ >= 2U && current_block_ < 2U;
+        // MDEC status indices are Y1..Y4 = 0..3, Cr = 4, Cb = 5.
+        // Colored input arrives in the order Cr, Cb, Y1, Y2, Y3, Y4.
+        const bool chroma_block = output_depth_ >= 2U && current_block_ >= 4U;
         const auto table_offset = chroma_block && chroma_quantization_loaded_
             ? 64U : 0U;
         std::array<std::uint8_t, 64U> quantization{};
@@ -219,8 +223,11 @@ public:
             input_read_ = (input_read_ + 1U) % input_fifo_halfword_capacity;
             --input_size_;
         }
-        if (output_depth_ >= 2U)
-            current_block_ = static_cast<std::uint8_t>((current_block_ + 1U) % 6U);
+        if (output_depth_ >= 2U) {
+            if (current_block_ == 5U) current_block_ = 0U;
+            else if (current_block_ == 3U) current_block_ = 4U;
+            else ++current_block_;
+        }
         return true;
     }
 
