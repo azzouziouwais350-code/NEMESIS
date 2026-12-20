@@ -892,11 +892,15 @@ auto execute_instruction(
     return execute_instruction_impl(state, instruction, &bus);
 }
 
+struct CpuInstructionTiming final {
+    std::uint32_t cycles{1U};
+    bool advance_hilo{};
+};
+
 template <typename Memory>
 static auto step_instruction_impl(
     CpuState& state, Memory& memory,
-    std::uint32_t* elapsed_cycles = nullptr) noexcept -> StepResult {
-    if (elapsed_cycles != nullptr) *elapsed_cycles = 1U;
+    CpuInstructionTiming* timing = nullptr) noexcept -> StepResult {
     const auto instruction_address = state.pc();
     // KUSEG is the only address segment accessible in user mode on PS1.
     if ((state.read_cop0(cop0_status) & cop0_status_ku_current) != 0U &&
@@ -942,7 +946,7 @@ static auto step_instruction_impl(
     }
 
     if (interrupt_pending(state)) {
-        if (elapsed_cycles != nullptr) *elapsed_cycles = fetch_cycles;
+        if (timing != nullptr) timing->cycles = fetch_cycles;
         raise_exception(state, ExceptionCode::interrupt);
         return StepResult::exception_taken;
     }
@@ -967,14 +971,18 @@ static auto step_instruction_impl(
          instruction.operation == Operation::mflo) &&
         state.hilo_busy_cycles() != 0U) {
         hilo_stall_cycles = state.hilo_busy_cycles();
-        state.advance_hilo_cycles(hilo_stall_cycles);
+        if (timing == nullptr) state.advance_hilo_cycles(hilo_stall_cycles);
     }
 
     auto result = execute_instruction_impl(state, instruction, &memory, true);
     if (result != StepResult::executed) instruction_cycles = 1U;
     instruction_cycles += (fetch_cycles - 1U) + hilo_stall_cycles;
-    if (!starts_hilo) state.advance_hilo_cycles(instruction_cycles);
-    if (elapsed_cycles != nullptr) *elapsed_cycles = instruction_cycles;
+    if (timing == nullptr) {
+        if (!starts_hilo) state.advance_hilo_cycles(instruction_cycles);
+    } else {
+        timing->cycles = instruction_cycles;
+        timing->advance_hilo = !starts_hilo;
+    }
     if (result == StepResult::unsupported_instruction) {
         result = StepResult::reserved_instruction;
     }
@@ -1031,11 +1039,20 @@ auto step_instruction(CpuState& state, PsxBus& bus) noexcept -> StepResult {
 
     // Elapsed time includes instruction-cache refill latency, modeled memory
     // wait states, and HI/LO interlocks. Peripherals advance on the shared clock.
-    std::uint32_t elapsed_cycles = 1U;
     CpuSharedClockScheduler scheduler{};
     CpuBusMemory cpu_memory{bus, state, scheduler};
-    const auto result = step_instruction_impl(state, cpu_memory, &elapsed_cycles);
-    bus.advance_cpu_cycles(elapsed_cycles);
+    CpuInstructionTiming timing{};
+    const auto result = step_instruction_impl(state, cpu_memory, &timing);
+    const auto synchronize_interrupt_line = [&]() noexcept {
+        auto current_cause = state.read_cop0(cop0_cause);
+        if (bus.interrupts().pending()) current_cause |= (1U << 10U);
+        else current_cause &= ~(1U << 10U);
+        state.write_cop0(cop0_cause, current_cause);
+    };
+    const auto advanced = timing.advance_hilo
+        ? scheduler.advance_cycles(bus, state, timing.cycles, synchronize_interrupt_line)
+        : scheduler.advance_bus_cycles(bus, timing.cycles, synchronize_interrupt_line);
+    if (!advanced) return StepResult::unmapped_memory;
     return result;
 }
 
