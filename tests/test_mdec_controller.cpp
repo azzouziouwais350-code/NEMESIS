@@ -140,6 +140,35 @@ auto test_mdec_controller() -> bool {
             if (sample != 0) return fail(__LINE__);
     }
 
+    // Full MDEC(1) path: six decoded blocks -> 16x16 RGB24 -> output FIFO.
+    {
+        MdecController rendered{};
+        rendered.write_control((1U << 30U) | (1U << 29U));
+        rendered.write_data(2U << 29U);
+        for (std::uint32_t i = 0U; i < 16U; ++i)
+            if (!rendered.write_input(0x01010101U)) return fail(__LINE__);
+        rendered.write_data(3U << 29U);
+        for (std::uint32_t i = 0U; i < 32U; ++i)
+            if (!rendered.write_input(0x5A825A82U)) return fail(__LINE__);
+        rendered.write_data((1U << 29U) | (2U << 27U) | 6U);
+        for (std::uint32_t i = 0U; i < 6U; ++i)
+            if (!rendered.write_input(0xFE000408U)) return fail(__LINE__);
+
+        if (rendered.input_fifo_size() != 0U ||
+            rendered.output_fifo_size() != MdecController::output_fifo_capacity ||
+            (rendered.read_status() & (1U << 29U)) == 0U)
+            return fail(__LINE__);
+        std::uint32_t first_output = 0U;
+        if (!rendered.read_output(first_output) || first_output != 0x82838082U)
+            return fail(__LINE__);
+        std::uint32_t drained = 1U;
+        std::uint32_t word = 0U;
+        while (rendered.read_output(word)) ++drained;
+        if (drained != 192U || rendered.output_fifo_size() != 0U ||
+            (rendered.read_status() & (1U << 29U)) != 0U)
+            return fail(__LINE__);
+    }
+
     // Controller integration: packed MDEC(1) words enter the FIFO and are
     // consumed by the block decoder using the previously uploaded luma table.
     {
