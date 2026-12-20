@@ -5,8 +5,8 @@
 
 namespace nemesis::mips {
 
-// Per-instruction shared clock owner. Eager adapter cycles use this scheduler;
-// deferred instruction-cycle migration remains a separate, explicitly gated phase.
+// Per-instruction shared clock owner for eager adapter and deferred instruction cycles.
+// The ledger accounts for both paths without replaying already-advanced cycles.
 struct CpuSharedClockLedger final {
     std::uint64_t total_cycles{};
     std::uint64_t bus_cycles{};
