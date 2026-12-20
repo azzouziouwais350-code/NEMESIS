@@ -1,6 +1,6 @@
 # DMA Bus Arbitration Audit
 
-Status: **All seven PS1 DMA channels have a shared request/grant path. MDEC and expansion PIO are endpoint adapters, not complete peripheral implementations. Timing calibration and hardware validation remain open.**
+Status: **All seven PS1 DMA channels have a shared request/grant path. MDEC now has a software block-to-pixel pipeline with DMA0 input and DMA1 output coverage across 4/8-bit monochrome and 15/24-bit RGB; hardware fidelity and timing remain provisional. Expansion PIO remains an endpoint adapter. Timing calibration and hardware validation remain open.**
 
 ## Implemented architecture
 
@@ -23,7 +23,7 @@ The DMA scheduler does not yet receive the live CPU queue as an arbitration part
 
 ## Remaining limitations
 
-1. **MDEC device:** CPU-visible MDEC0/MDEC1 register mapping, command opcode/parameter-count tracking for MDEC(1)/(2)/(3), control/reset and status bits, DMA0 input readiness, and a bounded DMA1 output FIFO are implemented. MDEC(2) now retains the packed 64-byte luma and optional 64-byte chroma quantization tables; MDEC(3) retains all 64 signed 16-bit scale coefficients. A standalone `MdecRleDecoder` expands one supplied 8×8 block from 16-bit halfwords, applies quantization/run rules, signed-10-bit conversion, signed-11-bit saturation and zig-zag placement, and distinguishes complete from truncated input. `MdecController` now stores MDEC(1) DMA input as little-endian halfwords in a bounded FIFO and exposes `decode_next_block()` to consume one complete RLE block using the loaded luma/chroma table. This is a tested controller-to-decoder path, but it is not an autonomous macroblock pipeline: the caller must request block decoding, the scale table is not yet used, and no IDCT, YUV conversion or pixel packing feeds the output FIFO. No IDCT, YUV conversion, macroblock scheduling, or hardware-accurate FIFO timing exists yet. The MDEC output FIFO has a decoder-side producer API but no decoder currently feeds it.
+1. **MDEC device:** CPU-visible MDEC0/MDEC1 register mapping, MDEC(1)/(2)/(3) command and parameter accounting, reset/control/status, bounded input/output FIFOs, and DMA0/1 endpoint wiring are implemented. `MdecRleDecoder` expands RLE blocks, applies quantization/run rules, signed-10-bit conversion, signed-11-bit saturation and zig-zag placement. `MdecController` consumes complete 8×8 blocks, applies the loaded scale table through a provisional two-pass integer IDCT, assembles color macroblocks in Cr/Cb/Y1–Y4 order, converts the reconstructed samples through the current YUV/RGB path, and stages packed 4/8-bit monochrome plus 15/24-bit RGB output. DMA0 input is tested in manual and request modes, including pause/resume when the input FIFO is full. DMA1 output is tested for monochrome and RGB modes, including a two-macroblock RGB24 transfer split across requests to exercise staged FIFO refill and DREQ1 transitions. These are software-model integration tests, not hardware-accuracy proof: IDCT rounding, color conversion, channel ordering, exact FIFO thresholds, DREQ timing, command completion and total MDEC timing remain provisional.
 2. **Expansion PIO device:** only the DMA-side endpoint contract exists. Peripheral-specific registers, protocols, timing and request-mode behavior are not implemented.
 3. **Timing:** GPU, SPU, CD-ROM, OTC, MDEC and PIO timing still needs independent traces or hardware validation. Existing constants are approximations or bounded functional models.
 4. **Bus and CPU:** waits occur at memory-access boundaries. Pipeline overlap, all access-class exceptions, write-buffer participation in DMA arbitration and exception/reset corner cases are not fully modeled.
@@ -42,6 +42,7 @@ No cycle-accuracy claim is made.
 - [x] DMA6 OTC one-word-per-grant behavior and runtime priority against GPU DMA2.
 - [x] DMA2 linked-list packet delivery and modeled inter-node CPU window.
 - [x] DMA0 input and DMA1 output endpoint transfers, request-mode backpressure/resume, completion and MADR updates.
+- [x] MDEC DMA0 request-mode starvation/resume against a full input FIFO and DMA1 staged-output refill across split requests; see `docs/MDEC_PIPELINE_AUDIT.md`.
 - [x] MDEC0/MDEC1 MMIO mapping, reset/status/control behavior, MDEC(1)/(2)/(3) parameter-word accounting, and internal MDEC DMA endpoint wiring; see `mdec_controller.hpp`.
 - [x] DMA5 manual-mode RAM-to-expansion and expansion-to-RAM transfers, DREQ backpressure and unsupported-mode rejection.
 - [x] Runtime DMA5-over-DMA0 priority selection and MDEC invalid-sync-mode cleanup with BUSY/FORCE_START clearing.
