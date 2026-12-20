@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdio>
+#include <memory>
 
 #include <cstdint>
 #include <vector>
@@ -728,7 +729,7 @@ auto test_dma_controller() -> bool {
             return replay_bus.write16(spu_tsa, 2U) == MemoryAccess::success &&
                 replay_bus.write16(spu_ramctl, 0x0004U) == MemoryAccess::success &&
                 replay_bus.write16(spu_cnt, 0x0020U) == MemoryAccess::success &&
-                replay_bus.write32(replay_dicr, replay_dicr_enable) ==
+                replay_bus.write32(dicr, replay_dicr_enable) ==
                     MemoryAccess::success &&
                 replay_bus.write32(dpcr, 1U << 19U) == MemoryAccess::success &&
                 replay_bus.write32(replay_madr, replay_source) ==
