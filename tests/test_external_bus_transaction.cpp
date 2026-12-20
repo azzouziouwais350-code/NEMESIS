@@ -338,6 +338,19 @@ auto test_external_bus_transaction() -> bool {
         read_waveform.remaining_phase_cycles != 1U)
         return false;
     std::uint32_t read_waveform_cycles = 0U;
+    // A mid-flight profile change must be rejected atomically. The
+    // transaction continues only with the exact timing snapshot it began with.
+    auto changed_timing = bios_read_timing;
+    ++changed_timing.strobe_active_cycles;
+    const auto state_before_rejected_change = read_waveform;
+    if (advance_external_bus_waveform_one_cycle(
+            plan, changed_timing, read_waveform) ||
+        read_waveform.phase != state_before_rejected_change.phase ||
+        read_waveform.remaining_phase_cycles !=
+            state_before_rejected_change.remaining_phase_cycles ||
+        read_waveform.elapsed_cycles != state_before_rejected_change.elapsed_cycles)
+        return false;
+
     while (read_waveform.active && read_waveform_cycles < 64U) {
         const auto previous_cycles = read_waveform.elapsed_cycles;
         if (!advance_external_bus_waveform_one_cycle(
