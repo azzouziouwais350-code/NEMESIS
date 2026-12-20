@@ -82,6 +82,21 @@ public:
         return dma_bus_owner_ >= 0;
     }
 
+    [[nodiscard]] auto bus_available_for_cpu(
+        const CdromController& cdrom,
+        const SpuMemoryTransfer& spu) const noexcept -> bool {
+        if (dma_bus_owner_ >= 0) return false;
+        const bool cdrom_request_ready = cdrom_dma_active_ &&
+            (dpcr_ & (1U << 15U)) != 0U &&
+            cdrom.dma_data_available() >= sizeof(std::uint32_t);
+        const bool spu_request_ready = spu_dma_active_ &&
+            (dpcr_ & (1U << 19U)) != 0U &&
+            spu_dma_request_wait_cycles_ == 0U &&
+            ((spu_dma_ram_to_spu_ && spu.dma_write_enabled()) ||
+             (!spu_dma_ram_to_spu_ && spu.dma_read_enabled()));
+        return !cdrom_request_ready && !spu_request_ready;
+    }
+
     auto set_spu_dev4_delay(std::uint32_t value) noexcept -> void {
         spu_dev4_delay_ = value;
     }
