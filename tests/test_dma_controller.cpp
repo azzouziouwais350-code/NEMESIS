@@ -1424,8 +1424,11 @@ auto test_dma_controller() -> bool {
     }
 
     // Differential replay for competing DMA4/SPU and DMA6/OTC requests.
-    // DMA6 has priority 0; DMA4 remains pending across the SPU FIFO drain.
-    {
+    // Exercise both priority orderings; every cumulative clock is replayed.
+    for (const auto dpcr_value : std::vector<std::uint32_t>{
+             0x080F0000U, // DMA6 priority 0; DMA4 priority 7.
+             0x0F080000U  // DMA4 priority 0; DMA6 priority 7.
+         }) {
         constexpr std::uint32_t spu_madr = DmaController::channel_base + 0x40U;
         constexpr std::uint32_t spu_bcr = DmaController::channel_base + 0x44U;
         constexpr std::uint32_t spu_chcr = DmaController::channel_base + 0x48U;
@@ -1451,8 +1454,8 @@ auto test_dma_controller() -> bool {
                 replay_bus.write32(otc_madr, otc_destination) == MemoryAccess::success &&
                 replay_bus.write32(otc_bcr, 1U) == MemoryAccess::success &&
                 replay_bus.write32(otc_chcr, 0x11000000U) == MemoryAccess::success &&
-                // DMA4 priority 7; DMA6 priority 0. Enable both channels.
-                replay_bus.write32(dpcr, 0x080F0000U) == MemoryAccess::success;
+                // Both channels enabled; priority ordering is the test parameter.
+                replay_bus.write32(dpcr, dpcr_value) == MemoryAccess::success;
         };
 
         auto live_bus = std::make_unique<PsxBus>();
