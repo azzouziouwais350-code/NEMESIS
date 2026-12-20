@@ -260,8 +260,7 @@ private:
     auto service_decode_pipeline() noexcept -> void {
         pump_staged_output();
         if (!auto_decode_enabled_ || staged_output_size_ != 0U ||
-            parameter_kind_ != 1U ||
-            false) return;
+            parameter_kind_ != 1U) return;
 
         if (output_depth_ < 2U) {
             if (macroblock_blocks_decoded_ != 0U || input_size_ == 0U)
