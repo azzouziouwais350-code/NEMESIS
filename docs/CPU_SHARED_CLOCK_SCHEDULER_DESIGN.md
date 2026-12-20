@@ -151,11 +151,9 @@ The current set is materially broader, but it is still not a complete per-subsys
 The following remain explicit differential or integration checks, rather than claims that the current regression set is complete:
 
 - Broader DMA-owned bus-wait differential coverage across additional DMA modes and grant boundaries, including complete device-visible state beyond the currently compared DMA4/SPU, Timer 0, RAM, interrupt, and bus-eligibility fields;
-- W-buffer full-queue retirement and read-after-write ordering under scheduler timing, including IRQ visibility at the retirement boundary;
-- scratchpad accesses while DMA owns main RAM, compared against the reference execution path;
-- IRQ assertion and Cause.IP2 synchronization at every distinct wait, MMIO, and retirement boundary;
-- exception entry combined with instruction-fetch/cache-refill cycles, including peripheral-clock and IRQ state;
-- complete device-visible state comparison across mixed eager waits and deferred instruction cycles.
+- W-buffer read-after-write ordering and queue-drain behavior under scheduler timing across additional access patterns; the full-queue retirement IRQ boundary itself is now covered by the live Timer 0 regression above;
+- IRQ assertion and Cause.IP2 synchronization at additional distinct wait and MMIO boundaries; the tested DMA wait and W-buffer retirement boundaries are covered by the regressions listed above;
+- Complete device-visible state comparison across mixed eager waits and deferred instruction cycles, beyond the currently validated Timer 0 mixed-cycle differential.
 
 HI/LO latency and MFHI/MFLO interlock are already covered by the architectural timing oracle and the live interpreter regressions listed above. Load-delay and branch-delay behavior are also covered by the RAM-only differential stream and the branch-delay AdEL oracle. Those existing tests remain regression coverage, not a substitute for the remaining device-state comparisons.
 
