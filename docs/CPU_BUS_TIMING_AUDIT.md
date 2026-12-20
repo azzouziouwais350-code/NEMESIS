@@ -270,3 +270,74 @@ The waveform fragment is grounded in the signal-level description and measured
 examples in https://psx-spx.consoledev.net/dev/ps1/system/memorycontrol/.
 It deliberately excludes CPU issue/retirement overhead, cache effects,
 uncached-code overhead, refresh, DMA timing overrides and full arbitration.
+
+
+### Interpreter execution-order audit — load-shadow integration blocker
+
+A source-level pass over `CpuBusMemory`, `step_instruction_impl()` and
+`step_instruction(PsxBus&)` confirms the current execution order:
+
+1. Instruction fetch is resolved through the instruction-cache interface.
+   A cache miss/refill invokes the memory adapter synchronously; the resulting
+   `fetch_cycles` value is retained as elapsed-time accounting.
+2. For a decoded load, `cpu_load_cycles(address)` is queried before executing
+   the instruction. This selects a provisional instruction cost; it does not
+   create a pending external-bus transfer.
+3. `execute_instruction_impl()` performs the actual memory read immediately
+   through `CpuBusMemory::read8/read16/read32`. The adapter first applies
+   write-queue ordering and bus-availability waits, then calls the live
+   `PsxBus` read. Any MMIO read side effect therefore occurs during this
+   synchronous call, not at a later waveform sample edge.
+4. The interpreter schedules the architectural pending-load value and
+   preserves the one-instruction load-delay rule independently of the
+   provisional elapsed-cycle count.
+5. Only after the instruction has executed does
+   `step_instruction(PsxBus&)` call `bus.advance_cpu_cycles(elapsed_cycles)`.
+   Peripheral clocks and any DMA progress represented by that clock advance
+   therefore occur after the synchronous data read in the no-wait path.
+
+This ordering is the decisive reason that subtracting overlap cycles from
+`cpu_load_cycles()` would be incorrect: it would change the reported elapsed
+time without moving the read's sampling point, preserving exactly-once MMIO
+semantics, or allowing independent instructions to execute while a transfer
+is actually in flight. A load-shadow implementation must replace this
+post-instruction accounting with an explicit transfer lifecycle; it must not
+layer a countdown onto the current synchronous read.
+
+#### Required transition points for a safe executor
+
+The first runtime integration should expose explicit, testable events rather
+than enabling overlap immediately:
+
+- **Issue:** decoded operation, effective virtual address, width, direction,
+  destination GPR, and operation-aware source/destination masks are captured.
+- **Grant:** CPU receives shared-bus ownership. A DMA owner blocks transfer
+  progress; CPU-local timing must not bypass the arbiter.
+- **Sample/commit:** the read value or write effect is captured exactly once
+  at an access-class-specific point. MMIO side effects occur here, not again
+  when the CPU retires the result.
+- **Transfer completion:** the transaction releases ownership and records
+  the remaining CPU-visible wait, independently of architectural load delay.
+- **Retirement:** the instruction pipeline commits the load result according
+  to the existing one-instruction delay rule. A dependent instruction in the
+  delay slot still observes the old GPR.
+- **Clock advancement:** CPU issue/retirement, external bus phases, DMA and
+  peripherals consume one coherent timeline; no full instruction delay is
+  appended after a synchronous side effect has already happened.
+
+The existing `gpr_read_mask()` metadata correctly identifies `LWL/LWR` as
+reading their old `rt` value as well as writing it. This must remain a true
+dependency for overlap qualification. A candidate overlap instruction must
+also avoid starting a new data-bus access and must be fetched from an
+instruction-cache hit; an uncached fetch or cache refill itself requires
+external-bus service. The helper masks describe register dependencies only;
+they do not independently prove that an instruction is safe to overlap.
+
+#### Scope and implementation decision
+
+This audit is a source-order finding, not a hardware timing measurement. It
+does not change runtime behavior and does not authorize an overlap counter.
+Keep the fixed-latency path until the executor can defer/retain the sampled
+result, arbitrate ownership, advance the shared clock during the transfer,
+and pass the existing acceptance matrix for MMIO, RAM, BIOS, cache, DMA,
+write-queue ordering, exceptions and interrupts.
