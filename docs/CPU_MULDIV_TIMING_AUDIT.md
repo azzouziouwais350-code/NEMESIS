@@ -27,6 +27,7 @@ The measured multiply class depends on RS only; RT does not change the latency. 
 - Unsigned MULTU boundaries, including the distinction between signed and unsigned interpretation.
 - Asymmetric operands proving latency follows RS rather than RT (small RS/large RT and large RS/small RT).
 - DIVU's fixed 36-cycle latency and fixed latency for both DIV and DIVU when RT is zero.
+- Timed DIV/DIVU divide-by-zero HI/LO results after the 36-cycle interlock, plus timed signed overflow (`0x80000000 / -1`) result publication.
 - HI/LO read interlocks, replacement of an in-flight operation by a newer multiply/divide, and MTHI/MTLO abort behavior at the modeled level.
 
 The timed model currently represents MULTU's fast class as an integer six cycles. A published PS1 measurement reports a small aggregate difference between MULTU and MULT for small RS over a batch of operations; the current integer-cycle model does not represent that sub-cycle average.
@@ -47,6 +48,6 @@ The hardware can leave a partial value in the non-written HI/LO register when MT
 - [V] Signed and unsigned multiply latency classes are implemented from RS.
 - [V] Fixed 36-cycle DIV/DIVU latency is implemented, including divide-by-zero cases.
 - [V] Regression tests now exercise both RS-vs-RT independence and divide-by-zero timing.
-- [V] Existing CI validates the earlier HI/LO timing implementation; the new RS/RT and divide-by-zero regression commit is awaiting its own complete four-platform CI run.
+- [V] Existing CI validates the earlier HI/LO timing implementation; the RS/RT and divide-by-zero latency regressions passed all four CI environments in workflow `50619921935`; the follow-up timed HI/LO result regressions are running in workflow `50620085726`.
 - [R] Keep multiply/divide timing separate from claims of full R3000A pipeline or bus cycle accuracy.
 - [H] Resolve the conflicting in-flight operation descriptions with a focused hardware test or a second independent measured implementation before changing the current replacement policy.
