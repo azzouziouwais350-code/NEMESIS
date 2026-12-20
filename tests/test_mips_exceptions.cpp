@@ -452,22 +452,25 @@ auto test_mips_exceptions() -> bool {
     sample_timing.strobe_active_cycles = 2U;
     ExternalBusArbiterState sample_arbiter{};
     sample_arbiter.owner = ExternalBusOwner::cpu;
-    CpuLoadTransactionRequest sample_load_request{};
-    sample_load_request.virtual_address = sample_request.virtual_address;
-    sample_load_request.physical_address = sample_request.physical_address;
-    sample_load_request.destination_register = 9U;
-    sample_load_request.transfer_width = ExternalBusTransferWidth::bits16;
+    CpuMemoryLoadRequest sample_memory_request{};
+    sample_memory_request.virtual_address = sample_request.virtual_address;
+    sample_memory_request.destination_register = 9U;
+    sample_memory_request.transfer_bytes = 2U;
+    sample_memory_request.destination_value_before = 0x11223344U;
+    CpuMemoryLoadState sample_memory{};
     CpuLoadTransactionState sample_load{};
     ExternalBusTransactionSession sample_session{};
     if (!make_external_bus_transaction_plan(
             sample_request, sample_profile, sample_plan) ||
-        !begin_cpu_load_transaction(sample_load_request, sample_load) ||
+        !begin_cpu_memory_load_pipeline(
+            sample_memory_request, sample_plan, sample_memory, sample_load) ||
         !begin_cpu_load_transaction_session(
             sample_arbiter, sample_plan, sample_timing,
             sample_load, sample_session) ||
-        sample_cpu_load_transaction_at_active_strobe(
+        !mark_cpu_memory_load_pipeline_pending(sample_memory, sample_load) ||
+        sample_cpu_memory_load_pipeline_at_active_strobe(
             0xA55AU, sample_arbiter, sample_plan, sample_timing,
-            sample_session, sample_load) ||
+            sample_session, sample_memory, sample_load) ||
         sample_load.sample_valid)
         return fail(__LINE__);
 
@@ -485,17 +488,17 @@ auto test_mips_exceptions() -> bool {
     stale_sample_plan.request.virtual_address += 2U;
     if (sample_session.waveform.phase !=
             ExternalBusWaveformPhase::active_strobe ||
-        sample_cpu_load_transaction_at_active_strobe(
+        sample_cpu_memory_load_pipeline_at_active_strobe(
             0xA55AU, sample_arbiter, stale_sample_plan, sample_timing,
-            sample_session, sample_load) ||
+            sample_session, sample_memory, sample_load) ||
         sample_load.sample_valid ||
-        !sample_cpu_load_transaction_at_active_strobe(
+        !sample_cpu_memory_load_pipeline_at_active_strobe(
             0xA55AU, sample_arbiter, sample_plan, sample_timing,
-            sample_session, sample_load) ||
+            sample_session, sample_memory, sample_load) ||
         !sample_load.sample_valid || sample_load.sampled_value != 0xA55AU ||
-        sample_cpu_load_transaction_at_active_strobe(
+        sample_cpu_memory_load_pipeline_at_active_strobe(
             0x5AA5U, sample_arbiter, sample_plan, sample_timing,
-            sample_session, sample_load) ||
+            sample_session, sample_memory, sample_load) ||
         sample_load.sampled_value != 0xA55AU)
         return fail(__LINE__);
 
