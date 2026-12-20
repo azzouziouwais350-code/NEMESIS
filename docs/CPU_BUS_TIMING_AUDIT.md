@@ -86,6 +86,12 @@ Sources:
 - https://psx-spx.consoledev.net/dev/ps1/system/dmachannels/
 - https://psx.arthus.net/sdk/Psy-Q/DOCS/TECHNOTE/DCACHE.PDF
 
+## Current on-die load timing characterization
+
+A timed CPU-bus regression now measures the current interpreter's on-die I/O `LW` baseline with Timer 0's system-clock counter. It warms the instruction-cache line before measurement, then records `LW` followed by 0 through 7 independent cached NOPs. The current model reports exactly five elapsed clocks for the load plus one clock per NOP (`5 + N`). This confirms the existing five-cycle on-die load cost is actually propagated through the shared peripheral clock and excludes instruction-cache refill from the measurement.
+
+This is a **baseline characterization**, not a load-shadow implementation and not a passing reproduction of the hardware overlap curve above. The hardware reference predicts that the additional load cost falls as independent instructions overlap, reaching two residual cycles after four or more independent instructions; the current model keeps the full five-cycle load cost exposed. The regression is intended to provide a stable measurement harness that can be changed to the hardware oracle when a persistent pending-transfer model is implemented.
+
 ## Required validation
 
 - [ ] Model the measured load-shadow overlap as persistent pending bus work, including eligible instructions, back-to-back access serialization, DMA/interrupt interaction and independently verified load-width behavior.
