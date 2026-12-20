@@ -140,3 +140,10 @@ discard `exception_pending`. The caller must take the exception outcome, or
 reset the owning CPU state as part of an explicit reset path. This prevents a
 generic transaction-cancellation path from silently losing an already selected
 architectural exception.
+
+Interrupt staging additionally requires Status.IE to be set and at least one
+interrupt-pending bit to be enabled in both Status and Cause. The regression
+suite rejects disabled interrupts and empty enabled-pending intersections;
+the positive case uses a matching pending source. This checks eligibility
+metadata only; the precise CPU boundary at which the interrupt is sampled
+remains the responsibility of the future execution scheduler.
