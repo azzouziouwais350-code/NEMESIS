@@ -68,8 +68,35 @@ auto test_mdec_controller() -> bool {
             block_coefficients[0] != 5 ||
             block_coefficients[5] != -2 ||
             stream.input_fifo_size() != 1U ||
-            (stream.read_status() & (7U << 16U)) != (1U << 16U))
+            (stream.read_status() & (7U << 16U)) != (5U << 16U))
             return fail(__LINE__);
+    }
+
+    // Colored macroblock input order is Cr, Cb, then Y1..Y4.
+    // Status block indices remain Y1..Y4 = 0..3, Cr = 4, Cb = 5.
+    {
+        MdecController ordered{};
+        ordered.write_data((2U << 29U) | 1U);
+        ordered.write_control(1U << 30U);
+        for (std::uint32_t i = 0U; i < 16U; ++i)
+            if (!ordered.write_input(0x01010101U)) return fail(__LINE__);
+        for (std::uint32_t i = 0U; i < 16U; ++i)
+            if (!ordered.write_input(0x07070707U)) return fail(__LINE__);
+
+        ordered.write_data((1U << 29U) | (3U << 27U) | 6U);
+        for (std::uint32_t i = 0U; i < 6U; ++i)
+            if (!ordered.write_input(0xFE000401U)) return fail(__LINE__);
+
+        std::array<std::int16_t, 64U> decoded_block{};
+        constexpr std::array<std::int16_t, 6U> expected_dc{7, 7, 1, 1, 1, 1};
+        constexpr std::array<std::uint8_t, 6U> expected_status{5, 0, 1, 2, 3, 4};
+        for (std::size_t i = 0U; i < expected_dc.size(); ++i) {
+            if (!ordered.decode_next_block(decoded_block) ||
+                decoded_block[0] != expected_dc[i] ||
+                ((ordered.read_status() >> 16U) & 0x7U) != expected_status[i])
+                return fail(__LINE__);
+        }
+        if (ordered.input_fifo_size() != 0U) return fail(__LINE__);
     }
 
     MdecController mdec{};
