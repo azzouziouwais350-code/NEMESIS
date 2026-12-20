@@ -1,6 +1,6 @@
 # CPU Shared Clock Scheduler — Design and Integration Contract
 
-Status: Phases A–C are implemented on the feature branch and validated across GCC, Clang, MSVC, and AppleClang. Phase D is active. Differential coverage now includes architectural RAM execution, load/branch delays, AdEL exception state, timer progression, SIO0 controller polling, SIO1 transmission, CD-ROM sector timing, and DMA6 OTC transfer/arbitration. The latest DMA6 regression passed all four compiler jobs in workflow run `50654225335`.
+Status: Phases A–C are implemented on the feature branch and validated across GCC, Clang, MSVC, and AppleClang. Phase D is active. Differential coverage includes architectural RAM execution, load/branch delays, AdEL exception state, timer progression, SIO0 controller polling, SIO1 transmission, CD-ROM sector timing, and DMA6 OTC transfer/arbitration. The latest four-compiler validation of the DMA4 wait/timer regression passed in workflow run `50655102626`.
 
 ## Scope
 
@@ -119,7 +119,8 @@ Status: Phase D remains active and is not an integration gate pass. The validate
 - CD-ROM differential: a READ N command compares status and interrupt-controller state after one normal sector period.
 - DMA6 OTC differential: direct and scheduled clocks are advanced one cycle at a time for 64 cycles. Each boundary compares DMA bus ownership and CPU bus availability; final checks compare CHCR/BCR, interrupt state, scheduler ledger, and the generated OTC linked-list words. Workflow run `50654225335` passed GCC, Clang, MSVC, and AppleClang.
 - W-buffer retirement clock differential: two identical bus-backed instruction sequences are compared, with the measurement path forcing one oldest-entry retirement on its fifth store. Timer 0 independently measures elapsed bus clocks; the retirement path must consume exactly one additional cycle while the committed store becomes visible and both queues retain four entries. Workflow run `50654903556` passed all four compiler jobs.
-- DMA-owned CPU-wait clock regression: while DMA4 owns main RAM, a CPU load waits while scratchpad remains accessible. Timer 0 must advance across the blocked load, proving that wait cycles are not dropped. Workflow run `50655102626` has GCC, Clang, and AppleClang successful; MSVC is still running at the time of this documentation update.
+- DMA-owned CPU-wait clock regression: while DMA4 owns main RAM, a CPU load waits while scratchpad remains accessible. Timer 0 advances across the blocked load, proving that wait cycles are not dropped. Workflow run `50655102626` passed GCC, Clang, MSVC, and AppleClang.
+- IRQ synchronization during DMA wait: Timer 0 is armed only after DMA4 acquires the bus, then reaches its IRQ target during the blocked CPU load. The regression checks both the timer interrupt-controller status bit and COP0 Cause.IP2 after the waiting instruction returns. The new four-compiler run is pending.
 
 Existing live-interpreter regressions additionally cover DMA-owned CPU waits, scratchpad access while DMA owns main RAM, W-buffer FIFO/byte-lane behavior, read-after-write drains, DMA ordering against buffered stores, cached/uncached access, and HI/LO interlocks. These are not all scheduler-vs-direct differential tests: the DMA4 wait check is a monotonic timer regression, while the W-buffer retirement test independently measures the exact one-cycle delta with Timer 0. The idle-execution test also records that unrelated cached instructions do not currently trigger autonomous W-buffer retirement; do not describe that behavior as hardware-accurate.
 
@@ -133,7 +134,7 @@ Continue with explicit accounting and differential checks for:
 - scratchpad accesses during DMA ownership;
 - timer progression across eager and deferred cycles;
 - SIO/CD-ROM progression across the same cycles;
-- IRQ assertion and Cause.IP2 synchronization;
+- IRQ assertion and Cause.IP2 synchronization across all wait/retirement boundaries;
 - MFHI/MFLO interlock completion;
 - MULT/DIV operation start and completion;
 - exception paths with fetch/refill cycles;
