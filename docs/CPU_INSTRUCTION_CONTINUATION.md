@@ -99,3 +99,6 @@ Store staging also validates the operation-specific alignment, aligned bus addre
 
 
 The staged store payload is checked against the captured RT snapshot and the decoded store operation, including the shifts required by SWL/SWR. A mismatched payload is rejected before the effect can be taken.
+
+
+The legacy `consume_cpu_instruction_continuation()` path no longer resets any ready continuation unconditionally. It delegates to the same one-shot effect validation as `take_cpu_instruction_continuation_effects()` and therefore rejects missing required GPR, HI/LO, COP0, store, or PC effects. A regression verifies that a store cannot be discarded before its memory intent and PC update are staged.
