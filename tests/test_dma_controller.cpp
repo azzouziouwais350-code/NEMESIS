@@ -1491,12 +1491,19 @@ auto test_dma_controller() -> bool {
                 (!busy || live_bus.dma_bus_owned() ||
                  live_bus.cpu_bus_available() || (live_dicr & (1U << 30U)) != 0U))
                 return fail(__LINE__);
-            if (cycle == completion_cycle &&
-                (busy || live_bus.dma_bus_owned() || !live_bus.cpu_bus_available() ||
-                 (live_dicr & (1U << 30U)) == 0U ||
-                 (live_dicr & (1U << 31U)) == 0U ||
-                 (live_irq & (1U << 3U)) == 0U))
-                return fail(__LINE__);
+            if (cycle == completion_cycle) {
+                if (busy || live_bus.dma_bus_owned() || !live_bus.cpu_bus_available() ||
+                    (live_dicr & (1U << 30U)) == 0U ||
+                    (live_dicr & (1U << 31U)) == 0U ||
+                    (live_irq & (1U << 3U)) == 0U) {
+                    std::fprintf(stderr,
+                        "[DMA6 OTC replay] cycle=%u CHCR=%08X DICR=%08X IRQ=%04X owned=%u cpu=%u\\n",
+                        cycle, live_chcr, live_dicr, static_cast<unsigned>(live_irq),
+                        live_bus.dma_bus_owned() ? 1U : 0U,
+                        live_bus.cpu_bus_available() ? 1U : 0U);
+                    return fail(__LINE__);
+                }
+            }
         }
     }
 
