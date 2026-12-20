@@ -110,6 +110,8 @@ HI/LO operation completion ordering must match the current synchronous interpret
 
 ### Phase D — differential and timing regression
 
+Status: existing bus-execution tests already exercise timer-cycle deltas, IRQ/Cause.IP2 transitions, DMA bus ownership, scratchpad access during DMA, and W-buffer visibility/FIFO behavior. The shared-clock regression now also exercises cache-refill/start-MULT ordering, ordinary cached instruction cycles, and MFLO completion through the live `PsxBus` path. Full before/after differential snapshots and per-subsystem cycle-ledger assertions are still outstanding.
+
 Run the existing interpreter/bus tests and add explicit accounting checks for:
 
 - DMA-owned bus wait followed by CPU access;
