@@ -23,7 +23,7 @@ The DMA scheduler does not yet receive the live CPU queue as an arbitration part
 
 ## Remaining limitations
 
-1. **MDEC device:** the injected FIFO contract and DMA transport exist; MDEC command parsing, input/output FIFOs, run-length decoding, IDCT and output pixel formats are not implemented as a complete device.
+1. **MDEC device:** CPU-visible MDEC0/MDEC1 register mapping, command opcode/parameter-count tracking for MDEC(1)/(2)/(3), control/reset and status bits, DMA0 input readiness, and a bounded DMA1 output FIFO are implemented. The input-side command words are currently counted but not retained or decoded; no RLE, IDCT, YUV conversion, macroblock scheduling, or hardware-accurate FIFO timing exists yet. The MDEC output FIFO has a decoder-side producer API but no decoder currently feeds it.
 2. **Expansion PIO device:** only the DMA-side endpoint contract exists. Peripheral-specific registers, protocols, timing and request-mode behavior are not implemented.
 3. **Timing:** GPU, SPU, CD-ROM, OTC, MDEC and PIO timing still needs independent traces or hardware validation. Existing constants are approximations or bounded functional models.
 4. **Bus and CPU:** waits occur at memory-access boundaries. Pipeline overlap, all access-class exceptions, write-buffer participation in DMA arbitration and exception/reset corner cases are not fully modeled.
@@ -42,6 +42,7 @@ No cycle-accuracy claim is made.
 - [x] DMA6 OTC one-word-per-grant behavior and runtime priority against GPU DMA2.
 - [x] DMA2 linked-list packet delivery and modeled inter-node CPU window.
 - [x] DMA0 input and DMA1 output endpoint transfers, request-mode backpressure/resume, completion and MADR updates.
+- [x] MDEC0/MDEC1 MMIO mapping, reset/status/control behavior, MDEC(1)/(2)/(3) parameter-word accounting, and internal MDEC DMA endpoint wiring; see `mdec_controller.hpp`.
 - [x] DMA5 manual-mode RAM-to-expansion and expansion-to-RAM transfers, DREQ backpressure and unsupported-mode rejection.
 - [x] Runtime DMA5-over-DMA0 priority selection and MDEC invalid-sync-mode cleanup with BUSY/FORCE_START clearing.
 - [x] CPU write-buffer ordering before CHCR-triggered DMA starts.
