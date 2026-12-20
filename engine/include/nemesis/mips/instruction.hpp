@@ -90,10 +90,10 @@ struct DecodedInstruction final {
     case Operation::lw:
     case Operation::lbu:
     case Operation::lhu:
+        return rs_bit;
     case Operation::sb:
     case Operation::sh:
     case Operation::sw:
-        return rs_bit;
     case Operation::lwl:
     case Operation::lwr:
     case Operation::swl:
