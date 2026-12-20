@@ -6,6 +6,7 @@ auto test_cpu_state() -> bool;
 auto test_write_queue() -> bool;
 auto test_instruction_cache() -> bool;
 auto test_mips_decoder() -> bool;
+auto test_external_bus_transaction() -> bool;
 auto test_mips_control_flow() -> bool;
 auto test_mips_basic_blocks() -> bool;
 auto test_mips_interpreter() -> bool;
@@ -44,6 +45,7 @@ int main() {
     const bool write_queue_ok = test_write_queue();
     const bool instruction_cache_ok = test_instruction_cache();
     const bool mips_decoder_ok = test_mips_decoder();
+    const bool external_bus_transaction_ok = test_external_bus_transaction();
     const bool mips_control_flow_ok = test_mips_control_flow();
     const bool mips_basic_blocks_ok = test_mips_basic_blocks();
     const bool mips_interpreter_ok = test_mips_interpreter();
@@ -80,6 +82,7 @@ int main() {
     if (!cpu_state_ok) std::cerr << "[FAIL] MIPS CPU state test\n"; else std::cout << "[PASS] MIPS CPU state test\n";
     if (!write_queue_ok) std::cerr << "[FAIL] R3000A write queue test\n"; else std::cout << "[PASS] R3000A write queue test\n";
     if (!mips_decoder_ok) std::cerr << "[FAIL] MIPS decoder test\n"; else std::cout << "[PASS] MIPS decoder test\n";
+    if (!external_bus_transaction_ok) std::cerr << "[FAIL] external bus transaction test\n"; else std::cout << "[PASS] external bus transaction test\n";
     if (!mips_control_flow_ok) std::cerr << "[FAIL] MIPS control-flow test\n"; else std::cout << "[PASS] MIPS control-flow test\n";
     if (!mips_basic_blocks_ok) std::cerr << "[FAIL] MIPS basic-block test\n"; else std::cout << "[PASS] MIPS basic-block test\n";
     if (!mips_interpreter_ok) std::cerr << "[FAIL] MIPS interpreter test\n"; else std::cout << "[PASS] MIPS interpreter test\n";
@@ -112,7 +115,7 @@ int main() {
     if (!spu_register_file_ok) std::cerr << "[FAIL] SPU register file test\n"; else std::cout << "[PASS] SPU register file test\n";
     if (!spu_reverb_ok) std::cerr << "[FAIL] SPU reverb test\n"; else std::cout << "[PASS] SPU reverb test\n";
     return (version_ok && psx_exe_ok && cpu_state_ok && write_queue_ok && instruction_cache_ok && mips_decoder_ok &&
-        mips_control_flow_ok && mips_basic_blocks_ok && mips_interpreter_ok &&
+        mips_control_flow_ok && mips_basic_blocks_ok && external_bus_transaction_ok && mips_interpreter_ok &&
         mips_memory_ok && psx_exe_loader_ok && mips_exceptions_ok &&
         interrupt_controller_ok && sio0_ok && sio1_ok && memory_card_storage_ok && psx_bus_ok && mips_bus_execution_ok &&
         dma_controller_ok && mdec_controller_ok && psx_gpu_ok && timer_controller_ok && cue_sheet_ok &&
