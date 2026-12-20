@@ -15,6 +15,16 @@ enum class CpuInstructionContinuationPhase : std::uint8_t {
     ready_to_resume
 };
 
+struct CpuInstructionContinuationEffects final {
+    bool gpr_write_valid{};
+    std::uint8_t gpr_destination{};
+    std::uint32_t gpr_value{};
+    bool pc_update_valid{};
+    std::uint32_t pc_value{};
+    std::uint32_t next_pc_value{};
+    bool delay_slot_after{};
+};
+
 struct CpuInstructionContinuation final {
     CpuInstructionContinuationPhase phase{CpuInstructionContinuationPhase::idle};
     DecodedInstruction instruction{};
@@ -31,6 +41,7 @@ struct CpuInstructionContinuation final {
     bool effective_address_valid{};
     bool sample_valid{};
     bool result_valid{};
+    CpuInstructionContinuationEffects effects{};
 };
 
 [[nodiscard]] constexpr auto capture_cpu_instruction_continuation(
@@ -93,6 +104,54 @@ struct CpuInstructionContinuation final {
     state.result_value = result_value;
     state.result_valid = true;
     state.phase = CpuInstructionContinuationPhase::ready_to_resume;
+    return true;
+}
+
+// Stage, but do not publish, a single architectural GPR write.
+[[nodiscard]] constexpr auto stage_cpu_instruction_gpr_write(
+    std::uint8_t destination,
+    std::uint32_t value,
+    CpuInstructionContinuation& state) noexcept -> bool {
+    if (state.phase != CpuInstructionContinuationPhase::ready_to_resume ||
+        !state.result_valid || destination == 0U || destination >= 32U ||
+        state.effects.gpr_write_valid ||
+        !writes_gpr(state.instruction, destination))
+        return false;
+    state.effects.gpr_write_valid = true;
+    state.effects.gpr_destination = destination;
+    state.effects.gpr_value = value;
+    return true;
+}
+
+// Stage PC and delay-slot metadata explicitly; never infer either at commit.
+[[nodiscard]] constexpr auto stage_cpu_instruction_pc_update(
+    std::uint32_t pc,
+    std::uint32_t next_pc,
+    bool delay_slot_after,
+    CpuInstructionContinuation& state) noexcept -> bool {
+    if (state.phase != CpuInstructionContinuationPhase::ready_to_resume ||
+        !state.result_valid || state.effects.pc_update_valid)
+        return false;
+    state.effects.pc_update_valid = true;
+    state.effects.pc_value = pc;
+    state.effects.next_pc_value = next_pc;
+    state.effects.delay_slot_after = delay_slot_after;
+    return true;
+}
+
+// Transfers the complete staged effect record once, then retires the context.
+// The caller applies the record; this helper does not mutate CpuState registers.
+[[nodiscard]] constexpr auto take_cpu_instruction_continuation_effects(
+    CpuInstructionContinuationEffects& output,
+    CpuInstructionContinuation& state) noexcept -> bool {
+    if (state.phase != CpuInstructionContinuationPhase::ready_to_resume ||
+        !state.result_valid || !state.effects.pc_update_valid)
+        return false;
+    if (gpr_write_mask(state.instruction) != 0U &&
+        !state.effects.gpr_write_valid)
+        return false;
+    output = state.effects;
+    state = {};
     return true;
 }
 
