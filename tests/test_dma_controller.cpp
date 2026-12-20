@@ -241,7 +241,7 @@ auto test_dma_controller() -> bool {
             priority_bus.write32(dpcr, 0x080F0000U) != MemoryAccess::success ||
             priority_bus.write32(priority_spu_madr, priority_spu_source) !=
                 MemoryAccess::success ||
-            priority_bus.write32(priority_spu_bcr, 0x00010001U) !=
+            priority_bus.write32(priority_spu_bcr, 0x00020001U) !=
                 MemoryAccess::success ||
             priority_bus.write32(priority_spu_chcr, 0x01000201U) !=
                 MemoryAccess::success ||
@@ -250,24 +250,30 @@ auto test_dma_controller() -> bool {
             priority_bus.write32(bcr, 1U) != MemoryAccess::success ||
             priority_bus.write32(chcr, 0x11000000U) != MemoryAccess::success)
             return fail(__LINE__);
-        // Allow the OTC startup countdown and arbitration/grant boundary to settle;
-        // the SPU's first-block latency remains much longer than this window.
-        priority_bus.advance_cpu_cycles(8U);
-        if (priority_bus.read32(priority_otc_destination, word) !=
-                MemoryAccess::success || word != 0x00FFFFFFU)
+        // SPU's first block starts immediately while OTC is in its three-clock
+        // startup window. At the SPU FIFO wait between blocks, priority-0 OTC
+        // must win over the still-pending priority-7 SPU request.
+        priority_bus.advance_cpu_cycles(220U);
+        if (priority_bus.spu_ram().read16(16U) != 0xC3D4U ||
+            priority_bus.spu_ram().read16(18U) != 0xA1B2U ||
+            priority_bus.read32(priority_otc_destination, word) !=
+                MemoryAccess::success || word != 0U)
             return fail(__LINE__);
         if (priority_bus.read32(priority_spu_chcr, word) != MemoryAccess::success ||
             (word & (1U << 24U)) == 0U)
             return fail(__LINE__);
-        if (priority_bus.spu_ram().read16(16U) != 0U)
-            return fail(__LINE__);
-        if (priority_bus.cpu_bus_available())
+        // One-word SPU block FIFO drain (64 cycles) plus calibrated overhead (72),
+        // minus the three-cycle RAM-to-SPU adjustment, then OTC gets the grant.
+        priority_bus.advance_cpu_cycles(134U);
+        if (priority_bus.read32(priority_otc_destination, word) !=
+                MemoryAccess::success || word != 0x00FFFFFFU ||
+            priority_bus.read32(priority_spu_chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) == 0U ||
+            priority_bus.cpu_bus_available())
             return fail(__LINE__);
         priority_bus.advance_cpu_cycles(220U);
         if (priority_bus.read32(priority_spu_chcr, word) !=
                 MemoryAccess::success || (word & (1U << 24U)) != 0U ||
-            priority_bus.spu_ram().read16(16U) != 0xC3D4U ||
-            priority_bus.spu_ram().read16(18U) != 0xA1B2U ||
             !priority_bus.cpu_bus_available())
             return fail(__LINE__);
     }
