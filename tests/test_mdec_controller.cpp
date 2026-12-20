@@ -1,0 +1,111 @@
+#include <nemesis/mips/mdec_controller.hpp>
+#include <nemesis/mips/psx_bus.hpp>
+
+#include <cstdint>
+
+auto test_mdec_controller() -> bool {
+    using namespace nemesis::mips;
+    MdecController mdec{};
+    if (mdec.read_status() != 0x80040000U) return false;
+
+    // MDEC(1): depth/sign flags and the parameter-word countdown.
+    constexpr std::uint32_t decode_command =
+        (1U << 29U) | (3U << 27U) | (1U << 26U) | (1U << 25U) | 2U;
+    mdec.write_data(decode_command);
+    auto status = mdec.read_status();
+    if ((status & (1U << 29U)) == 0U ||
+        ((status >> 25U) & 0x3U) != 3U ||
+        (status & (1U << 24U)) == 0U ||
+        (status & (1U << 23U)) == 0U ||
+        (status & 0xFFFFU) != 1U ||
+        mdec.can_accept_input()) return false;
+
+    mdec.write_control(1U << 30U);
+    if (!mdec.can_accept_input() ||
+        (mdec.read_status() & (1U << 28U)) == 0U) return false;
+    if (!mdec.write_input(0x11223344U) ||
+        mdec.parameter_words_remaining() != 1U ||
+        (mdec.read_status() & 0xFFFFU) != 0U ||
+        (mdec.read_status() & (1U << 29U)) == 0U) return false;
+    if (!mdec.write_input(0x55667788U) ||
+        mdec.parameter_words_remaining() != 0U) return false;
+    status = mdec.read_status();
+    if ((status & (1U << 29U)) != 0U ||
+        (status & (1U << 30U)) == 0U ||
+        (status & (1U << 28U)) != 0U ||
+        !mdec.write_input(0xDEADBEEFU)) return false;
+
+    // MDEC(2) consumes 16 or 32 parameter words; MDEC(3) consumes 32.
+    mdec.write_data(2U << 29U);
+    if (mdec.parameter_words_remaining() != 16U ||
+        (mdec.read_status() & 0xFFFFU) != 15U) return false;
+    mdec.write_data((2U << 29U) | 1U);
+    if (mdec.parameter_words_remaining() != 32U) return false;
+    mdec.write_data(3U << 29U);
+    if (mdec.parameter_words_remaining() != 32U) return false;
+
+    // Output FIFO backpressure, DMA enable and FIFO pop order.
+    if (!mdec.push_output(0xAABBCCDDU) ||
+        !mdec.push_output(0x12345678U) ||
+        mdec.has_output()) return false;
+    mdec.write_control((1U << 30U) | (1U << 29U));
+    if (!mdec.has_output() ||
+        (mdec.read_status() & (1U << 27U)) == 0U ||
+        mdec.read_data() != 0xAABBCCDDU) return false;
+    std::uint32_t output = 0U;
+    if (!mdec.read_output(output) || output != 0x12345678U ||
+        mdec.has_output() || mdec.output_fifo_size() != 0U) return false;
+
+    // Reset aborts command/FIFO state and restores the documented idle status.
+    mdec.write_data(3U << 29U);
+    mdec.push_output(0xCAFEBABEU);
+    mdec.write_control(1U << 31U);
+    if (mdec.read_status() != 0x80040000U ||
+        mdec.parameter_words_remaining() != 0U ||
+        mdec.output_fifo_size() != 0U ||
+        mdec.can_accept_input() || mdec.has_output()) return false;
+
+    // MMIO integration and default DMA0/DMA1 endpoint wiring.
+    PsxBus bus{};
+    constexpr std::uint32_t source = 0x00003000U;
+    constexpr std::uint32_t destination = 0x00004000U;
+    constexpr std::uint32_t dma0_madr = DmaController::channel_base;
+    constexpr std::uint32_t dma0_bcr = DmaController::channel_base + 4U;
+    constexpr std::uint32_t dma0_chcr = DmaController::channel_base + 8U;
+    constexpr std::uint32_t dma1_madr = DmaController::channel_base + 0x10U;
+    constexpr std::uint32_t dma1_bcr = DmaController::channel_base + 0x14U;
+    constexpr std::uint32_t dma1_chcr = DmaController::channel_base + 0x18U;
+    if (bus.write32(source, 0x0BADF00DU) != MemoryAccess::success ||
+        bus.write32(MdecController::data_address,
+            (1U << 29U) | 1U) != MemoryAccess::success ||
+        bus.write32(MdecController::control_status_address,
+            1U << 30U) != MemoryAccess::success ||
+        bus.write32(DmaController::dpcr_address, 1U << 3U) !=
+            MemoryAccess::success ||
+        bus.write32(dma0_madr, source) != MemoryAccess::success ||
+        bus.write32(dma0_bcr, 1U) != MemoryAccess::success ||
+        bus.write32(dma0_chcr, 0x11000001U) != MemoryAccess::success)
+        return false;
+    bus.advance_cpu_cycles(1U);
+    if (bus.mdec().parameter_words_remaining() != 0U ||
+        (bus.mdec().read_status() & (1U << 30U)) == 0U ||
+        bus.read32(dma0_chcr, status) != MemoryAccess::success ||
+        (status & (1U << 24U)) != 0U) return false;
+
+    if (!bus.mdec().push_output(0x76543210U) ||
+        bus.write32(MdecController::control_status_address,
+            1U << 29U) != MemoryAccess::success ||
+        bus.write32(DmaController::dpcr_address, 1U << 7U) !=
+            MemoryAccess::success ||
+        bus.write32(dma1_madr, destination) != MemoryAccess::success ||
+        bus.write32(dma1_bcr, 1U) != MemoryAccess::success ||
+        bus.write32(dma1_chcr, 0x01000000U) != MemoryAccess::success)
+        return false;
+    bus.advance_cpu_cycles(1U);
+    if (bus.read32(destination, status) != MemoryAccess::success ||
+        status != 0x76543210U ||
+        bus.mdec().output_fifo_size() != 0U ||
+        bus.read32(dma1_chcr, status) != MemoryAccess::success ||
+        (status & (1U << 24U)) != 0U) return false;
+    return true;
+}
