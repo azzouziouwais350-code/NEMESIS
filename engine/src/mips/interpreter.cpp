@@ -214,12 +214,13 @@ private:
         state_.write_cop0(cop0_cause, cause);
     }
 
-    auto wait_for_bus(std::uint32_t address) const noexcept -> void {
+    auto wait_for_bus(
+        std::uint32_t address, bool is_read = false) const noexcept -> void {
         // Scratchpad is private to the CPU and remains accessible while DMA
         // owns the external bus. Instruction-cache hits never call this path;
         // cache refills and uncached fetches do.
         if (is_scratchpad_instruction_address(address)) return;
-        while (!bus_.cpu_bus_available_for(address)) {
+        while (!bus_.cpu_bus_available_for(address, is_read)) {
             bus_.advance_cpu_cycles(1U);
             state_.advance_hilo_cycles(1U);
             synchronize_interrupt_line();
@@ -263,7 +264,7 @@ private:
         const auto result = is_kseg1_address(address)
             ? drain_all() : drain_through(address);
         if (result != MemoryAccess::success) return result;
-        wait_for_bus(address);
+        wait_for_bus(address, true);
         return MemoryAccess::success;
     }
 
