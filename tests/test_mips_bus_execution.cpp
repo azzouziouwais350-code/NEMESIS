@@ -359,6 +359,29 @@ auto test_mips_bus_execution() -> bool {
                     *scheduled_dma4, scheduled_dma4_cpu, 1U, []() noexcept {}))
                 return fail(__LINE__);
 
+            std::uint32_t direct_madr_cycle = 0U;
+            std::uint32_t scheduled_madr_cycle = 0U;
+            std::uint32_t direct_bcr_cycle = 0U;
+            std::uint32_t scheduled_bcr_cycle = 0U;
+            std::uint32_t direct_chcr_cycle = 0U;
+            std::uint32_t scheduled_chcr_cycle = 0U;
+            if (direct_dma4->read32(spu_dma_madr, direct_madr_cycle) !=
+                    MemoryAccess::success ||
+                scheduled_dma4->read32(spu_dma_madr, scheduled_madr_cycle) !=
+                    MemoryAccess::success ||
+                direct_dma4->read32(spu_dma_bcr, direct_bcr_cycle) !=
+                    MemoryAccess::success ||
+                scheduled_dma4->read32(spu_dma_bcr, scheduled_bcr_cycle) !=
+                    MemoryAccess::success ||
+                direct_dma4->read32(spu_dma_chcr, direct_chcr_cycle) !=
+                    MemoryAccess::success ||
+                scheduled_dma4->read32(spu_dma_chcr, scheduled_chcr_cycle) !=
+                    MemoryAccess::success ||
+                direct_madr_cycle != scheduled_madr_cycle ||
+                direct_bcr_cycle != scheduled_bcr_cycle ||
+                direct_chcr_cycle != scheduled_chcr_cycle)
+                return fail(__LINE__);
+
             if (direct_dma4->dma_bus_owned() != scheduled_dma4->dma_bus_owned() ||
                 direct_dma4->cpu_bus_available_for(main_ram, true) !=
                     scheduled_dma4->cpu_bus_available_for(main_ram, true))
@@ -439,6 +462,29 @@ auto test_mips_bus_execution() -> bool {
             if (!dma4_scheduler.advance_cycles(
                     *scheduled_dma4, scheduled_dma4_cpu, 1U, []() noexcept {}))
                 return fail(__LINE__);
+            std::uint32_t direct_madr_cycle = 0U;
+            std::uint32_t scheduled_madr_cycle = 0U;
+            std::uint32_t direct_bcr_cycle = 0U;
+            std::uint32_t scheduled_bcr_cycle = 0U;
+            std::uint32_t direct_chcr_cycle = 0U;
+            std::uint32_t scheduled_chcr_cycle = 0U;
+            if (direct_dma4->read32(spu_dma_madr, direct_madr_cycle) !=
+                    MemoryAccess::success ||
+                scheduled_dma4->read32(spu_dma_madr, scheduled_madr_cycle) !=
+                    MemoryAccess::success ||
+                direct_dma4->read32(spu_dma_bcr, direct_bcr_cycle) !=
+                    MemoryAccess::success ||
+                scheduled_dma4->read32(spu_dma_bcr, scheduled_bcr_cycle) !=
+                    MemoryAccess::success ||
+                direct_dma4->read32(spu_dma_chcr, direct_chcr_cycle) !=
+                    MemoryAccess::success ||
+                scheduled_dma4->read32(spu_dma_chcr, scheduled_chcr_cycle) !=
+                    MemoryAccess::success ||
+                direct_madr_cycle != scheduled_madr_cycle ||
+                direct_bcr_cycle != scheduled_bcr_cycle ||
+                direct_chcr_cycle != scheduled_chcr_cycle)
+                return fail(__LINE__);
+
             if (direct_dma4->dma_bus_owned() != scheduled_dma4->dma_bus_owned() ||
                 direct_dma4->cpu_bus_available_for(destination, true) !=
                     scheduled_dma4->cpu_bus_available_for(destination, true))
