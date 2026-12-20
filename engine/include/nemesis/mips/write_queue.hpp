@@ -1,0 +1,77 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+namespace nemesis::mips {
+
+// One pending CPU store. address is a physical, word-aligned address;
+// byte_enable uses bit 0 for the least-significant byte lane.
+struct CpuWriteQueueEntry final {
+    std::uint32_t address{};
+    std::uint32_t value{};
+    std::uint8_t byte_enable{0x0FU};
+};
+
+// Structural model of the PS1 R3000A's four-entry W-buffer.
+// Bus retirement and cycle timing deliberately belong to the bus/interpreter
+// integration layer; this class only guarantees capacity and FIFO ordering.
+class CpuWriteQueue final {
+public:
+    static constexpr std::size_t capacity = 4U;
+
+    [[nodiscard]] auto size() const noexcept -> std::size_t { return size_; }
+    [[nodiscard]] auto empty() const noexcept -> bool { return size_ == 0U; }
+    [[nodiscard]] auto full() const noexcept -> bool { return size_ == capacity; }
+
+    [[nodiscard]] auto enqueue(
+        std::uint32_t physical_address,
+        std::uint32_t value,
+        std::uint8_t byte_enable = 0x0FU) noexcept -> bool {
+        if (full() || (byte_enable & 0x0FU) == 0U) return false;
+        const auto tail = (head_ + size_) % capacity;
+        entries_[tail] = CpuWriteQueueEntry{
+            physical_address & ~3U,
+            value,
+            static_cast<std::uint8_t>(byte_enable & 0x0FU)};
+        ++size_;
+        return true;
+    }
+
+    [[nodiscard]] auto front() const noexcept -> const CpuWriteQueueEntry* {
+        return empty() ? nullptr : &entries_[head_];
+    }
+
+    [[nodiscard]] auto pop(CpuWriteQueueEntry& entry) noexcept -> bool {
+        if (empty()) return false;
+        entry = entries_[head_];
+        head_ = (head_ + 1U) % capacity;
+        --size_;
+        return true;
+    }
+
+    // A read from a word with a pending store must wait until that store and
+    // every older entry have retired, preserving externally visible order.
+    [[nodiscard]] auto entries_through(std::uint32_t physical_address) const noexcept
+        -> std::size_t {
+        const auto word_address = physical_address & ~3U;
+        for (std::size_t i = 0U; i < size_; ++i) {
+            const auto index = (head_ + i) % capacity;
+            if (entries_[index].address == word_address) return i + 1U;
+        }
+        return 0U;
+    }
+
+    auto clear() noexcept -> void {
+        head_ = 0U;
+        size_ = 0U;
+    }
+
+private:
+    std::array<CpuWriteQueueEntry, capacity> entries_{};
+    std::size_t head_{};
+    std::size_t size_{};
+};
+
+} // namespace nemesis::mips
