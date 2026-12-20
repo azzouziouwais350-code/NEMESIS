@@ -223,6 +223,56 @@ auto test_mips_interpreter() -> bool {
         }
     }
 
+    // Hardware timing measurements show multiply latency depends on RS,
+    // not RT. Use opposite-sized operands to prevent accidental RT-based timing.
+    {
+        struct MultiplyOperandCase final {
+            std::uint32_t instruction;
+            std::uint32_t rs;
+            std::uint32_t rt;
+            std::uint32_t expected_cycles;
+        };
+        constexpr MultiplyOperandCase cases[] = {
+            {0x01090018U, 5U, 0xFFFFFFFFU, 6U},
+            {0x01090018U, 0x00100000U, 5U, 13U},
+            {0x01090019U, 5U, 0xFFFFFFFFU, 6U},
+            {0x01090019U, 0x80000000U, 5U, 13U}
+        };
+        for (const auto& test : cases) {
+            timed_state.reset();
+            timed_state.write_gpr(8U, test.rs);
+            timed_state.write_gpr(9U, test.rt);
+            timed_state.set_pc(timed_code);
+            timed_state.set_next_pc(timed_code + 4U);
+            if (!require(put_instruction(0U, test.instruction) &&
+                nemesis::mips::step_instruction(timed_state, timed_memory) ==
+                    StepResult::executed &&
+                timed_state.hilo_busy_cycles() == test.expected_cycles,
+                "multiply latency depends on RS, not RT"))
+                return false;
+        }
+    }
+
+    // DIV/DIVU retain their fixed 36-cycle latency even for a zero divisor.
+    {
+        constexpr std::uint32_t divide_instructions[] = {
+            0x0109001AU, 0x0109001BU
+        };
+        for (const auto instruction : divide_instructions) {
+            timed_state.reset();
+            timed_state.write_gpr(8U, 0x80000000U);
+            timed_state.write_gpr(9U, 0U);
+            timed_state.set_pc(timed_code);
+            timed_state.set_next_pc(timed_code + 4U);
+            if (!require(put_instruction(0U, instruction) &&
+                nemesis::mips::step_instruction(timed_state, timed_memory) ==
+                    StepResult::executed &&
+                timed_state.hilo_busy_cycles() == 36U,
+                "divide-by-zero fixed latency"))
+                return false;
+        }
+    }
+
     timed_state.reset();
     timed_state.write_gpr(8U, 100U);
     timed_state.write_gpr(9U, 7U);
