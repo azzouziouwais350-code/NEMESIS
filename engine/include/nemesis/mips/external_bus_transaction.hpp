@@ -307,6 +307,8 @@ struct ExternalBusWaveformState final {
     std::uint8_t strobe_count_snapshot{};
     ExternalBusDirection direction_snapshot{ExternalBusDirection::read};
     ExternalBusStrobeTiming timing_snapshot{};
+    ExternalBusTransactionRequest request_snapshot{};
+    std::array<ExternalBusStrobe, 4U> strobes_snapshot{};
     std::uint32_t remaining_phase_cycles{};
     std::uint32_t elapsed_cycles{};
     bool active{};
@@ -348,16 +350,16 @@ struct ExternalBusWaveformState final {
             return false;
     }
 
-    output = ExternalBusWaveformState{
-        ExternalBusWaveformPhase::chip_select_setup,
-        0U,
-        plan.strobe_count,
-        timing.direction,
-        timing,
-        timing.chip_select_setup_cycles,
-        0U,
-        true
-    };
+    ExternalBusWaveformState state{};
+    state.phase = ExternalBusWaveformPhase::chip_select_setup;
+    state.strobe_count_snapshot = plan.strobe_count;
+    state.direction_snapshot = timing.direction;
+    state.timing_snapshot = timing;
+    state.request_snapshot = plan.request;
+    state.strobes_snapshot = plan.strobes;
+    state.remaining_phase_cycles = timing.chip_select_setup_cycles;
+    state.active = true;
+    output = state;
     return true;
 }
 
@@ -372,7 +374,27 @@ struct ExternalBusWaveformState final {
     if (!state.active || state.phase == ExternalBusWaveformPhase::complete ||
         state.remaining_phase_cycles == 0U ||
         plan.strobe_count != state.strobe_count_snapshot ||
-        plan.request.direction != state.direction_snapshot ||
+        plan.request.master != state.request_snapshot.master ||
+        plan.request.intent != state.request_snapshot.intent ||
+        plan.request.direction != state.request_snapshot.direction ||
+        plan.request.region != state.request_snapshot.region ||
+        plan.request.virtual_address != state.request_snapshot.virtual_address ||
+        plan.request.physical_address != state.request_snapshot.physical_address ||
+        plan.request.transfer_width != state.request_snapshot.transfer_width ||
+        plan.request.continues_sequential_burst !=
+            state.request_snapshot.continues_sequential_burst ||
+        plan.strobes[0].byte_offset != state.strobes_snapshot[0].byte_offset ||
+        plan.strobes[0].payload_bits != state.strobes_snapshot[0].payload_bits ||
+        plan.strobes[0].kind != state.strobes_snapshot[0].kind ||
+        plan.strobes[1].byte_offset != state.strobes_snapshot[1].byte_offset ||
+        plan.strobes[1].payload_bits != state.strobes_snapshot[1].payload_bits ||
+        plan.strobes[1].kind != state.strobes_snapshot[1].kind ||
+        plan.strobes[2].byte_offset != state.strobes_snapshot[2].byte_offset ||
+        plan.strobes[2].payload_bits != state.strobes_snapshot[2].payload_bits ||
+        plan.strobes[2].kind != state.strobes_snapshot[2].kind ||
+        plan.strobes[3].byte_offset != state.strobes_snapshot[3].byte_offset ||
+        plan.strobes[3].payload_bits != state.strobes_snapshot[3].payload_bits ||
+        plan.strobes[3].kind != state.strobes_snapshot[3].kind ||
         timing.direction != state.direction_snapshot ||
         !external_bus_strobe_timing_matches(timing, state.timing_snapshot))
         return false;
