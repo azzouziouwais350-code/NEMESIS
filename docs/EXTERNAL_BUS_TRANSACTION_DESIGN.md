@@ -463,3 +463,10 @@ The helper only creates an `issued` transaction state. It does not request or gr
 The helper `begin_cpu_memory_load_pipeline()` now creates the architectural continuation and corresponding bus-side load transaction as one atomic operation. It validates both destination states are idle, builds temporary states, validates the preflight request against the resolved bus plan, and publishes both states only after both preparations succeed. A mismatched address or invalid request therefore cannot leave the CPU continuation issued while the bus transaction remains idle (or vice versa).
 
 Tests verify both states enter `issued` together and that a rejected address mismatch leaves both untouched. This is still a pure issue-time state transition: arbitration, waveform start, memory sampling, instruction suspension, and runtime interpreter behavior are not connected.
+
+
+### Paired load-pipeline progression
+
+The CPU continuation and bus transaction now have explicit paired transition helpers. After a CPU bus grant, `mark_cpu_memory_load_pipeline_pending()` moves the architectural continuation to pending only when both sides agree on virtual address, destination register, old destination value, and LWL/LWR merge mode. `sample_cpu_memory_load_pipeline()` accepts exactly one caller-supplied bus sample and rejects duplicate samples. Once the waveform lifecycle reaches completed, `complete_cpu_memory_load_pipeline()` accepts the operation-specific transformed value. Finally, `consume_cpu_memory_load_pipeline()` atomically returns both the transformed architectural result and the original raw bus sample, resetting both states together.
+
+The paired API performs no memory access, waveform stepping, bus arbitration, transform selection, CPU register write, PC update, or architectural load-delay retirement. It establishes ordering and correlation contracts for a future dispatcher. Tests cover the full state progression, raw-versus-transformed value separation, exactly-once sampling, paired consumption, and mismatch rejection without partial state advancement.
