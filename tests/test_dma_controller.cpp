@@ -1446,6 +1446,130 @@ auto test_dma_controller() -> bool {
         }
     }
 
+    // Equal-priority DMA0/MDEC and DMA5/PIO contend continuously.
+    // The arbiter must alternate grants at each completed word boundary:
+    // DMA5, DMA0, DMA5, DMA0. Each cumulative clock is checked against an
+    // independent replay, including both channels' registers and IRQ state.
+    {
+        constexpr std::uint32_t dma0_madr = DmaController::channel_base;
+        constexpr std::uint32_t dma0_bcr = DmaController::channel_base + 4U;
+        constexpr std::uint32_t dma0_chcr = DmaController::channel_base + 8U;
+        constexpr std::uint32_t dma5_madr = DmaController::channel_base + 0x50U;
+        constexpr std::uint32_t dma5_bcr = DmaController::channel_base + 0x54U;
+        constexpr std::uint32_t dma5_chcr = DmaController::channel_base + 0x58U;
+        constexpr std::uint32_t dma0_source = 0x00007D60U;
+        constexpr std::uint32_t dma5_source = 0x00007D68U;
+        constexpr std::uint32_t dma0_value0 = 0x10203040U;
+        constexpr std::uint32_t dma0_value1 = 0x50607080U;
+        constexpr std::uint32_t dma5_value0 = 0x90A0B0C0U;
+        constexpr std::uint32_t dma5_value1 = 0xD0E0F001U;
+        constexpr std::uint32_t interrupt_status = 0x1F801070U;
+        constexpr std::uint32_t dicr_expected =
+            (1U << 31U) | (1U << 29U) | (1U << 24U);
+
+        const auto configure_equal_priority = [&](PsxBus& replay_bus,
+                                                   TestMdecDmaEndpoint& replay_mdec,
+                                                   TestPioDmaEndpoint& replay_pio) {
+            replay_bus.set_mdec_dma_endpoint(&replay_mdec);
+            replay_bus.set_pio_dma_endpoint(&replay_pio);
+            return replay_bus.write32(dma0_source, dma0_value0) == MemoryAccess::success &&
+                replay_bus.write32(dma0_source + 4U, dma0_value1) == MemoryAccess::success &&
+                replay_bus.write32(dma5_source, dma5_value0) == MemoryAccess::success &&
+                replay_bus.write32(dma5_source + 4U, dma5_value1) == MemoryAccess::success &&
+                replay_bus.write32(dicr, 0x00A10000U) == MemoryAccess::success &&
+                replay_bus.write32(dma0_madr, dma0_source) == MemoryAccess::success &&
+                replay_bus.write32(dma0_bcr, 2U) == MemoryAccess::success &&
+                replay_bus.write32(dma0_chcr, 0x11000001U) == MemoryAccess::success &&
+                replay_bus.write32(dma5_madr, dma5_source) == MemoryAccess::success &&
+                replay_bus.write32(dma5_bcr, 2U) == MemoryAccess::success &&
+                replay_bus.write32(dma5_chcr, 0x11000001U) == MemoryAccess::success &&
+                // DMA0 and DMA5 both priority 0 and enabled.
+                replay_bus.write32(dpcr, 0x00800008U) == MemoryAccess::success;
+        };
+
+        PsxBus live_bus{};
+        TestMdecDmaEndpoint live_mdec{};
+        TestPioDmaEndpoint live_pio{};
+        if (!configure_equal_priority(live_bus, live_mdec, live_pio))
+            return fail(__LINE__);
+
+        for (std::uint32_t cycle = 1U; cycle <= 4U; ++cycle) {
+            live_bus.advance_cpu_cycles(1U);
+
+            PsxBus replay_bus{};
+            TestMdecDmaEndpoint replay_mdec{};
+            TestPioDmaEndpoint replay_pio{};
+            if (!configure_equal_priority(replay_bus, replay_mdec, replay_pio))
+                return fail(__LINE__);
+            replay_bus.advance_cpu_cycles(cycle);
+
+            std::uint32_t live_dma0_madr = 0U, replay_dma0_madr = 0U;
+            std::uint32_t live_dma0_bcr = 0U, replay_dma0_bcr = 0U;
+            std::uint32_t live_dma0_chcr = 0U, replay_dma0_chcr = 0U;
+            std::uint32_t live_dma5_madr = 0U, replay_dma5_madr = 0U;
+            std::uint32_t live_dma5_bcr = 0U, replay_dma5_bcr = 0U;
+            std::uint32_t live_dma5_chcr = 0U, replay_dma5_chcr = 0U;
+            std::uint32_t live_dicr = 0U, replay_dicr = 0U;
+            std::uint16_t live_irq = 0U, replay_irq = 0U;
+            if (live_bus.read32(dma0_madr, live_dma0_madr) != MemoryAccess::success ||
+                replay_bus.read32(dma0_madr, replay_dma0_madr) != MemoryAccess::success ||
+                live_bus.read32(dma0_bcr, live_dma0_bcr) != MemoryAccess::success ||
+                replay_bus.read32(dma0_bcr, replay_dma0_bcr) != MemoryAccess::success ||
+                live_bus.read32(dma0_chcr, live_dma0_chcr) != MemoryAccess::success ||
+                replay_bus.read32(dma0_chcr, replay_dma0_chcr) != MemoryAccess::success ||
+                live_bus.read32(dma5_madr, live_dma5_madr) != MemoryAccess::success ||
+                replay_bus.read32(dma5_madr, replay_dma5_madr) != MemoryAccess::success ||
+                live_bus.read32(dma5_bcr, live_dma5_bcr) != MemoryAccess::success ||
+                replay_bus.read32(dma5_bcr, replay_dma5_bcr) != MemoryAccess::success ||
+                live_bus.read32(dma5_chcr, live_dma5_chcr) != MemoryAccess::success ||
+                replay_bus.read32(dma5_chcr, replay_dma5_chcr) != MemoryAccess::success ||
+                live_bus.read32(dicr, live_dicr) != MemoryAccess::success ||
+                replay_bus.read32(dicr, replay_dicr) != MemoryAccess::success ||
+                live_bus.read16(interrupt_status, live_irq) != MemoryAccess::success ||
+                replay_bus.read16(interrupt_status, replay_irq) != MemoryAccess::success ||
+                live_dma0_madr != replay_dma0_madr ||
+                live_dma0_bcr != replay_dma0_bcr ||
+                live_dma0_chcr != replay_dma0_chcr ||
+                live_dma5_madr != replay_dma5_madr ||
+                live_dma5_bcr != replay_dma5_bcr ||
+                live_dma5_chcr != replay_dma5_chcr ||
+                live_dicr != replay_dicr || live_irq != replay_irq ||
+                live_mdec.input_words != replay_mdec.input_words ||
+                live_pio.input_words != replay_pio.input_words ||
+                live_bus.dma_bus_owned() != replay_bus.dma_bus_owned() ||
+                live_bus.cpu_bus_available() != replay_bus.cpu_bus_available())
+                return fail(__LINE__);
+
+            const auto expected_mdec_count = cycle / 2U;
+            const auto expected_pio_count = (cycle + 1U) / 2U;
+            if (live_mdec.input_words.size() != expected_mdec_count ||
+                live_pio.input_words.size() != expected_pio_count)
+                return fail(__LINE__);
+
+            if (cycle == 1U && live_pio.input_words[0] != dma5_value0)
+                return fail(__LINE__);
+            if (cycle == 2U && live_mdec.input_words[0] != dma0_value0)
+                return fail(__LINE__);
+            if (cycle == 3U && live_pio.input_words[1] != dma5_value1)
+                return fail(__LINE__);
+            if (cycle == 4U && live_mdec.input_words[1] != dma0_value1)
+                return fail(__LINE__);
+
+            if (cycle < 4U &&
+                (((live_dma0_chcr & (1U << 24U)) == 0U) ||
+                 ((live_dma5_chcr & (1U << 24U)) == 0U) ||
+                 live_bus.cpu_bus_available()))
+                return fail(__LINE__);
+            if (cycle == 4U &&
+                ((live_dicr & dicr_expected) != dicr_expected ||
+                 (live_irq & (1U << 3U)) == 0U ||
+                 (live_dma0_chcr & (1U << 24U)) != 0U ||
+                 (live_dma5_chcr & (1U << 24U)) != 0U ||
+                 !live_bus.cpu_bus_available()))
+                return fail(__LINE__);
+        }
+    }
+
     // Equal-priority DMA5 and DMA6 both request the bus, but DMA5 is
     // immediately eligible while OTC must finish its three-clock startup.
     {
