@@ -262,6 +262,14 @@ and https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/.
 
 ### Timing-fragment evidence
 
+The isolated waveform state captures the strobe count, direction, and complete
+per-strobe timing fragment when a transaction begins. Every clock-step call
+checks that the caller still supplies the same transaction shape and timing;
+a mid-flight change is rejected without consuming a cycle or mutating state.
+This prevents a live memory-control register update from silently changing
+the duration of an already-started transaction. It remains a pure sequencer:
+there is no arbitration, memory sampling, write commit, or peripheral update.
+
 The waveform fragment follows the signal descriptions and measured examples in
 [PSX-SPX Memory Control](https://psx-spx.consoledev.net/dev/ps1/system/memorycontrol/):
 /CS setup precedes /RD or /WR; the active pulse begins after COM3 and is
