@@ -455,8 +455,18 @@ auto test_mips_bus_execution() -> bool {
             direct_sio1_status != scheduled_sio1_status ||
             mixed_direct_cd_status != mixed_scheduled_cd_status ||
             direct_mixed->interrupts().status() != scheduled_mixed->interrupts().status() ||
-            direct_mixed->interrupts().pending() != scheduled_mixed->interrupts().pending())
+            direct_mixed->interrupts().pending() != scheduled_mixed->interrupts().pending()) {
+            std::fprintf(stderr,
+                "mixed peripheral mismatch: sio0=%08X/%08X sio1=%08X/%08X "
+                "cd=%02X/%02X irq=%04X/%04X pending=%d/%d serial=%02X/%02X\\n",
+                direct_sio0_status, scheduled_sio0_status,
+                direct_sio1_status, scheduled_sio1_status,
+                mixed_direct_cd_status, mixed_scheduled_cd_status,
+                direct_mixed->interrupts().status(), scheduled_mixed->interrupts().status(),
+                direct_mixed->interrupts().pending(), scheduled_mixed->interrupts().pending(),
+                direct_serial_tx, scheduled_serial_tx);
             return fail(__LINE__);
+        }
         if (mixed_scheduler.ledger().total_cycles != 10000U ||
             mixed_scheduler.ledger().bus_cycles != 10000U ||
             mixed_scheduler.ledger().hilo_cycles != 10000U ||
