@@ -30,6 +30,10 @@ struct CpuInstructionContinuationEffects final {
     bool cop0_write_valid{};
     std::uint8_t cop0_destination{};
     std::uint32_t cop0_value{};
+    bool memory_write_valid{};
+    std::uint32_t memory_write_address{};
+    std::uint32_t memory_write_value{};
+    std::uint8_t memory_write_byte_enable{};
 };
 
 struct CpuInstructionContinuation final {
@@ -162,6 +166,25 @@ struct CpuInstructionContinuation final {
     return true;
 }
 
+// Stage a store bus transaction without performing the write. The
+// caller supplies the already lane-positioned bus value and byte-enable mask.
+[[nodiscard]] constexpr auto stage_cpu_instruction_memory_write(
+    std::uint32_t address,
+    std::uint32_t bus_value,
+    std::uint8_t byte_enable,
+    CpuInstructionContinuation& state) noexcept -> bool {
+    if (state.phase != CpuInstructionContinuationPhase::ready_to_resume ||
+        !state.result_valid || !is_store_operation(state.instruction.operation) ||
+        !state.effective_address_valid || state.effects.memory_write_valid ||
+        byte_enable == 0U || (byte_enable & 0xF0U) != 0U)
+        return false;
+    state.effects.memory_write_valid = true;
+    state.effects.memory_write_address = address;
+    state.effects.memory_write_value = bus_value;
+    state.effects.memory_write_byte_enable = byte_enable;
+    return true;
+}
+
 [[nodiscard]] constexpr auto stage_cpu_instruction_hilo_write(
     bool write_hi,
     std::uint32_t hi_value,
@@ -224,7 +247,8 @@ struct CpuInstructionContinuation final {
         operation == Operation::div || operation == Operation::divu;
     if (requires_hi != state.effects.hi_write_valid ||
         requires_lo != state.effects.lo_write_valid ||
-        (operation == Operation::mtc0) != state.effects.cop0_write_valid)
+        (operation == Operation::mtc0) != state.effects.cop0_write_valid ||
+        is_store_operation(operation) != state.effects.memory_write_valid)
         return false;
     output = state.effects;
     state = {};
