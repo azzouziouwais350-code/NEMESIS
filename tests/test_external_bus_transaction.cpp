@@ -28,7 +28,7 @@ auto test_external_bus_transaction() -> bool {
     constexpr std::array<std::uint32_t, 4U> lwl_expected{
         0xDD223344U, 0xCCDD3344U, 0xBBCCDD44U, 0xAABBCCDDU};
     constexpr std::array<std::uint32_t, 4U> lwr_expected{
-        0xAABBCC44U, 0x11AABBCCU, 0x1122AABBU, 0x112233AAU};
+        0xAABBCCDDU, 0x11AABBCCU, 0x1122AABBU, 0x112233AAU};
     for (std::uint32_t offset = 0U; offset < 4U; ++offset) {
         if (!transform_cpu_memory_load(Operation::lwl, offset,
                 0xAABBCCDDU, 0x11223344U, transformed) ||
