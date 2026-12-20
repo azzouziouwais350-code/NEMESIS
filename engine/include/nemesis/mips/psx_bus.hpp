@@ -5,6 +5,7 @@
 #include <nemesis/mips/interrupt_controller.hpp>
 #include <nemesis/mips/gpu_dma_sink.hpp>
 #include <nemesis/mips/dma_controller.hpp>
+#include <nemesis/mips/mdec_controller.hpp>
 #include <nemesis/mips/psx_gpu.hpp>
 #include <nemesis/mips/timer_controller.hpp>
 #include <nemesis/mips/cdrom_controller.hpp>
@@ -29,6 +30,7 @@ public:
           spu_playback_bank_(spu_ram_),
           spu_register_file_(spu_ram_, spu_voice_registers_, spu_playback_bank_) {
         spu_register_file_.set_interrupt_controller(&interrupt_controller_);
+        dma_controller_.set_mdec_dma_endpoint(&mdec_controller_);
     }
 
     explicit PsxBus(PsxGpu* gpu)
@@ -38,6 +40,7 @@ public:
         spu_register_file_.set_interrupt_controller(&interrupt_controller_);
         if (gpu_device_ != nullptr)
             gpu_device_->set_interrupt_controller(&interrupt_controller_);
+        dma_controller_.set_mdec_dma_endpoint(&mdec_controller_);
     }
 
     auto set_gpu_dma_sink(GpuDmaSink* sink) noexcept -> void {
@@ -146,6 +149,14 @@ public:
         }
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
+        if (physical == MdecController::data_address) {
+            value = mdec_controller_.read_data();
+            return MemoryAccess::success;
+        }
+        if (physical == MdecController::control_status_address) {
+            value = mdec_controller_.read_status();
+            return MemoryAccess::success;
+        }
         if (physical == 0x1F801810U)
             return gpu_device_ != nullptr
                 ? gpu_device_->read_gpuread(value) : MemoryAccess::unmapped;
@@ -270,6 +281,14 @@ public:
         }
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
+        if (physical == MdecController::data_address) {
+            mdec_controller_.write_data(value);
+            return MemoryAccess::success;
+        }
+        if (physical == MdecController::control_status_address) {
+            mdec_controller_.write_control(value);
+            return MemoryAccess::success;
+        }
         if (physical == 0x1F801810U)
             return gpu_sink_ != nullptr
                 ? gpu_sink_->write_gp0(value) : MemoryAccess::unmapped;
@@ -394,6 +413,8 @@ public:
         return timer_controller_;
     }
 
+    [[nodiscard]] auto mdec() noexcept -> MdecController& { return mdec_controller_; }
+
     [[nodiscard]] auto cdrom() noexcept -> CdromController& {
         return cdrom_controller_;
     }
@@ -477,6 +498,7 @@ public:
         sio0_controller_.reset();
         sio1_controller_.reset();
         dma_controller_.reset();
+        mdec_controller_.reset();
         dev4_delay_ = 0x200931E1U;
         dev5_delay_ = DmaController::cdrom_dev5_bios;
         com_delay_ = 0x00001325U;
@@ -527,6 +549,7 @@ private:
     mutable CdromController cdrom_controller_{};
     mutable Sio0Controller sio0_controller_{};
     mutable Sio1Controller sio1_controller_{};
+    mutable MdecController mdec_controller_{};
     DmaController dma_controller_{};
     GpuDmaSink* gpu_sink_{};
     PsxGpu* gpu_device_{};
