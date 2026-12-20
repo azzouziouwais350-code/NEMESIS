@@ -62,3 +62,13 @@ Status: **GPU DMA2, CD-ROM DMA3, SPU DMA4 and OTC DMA6 share the bus arbiter; ba
 - PSX-Wiki DMA timing and SPU block-yield observations: https://psx.wiki/tests/dmatime/
 
 The DPCR selector has exhaustive compile-time pairwise coverage across all seven channels and 8×8 priority combinations. Runtime regressions cover both DMA3/DMA4 priority orders, SPU inter-block yielding, DMA3 FIFO starvation, DPCR pause/resume, OTC one-word-per-clock completion, GPU linked-list packet delivery, the CPU window between GPU nodes, and runtime OTC DMA6 versus GPU DMA2 priority. GitHub Actions run 1008 completed successfully on all four configured platforms: Ubuntu GCC, Ubuntu Clang, macOS Apple Clang and Windows MSVC. The implementation covers DMA2/3/4/6 only and remains approximate. CPU external-bus accesses now wait at the memory-access boundary, while instruction-cache hits and scratchpad accesses proceed; the full write queue, complete seven-channel arbitration and hardware timing validation remain open. No cycle-accuracy claim is made.
+
+
+## MDEC DMA0/DMA1 endpoint integration
+
+- Added an injected `MdecDmaEndpoint` contract with independent input-ready and output-available handshakes.
+- DMA0 transfers RAM-to-MDEC; DMA1 transfers MDEC-to-RAM. Both channels participate in the shared DPCR priority arbiter and yield at each word boundary.
+- Manual sync mode uses BCR's low-halfword word count (zero encodes 65536) and requires force-start. Request sync mode uses BS × BA (zero in either field encodes 65536); a not-ready endpoint pauses without consuming a bus grant and resumes when DREQ becomes available.
+- MADR advances by the programmed direction; channel busy clears and DICR completion is signalled after the programmed transfer completes. Invalid direction/mode and endpoint transfer failures raise the DMA bus-error flag.
+- Tests cover DMA0 input, DMA1 output, request-mode backpressure/resume, bus blocking, completion and MADR advancement.
+- Scope boundary: this is the DMA-side adapter only. A complete MDEC command/FIFO/decompression implementation is not present, and no MDEC cycle-accuracy claim is made. PIO DMA5 remains unimplemented.
