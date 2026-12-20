@@ -13,8 +13,9 @@ public:
         return accept_input;
     }
     [[nodiscard]] auto write_input(std::uint32_t word) noexcept -> bool override {
+        if (!accept_input) return false;
         input_words.push_back(word);
-        return accept_input;
+        return true;
     }
     [[nodiscard]] auto has_output() const noexcept -> bool override {
         return output_index < output_words.size();
@@ -760,6 +761,43 @@ auto test_dma_controller() -> bool {
             (word & (1U << 24U)) != 0U ||
             invalid_pio_bus.read32(dicr, word) != MemoryAccess::success ||
             (word & (1U << 15U)) == 0U) return fail(__LINE__);
+    }
+
+
+    // Runtime arbitration: a priority-0 DMA5 request must receive the first
+    // grant over a simultaneously ready priority-7 DMA0 request.
+    {
+        PsxBus arbitration_bus{};
+        TestMdecDmaEndpoint mdec;
+        TestPioDmaEndpoint pio;
+        arbitration_bus.set_mdec_dma_endpoint(&mdec);
+        arbitration_bus.set_pio_dma_endpoint(&pio);
+        constexpr std::uint32_t dma0_madr = DmaController::channel_base;
+        constexpr std::uint32_t dma0_bcr = DmaController::channel_base + 4U;
+        constexpr std::uint32_t dma0_chcr = DmaController::channel_base + 8U;
+        constexpr std::uint32_t dma5_madr = DmaController::channel_base + 0x50U;
+        constexpr std::uint32_t dma5_bcr = DmaController::channel_base + 0x54U;
+        constexpr std::uint32_t dma5_chcr = DmaController::channel_base + 0x58U;
+        constexpr std::uint32_t dma0_source = 0x00007D00U;
+        constexpr std::uint32_t dma5_source = 0x00007D04U;
+        if (arbitration_bus.write32(dma0_source, 0x11112222U) != MemoryAccess::success ||
+            arbitration_bus.write32(dma5_source, 0x33334444U) != MemoryAccess::success ||
+            arbitration_bus.write32(dma0_madr, dma0_source) != MemoryAccess::success ||
+            arbitration_bus.write32(dma0_bcr, 1U) != MemoryAccess::success ||
+            arbitration_bus.write32(dma0_chcr, 0x11000001U) != MemoryAccess::success ||
+            arbitration_bus.write32(dma5_madr, dma5_source) != MemoryAccess::success ||
+            arbitration_bus.write32(dma5_bcr, 1U) != MemoryAccess::success ||
+            arbitration_bus.write32(dma5_chcr, 0x11000001U) != MemoryAccess::success ||
+            // DMA0: priority 7 + enable; DMA5: priority 0 + enable.
+            arbitration_bus.write32(dpcr, 0x0080000FU) != MemoryAccess::success)
+            return fail(__LINE__);
+        arbitration_bus.advance_cpu_cycles(1U);
+        if (pio.input_words.size() != 1U ||
+            pio.input_words[0] != 0x33334444U ||
+            !mdec.input_words.empty()) return fail(__LINE__);
+        arbitration_bus.advance_cpu_cycles(1U);
+        if (mdec.input_words.size() != 1U ||
+            mdec.input_words[0] != 0x11112222U) return fail(__LINE__);
     }
 
     bus.reset_devices();
