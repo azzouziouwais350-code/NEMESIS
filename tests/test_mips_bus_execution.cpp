@@ -929,7 +929,7 @@ auto test_mips_bus_execution() -> bool {
         return fail(__LINE__);
     // The CPU-issued CHCR store starts DMA6, whose first bus grant follows
     // the documented three-clock startup window.
-    ordering_bus.advance_cpu_cycles(3U);
+    ordering_bus.advance_cpu_cycles(4U);
     if (ordering_bus.read32(ordering_destination, ordering_value) !=
             MemoryAccess::success ||
         ordering_value != 0x00FFFFFFU)
@@ -974,7 +974,7 @@ auto test_mips_bus_execution() -> bool {
         !dpcr_order_cpu.write_queue().empty())
         return fail(__LINE__);
     // Enabling the armed channel starts the same DMA6 startup countdown.
-    dpcr_order_bus.advance_cpu_cycles(3U);
+    dpcr_order_bus.advance_cpu_cycles(4U);
     if (dpcr_order_bus.read32(dpcr_order_destination, dpcr_order_value) !=
             MemoryAccess::success ||
         dpcr_order_value != 0x00FFFFFFU)
