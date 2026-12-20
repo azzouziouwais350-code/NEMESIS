@@ -45,6 +45,7 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [x] DualShock-compatible analog mode, four 8-bit stick axes, configuration mode, mode-state query and initial rumble-byte mapping protocol.
 - [ ] Exact SIO0 FIFO/IRQ timing, analog-button watchdog, rumble output backend, pressure-sensitive DualShock 2 reports, multitap, SIO1, persistent host image backend, and memory-card directory/filesystem validation.
 - [ ] Complete MMIO map, BIOS services and device timing integration.
+- [ ] Centralize DMA3/DMA4 bus arbitration using DPCR priority, request boundaries and CPU stall rules; see `docs/DMA_ARBITRATION_AUDIT.md`.
 
 ## Gate 4 — Game boot and compatibility
 - [x] Initial CD-ROM byte-register, parameter/response FIFO, command and IRQ2 foundation.
