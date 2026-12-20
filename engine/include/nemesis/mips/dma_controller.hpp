@@ -174,6 +174,8 @@ public:
                 channels_[channel].bcr = value;
             } else if (reg == 8U) {
                 if (channel == 6U) {
+                    otc_dma_active_ = false;
+                    if (dma_bus_owner_ == 6) dma_bus_owner_ = -1;
                     channels_[channel].chcr = value & otc_writable_bits;
                     channels_[channel].chcr |= 1U << 1U;
                     start_otc_dma_if_ready(interrupts);
