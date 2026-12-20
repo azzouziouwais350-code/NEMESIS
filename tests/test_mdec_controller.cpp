@@ -61,7 +61,7 @@ auto test_mdec_controller() -> bool {
         scale_table.fill(0x5A82);
         MdecIdct::transform(coefficients, scale_table, samples);
         for (std::size_t i = 0U; i < samples.size(); ++i) {
-            const auto expected = i < 8U ? 1 : 0;
+            const auto expected = 1;
             if (samples[i] != expected) return fail(__LINE__);
         }
         coefficients.fill(0);
@@ -135,7 +135,7 @@ auto test_mdec_controller() -> bool {
         MdecIdct::Samples samples{};
         if (!pipeline.decode_next_block_samples(samples)) return fail(__LINE__);
         for (std::size_t i = 0U; i < samples.size(); ++i) {
-            const auto expected = i < 8U ? 1 : 0;
+            const auto expected = 1;
             if (samples[i] != expected) return fail(__LINE__);
         }
         if (pipeline.input_fifo_size() != 0U ||
