@@ -3,6 +3,7 @@
 #include <nemesis/mips/guest_memory.hpp>
 #include <nemesis/mips/psx_bus.hpp>
 #include <nemesis/mips/exception.hpp>
+#include <nemesis/mips/cpu_shared_clock_scheduler.hpp>
 
 #include <bit>
 #include <cstdint>
@@ -70,8 +71,9 @@ namespace {
 
 class CpuBusMemory final {
 public:
-    CpuBusMemory(PsxBus& bus, CpuState& state) noexcept
-        : bus_(bus), state_(state) {}
+    CpuBusMemory(
+        PsxBus& bus, CpuState& state, CpuSharedClockScheduler& scheduler) noexcept
+        : bus_(bus), state_(state), scheduler_(scheduler) {}
 
     [[nodiscard]] auto read8(std::uint32_t address, std::uint8_t& value) const noexcept
         -> MemoryAccess {
@@ -215,32 +217,36 @@ private:
         state_.write_cop0(cop0_cause, cause);
     }
 
+    auto advance_shared_cycle() const noexcept -> void {
+        if (!scheduler_.advance_cycles(
+                bus_, state_, 1U,
+                [this]() noexcept { synchronize_interrupt_line(); }))
+            clock_failed_ = true;
+    }
+
     auto wait_for_bus(
         std::uint32_t address, bool is_read = false) const noexcept -> void {
         // Scratchpad is private to the CPU and remains accessible while DMA
         // owns the external bus. Instruction-cache hits never call this path;
         // cache refills and uncached fetches do.
         if (is_scratchpad_instruction_address(address)) return;
-        while (!bus_.cpu_bus_available_for(address, is_read)) {
-            bus_.advance_cpu_cycles(1U);
-            state_.advance_hilo_cycles(1U);
-            synchronize_interrupt_line();
-        }
+        while (!clock_failed_ && !bus_.cpu_bus_available_for(address, is_read))
+            advance_shared_cycle();
     }
 
     auto retire_one() const noexcept -> MemoryAccess {
         const auto* pending = state_.write_queue().front();
         if (pending == nullptr) return MemoryAccess::success;
         wait_for_bus(pending->address);
+        if (clock_failed_) return MemoryAccess::unmapped;
         const auto result = bus_.retire_cpu_write(*pending);
         if (result != MemoryAccess::success) return result;
         CpuWriteQueueEntry retired{};
         (void)state_.write_queue().pop(retired);
         // A retired W-buffer word consumes one external-bus clock. Peripheral
         // and DMA time advance only after the RAM write has become visible.
-        bus_.advance_cpu_cycles(1U);
-        state_.advance_hilo_cycles(1U);
-        synchronize_interrupt_line();
+        advance_shared_cycle();
+        if (clock_failed_) return MemoryAccess::unmapped;
         return MemoryAccess::success;
     }
 
@@ -266,7 +272,7 @@ private:
             ? drain_all() : drain_through(address);
         if (result != MemoryAccess::success) return result;
         wait_for_bus(address, true);
-        return MemoryAccess::success;
+        return clock_failed_ ? MemoryAccess::unmapped : MemoryAccess::success;
     }
 
     auto prepare_write(std::uint32_t address) const noexcept -> MemoryAccess {
@@ -275,7 +281,7 @@ private:
             if (result != MemoryAccess::success) return result;
         }
         wait_for_bus(address);
-        return MemoryAccess::success;
+        return clock_failed_ ? MemoryAccess::unmapped : MemoryAccess::success;
     }
 
     auto enqueue_store(
@@ -292,6 +298,8 @@ private:
 
     PsxBus& bus_;
     CpuState& state_;
+    CpuSharedClockScheduler& scheduler_;
+    mutable bool clock_failed_{};
 };
 
 } // namespace
@@ -1024,7 +1032,8 @@ auto step_instruction(CpuState& state, PsxBus& bus) noexcept -> StepResult {
     // Elapsed time includes instruction-cache refill latency, modeled memory
     // wait states, and HI/LO interlocks. Peripherals advance on the shared clock.
     std::uint32_t elapsed_cycles = 1U;
-    CpuBusMemory cpu_memory{bus, state};
+    CpuSharedClockScheduler scheduler{};
+    CpuBusMemory cpu_memory{bus, state, scheduler};
     const auto result = step_instruction_impl(state, cpu_memory, &elapsed_cycles);
     bus.advance_cpu_cycles(elapsed_cycles);
     return result;
