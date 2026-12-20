@@ -182,13 +182,16 @@ struct CpuInstructionContinuation final {
     const auto offset = state.effective_address & 3U;
     std::uint8_t expected_mask = 0U;
     std::uint32_t expected_address = state.effective_address;
+    std::uint32_t expected_bus_value = state.rt_value;
     switch (state.instruction.operation) {
     case Operation::sb:
         expected_mask = static_cast<std::uint8_t>(1U << offset);
+        expected_bus_value &= 0xFFU;
         break;
     case Operation::sh:
         if ((state.effective_address & 1U) != 0U) return false;
         expected_mask = static_cast<std::uint8_t>(3U << (offset & 2U));
+        expected_bus_value &= 0xFFFFU;
         break;
     case Operation::sw:
         if (offset != 0U) return false;
@@ -198,16 +201,23 @@ struct CpuInstructionContinuation final {
         expected_address &= ~3U;
         expected_mask = offset == 0U ? 0x01U :
             offset == 1U ? 0x03U : offset == 2U ? 0x07U : 0x0FU;
+        expected_bus_value = offset == 0U ? state.rt_value >> 24U :
+            offset == 1U ? state.rt_value >> 16U :
+            offset == 2U ? state.rt_value >> 8U : state.rt_value;
         break;
     case Operation::swr:
         expected_address &= ~3U;
         expected_mask = offset == 0U ? 0x0FU :
             offset == 1U ? 0x0EU : offset == 2U ? 0x0CU : 0x08U;
+        expected_bus_value = offset == 0U ? state.rt_value :
+            offset == 1U ? state.rt_value << 8U :
+            offset == 2U ? state.rt_value << 16U : state.rt_value << 24U;
         break;
     default:
         return false;
     }
-    if (address != expected_address || byte_enable != expected_mask)
+    if (address != expected_address || byte_enable != expected_mask ||
+        bus_value != expected_bus_value)
         return false;
 
     state.effects.memory_write_valid = true;
