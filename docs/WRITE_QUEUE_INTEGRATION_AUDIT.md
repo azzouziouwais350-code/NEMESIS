@@ -23,7 +23,7 @@ The four-entry `CpuWriteQueue` primitive is now connected to timed CPU execution
 - CPU-issued CHCR writes are ordered against older buffered stores. DMA requests initiated outside timed CPU execution are not automatically coupled to `CpuState` queue ownership.
 - DMA arbitration does not yet have an explicit W-buffer drain/grant handshake for every DMA source and every external bus master.
 - CPU exception/reset interactions with queued writes need further targeted tests.
-- Regression tests now cover all four `SWL`/`SWR` offsets, mirrored RAM read-after-write forwarding, KSEG1 draining, adapter-level fifth-store retirement and CPU-issued OTC CHCR ordering. Instruction-cache-isolated partial stores still need dedicated regression coverage.
+- Regression tests now cover all four `SWL`/`SWR` offsets, mirrored RAM read-after-write forwarding, KSEG1 read/write draining, adapter-level fifth-store retirement and CPU-issued OTC CHCR ordering. Instruction-cache-isolated partial stores still need dedicated regression coverage.
 - The current `execute_instruction` non-timed APIs intentionally retain their direct memory semantics; the integrated queue is used by `step_instruction(CpuState&, PsxBus&)`.
 
 ## Required follow-up tests
@@ -32,7 +32,7 @@ The four-entry `CpuWriteQueue` primitive is now connected to timed CPU execution
 - All byte lanes for `SB`, `SH`, `SWL` and `SWR`.
 - [x] `SWL`/`SWR` at every offset, including multiple pending writes to the same word.
 - [x] KUSEG/KSEG0/KSEG1 aliases and 2 MiB mirrored addresses.
-- [x] KSEG1 read drain; a dedicated KSEG1 write-drain test remains open.
+- [x] KSEG1 read and write drains.
 - DMA CHCR ordering and DMA reads observing committed CPU stores (CPU-issued OTC path covered; all DMA channels and externally initiated requests remain open).
 - Reset and exception behavior with pending queue entries.
 - Cache-isolated stores and instruction-cache coherence.
