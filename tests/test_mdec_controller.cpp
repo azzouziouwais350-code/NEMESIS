@@ -299,6 +299,34 @@ auto test_mdec_controller() -> bool {
         if (ordered.input_fifo_size() != 0U) return fail(__LINE__);
     }
 
+    // Input-side DREQ0 deasserts at FIFO capacity and resumes when a
+    // complete RLE block consumes enough buffered halfwords.
+    {
+        MdecController input_backpressure{};
+        input_backpressure.set_auto_decode_enabled(false);
+        input_backpressure.write_control(1U << 30U);
+        input_backpressure.write_data((1U << 29U) | (1U << 27U) | 40U);
+        for (std::uint32_t i = 0U; i < 32U; ++i) {
+            if (!input_backpressure.write_input(0xFE000408U))
+                return fail(__LINE__);
+        }
+        if (input_backpressure.input_fifo_size() !=
+                MdecController::input_fifo_halfword_capacity ||
+            input_backpressure.parameter_words_remaining() != 8U ||
+            input_backpressure.can_accept_input() ||
+            (input_backpressure.read_status() & (1U << 28U)) != 0U)
+            return fail(__LINE__);
+
+        std::array<std::int16_t, 64U> consumed_block{};
+        if (!input_backpressure.decode_next_block(consumed_block) ||
+            input_backpressure.input_fifo_size() !=
+                MdecController::input_fifo_halfword_capacity - 2U ||
+            !input_backpressure.can_accept_input() ||
+            (input_backpressure.read_status() & (1U << 28U)) == 0U ||
+            !input_backpressure.write_input(0xFE000408U))
+            return fail(__LINE__);
+    }
+
     // End-to-end block path: MDEC(1) FIFO -> RLE/dequantization -> MDEC(3) IDCT.
     {
         MdecController pipeline{};
