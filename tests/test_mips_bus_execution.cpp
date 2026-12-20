@@ -58,6 +58,20 @@ auto test_mips_bus_execution() -> bool {
 
     PsxBus bus{};
     CpuState state{};
+    // DEV2 controls the external BIOS ROM timing window. The register is
+    // exposed independently of CPU load-cost modeling so timing can later
+    // consume the live memory-controller configuration.
+    std::uint32_t dev2_delay = 0U;
+    if (bus.read32(0x1F801010U, dev2_delay) != MemoryAccess::success ||
+        dev2_delay != 0x0013243FU ||
+        bus.write32(0xBF801010U, 0x0013253FU) != MemoryAccess::success ||
+        bus.read32(0x1F801010U, dev2_delay) != MemoryAccess::success ||
+        dev2_delay != 0x0013253FU)
+        return fail(__LINE__);
+    bus.reset();
+    if (bus.read32(0x1F801010U, dev2_delay) != MemoryAccess::success ||
+        dev2_delay != 0x0013243FU)
+        return fail(__LINE__);
     // Load timing address decoding must agree across KUSEG, KSEG0 and
     // KSEG1 aliases. These are current model baselines, not load-shadow
     // overlap targets or a claim of full hardware timing calibration.
