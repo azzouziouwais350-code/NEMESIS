@@ -431,6 +431,12 @@ public:
             cdrom_controller_, spu_register_file_.transfer());
     }
 
+    [[nodiscard]] auto cpu_bus_available_for(std::uint32_t address) const noexcept
+        -> bool {
+        return dma_controller_.bus_available_for_cpu(
+            address, cdrom_controller_, spu_register_file_.transfer());
+    }
+
     [[nodiscard]] auto interrupts() noexcept -> InterruptController& {
         return interrupt_controller_;
     }
