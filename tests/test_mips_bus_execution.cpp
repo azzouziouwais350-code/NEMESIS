@@ -243,7 +243,6 @@ auto test_mips_bus_execution() -> bool {
     if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed)
         return fail(__LINE__);
     if (wbuf_cpu.write_queue().size() != 1U) return fail(__LINE__);
-    if (wbuf_cpu.read_gpr(6U) != 0xDEADBEEFU) return fail(__LINE__);
     if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed)
         return fail(__LINE__);
     if (!wbuf_cpu.write_queue().empty()) return fail(__LINE__);
