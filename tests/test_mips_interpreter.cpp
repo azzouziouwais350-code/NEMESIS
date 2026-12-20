@@ -1026,6 +1026,60 @@ auto test_mips_interpreter() -> bool {
             "legacy consume cannot bypass required store effects"))
             return false;
 
+        const auto interrupted_store = decode(0xAD280010U);
+        if (!require(nemesis::mips::capture_cpu_instruction_continuation(
+                interrupted_store, 0x80042004U, 0x80042008U, true,
+                0x2000U, 0xCAFEBABEU, continuation) &&
+            nemesis::mips::suspend_cpu_instruction_continuation(
+                continuation, 0x2010U) &&
+            nemesis::mips::stage_cpu_instruction_exception(
+                5U, false, 0x00000015U, 0x0000A500U,
+                0x2011U, true, continuation) &&
+            continuation.phase ==
+                nemesis::mips::CpuInstructionContinuationPhase::exception_pending &&
+            !continuation.effects.memory_write_valid &&
+            !nemesis::mips::take_cpu_instruction_continuation_effects(
+                committed_effects, continuation),
+            "store exception supersedes normal staged instruction effects"))
+            return false;
+        nemesis::mips::CpuInstructionException staged_exception{};
+        if (!require(nemesis::mips::take_cpu_instruction_exception(
+                staged_exception, continuation) &&
+            staged_exception.valid && !staged_exception.interrupt &&
+            staged_exception.code == 5U &&
+            staged_exception.epc == 0x80042000U &&
+            staged_exception.branch_delay &&
+            staged_exception.bad_vaddr_valid &&
+            staged_exception.bad_vaddr == 0x2011U &&
+            staged_exception.cause ==
+                (0x0000A500U | 0x80000000U | (5U << 2U)) &&
+            staged_exception.status ==
+                ((0x15U & ~0x3FU) | ((0x15U << 2U) & 0x3FU)) &&
+            staged_exception.vector_pc == 0x80000080U &&
+            staged_exception.vector_next_pc == 0x80000084U &&
+            continuation.phase ==
+                nemesis::mips::CpuInstructionContinuationPhase::idle &&
+            !nemesis::mips::take_cpu_instruction_exception(
+                staged_exception, continuation),
+            "exception outcome preserves delay-slot metadata and publishes once"))
+            return false;
+
+        if (!require(nemesis::mips::capture_cpu_instruction_continuation(
+                addiu, 0x80043000U, 0x80043004U, false,
+                0U, 0U, continuation) &&
+            nemesis::mips::stage_cpu_instruction_exception(
+                0U, true, 0x00400001U, 0x00008400U,
+                0U, false, continuation) &&
+            nemesis::mips::take_cpu_instruction_exception(
+                staged_exception, continuation) &&
+            staged_exception.interrupt && staged_exception.code == 0U &&
+            staged_exception.epc == 0x80043000U &&
+            !staged_exception.branch_delay &&
+            staged_exception.cause == 0x00008400U &&
+            staged_exception.vector_pc == 0xBFC00180U,
+            "interrupt outcome is distinct and selects BEV vector"))
+            return false;
+
         const auto addiu = decode(0x24080001U);
         if (!require(nemesis::mips::capture_cpu_instruction_continuation(
                 addiu, 0x80042000U, 0x80042004U, false,
