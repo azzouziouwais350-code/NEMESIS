@@ -5,11 +5,22 @@
 #include <nemesis/mips/cpu_memory_operation.hpp>
 #include <nemesis/mips/cpu_memory_load_transform.hpp>
 #include <nemesis/mips/cpu_memory_load_preflight.hpp>
+#include <nemesis/mips/cpu_shared_clock_scheduler.hpp>
 
 #include <array>
 #include <cstdint>
 
 namespace {
+
+struct CpuClockBusProbe final {
+    std::uint32_t cycles{};
+    auto advance_cpu_cycles(std::uint32_t count) noexcept -> void { cycles += count; }
+};
+
+struct CpuClockCpuProbe final {
+    std::uint32_t cycles{};
+    auto advance_hilo_cycles(std::uint32_t count) noexcept -> void { cycles += count; }
+};
 
 struct CpuLoadDispatcherReadProbe final {
     std::uint32_t value{};
@@ -1378,6 +1389,34 @@ auto test_external_bus_transaction() -> bool {
         reset_execution.instruction.phase != CpuInstructionContinuationPhase::idle ||
         reset_execution.dispatch.memory.phase != CpuMemoryOperationPhase::idle ||
         reset_execution.dispatch.bus.phase != CpuLoadTransactionPhase::idle)
+        return false;
+
+    // Shared clock advances bus and HI/LO once per cycle, then syncs IRQ.
+    CpuSharedClockScheduler clock_scheduler{};
+    CpuClockBusProbe clock_bus{};
+    CpuClockCpuProbe clock_cpu{};
+    std::uint32_t irq_syncs = 0U;
+    if (!clock_scheduler.advance_cycles(
+            clock_bus, clock_cpu, 3U, [&]() noexcept {
+                if (clock_bus.cycles != clock_cpu.cycles) return;
+                ++irq_syncs;
+            }) ||
+        clock_bus.cycles != 3U || clock_cpu.cycles != 3U ||
+        irq_syncs != 3U ||
+        clock_scheduler.ledger().total_cycles != 3U ||
+        clock_scheduler.ledger().bus_cycles != 3U ||
+        clock_scheduler.ledger().hilo_cycles != 3U ||
+        clock_scheduler.ledger().irq_sync_points != 3U)
+        return false;
+    if (!clock_scheduler.advance_cycles(
+            clock_bus, clock_cpu, 0U, [&]() noexcept { ++irq_syncs; }) ||
+        irq_syncs != 3U)
+        return false;
+    clock_scheduler.reset_ledger();
+    if (clock_scheduler.ledger().total_cycles != 0U ||
+        clock_scheduler.ledger().bus_cycles != 0U ||
+        clock_scheduler.ledger().hilo_cycles != 0U ||
+        clock_scheduler.ledger().irq_sync_points != 0U)
         return false;
 
     return true;
