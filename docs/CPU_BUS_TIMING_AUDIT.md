@@ -226,9 +226,12 @@ DEVn_DELAY/COM_DELAY values, extracts the documented register fields and
 expands a requested 8/16/32-bit transfer into device-width beats with
 first/sequential markers. It also selects COM0/COM3 for either direction,
 COM1 only for writes and COM2 only for reads, preserving each phase nibble.
-The dedicated tests cover 8-bit and 16-bit device widths, byte/halfword/word
-shape, sequential continuation, direction-specific phase selection and invalid
-request metadata.
+A pure per-strobe waveform builder then exposes CS setup, COM3 pre-strobe,
+active pulse width, COM1/COM2 release, inter-unit gap and post-write recovery.
+The active pulse is shortened by COM3 but never below one cycle. The tests
+cover BIOS DEV2 and SPU timing fragments, direction-specific phase selection,
+8/16-bit device widths, byte/halfword/word shape, sequential continuation and
+invalid request metadata. This still does not produce a total CPU latency.
 
 This is not yet a timing implementation: the planner does not calculate COM
 phase clocks, select subword byte lanes, decode physical addresses, arbitrate
@@ -261,3 +264,9 @@ A regression failure exposed an incorrect 16-bit write mask in the register mode
 The bus now retains bits 0-17 and masks bits 18-31 (`0x0003FFFF`). The CPU bus regression writes FFFF1125h through KSEG1 and expects 00031125h on readback. This is a register-state correction, not yet an implementation of BIOS external-bus wait-state timing.
 
 Hardware evidence: https://psx.wiki/tests/memctl/ (COM_DELAY reserved-bit write/readback results). Note the source's summary table describes bits 16-31 as unused, but its direct hardware measurement demonstrates bits 16-17 are writable; the direct write/readback observation takes precedence for this implementation.
+
+
+The waveform fragment is grounded in the signal-level description and measured
+examples in https://psx-spx.consoledev.net/dev/ps1/system/memorycontrol/.
+It deliberately excludes CPU issue/retirement overhead, cache effects,
+uncached-code overhead, refresh, DMA timing overrides and full arbitration.
