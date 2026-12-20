@@ -770,7 +770,7 @@ auto test_external_bus_transaction() -> bool {
             plan.request.virtual_address, prepared_memory_load.virtual_address,
             static_cast<unsigned>(plan.request.transfer_width),
             prepared_memory_load.transfer_bytes,
-            static_cast<unsigned>(plan.request.destination_register),
+            static_cast<unsigned>(prepared_memory_load.destination_register),
             static_cast<unsigned>(bridged_load.phase));
         return false;
     }
