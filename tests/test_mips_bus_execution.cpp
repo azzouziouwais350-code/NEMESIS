@@ -234,8 +234,7 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t mmio_otc_madr = DmaController::channel_base + 0x60U;
         constexpr std::uint32_t mmio_otc_bcr = DmaController::channel_base + 0x64U;
         constexpr std::uint32_t mmio_otc_chcr = DmaController::channel_base + 0x68U;
-        constexpr std::uint32_t mmio_i_stat = 0x1F801070U;
-        constexpr std::uint32_t mmio_i_mask = 0x1F801074U;
+        constexpr std::uint32_t mmio_dicr = DmaController::dicr_address;
         PsxBus mmio_stall_bus{};
         CpuState mmio_stall_cpu{};
         if (mmio_stall_bus.write32(mmio_code_uncached, 0U) !=
@@ -249,10 +248,10 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
         mmio_stall_cpu.set_pc(mmio_code);
         mmio_stall_cpu.set_next_pc(mmio_code + 4U);
-        mmio_stall_cpu.write_gpr(1U, mmio_i_stat);
+        mmio_stall_cpu.write_gpr(1U, mmio_otc_chcr);
         mmio_stall_cpu.write_gpr(2U, 0xDEADBEEFU);
-        mmio_stall_cpu.write_gpr(3U, 0x5U);
-        mmio_stall_cpu.write_gpr(4U, mmio_i_mask);
+        mmio_stall_cpu.write_gpr(3U, 0U);
+        mmio_stall_cpu.write_gpr(4U, mmio_dicr);
         // Execute two NOPs to fill the cached line containing LW and SW.
         if (step_instruction(mmio_stall_cpu, mmio_stall_bus) !=
                 StepResult::executed ||
@@ -298,7 +297,11 @@ auto test_mips_bus_execution() -> bool {
         if (step_instruction(mmio_stall_cpu, mmio_stall_bus) !=
                 StepResult::executed ||
             !mmio_stall_bus.cpu_bus_available() ||
-            mmio_stall_bus.interrupts().mask() != 0x5U)
+            mmio_stall_cpu.read_gpr(2U) != 0x00000002U)
+            return fail(__LINE__);
+        std::uint32_t dicr_value = 0xFFFFFFFFU;
+        if (mmio_stall_bus.read32(mmio_dicr, dicr_value) !=
+                MemoryAccess::success || dicr_value != 0U)
             return fail(__LINE__);
     }
 
