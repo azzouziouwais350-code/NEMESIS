@@ -457,6 +457,7 @@ auto test_mips_interpreter() -> bool {
         dma_cache_bus.write32(nemesis::mips::DmaController::channel_base + 0x68U,
             (1U << 24U) | (1U << 28U)) == nemesis::mips::MemoryAccess::success,
         "OTC DMA starts over cached instruction")) return false;
+    dma_cache_bus.advance_cpu_cycles(1U); // OTC grants one word per system clock.
     std::uint32_t dma_written_instruction = 0U;
     if (!require(dma_cache_bus.memory().read32(0x00040000U,
             dma_written_instruction) == nemesis::mips::MemoryAccess::success &&
