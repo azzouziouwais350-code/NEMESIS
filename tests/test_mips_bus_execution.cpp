@@ -2545,7 +2545,7 @@ auto test_mips_bus_execution() -> bool {
                 i_type(0x2BU, 1U, 2U, 0U),
                 i_type(0x2BU, 1U, 3U, 4U),
                 i_type(0x2BU, 1U, 4U, 8U),
-                i_type(0x23U, 1U, 5U, read_last ? 8U : 0U),
+                i_type(0x23U, 1U, 5U, static_cast<std::uint16_t>(read_last ? 8U : 0U)),
                 0U
             }};
             for (std::size_t i = 0U; i < program.size(); ++i) {
@@ -2592,11 +2592,12 @@ auto test_mips_bus_execution() -> bool {
             last_bus->read32(ordering_data + 8U, last_value) != MemoryAccess::success ||
             last_value != 0x55556666U)
             return fail(__LINE__);
+        auto remaining_queue = first_cpu.write_queue();
         CpuWriteQueueEntry first_pending{};
         CpuWriteQueueEntry second_pending{};
-        if (!first_cpu.write_queue().pop(first_pending) ||
-            !first_cpu.write_queue().pop(second_pending) ||
-            !first_cpu.write_queue().empty() ||
+        if (!remaining_queue.pop(first_pending) ||
+            !remaining_queue.pop(second_pending) ||
+            !remaining_queue.empty() ||
             first_pending.address != ordering_data + 4U ||
             first_pending.value != 0x33334444U ||
             first_pending.byte_enable != 0x0FU ||
@@ -2607,7 +2608,9 @@ auto test_mips_bus_execution() -> bool {
         if (step_instruction(first_cpu, *first_bus) != StepResult::executed ||
             step_instruction(last_cpu, *last_bus) != StepResult::executed ||
             first_cpu.read_gpr(5U) != 0x11112222U ||
-            last_cpu.read_gpr(5U) != 0x55556666U)
+            last_cpu.read_gpr(5U) != 0x55556666U ||
+            first_cpu.write_queue().size() != 2U ||
+            last_cpu.write_queue().size() != 0U)
             return fail(__LINE__);
         std::uint16_t first_cycles = 0U;
         std::uint16_t last_cycles = 0U;
