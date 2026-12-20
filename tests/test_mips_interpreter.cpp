@@ -1483,5 +1483,72 @@ auto test_mips_interpreter() -> bool {
             return false;
     }
 
+
+    // Direct-mapped I-cache index conflicts and virtual-alias invalidation.
+    {
+        nemesis::mips::InstructionCache cache{};
+        constexpr std::uint32_t first_line = 0x00010000U;
+        constexpr std::uint32_t conflict_line =
+            first_line + static_cast<std::uint32_t>(
+                nemesis::mips::InstructionCache::capacity_bytes);
+        constexpr std::array<std::uint32_t, 4U> first_words{{
+            0x11111111U, 0x22222222U, 0x33333333U, 0x44444444U
+        }};
+        constexpr std::array<std::uint32_t, 4U> conflict_words{{
+            0xAAAAAAAAU, 0xBBBBBBBBU, 0xCCCCCCCCU, 0xDDDDDDDDU
+        }};
+        std::uint32_t reader_calls = 0U;
+        const auto reader = [&](
+            std::uint32_t address, std::uint32_t& value) noexcept {
+            ++reader_calls;
+            if (address >= first_line && address < first_line + 16U) {
+                value = first_words[(address - first_line) / 4U];
+                return true;
+            }
+            if (address >= conflict_line && address < conflict_line + 16U) {
+                value = conflict_words[(address - conflict_line) / 4U];
+                return true;
+            }
+            return false;
+        };
+        std::uint32_t instruction = 0U;
+        std::uint32_t elapsed_cycles = 0U;
+        if (!require(cache.fetch(0x80010000U, reader, instruction,
+                    elapsed_cycles) && instruction == first_words[0] &&
+                reader_calls == 4U,
+                "I-cache first direct-mapped line fill"))
+            return false;
+        if (!require(cache.fetch(0x00010000U, reader, instruction,
+                    elapsed_cycles) && instruction == first_words[0] &&
+                elapsed_cycles == 1U && reader_calls == 4U,
+                "I-cache KUSEG alias hits KSEG0 resident line"))
+            return false;
+        cache.invalidate(0x00010000U);
+        if (!require(cache.fetch(0x80010000U, reader, instruction,
+                    elapsed_cycles) && instruction == first_words[0] &&
+                elapsed_cycles == nemesis::mips::InstructionCache::miss_cycles &&
+                reader_calls == 8U,
+                "I-cache invalidation through virtual alias forces refill"))
+            return false;
+        if (!require(cache.fetch(0x80011000U, reader, instruction,
+                    elapsed_cycles) && instruction == conflict_words[0] &&
+                reader_calls == 12U,
+                "I-cache same-index line replaces prior physical tag"))
+            return false;
+        if (!require(cache.fetch(0x80010000U, reader, instruction,
+                    elapsed_cycles) && instruction == first_words[0] &&
+                elapsed_cycles == nemesis::mips::InstructionCache::miss_cycles &&
+                reader_calls == 16U,
+                "I-cache conflict eviction forces original line refill"))
+            return false;
+        cache.reset();
+        if (!require(cache.fetch(0x80010000U, reader, instruction,
+                    elapsed_cycles) && instruction == first_words[0] &&
+                elapsed_cycles == nemesis::mips::InstructionCache::miss_cycles &&
+                reader_calls == 20U,
+                "I-cache reset invalidates all resident lines"))
+            return false;
+    }
+
     return true;
 }
