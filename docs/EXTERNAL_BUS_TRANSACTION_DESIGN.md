@@ -404,3 +404,9 @@ The interface separates:
 Loads targeting `$zero` remain valid requests because the memory access itself can have observable behavior. Width validation accepts byte, halfword, or word operations. The helper is deliberately independent of `CpuLoadTransactionState`: the latter models the external bus grant/sample lifecycle, while this new state preserves the suspended instruction's architectural continuation. Neither helper currently drives the live interpreter or calls `PsxBus`.
 
 Tests cover pending/resume, duplicate transitions, exactly-once result delivery, preservation of LWL/LWR merge context, separate bus-fault consumption, invalid widths, duplicate issue, and cancellation. This is a state-contract milestone, not proof of resumable interpreter execution. The next integration still requires a dispatcher that can suspend before architectural retirement, retain exception/branch-delay context, and resume without decoding or issuing the memory side effect twice.
+
+### Persistent CPU continuation state
+
+The resumable `CpuMemoryLoadState` is now owned by `CpuState`, alongside (but separate from) `CpuLoadTransactionState`, the architectural pending-load latch, the instruction cache, and the W-buffer. It survives adapter lifetimes and is cleared by CPU reset. Accessors expose the state and explicit cancellation without coupling it to `PsxBus`.
+
+A CPU-state regression starts a load continuation, moves it to `pending`, verifies it remains pending while the separate external bus transaction is granted, and verifies reset clears both state machines. This establishes ownership/lifetime only. It does not yet suspend `step_instruction_impl()`, preserve an in-flight decoded instruction in the dispatcher, or make the live interpreter return a pending result.
