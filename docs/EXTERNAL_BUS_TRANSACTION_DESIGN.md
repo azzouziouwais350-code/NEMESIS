@@ -1,6 +1,6 @@
 # External Bus Transaction Design
 
-Status: design contract only; no external-bus timing implementation is enabled by this document.
+Status: transaction-shape foundation implemented; timing calculation and execution remain design-gated.
 
 ## Purpose
 
@@ -108,6 +108,34 @@ Use the operation-aware GPR masks already present in `instruction.hpp`; do not i
 6. Add DMA, write-queue, exception and peripheral-clock interaction tests.
 7. Enable the path only after the acceptance matrix passes on GCC, Clang, AppleClang and MSVC.
 
+## Implemented transaction-shape foundation
+
+The first non-runtime foundation now lives in
+`engine/include/nemesis/mips/external_bus_transaction.hpp`:
+
+- `decode_external_bus_timing_profile()` snapshots the raw DEVn_DELAY and
+  COM_DELAY values and extracts the read/write delay fields, COM0–COM3 enable
+  mask, device-width bit and region-size field.
+- `make_external_bus_transaction_plan()` validates the request metadata and
+  expands an 8/16/32-bit CPU or DMA request into 8- or 16-bit device beats.
+- Each beat records its byte offset, payload width and first/sequential
+  classification. A request can explicitly continue an existing sequential
+  burst.
+- The complete raw timing-register values are copied into the plan so a later
+  executor can use a stable transaction snapshot.
+
+The planner deliberately does **not** calculate cycle counts, infer COM phase
+durations, select byte lanes for transfers narrower than the device bus, decode
+addresses into regions, acquire the shared bus, sample data, commit writes or
+advance peripherals. Region selection and address translation remain caller
+responsibilities. In particular, the BIOS 27/33-cycle observations are not
+used as constants or as a formula.
+
+`tests/test_external_bus_transaction.cpp` covers the BIOS-normal 8-bit DEV2
+profile, the 16-bit width setting, LB/LH/LW beat shapes, first versus sequential
+beats, COM enable extraction, direction/owner validation and invalid metadata.
+These tests validate only deterministic shape construction.
+
 ## Explicit non-goals
 
 - No claim that all DEV0/DEV1/DEV2/DEV4/DEV5/DEV8 devices are fully modeled.
@@ -119,6 +147,7 @@ Use the operation-aware GPR masks already present in `instruction.hpp`; do not i
 ## Current implementation status
 
 - DEV2, DEV4, DEV5 and COM_DELAY register state is exposed in `PsxBus`.
+- The pure transaction-shape planner and register-profile decoder are implemented and covered by the dedicated test target; they do not alter runtime bus behavior.
 - COM_DELAY retains bits 0–17 based on direct hardware readback evidence.
 - `cpu_load_cycles()` still uses provisional fixed classes for scratchpad, on-die I/O and main RAM; BIOS timing remains a one-cycle fallback.
 - The interpreter performs synchronous memory reads and advances bus/peripherals after instruction execution. This is not yet a safe transaction executor.
