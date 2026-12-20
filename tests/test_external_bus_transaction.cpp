@@ -1,5 +1,6 @@
 #include <nemesis/mips/external_bus_transaction.hpp>
 #include <nemesis/mips/cpu_load_transaction.hpp>
+#include <nemesis/mips/cpu_memory_operation.hpp>
 
 #include <array>
 #include <cstdint>
@@ -782,6 +783,65 @@ auto test_external_bus_transaction() -> bool {
         !cancel_cpu_load_transaction(cancelled_load) ||
         cancelled_load.phase != CpuLoadTransactionPhase::idle ||
         cancelled_load.sample_valid)
+        return false;
+
+
+    // Resumable load-operation contract: preserve the instruction and old
+    // destination across a pending bus service, then consume one sampled value.
+    CpuMemoryLoadState resumable_load{};
+    const CpuMemoryLoadRequest resumable_request{
+        0x80001000U, 0x8C280004U, 0x00002004U, 0xAABBCCDDU, 8U, 4U, false};
+    CpuMemoryLoadResult resumable_result{};
+    if (!begin_cpu_memory_load(resumable_request, resumable_load) ||
+        resumable_load.phase != CpuMemoryOperationPhase::issued ||
+        !mark_cpu_memory_load_pending(resumable_load) ||
+        mark_cpu_memory_load_pending(resumable_load) ||
+        complete_cpu_memory_load(0x12345678U, resumable_load) == false ||
+        resumable_load.phase != CpuMemoryOperationPhase::completed ||
+        complete_cpu_memory_load(0x87654321U, resumable_load) ||
+        !consume_cpu_memory_load(resumable_load, resumable_result) ||
+        resumable_load.phase != CpuMemoryOperationPhase::idle ||
+        resumable_result.instruction_pc != 0x80001000U ||
+        resumable_result.instruction_word != 0x8C280004U ||
+        resumable_result.virtual_address != 0x00002004U ||
+        resumable_result.value != 0x12345678U ||
+        resumable_result.destination_value_before != 0xAABBCCDDU ||
+        resumable_result.destination_register != 8U ||
+        resumable_result.merges_destination)
+        return false;
+
+    // LWL/LWR continuation retains the pre-load rt value, and a fault is
+    // consumed separately from a completed read result.
+    CpuMemoryLoadState merge_load{};
+    const CpuMemoryLoadRequest merge_request{
+        0x80002000U, 0x98290001U, 0x00003001U, 0x11223344U, 9U, 1U, true};
+    CpuMemoryFault observed_fault = CpuMemoryFault::none;
+    if (!begin_cpu_memory_load(merge_request, merge_load) ||
+        !fault_cpu_memory_load(CpuMemoryFault::bus_error, merge_load) ||
+        complete_cpu_memory_load(0xFFFFFFFFU, merge_load) ||
+        !consume_cpu_memory_load_fault(merge_load, observed_fault) ||
+        observed_fault != CpuMemoryFault::bus_error ||
+        merge_load.phase != CpuMemoryOperationPhase::idle ||
+        !begin_cpu_memory_load(merge_request, merge_load) ||
+        !mark_cpu_memory_load_pending(merge_load) ||
+        !complete_cpu_memory_load(0x55667788U, merge_load) ||
+        !consume_cpu_memory_load(merge_load, resumable_result) ||
+        !resumable_result.merges_destination ||
+        resumable_result.destination_value_before != 0x11223344U ||
+        resumable_result.value != 0x55667788U)
+        return false;
+
+    // Invalid widths and duplicate issue leave the previous state unchanged.
+    CpuMemoryLoadState invalid_load{};
+    const CpuMemoryLoadRequest invalid_request{
+        0x80003000U, 0x8C2A0000U, 0x00004000U, 0U, 10U, 3U, false};
+    if (begin_cpu_memory_load(invalid_request, invalid_load) ||
+        invalid_load.phase != CpuMemoryOperationPhase::idle ||
+        !begin_cpu_memory_load(resumable_request, invalid_load) ||
+        begin_cpu_memory_load(merge_request, invalid_load) ||
+        !cancel_cpu_memory_load(invalid_load) ||
+        invalid_load.phase != CpuMemoryOperationPhase::idle ||
+        cancel_cpu_memory_load(invalid_load))
         return false;
 
     return true;
