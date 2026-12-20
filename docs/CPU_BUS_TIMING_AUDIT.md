@@ -8,14 +8,14 @@ This note records the current CPU-side memory timing approximation and the evide
 
 `PsxBus::cpu_load_cycles()` currently returns:
 
-| Region | Current value | Status |
+| Region | Current value | Evidence and model limitation |
 |---|---:|---|
-| Scratchpad (1 KiB) | 1 cycle | Base access estimate |
-| On-die I/O range | 5 cycles | Provisional aggregate estimate |
-| Main RAM mirrors | 7 cycles | Provisional conservative estimate |
+| Scratchpad (1 KiB) | 1 cycle | On-chip SRAM, no external bus access |
+| On-die I/O range | 5 cycles | PSX-SPX measured load baseline for the shared on-die decoder |
+| Main RAM mirrors | 7 cycles | PSX-SPX measured `lw` cost including the issue cycle; occasional DRAM-refresh stalls can add cycles |
 | Other regions | 1 cycle | Uncharacterized fallback |
 
-These values are used for timed CPU load instructions. Instruction fetch costs, data-load costs and device-register read costs are not yet independently calibrated.
+These values are used as fixed per-instruction costs for timed CPU loads. The 7-cycle main-RAM baseline and 5-cycle on-die baseline follow the measured PSX-SPX load-timing description. The model does not yet reproduce DRAM-refresh variation, the partial overlap of a load with independent following instructions, or the additional stall when a second load starts before the first has completed. The same region cost is currently applied to byte, halfword, unaligned and word loads; equivalence across all load widths is not independently established.
 
 ### CPU write queue integration
 
@@ -52,18 +52,19 @@ Sony's *PlayStation Technical Note — Speed of D-cache* (1996-01-25, S. Okamoto
 
 These measurements constrain enqueue and retirement costs but do not define a deterministic autonomous-drain start condition or full bus-arbitration schedule. NEMESIS must not infer a fixed flush start after a chosen number of CPU cycles.
 
-The documented read path also describes an R-buffer: memory-to-buffer transfer plus a CPU read from that buffer. The psx.wiki CPU timing table reports four additional cycles for a one-word main-memory read, for five cycles including the issue cycle. That does not directly agree with the current seven-cycle main-RAM estimate.
+The R-buffer description and the measured instruction timing must not be conflated. The psx.wiki CPU overview describes the internal R-buffer path as four cycles from main memory into the buffer plus one cycle from the buffer to the CPU (five cycles for that data path). PSX-SPX's dedicated CPU load-timing section separately reports a measured `lw` cost of seven cycles including the one-cycle issue, with occasional extra DRAM-refresh stalls; it also describes load-shadow overlap with independent following instructions. The current seven-cycle baseline therefore follows the dedicated measured instruction-level result, not a five-cycle total inferred from the R-buffer component description. Remaining work is to model overlap, back-to-back load hazards, refresh variation and load-width behavior rather than replacing seven with five.
 
 Sources:
 - https://psx.wiki/hardware/cpu/
-- https://psx-spx.consoledev.net/cpu/
+- https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/
+- https://psx.wiki/tests/cpu-loads/
 - https://psx-spx.consoledev.net/memorymap/
 - https://psx-spx.consoledev.net/dev/ps1/system/dmachannels/
 - https://psx.arthus.net/sdk/Psy-Q/DOCS/TECHNOTE/DCACHE.PDF
 
 ## Required validation
 
-- [ ] Reconcile the current 7-cycle main-RAM estimate with the R-buffer timing table and independent PS1 CPU load tests.
+- [ ] Model the measured load-shadow overlap, back-to-back load serialization, DRAM-refresh variation and independently verify byte/halfword/unaligned load timing.
 - [ ] Measure instruction fetch, data load and device-register read costs separately.
 - [ ] Add a distinct W-buffer retirement state and timing policy, including per-store commit cost, sequential-store and 1 KiB page effects. Keep the flush-start condition explicit and provisional until hardware evidence exists.
 - [ ] Integrate the CPU-local W-buffer with shared bus arbitration without making DMA observe uncommitted stores prematurely; establish DMA visibility/order from reliable references or hardware traces.
