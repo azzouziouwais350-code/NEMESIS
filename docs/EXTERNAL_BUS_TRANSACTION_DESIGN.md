@@ -138,6 +138,16 @@ ordering, duplicate issue, pre-grant and duplicate sampling, premature
 completion/consumption, exactly-once result consumption, and preservation of
 the old destination value for merge loads.
 
+A pure orchestration helper now binds an issued CPU load to an already
+granted CPU external-bus waveform session. It validates master, read intent,
+direction, virtual/physical address and transfer width before changing state.
+The paired one-cycle advance helper drives only the waveform session. When
+the waveform releases the arbiter, the CPU load remains in `granted` with no
+sampled value. This is deliberate: the helper does not read memory, trigger
+MMIO side effects, select a sampling edge, or claim that waveform completion
+is the hardware sampling point. Tests also prove that a mismatched address
+cannot acquire the session or mutate either state.
+
 The lifecycle state is now owned by `CpuState` through
 `cpu_load_transaction()`, rather than existing only as a temporary local
 object. It therefore survives construction/destruction of the
