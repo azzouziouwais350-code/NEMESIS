@@ -271,7 +271,12 @@ auto test_dma_controller() -> bool {
         gpu_bus.write32(dpcr, 1U << 11U) != MemoryAccess::success ||
         gpu_bus.write32(gpu_chcr, 0x01000401U) != MemoryAccess::success)
         return fail(__LINE__);
-    gpu_bus.advance_cpu_cycles(24U); // 10 clocks/node, 1/word, one CPU gap.
+    gpu_bus.advance_cpu_cycles(12U); // First node: 10 setup clocks plus two words.
+    if (sink.words.size() != 2U || !gpu_bus.cpu_bus_available())
+        return fail(__LINE__);
+    gpu_bus.advance_cpu_cycles(1U); // One CPU bus slot between linked-list nodes.
+    if (gpu_bus.cpu_bus_available()) return fail(__LINE__);
+    gpu_bus.advance_cpu_cycles(11U); // Second node: 10 setup clocks plus one word.
     if (sink.words.size() != 3U || sink.words[0] != 0xA0000001U ||
         sink.words[1] != 0xB0000002U || sink.words[2] != 0xC0000003U)
         return fail(__LINE__);
