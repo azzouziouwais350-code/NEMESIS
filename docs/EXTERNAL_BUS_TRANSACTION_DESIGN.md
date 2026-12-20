@@ -115,7 +115,8 @@ The first non-runtime foundation now lives in
 
 - `decode_external_bus_timing_profile()` snapshots the raw DEVn_DELAY and
   COM_DELAY values and extracts the read/write delay fields, COM0–COM3 enable
-  mask, device-width bit and region-size field.
+  mask, individual COM0–COM3 delay nibbles, device-width bit and region-size
+  field.
 - `make_external_bus_transaction_plan()` validates the request metadata and
   expands an 8/16/32-bit CPU or DMA request into 8- or 16-bit device beats.
 - Each beat records its byte offset, payload width and first/sequential
