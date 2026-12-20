@@ -82,6 +82,49 @@ struct ExternalBusTimingProfile final {
     };
 }
 
+// COM1 (hold) is a write-side phase; COM2 (floating release) is a
+// read-side phase. COM0 recovery and COM3 pre-strobe can apply to either
+// direction when enabled in DEVn_DELAY. This selection intentionally does
+// not combine phase durations into a guessed aggregate cycle count.
+struct ExternalBusPhaseSelection final {
+    ExternalBusDirection direction{ExternalBusDirection::read};
+    std::uint8_t enabled_mask{};
+    std::array<std::uint8_t, 4U> delay_cycles{};
+
+    [[nodiscard]] constexpr auto enabled(
+        ExternalBusComPhase phase) const noexcept -> bool {
+        const auto index = static_cast<std::uint8_t>(phase);
+        return index < 4U &&
+            (enabled_mask & (std::uint8_t{1U} << index)) != 0U;
+    }
+
+    [[nodiscard]] constexpr auto cycles(
+        ExternalBusComPhase phase) const noexcept -> std::uint8_t {
+        const auto index = static_cast<std::uint8_t>(phase);
+        return index < 4U ? delay_cycles[index] : 0U;
+    }
+};
+
+[[nodiscard]] constexpr auto select_external_bus_phases(
+    const ExternalBusTimingProfile& profile,
+    ExternalBusDirection direction) noexcept -> ExternalBusPhaseSelection {
+    const auto valid_direction =
+        direction == ExternalBusDirection::read ||
+        direction == ExternalBusDirection::write;
+    if (!valid_direction) return {};
+    auto mask = static_cast<std::uint8_t>(
+        profile.com_phase_enable_mask &
+        ((std::uint8_t{1U} << 0U) | (std::uint8_t{1U} << 3U)));
+    if (direction == ExternalBusDirection::write) {
+        mask = static_cast<std::uint8_t>(
+            mask | (profile.com_phase_enable_mask & (std::uint8_t{1U} << 1U)));
+    } else {
+        mask = static_cast<std::uint8_t>(
+            mask | (profile.com_phase_enable_mask & (std::uint8_t{1U} << 2U)));
+    }
+    return ExternalBusPhaseSelection{direction, mask, profile.com_phase_delay_fields};
+}
+
 struct ExternalBusTransactionRequest final {
     ExternalBusMaster master{ExternalBusMaster::cpu};
     ExternalBusIntent intent{ExternalBusIntent::data_read};
