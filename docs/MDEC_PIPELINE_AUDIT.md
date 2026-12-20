@@ -22,7 +22,7 @@ Status: **RLE block expansion/dequantization and a provisional two-pass matrix I
 - Color conversion tests cover neutral chroma, signed/unsigned output, red/blue clipping, monochrome 9-bit wrap and signed-byte saturation.
 - Macroblock tests cover Y1..Y4 quadrant placement, 2×2 chroma reuse and monochrome sample conversion.
 - Output-packing tests cover 15-bit R/G/B lanes, optional bit 15, RGB24 byte order and monochrome 8-bit passthrough.
-- Full bus integration test programs MDEC(2)/(3), transfers six compressed blocks through DMA0, verifies the 192-word RGB24 macroblock output is drained through DMA1 into guest RAM, and checks DMA1 completion and FIFO empty state.
+- Full bus integration test programs MDEC(2)/(3), transfers twelve compressed blocks through DMA0, and verifies two 192-word RGB24 macroblocks are streamed through the 32-word output FIFO and DMA1 into guest RAM, including the second macroblock boundary, DMA1 completion and FIFO empty state.
 - End-to-end controller tests load quantization and scale tables, feed six RLE blocks, validate the first RGB24 output word, drain all 192 words through the bounded FIFO and verify BUSY completion; a separate monochrome test drains all 16 words from one 8×8 block.
 - Regression tests cover decoder edge cases, the controller-to-decoder FIFO path, colored block order, IDCT smoke vectors and color conversion boundaries.
 
