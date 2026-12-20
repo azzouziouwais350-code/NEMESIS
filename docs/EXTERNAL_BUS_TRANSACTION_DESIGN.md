@@ -93,6 +93,24 @@ channel register state, waveform timing, memory effects, or peripheral clocks.
 It is an arbitration policy primitive for isolated tests, not yet the single
 runtime arbiter for the emulator.
 
+
+### Grant-to-waveform transaction session
+
+A pure `ExternalBusTransactionSession` now couples an existing arbiter grant
+to the one-clock waveform sequencer. A session can begin only when the arbiter
+already has a CPU or DMA owner and the transaction plan's master/intent agrees
+with that owner. The session snapshots the owner and DMA channel, advances only
+while that exact owner still holds the bus, and releases ownership automatically
+after the final waveform phase. A request arriving mid-transaction remains
+pending and is considered only after the release boundary.
+
+This closes the isolated grant → waveform → release loop for deterministic
+tests. It still does not select device readiness, perform memory sampling or
+write commits, advance peripherals, model CPU issue/retirement, or replace the
+live DMA scheduler. The primitive arbiter uses strict priority and has no
+round-robin fairness or starvation bound; callers must not treat it as a
+complete hardware arbitration policy.
+
 ## CPU pipeline integration
 
 The architectural R3000A load delay remains distinct from bus-transfer occupancy:
