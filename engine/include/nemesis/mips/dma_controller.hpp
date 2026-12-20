@@ -199,45 +199,11 @@ public:
         advance_cdrom_dma(memory, interrupts, cdrom, 0U);
     }
 
-    // Advances DMA3 one word at a time on the shared PS1 system clock.
-    // FIFO starvation pauses the transfer without losing the remaining count.
-    auto advance_cdrom_dma(
-        GuestMemory& memory, InterruptController& interrupts,
-        CdromController& cdrom, std::uint32_t cycles) noexcept -> void {
+    // Starts a pending CD-ROM request when its FIFO and channel state allow it.
+    auto service_cdrom_dma(
+        GuestMemory&, InterruptController& interrupts,
+        CdromController& cdrom) noexcept -> void {
         if (!cdrom_dma_active_) start_cdrom_dma_if_ready(interrupts, cdrom);
-        if (!cdrom_dma_active_ || (dpcr_ & (1U << 15U)) == 0U) return;
-
-        std::uint64_t remaining_cycles = cycles;
-        while (cdrom_dma_active_) {
-            if (cdrom.dma_data_available() < sizeof(std::uint32_t)) return;
-            if (remaining_cycles < cdrom_dma_cycles_until_word_) {
-                cdrom_dma_cycles_until_word_ -=
-                    static_cast<std::uint32_t>(remaining_cycles);
-                return;
-            }
-            remaining_cycles -= cdrom_dma_cycles_until_word_;
-
-            auto& channel = channels_[3];
-            std::uint32_t data = 0U;
-            if (!cdrom.read_dma_word(data) ||
-                memory.write32(cdrom_dma_address_, data) != MemoryAccess::success) {
-                fail_transfer(interrupts);
-                channel.chcr &= ~(1U << 24U);
-                cdrom_dma_active_ = false;
-                return;
-            }
-            cdrom_dma_address_ = cdrom_dma_decrement_
-                ? ((cdrom_dma_address_ - 4U) & 0x00FFFFFFU)
-                : ((cdrom_dma_address_ + 4U) & 0x00FFFFFFU);
-            --cdrom_dma_words_remaining_;
-            if (cdrom_dma_words_remaining_ == 0U) {
-                channel.chcr &= ~(1U << 24U);
-                cdrom_dma_active_ = false;
-                complete_channel(3U, interrupts);
-                return;
-            }
-            cdrom_dma_cycles_until_word_ = cdrom_dma_word_cycles();
-        }
     }
 
     auto service_spu_dma(
@@ -246,39 +212,86 @@ public:
         run_spu_dma_if_ready(memory, interrupts, spu);
     }
 
-    // Advances DMA4 in PS1 system clocks. SyncMode 1 yields between blocks,
-    // allowing the CPU and other devices to make progress between requests.
-    auto advance_spu_dma(
+    // One shared DMA bus scheduler for the implemented CD-ROM (DMA3) and
+    // SPU (DMA4) channels. Peripheral request latency advances independently;
+    // only the selected channel consumes bus-active cycles.
+    auto advance_dma_bus(
         GuestMemory& memory, InterruptController& interrupts,
-        SpuMemoryTransfer& spu, std::uint32_t cycles) noexcept -> void {
-        if (!spu_dma_active_) run_spu_dma_if_ready(memory, interrupts, spu);
-        if (!spu_dma_active_ || (dpcr_ & (1U << 19U)) == 0U) return;
-        if ((spu_dma_ram_to_spu_ && !spu.dma_write_enabled()) ||
-            (!spu_dma_ram_to_spu_ && !spu.dma_read_enabled())) return;
+        CdromController& cdrom, SpuMemoryTransfer& spu,
+        std::uint32_t cycles) noexcept -> void {
+        service_cdrom_dma(memory, interrupts, cdrom);
+        service_spu_dma(memory, interrupts, spu);
 
-        std::uint64_t remaining_cycles = cycles;
-        while (spu_dma_active_ && remaining_cycles >= spu_dma_cycles_until_block_) {
-            remaining_cycles -= spu_dma_cycles_until_block_;
-            if (!transfer_spu_dma_block(memory, interrupts, spu)) return;
-            if (spu_dma_blocks_remaining_ == 0U) {
-                auto& channel = channels_[4];
-                channel.chcr &= ~(1U << 24U);
-                channel.bcr &= 0x0000FFFFU;
-                spu_dma_active_ = false;
-                complete_channel(4U, interrupts);
-                return;
+        for (std::uint32_t tick = 0U; tick < cycles; ++tick) {
+            // SPU FIFO/DREQ latency is a device-side timer and does not own
+            // the bus. It continues while DMA3 is using the bus.
+            if (spu_dma_active_ && spu_dma_bus_cycles_remaining_ == 0U &&
+                spu_dma_request_wait_cycles_ != 0U) {
+                --spu_dma_request_wait_cycles_;
             }
-            // The SPU reasserts DREQ between blocks. Its FIFO drain is
-            // approximately 32 clocks per halfword; DEV4 supplies the bus time.
-            const auto bus_cycles = spu_dma_bus_cycles_for_block();
-            const auto calibrated_overhead = spu_request_bus_overhead_cycles -
-                (spu_dma_ram_to_spu_ ? 3U : 0U);
-            spu_dma_cycles_until_block_ =
-                spu_dma_block_words_ * 2U * spu_cycles_per_halfword +
-                calibrated_overhead + bus_cycles;
+
+            std::uint8_t requesting_mask = 0U;
+            if (cdrom_dma_active_ && (dpcr_ & (1U << 15U)) != 0U &&
+                cdrom.dma_data_available() >= sizeof(std::uint32_t)) {
+                requesting_mask |= static_cast<std::uint8_t>(1U << 3U);
+            }
+            if (spu_dma_active_ && (dpcr_ & (1U << 19U)) != 0U &&
+                spu_dma_request_wait_cycles_ == 0U &&
+                ((spu_dma_ram_to_spu_ && spu.dma_write_enabled()) ||
+                 (!spu_dma_ram_to_spu_ && spu.dma_read_enabled()))) {
+                requesting_mask |= static_cast<std::uint8_t>(1U << 4U);
+            }
+
+            const auto winner = select_priority_winner(dpcr_, requesting_mask);
+            if (winner == 3) {
+                if (cdrom_dma_cycles_until_word_ == 0U)
+                    cdrom_dma_cycles_until_word_ = cdrom_dma_word_cycles();
+                --cdrom_dma_cycles_until_word_;
+                if (cdrom_dma_cycles_until_word_ == 0U) {
+                    auto& channel = channels_[3];
+                    std::uint32_t data = 0U;
+                    if (!cdrom.read_dma_word(data) ||
+                        memory.write32(cdrom_dma_address_, data) != MemoryAccess::success) {
+                        fail_transfer(interrupts);
+                        channel.chcr &= ~(1U << 24U);
+                        cdrom_dma_active_ = false;
+                    } else {
+                        cdrom_dma_address_ = cdrom_dma_decrement_
+                            ? ((cdrom_dma_address_ - 4U) & 0x00FFFFFFU)
+                            : ((cdrom_dma_address_ + 4U) & 0x00FFFFFFU);
+                        --cdrom_dma_words_remaining_;
+                        if (cdrom_dma_words_remaining_ == 0U) {
+                            channel.chcr &= ~(1U << 24U);
+                            cdrom_dma_active_ = false;
+                            complete_channel(3U, interrupts);
+                        } else {
+                            cdrom_dma_cycles_until_word_ = cdrom_dma_word_cycles();
+                        }
+                    }
+                }
+            } else if (winner == 4) {
+                if (spu_dma_bus_cycles_remaining_ == 0U)
+                    spu_dma_bus_cycles_remaining_ = spu_dma_bus_cycles_for_block();
+                --spu_dma_bus_cycles_remaining_;
+                if (spu_dma_bus_cycles_remaining_ == 0U) {
+                    if (!transfer_spu_dma_block(memory, interrupts, spu)) continue;
+                    if (spu_dma_blocks_remaining_ == 0U) {
+                        auto& channel = channels_[4];
+                        channel.chcr &= ~(1U << 24U);
+                        channel.bcr &= 0x0000FFFFU;
+                        spu_dma_active_ = false;
+                        complete_channel(4U, interrupts);
+                    } else {
+                        // The next SPU request is delayed by FIFO drain and
+                        // calibrated device overhead; its bus cost is separate.
+                        spu_dma_request_wait_cycles_ =
+                            spu_dma_block_words_ * 2U * spu_cycles_per_halfword +
+                            spu_request_bus_overhead_cycles -
+                            (spu_dma_ram_to_spu_ ? 3U : 0U);
+                    }
+                }
+            }
         }
-        if (spu_dma_active_ && remaining_cycles != 0U)
-            spu_dma_cycles_until_block_ -= static_cast<std::uint32_t>(remaining_cycles);
     }
 
     auto reset() noexcept -> void {
@@ -299,6 +312,8 @@ public:
         spu_dma_block_words_ = 0U;
         spu_dma_blocks_remaining_ = 0U;
         spu_dma_cycles_until_block_ = 0U;
+        spu_dma_request_wait_cycles_ = 0U;
+        spu_dma_bus_cycles_remaining_ = 0U;
         spu_dev4_delay_ = 0x200931E1U;
         spu_com_delay_ = 0x00001325U;
     }
@@ -523,10 +538,10 @@ private:
         spu_dma_decrement_ = (channel.chcr & decrement_step) != 0U;
         spu_dma_block_words_ = static_cast<std::uint32_t>(block_words);
         spu_dma_blocks_remaining_ = static_cast<std::uint32_t>(block_count);
-        // The initial SyncMode 1 request is calibrated to approximately
-        // 220 clocks. Subsequent intervals below include SPU FIFO drain and
-        // DEV4-dependent bus timing. The model remains approximate.
-        spu_dma_cycles_until_block_ = spu_initial_request_cycles;
+        // Initial request latency is device-side wait, not bus ownership.
+        spu_dma_request_wait_cycles_ = spu_initial_request_cycles;
+        spu_dma_bus_cycles_remaining_ = 0U;
+        spu_dma_cycles_until_block_ = 0U;
     }
 
     auto transfer_spu_dma_block(
@@ -656,6 +671,8 @@ private:
     std::uint32_t spu_dma_block_words_{};
     std::uint32_t spu_dma_blocks_remaining_{};
     std::uint32_t spu_dma_cycles_until_block_{};
+    std::uint32_t spu_dma_request_wait_cycles_{};
+    std::uint32_t spu_dma_bus_cycles_remaining_{};
     std::uint32_t spu_dev4_delay_{0x200931E1U};
     std::uint32_t spu_com_delay_{0x00001325U};
     GpuDmaSink* gpu_sink_{};
