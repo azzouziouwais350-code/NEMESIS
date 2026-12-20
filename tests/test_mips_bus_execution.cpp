@@ -1973,9 +1973,11 @@ auto test_mips_bus_execution() -> bool {
     wbuf_cpu.write_gpr(3U, 0x2233U);
     wbuf_cpu.write_gpr(5U, 0xDEADBEEFU);
     wbuf_cpu.write_gpr(7U, 0xA0001000U); // KSEG1 alias forces a full drain
-    wbuf_cpu.write_gpr(8U, 0x44U);.
+    wbuf_cpu.write_gpr(8U, 0x44U);
     if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
         wbuf_cpu.write_queue().size() != 1U ||
+        step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
+        wbuf_cpu.write_queue().size() != 2U ||
         step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
         wbuf_cpu.write_queue().size() != 3U)
         return fail(__LINE__);
