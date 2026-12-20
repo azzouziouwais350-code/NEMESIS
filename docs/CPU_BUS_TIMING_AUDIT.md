@@ -166,3 +166,8 @@ The interpreter now has operation-aware GPR dependency helpers in `instruction.h
 - The classification distinguishes immediate operations from register-register operations, stores from loads, merge loads (`LWL/LWR`) that consume the old destination value, COP0 transfers, and link instructions.
 
 Decoder regressions cover representative ALU, shift, load, merge-load, store, COP0 and branch/jump-link dependencies. These helpers are metadata only: they do not alter instruction execution or cycle accounting, and they are not yet wired into a pending-transfer scheduler. In particular, branch-and-link writes are represented as *possible* destinations; whether the write occurs still depends on branch outcome at execution time.
+
+
+### Explicit memory-operation metadata
+
+The decoder header now exposes constexpr `is_load_operation()`, `is_store_operation()` and `is_memory_access_operation()` classifiers. The timed interpreter uses the shared load classifier when selecting the current provisional load cost, and exception handling uses the shared store classifier when selecting AdES versus AdEL. Regressions enumerate all seven load forms and five store forms, reject cross-classification, and verify ordinary ALU/unknown operations are not memory accesses. This is classification groundwork only: it does not change timing values or introduce pending-transfer behavior.
