@@ -48,5 +48,30 @@ auto test_write_queue() -> bool {
     if (!queue.enqueue(0x00002000U, 1U) ||
         !queue.enqueue(0x00002004U, 2U)) return false;
     queue.clear();
+
+    // Repeated partial drains and refills rotate both ring indices across
+    // the physical end of the four-entry array.
+    for (std::uint32_t round = 0U; round < 16U; ++round) {
+        const auto base = 0x00003000U + round * 0x20U;
+        if (!queue.enqueue(base, round + 1U) ||
+            !queue.enqueue(base + 4U, round + 2U) ||
+            !queue.enqueue(base + 8U, round + 3U) ||
+            !queue.enqueue(base + 12U, round + 4U))
+            return false;
+        if (!queue.pop(entry) || entry.address != base ||
+            !queue.pop(entry) || entry.address != base + 4U)
+            return false;
+        if (!queue.enqueue(base + 16U, round + 5U) ||
+            !queue.enqueue(base + 20U, round + 6U) ||
+            queue.size() != CpuWriteQueue::capacity)
+            return false;
+        constexpr std::uint32_t offsets[] = {8U, 12U, 16U, 20U};
+        for (const auto offset : offsets) {
+            if (!queue.pop(entry) || entry.address != base + offset)
+                return false;
+        }
+        if (!queue.empty()) return false;
+    }
+
     return queue.empty() && queue.size() == 0U && queue.front() == nullptr;
 }
