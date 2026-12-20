@@ -41,6 +41,7 @@ No cycle-accuracy claim is made.
 - [x] CPU main-RAM wait and scratchpad bypass while DMA4 owns the external bus.
 - [x] DMA6 OTC one-word-per-grant behavior and runtime priority against GPU DMA2.
 - [x] DMA2 linked-list packet delivery and modeled inter-node CPU window.
+- [x] Timed CPU `LW` stalls through an active GPU DMA2 node, then completes in the inter-node CPU slot before the next node payload is delivered; four-platform CI passed in workflow `50618581713`.
 - [x] DMA0 input and DMA1 output endpoint transfers, request-mode backpressure/resume, completion and MADR updates.
 - [x] MDEC DMA0 request-mode starvation/resume against a full input FIFO and DMA1 staged-output refill across split requests; see `docs/MDEC_PIPELINE_AUDIT.md`.
 - [x] MDEC0/MDEC1 MMIO mapping, reset/status/control behavior, MDEC(1)/(2)/(3) parameter-word accounting, and internal MDEC DMA endpoint wiring; see `mdec_controller.hpp`.
