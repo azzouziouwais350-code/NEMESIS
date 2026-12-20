@@ -324,6 +324,7 @@ struct ExternalBusRegionWindow final {
     case ExternalBusRegion::expansion_3: maximum_address_bits = 0x15U; break;
     case ExternalBusRegion::bios_rom: maximum_address_bits = 0x16U; break;
     case ExternalBusRegion::unknown: return false;
+    default: return false;
     }
     if (profile.region_size_field > maximum_address_bits) return false;
     output = std::uint32_t{1U} << profile.region_size_field;
