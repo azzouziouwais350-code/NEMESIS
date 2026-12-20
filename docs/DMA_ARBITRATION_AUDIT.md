@@ -1,12 +1,10 @@
 # DMA Bus Arbitration Audit
 
-Status: **open — implementation not yet cycle-accurate**
+Status: **central DMA3/DMA4 bus arbitration implemented; CPU stalls and hardware timing validation remain open**
 
 ## Verified implementation gap
 
-`PsxBus::advance_cpu_cycles()` currently calls `advance_cdrom_dma(..., cycles)` and `advance_spu_dma(..., cycles)` independently. Each channel therefore receives the complete elapsed-cycle budget. If DMA3 and DMA4 are active together, both schedulers can make progress during the same interval. This is not a shared-bus arbiter.
-
-The existing DMA3 and DMA4 schedulers remain useful device-side timing models, but their independent advancement must not be interpreted as hardware bus arbitration.
+`PsxBus::advance_cpu_cycles()` now advances one `DmaController::advance_dma_bus()` scheduler. DMA3 and DMA4 submit requests to a single DPCR-based selector. A granted DMA unit retains bus ownership through its current word (DMA3) or block (DMA4); arbitration is repeated at the unit boundary. The SPU request-wait timer advances independently of bus ownership, so DMA3 can use the bus during the SPU inter-block gap. This is an initial shared arbiter for DMA3/DMA4 only, not a complete seven-channel PS1 DMA controller.
 
 ## Hardware rules to preserve
 
@@ -18,31 +16,37 @@ The existing DMA3 and DMA4 schedulers remain useful device-side timing models, b
 
 ## Current code limitations
 
-1. DMA3 and DMA4 receive the same full `cycles` argument from the bus.
-2. DMA4's inter-block request delay combines SPU FIFO drain and calibrated overhead with bus-transfer timing in one countdown. Those components need separation before arbitration can grant only bus-active cycles.
-3. DMA3's per-word countdown currently combines device transfer pacing and bus occupancy; FIFO starvation pauses the transfer, but no central request/grant state exists.
-4. DPCR priority fields are stored, but no shared scheduler chooses between simultaneously requesting channels.
-5. The CPU is not yet stalled according to DMA bus ownership and access type.
+1. The arbiter currently covers DMA3 and DMA4 only. DMA2 (GPU linked-list) and DMA6 (OTC) still execute synchronously and do not consume grants.
+2. DMA4's first-block latency uses the existing approximately 220-clock measurement; subsequent SPU FIFO/request wait and DEV4 bus cost are now separate countdowns, but the timing remains approximate.
+3. DMA3 bus cost is modeled per word using the current BIOS/game DEV5 profiles; arbitrary DEV5 configurations remain incompletely calibrated.
+4. The CPU is not yet stalled according to DMA bus ownership and access type. Cache/scratchpad/COP0/GTE exceptions are not integrated.
+5. The scheduler advances one system-clock tick at a time while DMA is active; performance under long-running DMA workloads has not been profiled.
+
+
 
 ## Required implementation design
 
-- Introduce one central DMA arbitration tick owned by the PS1 bus.
-- Represent each channel's state explicitly: enabled, busy, requesting, waiting for device/DREQ, and bus-active work remaining.
-- Decode DPCR priority and implement the documented fixed tie-break (higher channel number wins).
-- Separate peripheral wait/request latency from bus-active transfer cost. Device wait periods must not reserve the bus.
-- Re-arbitrate at hardware-relevant boundaries: DMA words for SyncMode 0 and block/list boundaries for synchronized modes.
-- Add CPU bus-stall integration separately, preserving cache/scratchpad and other documented exceptions.
-- Keep unsupported channels and unverified timing profiles explicitly provisional.
+- [x] Introduce one central DMA3/DMA4 arbitration scheduler owned by the PS1 bus.
+- [x] Decode DPCR priority and implement the documented fixed tie-break (higher channel number wins).
+- [x] Separate SPU inter-block request wait from DEV4 bus-active block cost; keep DMA3 word bus cost as a per-word grant.
+- [x] Re-arbitrate at DMA3 word and DMA4 block boundaries; a grant is not preempted halfway through its unit.
+- [ ] Extend bus grants to GPU linked-list DMA2, OTC DMA6 and the remaining channels.
+- [ ] Add CPU bus-stall integration, preserving cache/scratchpad and other documented exceptions.
+- [ ] Validate timing profiles against independent hardware/reference traces and profile long DMA intervals.
+
+
 
 ## Required regression tests
 
-- Simultaneous DMA3 and DMA4 requests with different DPCR priorities.
-- Equal-priority DMA3/DMA4 selection, with DMA4 selected ahead of DMA3.
-- DMA4 SyncMode 1 yields the bus between 16-word blocks.
-- DMA3 FIFO starvation does not reserve the bus.
-- A higher-priority continuously requesting channel blocks a lower-priority request.
-- Master-enable clear pauses a channel; re-enabling it resumes without losing transfer state.
-- CPU RAM/I/O read stalls versus permitted cache/scratchpad execution, once CPU stall integration exists.
+- [x] Simultaneous DMA3/DMA4 requests with different DPCR priorities; DMA4 wins when its priority is higher.
+- [x] DMA4 SyncMode 1 yields the bus between blocks, allowing DMA3 to transfer during the inter-block request wait.
+- [x] DPCR pairwise priority matrix, equal-priority channel-number tie-break and disabled-channel exclusion (compile-time coverage).
+- [ ] Simultaneous DMA3/DMA4 in the opposite priority order, including sustained DMA3 requests.
+- [ ] DMA3 FIFO starvation while DMA4 is requesting, verifying that starvation never reserves the bus.
+- [ ] DPCR disable/re-enable in the middle of a granted word/block, with state preservation.
+- [ ] CPU RAM/I/O read stalls versus permitted cache/scratchpad execution.
+
+
 
 ## References
 
@@ -50,4 +54,4 @@ The existing DMA3 and DMA4 schedulers remain useful device-side timing models, b
 - PSX-Wiki DMA priority measurements: https://psx.wiki/tests/dma-priority/
 - PSX-Wiki DMA timing and SPU block-yield observations: https://psx.wiki/tests/dmatime/
 
-The DPCR decode and winner-selection helper are implemented. Compile-time checks now exhaustively test every pair of the seven DMA channels across all 8×8 priority combinations, equal-priority channel-number tie-breaking, and disabled-channel exclusion. These checks validate only the pure selection helper; the shared transfer scheduler, bus ownership, and CPU stall model remain unimplemented. These references describe hardware behavior; they do not prove full arbitration is implemented. No cycle-accuracy claim is made by this audit.
+The DPCR selector has exhaustive compile-time pairwise coverage across all seven channels and 8×8 priority combinations. A runtime regression now arms DMA3 and DMA4 together with DMA4 at higher priority, verifies DMA4 completes its first block before DMA3, then verifies DMA3 uses the bus during the SPU inter-block wait and DMA4 subsequently completes its next block. This test has been added but has not yet been executed in CI or locally. The implementation is limited to DMA3/DMA4 and remains an approximate timing model; CPU stalls and complete seven-channel arbitration are still open. No cycle-accuracy claim is made.
