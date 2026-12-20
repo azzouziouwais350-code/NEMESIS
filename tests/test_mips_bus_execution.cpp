@@ -287,6 +287,22 @@ auto test_mips_bus_execution() -> bool {
             if (!dma_scheduler.advance_cycles(
                     scheduled_dma, dma_cpu, 1U, []() noexcept {}))
                 return fail(__LINE__);
+            std::uint32_t direct_madr_cycle = 0U;
+            std::uint32_t scheduled_madr_cycle = 0U;
+            std::uint32_t direct_bcr_cycle = 0U;
+            std::uint32_t scheduled_bcr_cycle = 0U;
+            std::uint32_t direct_chcr_cycle = 0U;
+            std::uint32_t scheduled_chcr_cycle = 0U;
+            if (direct_dma.read32(otc_madr, direct_madr_cycle) != MemoryAccess::success ||
+                scheduled_dma.read32(otc_madr, scheduled_madr_cycle) != MemoryAccess::success ||
+                direct_dma.read32(otc_bcr, direct_bcr_cycle) != MemoryAccess::success ||
+                scheduled_dma.read32(otc_bcr, scheduled_bcr_cycle) != MemoryAccess::success ||
+                direct_dma.read32(otc_chcr, direct_chcr_cycle) != MemoryAccess::success ||
+                scheduled_dma.read32(otc_chcr, scheduled_chcr_cycle) != MemoryAccess::success ||
+                direct_madr_cycle != scheduled_madr_cycle ||
+                direct_bcr_cycle != scheduled_bcr_cycle ||
+                direct_chcr_cycle != scheduled_chcr_cycle)
+                return fail(__LINE__);
             if (direct_dma.dma_bus_owned() != scheduled_dma.dma_bus_owned() ||
                 direct_dma.cpu_bus_available() != scheduled_dma.cpu_bus_available())
                 return fail(__LINE__);
