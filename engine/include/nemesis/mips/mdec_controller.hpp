@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nemesis/mips/mdec_dma_endpoint.hpp>
+#include <nemesis/mips/mdec_idct.hpp>
 #include <nemesis/mips/mdec_rle_decoder.hpp>
 
 #include <array>
@@ -192,6 +193,15 @@ public:
 
     [[nodiscard]] auto input_fifo_size() const noexcept -> std::size_t {
         return input_size_;
+    }
+
+    // Decode one input block through RLE/dequantization and the current
+    // programmable IDCT scale matrix. Fixed-point rounding remains provisional.
+    auto decode_next_block_samples(MdecIdct::Samples& samples) noexcept -> bool {
+        MdecIdct::Coefficients coefficients{};
+        if (!decode_next_block(coefficients)) return false;
+        MdecIdct::transform(coefficients, scale_table_, samples);
+        return true;
     }
 
     // Consume one complete RLE block from the MDEC(1) bitstream. This performs
