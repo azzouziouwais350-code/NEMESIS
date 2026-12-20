@@ -43,15 +43,14 @@ auto test_cpu_state() -> bool {
     const bool preserved_queue = state.write_queue().size() == 1U &&
         state.write_queue().front() != nullptr &&
         state.write_queue().front()->address == 0x00000100U;
+    const bool registers_valid = state.hi() == 0xAABBCCDDU &&
+        state.lo() == 0x11223344U &&
+        state.pc() == 0x80010000U &&
+        state.next_pc() == 0x80010004U &&
+        state.read_cop0(12U) == 0x00000001U;
     state.reset();
-    if (!preserved_queue || !state.write_queue().empty()) return false;
+    return preserved_queue && registers_valid &&
+        state.write_queue().empty() && state.pc() == 0U &&
+        state.read_gpr(1U) == 0U;
 
-    return state.hi() == 0xAABBCCDDU &&
-           state.lo() == 0x11223344U &&
-           state.pc() == 0x80010000U &&
-           state.next_pc() == 0x80010004U &&
-           state.read_cop0(12U) == 0x00000001U &&
-           state.write_queue().size() == 1U &&
-           state.write_queue().front() != nullptr &&
-           state.write_queue().front()->address == 0x00000100U;
 }
