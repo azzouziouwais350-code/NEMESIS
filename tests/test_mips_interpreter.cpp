@@ -831,6 +831,47 @@ auto test_mips_interpreter() -> bool {
             "continuation publishes staged effects exactly once"))
             return false;
 
+        // LWL/LWR and narrow loads transform the sampled bus word before
+        // staging the architectural GPR value; the continuation must not
+        // incorrectly require result_value == sampled_value.
+        auto& transformed = continuation;
+        const auto lwl = decode(0x89280001U); // LWL t0, 1(t1)
+        if (!require(nemesis::mips::capture_cpu_instruction_continuation(
+                lwl, 0x80041800U, 0x80041804U, false,
+                0x2000U, 0xAABBCCDDU, transformed) &&
+            nemesis::mips::suspend_cpu_instruction_continuation(
+                transformed, 0x2001U) &&
+            nemesis::mips::sample_cpu_instruction_continuation(
+                0x11223344U, transformed) &&
+            nemesis::mips::prepare_cpu_instruction_resume(
+                0xAABB1122U, transformed) &&
+            nemesis::mips::stage_cpu_instruction_gpr_write(
+                8U, 0xAABB1122U, transformed) &&
+            nemesis::mips::stage_cpu_instruction_pc_update(
+                0x80041804U, 0x80041808U, false, transformed) &&
+            nemesis::mips::take_cpu_instruction_continuation_effects(
+                committed_effects, transformed) &&
+            committed_effects.gpr_value == 0xAABB1122U,
+            "continuation accepts transformed LWL result"))
+            return false;
+
+        // Stores complete without a sampled read value or GPR write.
+        const auto sw = decode(0xAD280004U); // SW t0, 4(t1)
+        if (!require(nemesis::mips::capture_cpu_instruction_continuation(
+                sw, 0x80041C00U, 0x80041C04U, false,
+                0x2000U, 0xCAFEBABEU, transformed) &&
+            nemesis::mips::suspend_cpu_instruction_continuation(
+                transformed, 0x2004U) &&
+            nemesis::mips::prepare_cpu_instruction_resume(
+                0U, transformed) &&
+            nemesis::mips::stage_cpu_instruction_pc_update(
+                0x80041C04U, 0x80041C08U, false, transformed) &&
+            nemesis::mips::take_cpu_instruction_continuation_effects(
+                committed_effects, transformed) &&
+            !committed_effects.gpr_write_valid,
+            "store continuation retires without read sample or GPR write"))
+            return false;
+
         const auto addiu = decode(0x24080001U);
         if (!require(nemesis::mips::capture_cpu_instruction_continuation(
                 addiu, 0x80042000U, 0x80042004U, false,
