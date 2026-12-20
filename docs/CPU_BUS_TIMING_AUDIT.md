@@ -216,3 +216,20 @@ PSX-SPX documents BIOS ROM reads as 27 cycles with DEV2=0013243Fh and COM_DELAY=
 The bus-execution test now verifies the current COM_DELAY reset value (00001325h), a KSEG1 write of 00031125h, and the subsequent readback. DEV2 and COM_DELAY are therefore independently addressable and retain state in the current bus model.
 
 The hardware references report 27-cycle BIOS ROM LW timing for DEV2=0013243Fh with COM_DELAY=00031125h, and 33 cycles with COM_DELAY=0000132Ch. The current model's COM_DELAY reset value is 00001325h, and its load-cost function does not yet consume either register. The new tests validate register state only; they do not establish that the current reset profile reproduces BIOS boot timing or implement the 27/33-cycle values. See https://psx-spx.consoledev.net/dev/ps1/system/memorycontrol/ and https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/.
+
+
+### DEV2/COM_DELAY timing model evidence (design only)
+
+The DEV2 register fields relevant to a BIOS ROM access are now documented from the hardware reference: low nibble write delay, next nibble read delay, bits 8-11 recovery/hold/floating/pre-strobe enables, bit 12 data-bus width, bit 13 auto-increment, and bits 16-20 region size. The normal BIOS value 0013243Fh selects a 512 KiB, 8-bit region. A 32-bit read is therefore four byte strobes under one chip-select transaction, not one indivisible 32-bit device access.
+
+COM_DELAY fields are COM0 recovery, COM1 hold, COM2 floating release and COM3 strobe setup. The documented timing model forms a first access (1ST) and subsequent sequential accesses (SEQ), then sums them according to bus width; an 8-bit BIOS word read is 1ST + 3×SEQ. The reference explicitly qualifies the 1ST COM0 term as imperfect and notes an additional 0–4 cycles can occur when executing from uncached RAM. Therefore the published formula is a design reference, not yet a safe general implementation rule.
+
+Known reference points:
+- DEV2=0013243Fh and COM_DELAY=00031125h: 27 CPU cycles for a 32-bit BIOS ROM read.
+- After BIOS CD-ROM code changes COM_DELAY to 0000132Ch: 33 CPU cycles.
+- DEV2=0013243Fh is 8-bit, so width and sequential-strobe behavior matter.
+- The BIOS changes DEV2 early during boot; a logic-analyzer observation shows the faster setting does not affect the immediately following instruction fetch, so register writes and timing-profile activation cannot be assumed to be instantaneous.
+
+Implementation gate: before using DEV2/COM_DELAY to calculate CPU load cycles, add a width-aware external-bus transaction representation with first/sequential strobes, explicit COM phase enables, access direction, region size, and timing-profile activation boundary. Validate LW/LH/LB separately, as well as instruction fetches and CPU code executing from uncached RAM. Do not encode 27/33 as unconditional constants or infer every load width by dividing the LW total.
+
+Reference: https://psx-spx.consoledev.net/dev/ps1/system/memorycontrol/ (sections DEV2 and COM_DELAY); https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/.
