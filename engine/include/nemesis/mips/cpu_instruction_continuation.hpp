@@ -34,6 +34,7 @@ struct CpuInstructionContinuationEffects final {
     std::uint32_t memory_write_address{};
     std::uint32_t memory_write_value{};
     std::uint8_t memory_write_byte_enable{};
+    Operation memory_write_operation{Operation::unknown};
 };
 
 struct CpuInstructionContinuation final {
@@ -175,13 +176,45 @@ struct CpuInstructionContinuation final {
     CpuInstructionContinuation& state) noexcept -> bool {
     if (state.phase != CpuInstructionContinuationPhase::ready_to_resume ||
         !state.result_valid || !is_store_operation(state.instruction.operation) ||
-        !state.effective_address_valid || state.effects.memory_write_valid ||
-        byte_enable == 0U || (byte_enable & 0xF0U) != 0U)
+        !state.effective_address_valid || state.effects.memory_write_valid)
         return false;
+
+    const auto offset = state.effective_address & 3U;
+    std::uint8_t expected_mask = 0U;
+    std::uint32_t expected_address = state.effective_address;
+    switch (state.instruction.operation) {
+    case Operation::sb:
+        expected_mask = static_cast<std::uint8_t>(1U << offset);
+        break;
+    case Operation::sh:
+        if ((state.effective_address & 1U) != 0U) return false;
+        expected_mask = static_cast<std::uint8_t>(3U << (offset & 2U));
+        break;
+    case Operation::sw:
+        if (offset != 0U) return false;
+        expected_mask = 0x0FU;
+        break;
+    case Operation::swl:
+        expected_address &= ~3U;
+        expected_mask = offset == 0U ? 0x01U :
+            offset == 1U ? 0x03U : offset == 2U ? 0x07U : 0x0FU;
+        break;
+    case Operation::swr:
+        expected_address &= ~3U;
+        expected_mask = offset == 0U ? 0x0FU :
+            offset == 1U ? 0x0EU : offset == 2U ? 0x0CU : 0x08U;
+        break;
+    default:
+        return false;
+    }
+    if (address != expected_address || byte_enable != expected_mask)
+        return false;
+
     state.effects.memory_write_valid = true;
     state.effects.memory_write_address = address;
     state.effects.memory_write_value = bus_value;
     state.effects.memory_write_byte_enable = byte_enable;
+    state.effects.memory_write_operation = state.instruction.operation;
     return true;
 }
 
