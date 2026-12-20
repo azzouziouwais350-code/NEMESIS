@@ -86,7 +86,7 @@ public:
     }
 
     auto cancel_cpu_memory_load() noexcept -> bool {
-        return cancel_cpu_memory_load(cpu_memory_load_);
+        return nemesis::mips::cancel_cpu_memory_load(cpu_memory_load_);
     }
 
     // The W-buffer is CPU state and therefore persists across interpreter
