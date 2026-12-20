@@ -644,13 +644,13 @@ private:
         constexpr std::uint32_t busy = 1U << 24U;
         constexpr std::uint32_t force_start = 1U << 28U;
         constexpr std::uint32_t sync_mask = 3U << 9U;
-        if ((state.chcr & busy) == 0U || !channel_enabled(dpcr_, 5U) ||
-            (state.chcr & force_start) == 0U) return;
+        if ((state.chcr & busy) == 0U || !channel_enabled(dpcr_, 5U)) return;
         if ((state.chcr & sync_mask) != 0U) {
             fail_transfer(interrupts);
             state.chcr &= ~(busy | force_start);
             return;
         }
+        if ((state.chcr & force_start) == 0U) return;
         const auto count = state.bcr & 0xFFFFU;
         const auto words = count == 0U ? 0x10000U : count;
         if (words > max_pio_dma_words) {
