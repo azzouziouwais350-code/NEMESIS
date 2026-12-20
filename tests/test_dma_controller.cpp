@@ -98,6 +98,19 @@ constexpr auto dpcr_priority_matrix_is_consistent() noexcept -> bool {
 }
 
 static_assert(dpcr_priority_matrix_is_consistent());
+
+constexpr auto dpcr_equal_priority_exclusion_is_consistent() noexcept -> bool {
+    using nemesis::mips::DmaController;
+    constexpr std::uint32_t equal = (0x9U << 12U) | (0x9U << 16U);
+    constexpr auto both = static_cast<std::uint8_t>((1U << 3U) | (1U << 4U));
+    if (DmaController::select_priority_winner(equal, both, 4) != 3) return false;
+    if (DmaController::select_priority_winner(equal, both, 3) != 4) return false;
+    if (DmaController::select_priority_winner(equal, 1U << 4U, 4) != 4)
+        return false;
+    constexpr std::uint32_t different = (0xAU << 12U) | (0x9U << 16U);
+    return DmaController::select_priority_winner(different, both, 4) == 4;
+}
+static_assert(dpcr_equal_priority_exclusion_is_consistent());
 } // namespace
 
 auto test_dma_controller() -> bool {
@@ -800,6 +813,46 @@ auto test_dma_controller() -> bool {
             mdec.input_words[0] != 0x11112222U) return fail(__LINE__);
     }
 
+
+    // Equal-priority channels take turns at grant boundaries: DMA6 wins
+    // the initial tie, then sits out the next pick so DMA5 can transfer.
+    {
+        PsxBus equal_priority_bus{};
+        TestPioDmaEndpoint pio;
+        constexpr std::uint32_t pio_madr = DmaController::channel_base + 0x50U;
+        constexpr std::uint32_t pio_bcr = DmaController::channel_base + 0x54U;
+        constexpr std::uint32_t pio_chcr = DmaController::channel_base + 0x58U;
+        constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
+        constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
+        constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
+        constexpr std::uint32_t shared_destination = 0x00007D80U;
+        constexpr std::uint32_t pio_value = 0xA55A3CC3U;
+        pio.output_words.push_back(pio_value);
+        equal_priority_bus.set_pio_dma_endpoint(&pio);
+        if (equal_priority_bus.write32(pio_madr, shared_destination) != MemoryAccess::success ||
+            equal_priority_bus.write32(pio_bcr, 1U) != MemoryAccess::success ||
+            equal_priority_bus.write32(pio_chcr, 0x11000000U) != MemoryAccess::success ||
+            equal_priority_bus.write32(otc_madr, shared_destination) != MemoryAccess::success ||
+            equal_priority_bus.write32(otc_bcr, 2U) != MemoryAccess::success ||
+            equal_priority_bus.write32(otc_chcr, 0x11000000U) != MemoryAccess::success ||
+            // DMA5 and DMA6 both priority 0 and enabled.
+            equal_priority_bus.write32(dpcr, 0x08800000U) != MemoryAccess::success)
+            return fail(__LINE__);
+
+        equal_priority_bus.advance_cpu_cycles(1U);
+        if (equal_priority_bus.read32(shared_destination, word) != MemoryAccess::success ||
+            word != shared_destination - 4U || pio.output_index != 0U)
+            return fail(__LINE__);
+
+        equal_priority_bus.advance_cpu_cycles(1U);
+        if (equal_priority_bus.read32(shared_destination, word) != MemoryAccess::success ||
+            word != pio_value || pio.output_index != 1U)
+            return fail(__LINE__);
+
+        equal_priority_bus.advance_cpu_cycles(1U);
+        if (equal_priority_bus.read32(shared_destination - 4U, word) != MemoryAccess::success ||
+            word != 0x00FFFFFFU) return fail(__LINE__);
+    }
 
     // MDEC rejects unsupported sync modes and clears both BUSY and
     // FORCE_START while reporting the DMA bus-error flag.
