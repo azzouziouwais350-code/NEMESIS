@@ -124,6 +124,25 @@ public:
         return bus_.write32(address, value);
     }
 
+    auto write_masked32(
+        std::uint32_t address, std::uint32_t value, std::uint8_t byte_enable) noexcept
+        -> MemoryAccess {
+        if (queueable_store(address))
+            return enqueue_store(address, value, byte_enable);
+        std::uint32_t previous = 0U;
+        if (prepare_read(address) != MemoryAccess::success ||
+            bus_.read32(address, previous) != MemoryAccess::success)
+            return MemoryAccess::unmapped;
+        for (std::uint32_t lane = 0U; lane < 4U; ++lane) {
+            if ((byte_enable & (1U << lane)) == 0U) continue;
+            const auto mask = 0xFFU << (lane * 8U);
+            previous = (previous & ~mask) | (value & mask);
+        }
+        if (prepare_write(address) != MemoryAccess::success)
+            return MemoryAccess::unmapped;
+        return bus_.write32(address, previous);
+    }
+
     [[nodiscard]] auto instruction_cache_enabled() const noexcept -> bool {
         return bus_.instruction_cache_enabled();
     }
@@ -593,6 +612,37 @@ static auto execute_instruction_impl(
                     ? MemoryAccess::success : MemoryAccess::unmapped;
             return memory->write32(target, value);
         };
+        const auto write_masked_word = [&](
+            std::uint32_t target, std::uint32_t value,
+            std::uint8_t byte_enable) noexcept {
+            if (isolated_instruction_cache) {
+                std::uint32_t previous = 0U;
+                if (read_word(target, previous) != MemoryAccess::success)
+                    return MemoryAccess::unmapped;
+                for (std::uint32_t lane = 0U; lane < 4U; ++lane) {
+                    if ((byte_enable & (1U << lane)) == 0U) continue;
+                    const auto mask = 0xFFU << (lane * 8U);
+                    previous = (previous & ~mask) | (value & mask);
+                }
+                return write_word(target, previous);
+            }
+            if constexpr (requires(Memory& candidate, std::uint32_t a,
+                    std::uint32_t v, std::uint8_t mask) {
+                candidate.write_masked32(a, v, mask);
+            }) {
+                return memory->write_masked32(target, value, byte_enable);
+            } else {
+                std::uint32_t previous = 0U;
+                if (read_word(target, previous) != MemoryAccess::success)
+                    return MemoryAccess::unmapped;
+                for (std::uint32_t lane = 0U; lane < 4U; ++lane) {
+                    if ((byte_enable & (1U << lane)) == 0U) continue;
+                    const auto mask = 0xFFU << (lane * 8U);
+                    previous = (previous & ~mask) | (value & mask);
+                }
+                return write_word(target, previous);
+            }
+        };
         const auto read_byte = [&](std::uint32_t target, std::uint8_t& result) noexcept {
             if (!isolated_instruction_cache) return memory->read8(target, result);
             std::uint32_t data = 0U;
@@ -682,24 +732,24 @@ static auto execute_instruction_impl(
             if ((address & 3U) != 0U) return StepResult::address_error;
             access = write_word(address, rt_value);
             break;
-        case Operation::swl:
-            access = read_word(aligned_address, word_value);
-            if (access != MemoryAccess::success) return StepResult::unmapped_memory;
-            if (offset == 0U) word_value = (word_value & 0xFFFFFF00U) | (rt_value >> 24U);
-            else if (offset == 1U) word_value = (word_value & 0xFFFF0000U) | (rt_value >> 16U);
-            else if (offset == 2U) word_value = (word_value & 0xFF000000U) | (rt_value >> 8U);
-            else word_value = rt_value;
-            access = write_word(aligned_address, word_value);
+        case Operation::swl: {
+            std::uint8_t byte_enable = 0U;
+            if (offset == 0U) { word_value = rt_value >> 24U; byte_enable = 0x01U; }
+            else if (offset == 1U) { word_value = rt_value >> 16U; byte_enable = 0x03U; }
+            else if (offset == 2U) { word_value = rt_value >> 8U; byte_enable = 0x07U; }
+            else { word_value = rt_value; byte_enable = 0x0FU; }
+            access = write_masked_word(aligned_address, word_value, byte_enable);
             break;
-        case Operation::swr:
-            access = read_word(aligned_address, word_value);
-            if (access != MemoryAccess::success) return StepResult::unmapped_memory;
-            if (offset == 0U) word_value = rt_value;
-            else if (offset == 1U) word_value = (word_value & 0x000000FFU) | (rt_value << 8U);
-            else if (offset == 2U) word_value = (word_value & 0x0000FFFFU) | (rt_value << 16U);
-            else word_value = (word_value & 0x00FFFFFFU) | (rt_value << 24U);
-            access = write_word(aligned_address, word_value);
+        }
+        case Operation::swr: {
+            std::uint8_t byte_enable = 0U;
+            if (offset == 0U) { word_value = rt_value; byte_enable = 0x0FU; }
+            else if (offset == 1U) { word_value = rt_value << 8U; byte_enable = 0x0EU; }
+            else if (offset == 2U) { word_value = rt_value << 16U; byte_enable = 0x0CU; }
+            else { word_value = rt_value << 24U; byte_enable = 0x08U; }
+            access = write_masked_word(aligned_address, word_value, byte_enable);
             break;
+        }
         default:
             break;
         }
