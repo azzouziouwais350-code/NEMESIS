@@ -356,5 +356,53 @@ auto test_mips_bus_execution() -> bool {
         ordering_cpu.read_gpr(6U) != 0x00FFFFFFU)
         return false;
 
+
+    // The fifth buffered store retires the oldest entry without losing the
+    // remaining FIFO entries; a KSEG1 load then drains the rest.
+    constexpr std::uint32_t overflow_code = 0x80070000U;
+    constexpr std::uint32_t overflow_code_uncached = 0xA0070000U;
+    constexpr std::uint32_t overflow_data = 0x00004000U;
+    PsxBus overflow_bus{};
+    CpuState overflow_cpu{};
+    for (std::uint32_t i = 0U; i < 5U; ++i) {
+        if (overflow_bus.write32(overflow_data + i * 4U, 0U) !=
+            MemoryAccess::success ||
+            overflow_bus.write32(overflow_code_uncached + i * 4U,
+                i_type(0x2BU, 1U, static_cast<std::uint32_t>(i + 2U),
+                    static_cast<std::uint16_t>(i * 4U))) != MemoryAccess::success)
+            return false;
+    }
+    if (overflow_bus.write32(overflow_code_uncached + 20U,
+            i_type(0x23U, 8U, 7U, 0U)) != MemoryAccess::success ||
+        overflow_bus.write32(overflow_code_uncached + 24U, 0U) !=
+            MemoryAccess::success)
+        return false;
+    overflow_cpu.set_pc(overflow_code);
+    overflow_cpu.set_next_pc(overflow_code + 4U);
+    overflow_cpu.write_gpr(1U, overflow_data);
+    for (std::uint32_t i = 0U; i < 5U; ++i)
+        overflow_cpu.write_gpr(static_cast<std::size_t>(i + 2U),
+            0x11110000U + i);
+    overflow_cpu.write_gpr(8U, 0xA0004004U);
+    for (std::uint32_t i = 0U; i < 4U; ++i) {
+        if (step_instruction(overflow_cpu, overflow_bus) != StepResult::executed ||
+            overflow_cpu.write_queue().size() != i + 1U)
+            return false;
+    }
+    if (step_instruction(overflow_cpu, overflow_bus) != StepResult::executed ||
+        overflow_cpu.write_queue().size() != 4U ||
+        overflow_bus.read32(overflow_data, ordering_value) != MemoryAccess::success ||
+        ordering_value != 0x11110000U ||
+        overflow_bus.read32(overflow_data + 4U, ordering_value) != MemoryAccess::success ||
+        ordering_value != 0U)
+        return false;
+    if (step_instruction(overflow_cpu, overflow_bus) != StepResult::executed ||
+        !overflow_cpu.write_queue().empty() || !overflow_cpu.has_pending_load() ||
+        overflow_bus.read32(overflow_data + 4U, ordering_value) != MemoryAccess::success ||
+        ordering_value != 0x11110001U ||
+        step_instruction(overflow_cpu, overflow_bus) != StepResult::executed ||
+        overflow_cpu.read_gpr(7U) != 0x11110001U)
+        return false;
+
     return true;
 }
