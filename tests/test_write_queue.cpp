@@ -36,6 +36,14 @@ auto test_write_queue() -> bool {
     }
     if (!queue.empty() || queue.pop(entry)) return false;
 
+    // A read must retire through the newest queued store to that word,
+    // including any intervening stores, not merely the first match.
+    if (!queue.enqueue(0x00002000U, 1U) ||
+        !queue.enqueue(0x00002004U, 2U) ||
+        !queue.enqueue(0x00002000U, 3U) ||
+        queue.entries_through(0x00002000U) != 3U) return false;
+    queue.clear();
+
     if (queue.enqueue(0x00002000U, 1U, 0U)) return false;
     if (!queue.enqueue(0x00002000U, 1U) ||
         !queue.enqueue(0x00002004U, 2U)) return false;
