@@ -147,3 +147,19 @@ suite rejects disabled interrupts and empty enabled-pending intersections;
 the positive case uses a matching pending source. This checks eligibility
 metadata only; the precise CPU boundary at which the interrupt is sampled
 remains the responsibility of the future execution scheduler.
+
+## Applying staged exception outcomes
+
+`apply_cpu_instruction_exception()` now provides the architectural apply
+boundary in `exception.hpp`. It validates the complete staged record before
+the first state mutation, then updates EPC, Cause, optional BadVAddr, Status,
+the exception vector PC pair, delay-slot state, and the architectural pending
+load. A malformed record is an atomic no-op. Regression coverage stages a
+delay-slot address exception, consumes it, applies it, and checks all resulting
+architectural fields plus pending-load cancellation. A deliberately malformed
+vector record verifies rejection without partial state changes.
+
+This apply helper does not cancel or rewind an external bus transaction,
+write-queue entry, DMA operation, or an already-visible MMIO side effect.
+Those require transaction-specific commit/rollback rules before the helper can
+be wired into live suspended execution.
