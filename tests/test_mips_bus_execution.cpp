@@ -416,12 +416,11 @@ auto test_mips_bus_execution() -> bool {
 
         if (!saw_dma_owned || !saw_dma_released || !saw_timer_irq)
             return fail(__LINE__);
-        if (irq_sync_points != 512U ||
-            dma4_scheduler.ledger().total_cycles != 512U ||
-            dma4_scheduler.ledger().bus_cycles != 512U ||
-            dma4_scheduler.ledger().hilo_cycles != 512U ||
-            dma4_scheduler.ledger().irq_sync_points != 512U)
-            return fail(__LINE__);
+        if (irq_sync_points != 512U) return fail(__LINE__);
+        if (dma4_scheduler.ledger().total_cycles != 512U) return fail(__LINE__);
+        if (dma4_scheduler.ledger().bus_cycles != 512U) return fail(__LINE__);
+        if (dma4_scheduler.ledger().hilo_cycles != 512U) return fail(__LINE__);
+        if (dma4_scheduler.ledger().irq_sync_points != 512U) return fail(__LINE__);
     }
 
     PsxBus bus{};
