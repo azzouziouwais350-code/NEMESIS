@@ -541,5 +541,15 @@ auto test_external_bus_transaction() -> bool {
             invalid_arbiter, ExternalBusOwner::cpu))
         return false;
 
+
+    // The session layer couples a granted owner to one immutable waveform,
+    // then releases the arbiter only after the final waveform clock.
+    ExternalBusTransactionRequest session_request{
+        ExternalBusMaster::cpu, ExternalBusIntent::data_read,
+        ExternalBusDirection::read, ExternalBusRegion::bios_rom,
+        0xBFC00000U, 0x1FC00000U, ExternalBusTransferWidth::bits32, false};
+    ExternalBusTransactionPlan session_plan{};
+    ExternalBusStrobeTiming session_timing{};
+
     return true;
 }
