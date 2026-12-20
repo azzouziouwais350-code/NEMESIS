@@ -157,8 +157,14 @@ public:
                     channels_[channel].chcr |= 1U << 1U;
                     run_otc_if_ready(memory, interrupts);
                 } else {
-                    if (channel == 3U) cdrom_dma_active_ = false;
-                    if (channel == 4U) spu_dma_active_ = false;
+                    if (channel == 3U) {
+                        cdrom_dma_active_ = false;
+                        if (dma_bus_owner_ == 3) dma_bus_owner_ = -1;
+                    }
+                    if (channel == 4U) {
+                        spu_dma_active_ = false;
+                        if (dma_bus_owner_ == 4) dma_bus_owner_ = -1;
+                    }
                     channels_[channel].chcr = value & 0x7FFFFFFFU;
                     if (channel == 2U) run_gpu_linked_list_if_ready(memory, interrupts);
                     if (channel == 3U)
@@ -224,10 +230,26 @@ public:
 
         for (std::uint32_t tick = 0U; tick < cycles; ++tick) {
             // SPU FIFO/DREQ latency is a device-side timer and does not own
-            // the bus. It continues while DMA3 is using the bus.
+            // the bus. A request becoming ready on this tick is arbitrated
+            // on the following tick, preserving the full programmed wait.
+            const bool spu_request_ready_at_tick_start =
+                spu_dma_active_ && spu_dma_request_wait_cycles_ == 0U;
             if (spu_dma_active_ && spu_dma_bus_cycles_remaining_ == 0U &&
                 spu_dma_request_wait_cycles_ != 0U) {
                 --spu_dma_request_wait_cycles_;
+            }
+
+            // A granted DMA unit owns the bus until its word/block boundary.
+            // Re-arbitration occurs only after that hardware-visible unit ends.
+            if (dma_bus_owner_ == 3 &&
+                ((dpcr_ & (1U << 15U)) == 0U ||
+                 cdrom.dma_data_available() < sizeof(std::uint32_t))) {
+                dma_bus_owner_ = -1;
+            } else if (dma_bus_owner_ == 4 &&
+                ((dpcr_ & (1U << 19U)) == 0U ||
+                 (spu_dma_ram_to_spu_ && !spu.dma_write_enabled()) ||
+                 (!spu_dma_ram_to_spu_ && !spu.dma_read_enabled()))) {
+                dma_bus_owner_ = -1;
             }
 
             std::uint8_t requesting_mask = 0U;
@@ -236,13 +258,15 @@ public:
                 requesting_mask |= static_cast<std::uint8_t>(1U << 3U);
             }
             if (spu_dma_active_ && (dpcr_ & (1U << 19U)) != 0U &&
-                spu_dma_request_wait_cycles_ == 0U &&
+                spu_request_ready_at_tick_start &&
                 ((spu_dma_ram_to_spu_ && spu.dma_write_enabled()) ||
                  (!spu_dma_ram_to_spu_ && spu.dma_read_enabled()))) {
                 requesting_mask |= static_cast<std::uint8_t>(1U << 4U);
             }
 
-            const auto winner = select_priority_winner(dpcr_, requesting_mask);
+            if (dma_bus_owner_ < 0)
+                dma_bus_owner_ = select_priority_winner(dpcr_, requesting_mask);
+            const auto winner = dma_bus_owner_;
             if (winner == 3) {
                 if (cdrom_dma_cycles_until_word_ == 0U)
                     cdrom_dma_cycles_until_word_ = cdrom_dma_word_cycles();
@@ -255,6 +279,7 @@ public:
                         fail_transfer(interrupts);
                         channel.chcr &= ~(1U << 24U);
                         cdrom_dma_active_ = false;
+                        dma_bus_owner_ = -1;
                     } else {
                         cdrom_dma_address_ = cdrom_dma_decrement_
                             ? ((cdrom_dma_address_ - 4U) & 0x00FFFFFFU)
@@ -263,9 +288,11 @@ public:
                         if (cdrom_dma_words_remaining_ == 0U) {
                             channel.chcr &= ~(1U << 24U);
                             cdrom_dma_active_ = false;
+                            dma_bus_owner_ = -1;
                             complete_channel(3U, interrupts);
                         } else {
                             cdrom_dma_cycles_until_word_ = cdrom_dma_word_cycles();
+                            dma_bus_owner_ = -1;
                         }
                     }
                 }
@@ -280,6 +307,7 @@ public:
                         channel.chcr &= ~(1U << 24U);
                         channel.bcr &= 0x0000FFFFU;
                         spu_dma_active_ = false;
+                        dma_bus_owner_ = -1;
                         complete_channel(4U, interrupts);
                     } else {
                         // The next SPU request is delayed by FIFO drain and
@@ -301,6 +329,7 @@ public:
         dicr_flags_ = 0U;
         dicr_bus_error_ = false;
         cdrom_dma_active_ = false;
+        dma_bus_owner_ = -1;
         cdrom_dma_address_ = 0U;
         cdrom_dma_words_remaining_ = 0U;
         cdrom_dma_cycles_until_word_ = 0U;
@@ -557,6 +586,7 @@ private:
                     fail_transfer(interrupts);
                     channel.chcr &= ~(1U << 24U);
                     spu_dma_active_ = false;
+                    dma_bus_owner_ = -1;
                     return false;
                 }
             } else {
@@ -659,6 +689,7 @@ private:
     std::uint32_t dicr_control_{};
     std::uint32_t dicr_flags_{};
     bool dicr_bus_error_{};
+    int dma_bus_owner_{-1};
     bool cdrom_dma_active_{};
     std::uint32_t cdrom_dma_address_{};
     std::uint32_t cdrom_dma_words_remaining_{};
