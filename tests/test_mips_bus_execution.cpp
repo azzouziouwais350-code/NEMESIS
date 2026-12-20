@@ -176,5 +176,59 @@ auto test_mips_bus_execution() -> bool {
         dma_status != 0x00010001U)
         return false;
 
+
+    // The four-entry CPU W-buffer delays ordinary RAM stores, preserves
+    // byte lanes in FIFO order, and drains dependent reads before forwarding.
+    constexpr std::uint32_t wbuf_code = 0x80030000U;
+    constexpr std::uint32_t wbuf_code_uncached = 0xA0030000U;
+    constexpr std::uint32_t wbuf_data = 0x00001000U;
+    PsxBus wbuf_bus{};
+    CpuState wbuf_cpu{};
+    if (wbuf_bus.write32(wbuf_data, 0xAABBCCDDU) != MemoryAccess::success ||
+        wbuf_bus.write32(wbuf_code_uncached, i_type(0x28U, 1U, 2U, 1U)) !=
+            MemoryAccess::success || // SB [base+1], r2
+        wbuf_bus.write32(wbuf_code_uncached + 4U, i_type(0x29U, 1U, 3U, 2U)) !=
+            MemoryAccess::success || // SH [base+2], r3
+        wbuf_bus.write32(wbuf_code_uncached + 8U, i_type(0x23U, 1U, 4U, 0U)) !=
+            MemoryAccess::success || // LW r4, [base]
+        wbuf_bus.write32(wbuf_code_uncached + 12U, 0U) != MemoryAccess::success ||
+        wbuf_bus.write32(wbuf_code_uncached + 16U, i_type(0x2BU, 1U, 5U, 0U)) !=
+            MemoryAccess::success || // SW [base], r5
+        wbuf_bus.write32(wbuf_code_uncached + 20U,
+            i_type(0x23U, 7U, 6U, 0U)) != MemoryAccess::success ||
+        wbuf_bus.write32(wbuf_data + 4U, 0x55667788U) != MemoryAccess::success)
+        return false;
+    wbuf_cpu.set_pc(wbuf_code);
+    wbuf_cpu.set_next_pc(wbuf_code + 4U);
+    wbuf_cpu.write_gpr(1U, wbuf_data);
+    wbuf_cpu.write_gpr(2U, 0x11U);
+    wbuf_cpu.write_gpr(3U, 0x2233U);
+    wbuf_cpu.write_gpr(5U, 0xDEADBEEFU);
+    wbuf_cpu.write_gpr(7U, 0xA0001000U); // KSEG1 alias forces a full drain.
+    if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
+        wbuf_cpu.write_queue().size() != 1U ||
+        step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
+        wbuf_cpu.write_queue().size() != 2U)
+        return false;
+    if (wbuf_bus.read32(wbuf_data, dma_status) != MemoryAccess::success ||
+        dma_status != 0xAABBCCDDU) return false; // Stores are still buffered.
+    if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
+        !wbuf_cpu.write_queue().empty() || !wbuf_cpu.has_pending_load() ||
+        wbuf_cpu.read_gpr(4U) != 0U)
+        return false;
+    if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
+        wbuf_cpu.read_gpr(4U) != 0x223311DDU)
+        return false;
+    if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
+        wbuf_cpu.write_queue().size() != 1U)
+        return false;
+    if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
+        !wbuf_cpu.write_queue().empty() || !wbuf_cpu.has_pending_load() ||
+        wbuf_cpu.read_gpr(6U) != 0U)
+        return false;
+    if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
+        wbuf_cpu.read_gpr(6U) != 0xDEADBEEFU)
+        return false;
+
     return true;
 }
