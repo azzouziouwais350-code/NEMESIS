@@ -327,6 +327,61 @@ auto test_mdec_controller() -> bool {
             return fail(__LINE__);
     }
 
+    // DMA0 request mode must pause when MDEC input FIFO reaches capacity,
+    // then resume one word at a time as the decoder consumes complete blocks.
+    {
+        PsxBus dma0_backpressure{};
+        constexpr std::uint32_t dma_source = 0x0000B000U;
+        constexpr std::uint32_t dma0_madr = DmaController::channel_base;
+        constexpr std::uint32_t dma0_bcr = DmaController::channel_base + 4U;
+        constexpr std::uint32_t dma0_chcr = DmaController::channel_base + 8U;
+        dma0_backpressure.mdec().set_auto_decode_enabled(false);
+        if (dma0_backpressure.write32(MdecController::control_status_address,
+                1U << 30U) != MemoryAccess::success ||
+            dma0_backpressure.write32(MdecController::data_address,
+                (1U << 29U) | (1U << 27U) | 40U) != MemoryAccess::success)
+            return fail(__LINE__);
+        for (std::uint32_t i = 0U; i < 40U; ++i)
+            if (dma0_backpressure.write32(dma_source + i * 4U,
+                    0xFE000408U) != MemoryAccess::success)
+                return fail(__LINE__);
+        if (dma0_backpressure.write32(DmaController::dpcr_address, 0x08U) !=
+                MemoryAccess::success ||
+            dma0_backpressure.write32(dma0_madr, dma_source) !=
+                MemoryAccess::success ||
+            dma0_backpressure.write32(dma0_bcr, (40U << 16U) | 1U) !=
+                MemoryAccess::success ||
+            dma0_backpressure.write32(dma0_chcr, 0x01000201U) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+
+        dma0_backpressure.advance_cpu_cycles(64U);
+        std::uint32_t dma0_status = 0U;
+        if (dma0_backpressure.mdec().input_fifo_size() !=
+                MdecController::input_fifo_halfword_capacity ||
+            dma0_backpressure.mdec().parameter_words_remaining() != 8U ||
+            (dma0_backpressure.mdec().read_status() & (1U << 28U)) != 0U ||
+            dma0_backpressure.read32(dma0_chcr, dma0_status) !=
+                MemoryAccess::success || (dma0_status & (1U << 24U)) == 0U)
+            return fail(__LINE__);
+
+        std::array<std::int16_t, 64U> consumed_block{};
+        for (std::uint32_t remaining = 7U; ; --remaining) {
+            if (!dma0_backpressure.mdec().decode_next_block(consumed_block))
+                return fail(__LINE__);
+            dma0_backpressure.advance_cpu_cycles(2U);
+            if (dma0_backpressure.mdec().parameter_words_remaining() != remaining)
+                return fail(__LINE__);
+            if (remaining == 0U) break;
+        }
+        if (dma0_backpressure.mdec().input_fifo_size() !=
+                MdecController::input_fifo_halfword_capacity ||
+            dma0_backpressure.mdec().can_accept_input() ||
+            dma0_backpressure.read32(dma0_chcr, dma0_status) !=
+                MemoryAccess::success || (dma0_status & (1U << 24U)) != 0U)
+            return fail(__LINE__);
+    }
+
     // End-to-end block path: MDEC(1) FIFO -> RLE/dequantization -> MDEC(3) IDCT.
     {
         MdecController pipeline{};
