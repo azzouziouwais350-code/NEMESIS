@@ -99,7 +99,7 @@ auto test_mdec_controller() -> bool {
             MemoryAccess::success ||
         bus.write32(dma1_madr, destination) != MemoryAccess::success ||
         bus.write32(dma1_bcr, 1U) != MemoryAccess::success ||
-        bus.write32(dma1_chcr, 0x01000000U) != MemoryAccess::success)
+        bus.write32(dma1_chcr, 0x11000000U) != MemoryAccess::success)
         return false;
     bus.advance_cpu_cycles(1U);
     if (bus.read32(destination, status) != MemoryAccess::success ||
