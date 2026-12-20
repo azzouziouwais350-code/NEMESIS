@@ -762,6 +762,27 @@ auto test_external_bus_transaction() -> bool {
         bridged_load.sample_valid)
         return false;
 
+    CpuMemoryLoadState pipeline_memory_state{};
+    CpuLoadTransactionState pipeline_bus_state{};
+    if (!begin_cpu_memory_load_pipeline(
+            prepared_memory_load, plan,
+            pipeline_memory_state, pipeline_bus_state) ||
+        pipeline_memory_state.phase != CpuMemoryOperationPhase::issued ||
+        pipeline_bus_state.phase != CpuLoadTransactionPhase::issued ||
+        pipeline_memory_state.request.instruction_pc != 0x80001000U ||
+        pipeline_memory_state.request.destination_value_before != 0x12345678U ||
+        pipeline_bus_state.request.physical_address != 0x1FC00000U)
+        return false;
+
+    CpuMemoryLoadState rejected_pipeline_memory{};
+    CpuLoadTransactionState rejected_pipeline_bus{};
+    if (begin_cpu_memory_load_pipeline(
+            mismatched_prepared_load, plan,
+            rejected_pipeline_memory, rejected_pipeline_bus) ||
+        rejected_pipeline_memory.phase != CpuMemoryOperationPhase::idle ||
+        rejected_pipeline_bus.phase != CpuLoadTransactionPhase::idle)
+        return false;
+
     auto mismatched_prepared_load = prepared_memory_load;
     mismatched_prepared_load.virtual_address = 0xBFC00004U;
     CpuLoadTransactionState rejected_bridge{};
