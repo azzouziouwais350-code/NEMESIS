@@ -225,6 +225,71 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+    // Cached instruction fetches do not bypass the external-bus wait for
+    // MMIO data accesses: both a register read and a register write must wait
+    // for an active DMA6 OTC transfer to release the bus.
+    {
+        constexpr std::uint32_t mmio_code = 0x800A0000U;
+        constexpr std::uint32_t mmio_code_uncached = 0xA00A0000U;
+        constexpr std::uint32_t mmio_otc_madr = DmaController::channel_base + 0x60U;
+        constexpr std::uint32_t mmio_otc_bcr = DmaController::channel_base + 0x64U;
+        constexpr std::uint32_t mmio_otc_chcr = DmaController::channel_base + 0x68U;
+        constexpr std::uint32_t mmio_i_stat = 0x1F801070U;
+        constexpr std::uint32_t mmio_i_mask = 0x1F801074U;
+        PsxBus mmio_stall_bus{};
+        CpuState mmio_stall_cpu{};
+        if (mmio_stall_bus.write32(mmio_code_uncached, 0U) !=
+                MemoryAccess::success ||
+            mmio_stall_bus.write32(mmio_code_uncached + 4U, 0U) !=
+                MemoryAccess::success ||
+            mmio_stall_bus.write32(mmio_code_uncached + 8U,
+                i_type(0x23U, 1U, 2U, 0U)) != MemoryAccess::success ||
+            mmio_stall_bus.write32(mmio_code_uncached + 12U,
+                i_type(0x2BU, 4U, 3U, 0U)) != MemoryAccess::success)
+            return fail(__LINE__);
+        mmio_stall_cpu.set_pc(mmio_code);
+        mmio_stall_cpu.set_next_pc(mmio_code + 4U);
+        mmio_stall_cpu.write_gpr(1U, mmio_i_stat);
+        mmio_stall_cpu.write_gpr(3U, 0x5U);
+        mmio_stall_cpu.write_gpr(4U, mmio_i_mask);
+        // Execute two NOPs to fill the cached line containing LW and SW.
+        if (step_instruction(mmio_stall_cpu, mmio_stall_bus) !=
+                StepResult::executed ||
+            step_instruction(mmio_stall_cpu, mmio_stall_bus) !=
+                StepResult::executed)
+            return fail(__LINE__);
+        mmio_stall_cpu.set_pc(mmio_code + 8U);
+        mmio_stall_cpu.set_next_pc(mmio_code + 12U);
+        if (mmio_stall_bus.write32(DmaController::dpcr_address,
+                0x08000000U) != MemoryAccess::success ||
+            mmio_stall_bus.write32(mmio_otc_madr, 0x00007100U) !=
+                MemoryAccess::success ||
+            mmio_stall_bus.write32(mmio_otc_bcr, 3U) != MemoryAccess::success ||
+            mmio_stall_bus.write32(mmio_otc_chcr, 0x11000000U) !=
+                MemoryAccess::success ||
+            !mmio_stall_bus.dma_bus_owned())
+            return fail(__LINE__);
+        if (step_instruction(mmio_stall_cpu, mmio_stall_bus) !=
+                StepResult::executed ||
+            !mmio_stall_cpu.has_pending_load() ||
+            mmio_stall_cpu.read_gpr(2U) != 0U ||
+            mmio_stall_bus.dma_bus_owned())
+            return fail(__LINE__);
+
+        if (mmio_stall_bus.write32(mmio_otc_madr, 0x00007200U) !=
+                MemoryAccess::success ||
+            mmio_stall_bus.write32(mmio_otc_bcr, 3U) != MemoryAccess::success ||
+            mmio_stall_bus.write32(mmio_otc_chcr, 0x11000000U) !=
+                MemoryAccess::success ||
+            !mmio_stall_bus.dma_bus_owned())
+            return fail(__LINE__);
+        if (step_instruction(mmio_stall_cpu, mmio_stall_bus) !=
+                StepResult::executed ||
+            mmio_stall_bus.dma_bus_owned() ||
+            mmio_stall_bus.interrupts().mask() != 0x5U)
+            return fail(__LINE__);
+    }
+
     // The four-entry CPU W-buffer delays ordinary RAM stores, preserves
     // byte lanes in FIFO order, and drains dependent reads before forwarding.
     constexpr std::uint32_t wbuf_code = 0x80030000U;
