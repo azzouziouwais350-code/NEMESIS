@@ -102,3 +102,8 @@ The staged store payload is checked against the captured RT snapshot and the dec
 
 
 The legacy `consume_cpu_instruction_continuation()` path no longer resets any ready continuation unconditionally. It delegates to the same one-shot effect validation as `take_cpu_instruction_continuation_effects()` and therefore rejects missing required GPR, HI/LO, COP0, store, or PC effects. A regression verifies that a store cannot be discarded before its memory intent and PC update are staged.
+
+
+## Exception-entry regression boundary
+
+The existing R3000A exception-entry helper is now covered by direct regressions for a load address error in a branch delay slot and a BEV-selected boot exception vector. Tests verify EPC/BD, exception code, preservation of pending interrupt bits in Cause, Status mode-stack shifting, BadVAddr update rules, pending-load cancellation, and PC/next-PC vector setup. These tests validate the current synchronous exception helper; they do not yet stage exceptions inside the resumable continuation or prove precise restart after a suspended bus transaction.
