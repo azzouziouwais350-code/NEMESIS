@@ -224,9 +224,11 @@ A pure C++ transaction-shape layer now exists in
 `engine/include/nemesis/mips/external_bus_transaction.hpp`. It snapshots raw
 DEVn_DELAY/COM_DELAY values, extracts the documented register fields and
 expands a requested 8/16/32-bit transfer into device-width beats with
-first/sequential markers. The dedicated tests cover 8-bit and 16-bit device
-widths, byte/halfword/word shape, sequential continuation and invalid request
-metadata.
+first/sequential markers. It also selects COM0/COM3 for either direction,
+COM1 only for writes and COM2 only for reads, preserving each phase nibble.
+The dedicated tests cover 8-bit and 16-bit device widths, byte/halfword/word
+shape, sequential continuation, direction-specific phase selection and invalid
+request metadata.
 
 This is not yet a timing implementation: the planner does not calculate COM
 phase clocks, select subword byte lanes, decode physical addresses, arbitrate
