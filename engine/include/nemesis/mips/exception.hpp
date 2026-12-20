@@ -134,7 +134,8 @@ enum class ExceptionCode : std::uint8_t {
         session.owner == ExternalBusOwner::dma &&
         session.dma_channel < 7U &&
         session.waveform.phase == ExternalBusWaveformPhase::complete &&
-        arbiter.owner == ExternalBusOwner::none;
+        arbiter.owner == ExternalBusOwner::none &&
+        arbiter.dma_channel == 0xFFU;
     const bool completed_session =
         completed_cpu_session || completed_dma_session;
     const bool independent_dma_session =
