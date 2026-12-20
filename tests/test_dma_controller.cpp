@@ -204,6 +204,47 @@ auto test_dma_controller() -> bool {
             return fail(__LINE__);
     }
 
+    // Runtime arbitration across GPU DMA2 and OTC DMA6: DMA6 has priority
+    // 0 while DMA2 has priority 7, so the OTC word must be granted first.
+    {
+        TestGpuDmaSink priority_gpu_sink{};
+        PsxBus priority_gpu_bus{&priority_gpu_sink};
+        constexpr std::uint32_t priority_gpu_node = 0x00004000U;
+        constexpr std::uint32_t priority_gpu_madr = DmaController::channel_base + 0x20U;
+        constexpr std::uint32_t priority_gpu_bcr = DmaController::channel_base + 0x24U;
+        constexpr std::uint32_t priority_gpu_chcr = DmaController::channel_base + 0x28U;
+        constexpr std::uint32_t priority_otc_destination = 0x00005000U;
+        if (priority_gpu_bus.write32(priority_gpu_node,
+                (1U << 24U) | 0x00FFFFFFU) != MemoryAccess::success ||
+            priority_gpu_bus.write32(priority_gpu_node + 4U, 0xDEADBEEFU) !=
+                MemoryAccess::success ||
+            // DMA2 priority 7 + enable; DMA6 priority 0 + enable.
+            priority_gpu_bus.write32(dpcr, 0x08000F00U) != MemoryAccess::success ||
+            priority_gpu_bus.write32(priority_gpu_madr, priority_gpu_node) !=
+                MemoryAccess::success ||
+            priority_gpu_bus.write32(priority_gpu_bcr, 0U) != MemoryAccess::success ||
+            priority_gpu_bus.write32(priority_gpu_chcr, 0x01000401U) !=
+                MemoryAccess::success ||
+            priority_gpu_bus.write32(madr, priority_otc_destination) !=
+                MemoryAccess::success ||
+            priority_gpu_bus.write32(bcr, 1U) != MemoryAccess::success ||
+            priority_gpu_bus.write32(chcr, 0x11000000U) != MemoryAccess::success)
+            return fail(__LINE__);
+        priority_gpu_bus.advance_cpu_cycles(1U);
+        if (priority_gpu_bus.read32(priority_otc_destination, word) !=
+                MemoryAccess::success || word != 0x00FFFFFFU ||
+            !priority_gpu_sink.words.empty() ||
+            priority_gpu_bus.cpu_bus_available())
+            return fail(__LINE__);
+        priority_gpu_bus.advance_cpu_cycles(11U);
+        if (priority_gpu_sink.words.size() != 1U ||
+            priority_gpu_sink.words[0] != 0xDEADBEEFU ||
+            priority_gpu_bus.read32(priority_gpu_chcr, word) !=
+                MemoryAccess::success || (word & (1U << 24U)) != 0U ||
+            !priority_gpu_bus.cpu_bus_available())
+            return fail(__LINE__);
+    }
+
     // Channel flag 30 is latched by its channel mask even with master IRQ disabled.
     if (bus.read32(dicr, word) != MemoryAccess::success ||
         (word & (1U << 30U)) == 0U || (word & (1U << 31U)) != 0U)
