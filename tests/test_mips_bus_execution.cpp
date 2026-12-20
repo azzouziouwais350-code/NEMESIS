@@ -105,6 +105,162 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+    // Differential peripheral-clock regression: SIO0, SIO1 and CD-ROM
+    // receive identical setup and elapsed cycles through the direct bus clock
+    // and the shared scheduler. Compare externally visible registers/FIFOs and
+    // interrupt-controller state rather than relying only on scheduler counters.
+    {
+        constexpr std::uint32_t sio0_data = 0x1F801040U;
+        constexpr std::uint32_t sio0_mode = 0x1F801048U;
+        constexpr std::uint32_t sio0_control = 0x1F80104AU;
+        constexpr std::uint32_t sio0_baud = 0x1F80104EU;
+        constexpr std::uint32_t sio0_status = 0x1F801044U;
+        constexpr std::uint32_t sio1_data = 0x1F801050U;
+        constexpr std::uint32_t sio1_mode = 0x1F801058U;
+        constexpr std::uint32_t sio1_control = 0x1F80105AU;
+        constexpr std::uint32_t sio1_baud = 0x1F80105EU;
+        constexpr std::uint32_t sio1_status = 0x1F801054U;
+        constexpr std::uint32_t cd_base = CdromController::base_address;
+        constexpr std::uint32_t istat = InterruptController::status_address;
+
+        PsxBus direct_sio0{};
+        PsxBus scheduled_sio0{};
+        CpuState sio0_cpu{};
+        const auto run_sio0_poll = [&](PsxBus& target,
+                                       std::array<std::uint8_t, 5U>& received) {
+            if (!target.sio0().set_pressed_buttons(0U, (1U << 4U) | (1U << 14U)) ||
+                target.write16(sio0_mode, 0x000DU) != MemoryAccess::success ||
+                target.write16(sio0_baud, 0x0088U) != MemoryAccess::success ||
+                target.write16(sio0_control, 0x1003U) != MemoryAccess::success)
+                return false;
+            for (std::size_t i = 0U; i < received.size(); ++i) {
+                constexpr std::array<std::uint8_t, 5U> tx{{0x01U, 0x42U, 0U, 0U, 0U}};
+                if (target.write8(sio0_data, tx[i]) != MemoryAccess::success)
+                    return false;
+                return false;
+            }
+            return true;
+        };
+        // Keep the transfer loop explicit so each byte is read only after its
+        // full 2,000-cycle transfer window has elapsed.
+        const auto transfer_sio0 = [&](PsxBus& target,
+                                       std::array<std::uint8_t, 5U>& received,
+                                       CpuSharedClockScheduler* clock,
+                                       CpuState& cpu) {
+            if (!target.sio0().set_pressed_buttons(0U, (1U << 4U) | (1U << 14U)) ||
+                target.write16(sio0_mode, 0x000DU) != MemoryAccess::success ||
+                target.write16(sio0_baud, 0x0088U) != MemoryAccess::success ||
+                target.write16(sio0_control, 0x1003U) != MemoryAccess::success)
+                return false;
+            constexpr std::array<std::uint8_t, 5U> tx{{0x01U, 0x42U, 0U, 0U, 0U}};
+            for (std::size_t i = 0U; i < tx.size(); ++i) {
+                if (target.write8(sio0_data, tx[i]) != MemoryAccess::success)
+                    return false;
+                if (clock == nullptr) target.advance_cpu_cycles(2000U);
+                else if (!clock->advance_cycles(target, cpu, 2000U, []() noexcept {}))
+                    return false;
+                if (target.read8(sio0_data, received[i]) != MemoryAccess::success)
+                    return false;
+            }
+            return true;
+        };
+        std::array<std::uint8_t, 5U> direct_sio0_rx{};
+        std::array<std::uint8_t, 5U> scheduled_sio0_rx{};
+        CpuSharedClockScheduler sio0_scheduler{};
+        if (!transfer_sio0(direct_sio0, direct_sio0_rx, nullptr, sio0_cpu) ||
+            !transfer_sio0(scheduled_sio0, scheduled_sio0_rx,
+                           &sio0_scheduler, sio0_cpu) ||
+            direct_sio0_rx != scheduled_sio0_rx ||
+            direct_sio0_rx != std::array<std::uint8_t, 5U>{{0xFFU, 0x41U, 0x5AU, 0xEFU, 0xBFU}})
+            return fail(__LINE__);
+        std::uint32_t direct_status = 0U;
+        std::uint32_t scheduled_status = 0U;
+        if (direct_sio0.read32(sio0_status, direct_status) != MemoryAccess::success ||
+            scheduled_sio0.read32(sio0_status, scheduled_status) != MemoryAccess::success ||
+            direct_status != scheduled_status ||
+            direct_sio0.interrupts().status() != scheduled_sio0.interrupts().status() ||
+            direct_sio0.interrupts().pending() != scheduled_sio0.interrupts().pending() ||
+            sio0_scheduler.ledger().total_cycles != 10000U)
+            return fail(__LINE__);
+
+        PsxBus direct_sio1{};
+        PsxBus scheduled_sio1{};
+        CpuState sio1_cpu{};
+        const auto setup_sio1 = [&](PsxBus& target) {
+            return target.write16(sio1_control, 0x0040U) == MemoryAccess::success &&
+                target.write16(sio1_mode, 0U) == MemoryAccess::success &&
+                target.write16(sio1_baud, 18U) == MemoryAccess::success &&
+                target.write16(sio1_control, 0x0827U) == MemoryAccess::success &&
+                target.write8(sio1_data, 0xA4U) == MemoryAccess::success &&
+                (target.sio1().set_cts(true, target.interrupts()), true);
+        };
+        CpuSharedClockScheduler sio1_scheduler{};
+        std::uint8_t direct_tx = 0U;
+        std::uint8_t scheduled_tx = 0U;
+        if (!setup_sio1(direct_sio1) || !setup_sio1(scheduled_sio1))
+            return fail(__LINE__);
+        direct_sio1.advance_cpu_cycles(5000U);
+        if (!sio1_scheduler.advance_cycles(
+                scheduled_sio1, sio1_cpu, 5000U, []() noexcept {}) ||
+            direct_sio1.write16(sio1_mode, 0x004EU) != MemoryAccess::success ||
+            scheduled_sio1.write16(sio1_mode, 0x004EU) != MemoryAccess::success)
+            return fail(__LINE__);
+        direct_sio1.advance_cpu_cycles(2880U);
+        if (!sio1_scheduler.advance_cycles(
+                scheduled_sio1, sio1_cpu, 2880U, []() noexcept {}) ||
+            !direct_sio1.sio1().pop_transmitted(direct_tx) ||
+            !scheduled_sio1.sio1().pop_transmitted(scheduled_tx) ||
+            direct_tx != scheduled_tx || direct_tx != 0xA4U ||
+            direct_sio1.read32(sio1_status, direct_status) != MemoryAccess::success ||
+            scheduled_sio1.read32(sio1_status, scheduled_status) != MemoryAccess::success ||
+            direct_status != scheduled_status ||
+            direct_sio1.interrupts().status() != scheduled_sio1.interrupts().status() ||
+            direct_sio1.interrupts().pending() != scheduled_sio1.interrupts().pending() ||
+            sio1_scheduler.ledger().total_cycles != 7880U)
+            return fail(__LINE__);
+
+        CacheFlushSectorSource direct_source{};
+        CacheFlushSectorSource scheduled_source{};
+        PsxBus direct_cd{};
+        PsxBus scheduled_cd{};
+        CpuState cd_cpu{};
+        direct_cd.set_cdrom_sector_source(&direct_source);
+        scheduled_cd.set_cdrom_sector_source(&scheduled_source);
+        const auto configure_cd = [&](PsxBus& target) {
+            return target.write8(cd_base, 0U) == MemoryAccess::success &&
+                target.write8(cd_base + 2U, 0x00U) == MemoryAccess::success &&
+                target.write8(cd_base + 2U, 0x02U) == MemoryAccess::success &&
+                target.write8(cd_base + 2U, 0x00U) == MemoryAccess::success &&
+                target.write8(cd_base + 1U, CdromController::command_setloc) ==
+                    MemoryAccess::success;
+        };
+        std::uint8_t cd_response = 0U;
+        if (!configure_cd(direct_cd) || !configure_cd(scheduled_cd) ||
+            direct_cd.read8(cd_base + 1U, cd_response) != MemoryAccess::success ||
+            scheduled_cd.read8(cd_base + 1U, cd_response) != MemoryAccess::success ||
+            direct_cd.write8(cd_base + 1U, CdromController::command_read_n) !=
+                MemoryAccess::success ||
+            scheduled_cd.write8(cd_base + 1U, CdromController::command_read_n) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+        direct_cd.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
+        CpuSharedClockScheduler cd_scheduler{};
+        if (!cd_scheduler.advance_cycles(
+                scheduled_cd, cd_cpu, CdromController::normal_sector_period_cycles,
+                []() noexcept {}))
+            return fail(__LINE__);
+        std::uint8_t direct_cd_status = 0U;
+        std::uint8_t scheduled_cd_status = 0U;
+        if (direct_cd.read8(cd_base + 3U, direct_cd_status) != MemoryAccess::success ||
+            scheduled_cd.read8(cd_base + 3U, scheduled_cd_status) != MemoryAccess::success ||
+            direct_cd_status != scheduled_cd_status ||
+            direct_cd.interrupts().status() != scheduled_cd.interrupts().status() ||
+            direct_cd.interrupts().pending() != scheduled_cd.interrupts().pending() ||
+            direct_source.reads != scheduled_source.reads ||
+            cd_scheduler.ledger().total_cycles != CdromController::normal_sector_period_cycles)
+            return fail(__LINE__);
+    }
+
     PsxBus bus{};
     CpuState state{};
     // DEV2 controls the external BIOS ROM timing window. The register is
