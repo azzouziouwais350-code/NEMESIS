@@ -96,3 +96,6 @@ RFE is represented as an explicit COP0 Status-register effect (register 12), usi
 
 
 Store staging also validates the operation-specific alignment, aligned bus address where required, and exact lane mask for SB, SH, SW, SWL and SWR. The effect record retains the decoded store operation so the future bus executor can preserve width- and MMIO-specific behavior. Regression coverage includes rejection of an incorrect SWL mask and acceptance of its correct partial-word mask.
+
+
+The staged store payload is checked against the captured RT snapshot and the decoded store operation, including the shifts required by SWL/SWR. A mismatched payload is rejected before the effect can be taken.
