@@ -76,6 +76,51 @@ auto test_mips_bus_execution() -> bool {
     if (step_instruction(state, bus) != StepResult::executed ||
         state.has_pending_load() || state.read_gpr(2U) != vblank) return fail(__LINE__);
 
+    // Characterize the current on-die LW timing baseline with a system-clock
+    // timer. Warm the instruction-cache line first so the measurement isolates
+    // the data-load path plus the requested independent NOP instructions.
+    // This deliberately records the pre-load-shadow implementation; it is not
+    // the hardware overlap target documented in CPU_BUS_TIMING_AUDIT.md.
+    for (std::uint32_t nop_count = 0U; nop_count <= 7U; ++nop_count) {
+        constexpr std::uint32_t timing_code = 0x80070000U;
+        constexpr std::uint32_t timing_code_uncached = 0xA0070000U;
+        PsxBus timing_bus{};
+        CpuState timing_cpu{};
+        for (std::uint32_t i = 0U; i <= 8U; ++i) {
+            const auto instruction = i == 0U
+                ? i_type(0x23U, 1U, 2U, 0U) : 0U;
+            if (timing_bus.write32(timing_code_uncached + i * 4U, instruction) !=
+                MemoryAccess::success) return fail(__LINE__);
+        }
+        timing_cpu.set_pc(timing_code);
+        timing_cpu.set_next_pc(timing_code + 4U);
+        timing_cpu.write_gpr(1U, i_stat);
+        for (std::uint32_t i = 0U; i <= 8U; ++i) {
+            if (step_instruction(timing_cpu, timing_bus) != StepResult::executed)
+                return fail(__LINE__);
+        }
+
+        // Timer 0 defaults to the system clock. Writing its mode resets the
+        // counter without adding CPU-executed MMIO timing to the measurement.
+        if (timing_bus.timers().write16(
+                TimerController::base_address + 4U, 0U) != MemoryAccess::success)
+            return fail(__LINE__);
+        timing_cpu.set_pc(timing_code);
+        timing_cpu.set_next_pc(timing_code + 4U);
+        std::uint16_t before = 0U;
+        std::uint16_t after = 0U;
+        if (timing_bus.timers().read16(TimerController::base_address, before) !=
+            MemoryAccess::success) return fail(__LINE__);
+        for (std::uint32_t i = 0U; i <= nop_count; ++i) {
+            if (step_instruction(timing_cpu, timing_bus) != StepResult::executed)
+                return fail(__LINE__);
+        }
+        if (timing_bus.timers().read16(TimerController::base_address, after) !=
+                MemoryAccess::success ||
+            static_cast<std::uint16_t>(after - before) != 5U + nop_count)
+            return fail(__LINE__);
+    }
+
     // SH writes I_MASK through the same bus abstraction.
     state.set_pc(code + 8U);
     state.set_next_pc(code + 12U);
