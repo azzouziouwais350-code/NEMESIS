@@ -133,7 +133,7 @@ auto test_psx_bus() -> bool {
         bus.interrupts().status() != gpu)
         return false;
     if (bus.write32(0x1F801074U, 0xFFFFFFFFU) != MemoryAccess::success ||
-        bus.interrupts().mask() != InterruptController::valid_lines)
+        bus.interrupts().mask() != nemesis::mips::InterruptController::valid_lines)
         return false;
     if (bus.write32(0x1F801074U, gpu) != MemoryAccess::success) return false;
 
