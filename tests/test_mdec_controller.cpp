@@ -38,7 +38,7 @@ auto test_mdec_controller() -> bool {
     if ((status & (1U << 29U)) != 0U ||
         (status & (1U << 30U)) == 0U ||
         (status & (1U << 28U)) != 0U ||
-        !mdec.write_input(0xDEADBEEFU)) return fail(__LINE__);
+        mdec.write_input(0xDEADBEEFU)) return fail(__LINE__);
 
     // MDEC(2) consumes 16 or 32 parameter words; MDEC(3) consumes 32.
     mdec.write_data(2U << 29U);
