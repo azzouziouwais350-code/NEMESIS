@@ -93,122 +93,6 @@ constexpr auto dpcr_priority_matrix_is_consistent() noexcept -> bool {
             return false;
     }
 
-    // MDEC DMA0 streams RAM words into the endpoint, one word per bus grant.
-    {
-        PsxBus mdec_in_bus{};
-        TestMdecDmaEndpoint mdec;
-        mdec_in_bus.set_mdec_dma_endpoint(&mdec);
-        constexpr std::uint32_t mdec_dma0_madr = DmaController::channel_base;
-        constexpr std::uint32_t mdec_dma0_bcr = DmaController::channel_base + 4U;
-        constexpr std::uint32_t mdec_dma0_chcr = DmaController::channel_base + 8U;
-        constexpr std::uint32_t mdec_source = 0x00006000U;
-        if (mdec_in_bus.write32(mdec_source, 0x12345678U) != MemoryAccess::success ||
-            mdec_in_bus.write32(mdec_source + 4U, 0x89ABCDEFU) != MemoryAccess::success ||
-            mdec_in_bus.write32(dpcr, 0x00000008U) != MemoryAccess::success ||
-            mdec_in_bus.write32(mdec_dma0_madr, mdec_source) != MemoryAccess::success ||
-            mdec_in_bus.write32(mdec_dma0_bcr, 2U) != MemoryAccess::success ||
-            mdec_in_bus.write32(mdec_dma0_chcr, 0x11000001U) != MemoryAccess::success ||
-            mdec_in_bus.cpu_bus_available()) return fail(__LINE__);
-        mdec_in_bus.advance_cpu_cycles(1U);
-        if (mdec.input_words.size() != 1U ||
-            mdec.input_words[0] != 0x12345678U ||
-            mdec_in_bus.cpu_bus_available()) return fail(__LINE__);
-        mdec_in_bus.advance_cpu_cycles(1U);
-        if (mdec.input_words.size() != 2U ||
-            mdec.input_words[1] != 0x89ABCDEFU ||
-            mdec_in_bus.read32(mdec_dma0_chcr, word) != MemoryAccess::success ||
-            (word & (1U << 24U)) != 0U ||
-            mdec_in_bus.read32(mdec_dma0_madr, word) != MemoryAccess::success ||
-            word != mdec_source + 8U) return fail(__LINE__);
-    }
-
-    // MDEC request-mode DMA waits for endpoint DREQ and resumes without
-    // losing its address/count when the FIFO becomes ready.
-    {
-        PsxBus mdec_wait_bus{};
-        TestMdecDmaEndpoint mdec;
-        mdec.accept_input = false;
-        mdec_wait_bus.set_mdec_dma_endpoint(&mdec);
-        constexpr std::uint32_t mdec_dma0_madr = DmaController::channel_base;
-        constexpr std::uint32_t mdec_dma0_bcr = DmaController::channel_base + 4U;
-        constexpr std::uint32_t mdec_dma0_chcr = DmaController::channel_base + 8U;
-        constexpr std::uint32_t mdec_source = 0x00006800U;
-        if (mdec_wait_bus.write32(mdec_source, 0x55667788U) != MemoryAccess::success ||
-            mdec_wait_bus.write32(dpcr, 0x00000008U) != MemoryAccess::success ||
-            mdec_wait_bus.write32(mdec_dma0_madr, mdec_source) != MemoryAccess::success ||
-            mdec_wait_bus.write32(mdec_dma0_bcr, (1U << 16U) | 1U) != MemoryAccess::success ||
-            // SyncMode 1: one block containing one word; force-start is not required.
-            mdec_wait_bus.write32(mdec_dma0_chcr, 0x01000201U) != MemoryAccess::success)
-            return fail(__LINE__);
-        mdec_wait_bus.advance_cpu_cycles(3U);
-        if (!mdec.input_words.empty() || mdec_wait_bus.cpu_bus_available() == false)
-            return fail(__LINE__);
-        mdec.accept_input = true;
-        mdec_wait_bus.advance_cpu_cycles(1U);
-        if (mdec.input_words.size() != 1U ||
-            mdec.input_words[0] != 0x55667788U ||
-            mdec_wait_bus.read32(mdec_dma0_chcr, word) != MemoryAccess::success ||
-            (word & (1U << 24U)) != 0U) return fail(__LINE__);
-    }
-
-    // MDEC DMA1 drains endpoint output into RAM with the same grant cadence.
-    {
-        PsxBus mdec_out_bus{};
-        TestMdecDmaEndpoint mdec;
-        mdec.output_words = {0x0BADF00DU, 0xCAFEBABEU};
-        mdec_out_bus.set_mdec_dma_endpoint(&mdec);
-        constexpr std::uint32_t mdec_dma1_madr = DmaController::channel_base + 0x10U;
-        constexpr std::uint32_t mdec_dma1_bcr = DmaController::channel_base + 0x14U;
-        constexpr std::uint32_t mdec_dma1_chcr = DmaController::channel_base + 0x18U;
-        constexpr std::uint32_t mdec_destination = 0x00007000U;
-        if (mdec_out_bus.write32(dpcr, 0x00000080U) != MemoryAccess::success ||
-            mdec_out_bus.write32(mdec_dma1_madr, mdec_destination) != MemoryAccess::success ||
-            mdec_out_bus.write32(mdec_dma1_bcr, 2U) != MemoryAccess::success ||
-            mdec_out_bus.write32(mdec_dma1_chcr, 0x11000000U) != MemoryAccess::success ||
-            mdec_out_bus.cpu_bus_available()) return fail(__LINE__);
-        mdec_out_bus.advance_cpu_cycles(2U);
-        if (mdec_out_bus.read32(mdec_destination, word) != MemoryAccess::success ||
-            word != 0x0BADF00DU ||
-            mdec_out_bus.read32(mdec_destination + 4U, word) != MemoryAccess::success ||
-            word != 0xCAFEBABEU ||
-            mdec_out_bus.read32(mdec_dma1_chcr, word) != MemoryAccess::success ||
-            (word & (1U << 24U)) != 0U) return fail(__LINE__);
-    }
-
-
-    // PIO DMA5 supports manual RAM-to-expansion and expansion-to-RAM paths.
-    {
-        PsxBus pio_bus{};
-        TestPioDmaEndpoint pio;
-        pio.output_words = {0x13579BDFU};
-        pio_bus.set_pio_dma_endpoint(&pio);
-        constexpr std::uint32_t pio_madr = DmaController::channel_base + 0x50U;
-        constexpr std::uint32_t pio_bcr = DmaController::channel_base + 0x54U;
-        constexpr std::uint32_t pio_chcr = DmaController::channel_base + 0x58U;
-        constexpr std::uint32_t pio_ram = 0x00007800U;
-        if (pio_bus.write32(pio_ram, 0x2468ACE0U) != MemoryAccess::success ||
-            pio_bus.write32(dpcr, 0x00800000U) != MemoryAccess::success ||
-            pio_bus.write32(pio_madr, pio_ram) != MemoryAccess::success ||
-            pio_bus.write32(pio_bcr, 1U) != MemoryAccess::success ||
-            pio_bus.write32(pio_chcr, 0x11000001U) != MemoryAccess::success ||
-            pio_bus.cpu_bus_available()) return fail(__LINE__);
-        pio_bus.advance_cpu_cycles(1U);
-        if (pio.input_words.size() != 1U ||
-            pio.input_words[0] != 0x2468ACE0U ||
-            pio_bus.read32(pio_chcr, word) != MemoryAccess::success ||
-            (word & (1U << 24U)) != 0U) return fail(__LINE__);
-
-        if (pio_bus.write32(pio_madr, pio_ram + 4U) != MemoryAccess::success ||
-            pio_bus.write32(pio_bcr, 1U) != MemoryAccess::success ||
-            pio_bus.write32(pio_chcr, 0x11000000U) != MemoryAccess::success)
-            return fail(__LINE__);
-        pio_bus.advance_cpu_cycles(1U);
-        if (pio_bus.read32(pio_ram + 4U, word) != MemoryAccess::success ||
-            word != 0x13579BDFU ||
-            pio_bus.read32(pio_chcr, word) != MemoryAccess::success ||
-            (word & (1U << 24U)) != 0U) return fail(__LINE__);
-    }
-
     return true;
 }
 
@@ -718,6 +602,122 @@ auto test_dma_controller() -> bool {
         if (normal_timing_bus.read32(normal_read_destination + i * 4U, word) !=
                 MemoryAccess::success ||
             word != (0x6B000000U + i)) return fail(__LINE__);
+    }
+
+    // MDEC DMA0 streams RAM words into the endpoint, one word per bus grant.
+    {
+        PsxBus mdec_in_bus{};
+        TestMdecDmaEndpoint mdec;
+        mdec_in_bus.set_mdec_dma_endpoint(&mdec);
+        constexpr std::uint32_t mdec_dma0_madr = DmaController::channel_base;
+        constexpr std::uint32_t mdec_dma0_bcr = DmaController::channel_base + 4U;
+        constexpr std::uint32_t mdec_dma0_chcr = DmaController::channel_base + 8U;
+        constexpr std::uint32_t mdec_source = 0x00006000U;
+        if (mdec_in_bus.write32(mdec_source, 0x12345678U) != MemoryAccess::success ||
+            mdec_in_bus.write32(mdec_source + 4U, 0x89ABCDEFU) != MemoryAccess::success ||
+            mdec_in_bus.write32(dpcr, 0x00000008U) != MemoryAccess::success ||
+            mdec_in_bus.write32(mdec_dma0_madr, mdec_source) != MemoryAccess::success ||
+            mdec_in_bus.write32(mdec_dma0_bcr, 2U) != MemoryAccess::success ||
+            mdec_in_bus.write32(mdec_dma0_chcr, 0x11000001U) != MemoryAccess::success ||
+            mdec_in_bus.cpu_bus_available()) return fail(__LINE__);
+        mdec_in_bus.advance_cpu_cycles(1U);
+        if (mdec.input_words.size() != 1U ||
+            mdec.input_words[0] != 0x12345678U ||
+            mdec_in_bus.cpu_bus_available()) return fail(__LINE__);
+        mdec_in_bus.advance_cpu_cycles(1U);
+        if (mdec.input_words.size() != 2U ||
+            mdec.input_words[1] != 0x89ABCDEFU ||
+            mdec_in_bus.read32(mdec_dma0_chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) != 0U ||
+            mdec_in_bus.read32(mdec_dma0_madr, word) != MemoryAccess::success ||
+            word != mdec_source + 8U) return fail(__LINE__);
+    }
+
+    // MDEC request-mode DMA waits for endpoint DREQ and resumes without
+    // losing its address/count when the FIFO becomes ready.
+    {
+        PsxBus mdec_wait_bus{};
+        TestMdecDmaEndpoint mdec;
+        mdec.accept_input = false;
+        mdec_wait_bus.set_mdec_dma_endpoint(&mdec);
+        constexpr std::uint32_t mdec_dma0_madr = DmaController::channel_base;
+        constexpr std::uint32_t mdec_dma0_bcr = DmaController::channel_base + 4U;
+        constexpr std::uint32_t mdec_dma0_chcr = DmaController::channel_base + 8U;
+        constexpr std::uint32_t mdec_source = 0x00006800U;
+        if (mdec_wait_bus.write32(mdec_source, 0x55667788U) != MemoryAccess::success ||
+            mdec_wait_bus.write32(dpcr, 0x00000008U) != MemoryAccess::success ||
+            mdec_wait_bus.write32(mdec_dma0_madr, mdec_source) != MemoryAccess::success ||
+            mdec_wait_bus.write32(mdec_dma0_bcr, (1U << 16U) | 1U) != MemoryAccess::success ||
+            // SyncMode 1: one block containing one word; force-start is not required.
+            mdec_wait_bus.write32(mdec_dma0_chcr, 0x01000201U) != MemoryAccess::success)
+            return fail(__LINE__);
+        mdec_wait_bus.advance_cpu_cycles(3U);
+        if (!mdec.input_words.empty() || mdec_wait_bus.cpu_bus_available() == false)
+            return fail(__LINE__);
+        mdec.accept_input = true;
+        mdec_wait_bus.advance_cpu_cycles(1U);
+        if (mdec.input_words.size() != 1U ||
+            mdec.input_words[0] != 0x55667788U ||
+            mdec_wait_bus.read32(mdec_dma0_chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) != 0U) return fail(__LINE__);
+    }
+
+    // MDEC DMA1 drains endpoint output into RAM with the same grant cadence.
+    {
+        PsxBus mdec_out_bus{};
+        TestMdecDmaEndpoint mdec;
+        mdec.output_words = {0x0BADF00DU, 0xCAFEBABEU};
+        mdec_out_bus.set_mdec_dma_endpoint(&mdec);
+        constexpr std::uint32_t mdec_dma1_madr = DmaController::channel_base + 0x10U;
+        constexpr std::uint32_t mdec_dma1_bcr = DmaController::channel_base + 0x14U;
+        constexpr std::uint32_t mdec_dma1_chcr = DmaController::channel_base + 0x18U;
+        constexpr std::uint32_t mdec_destination = 0x00007000U;
+        if (mdec_out_bus.write32(dpcr, 0x00000080U) != MemoryAccess::success ||
+            mdec_out_bus.write32(mdec_dma1_madr, mdec_destination) != MemoryAccess::success ||
+            mdec_out_bus.write32(mdec_dma1_bcr, 2U) != MemoryAccess::success ||
+            mdec_out_bus.write32(mdec_dma1_chcr, 0x11000000U) != MemoryAccess::success ||
+            mdec_out_bus.cpu_bus_available()) return fail(__LINE__);
+        mdec_out_bus.advance_cpu_cycles(2U);
+        if (mdec_out_bus.read32(mdec_destination, word) != MemoryAccess::success ||
+            word != 0x0BADF00DU ||
+            mdec_out_bus.read32(mdec_destination + 4U, word) != MemoryAccess::success ||
+            word != 0xCAFEBABEU ||
+            mdec_out_bus.read32(mdec_dma1_chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) != 0U) return fail(__LINE__);
+    }
+
+
+    // PIO DMA5 supports manual RAM-to-expansion and expansion-to-RAM paths.
+    {
+        PsxBus pio_bus{};
+        TestPioDmaEndpoint pio;
+        pio.output_words = {0x13579BDFU};
+        pio_bus.set_pio_dma_endpoint(&pio);
+        constexpr std::uint32_t pio_madr = DmaController::channel_base + 0x50U;
+        constexpr std::uint32_t pio_bcr = DmaController::channel_base + 0x54U;
+        constexpr std::uint32_t pio_chcr = DmaController::channel_base + 0x58U;
+        constexpr std::uint32_t pio_ram = 0x00007800U;
+        if (pio_bus.write32(pio_ram, 0x2468ACE0U) != MemoryAccess::success ||
+            pio_bus.write32(dpcr, 0x00800000U) != MemoryAccess::success ||
+            pio_bus.write32(pio_madr, pio_ram) != MemoryAccess::success ||
+            pio_bus.write32(pio_bcr, 1U) != MemoryAccess::success ||
+            pio_bus.write32(pio_chcr, 0x11000001U) != MemoryAccess::success ||
+            pio_bus.cpu_bus_available()) return fail(__LINE__);
+        pio_bus.advance_cpu_cycles(1U);
+        if (pio.input_words.size() != 1U ||
+            pio.input_words[0] != 0x2468ACE0U ||
+            pio_bus.read32(pio_chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) != 0U) return fail(__LINE__);
+
+        if (pio_bus.write32(pio_madr, pio_ram + 4U) != MemoryAccess::success ||
+            pio_bus.write32(pio_bcr, 1U) != MemoryAccess::success ||
+            pio_bus.write32(pio_chcr, 0x11000000U) != MemoryAccess::success)
+            return fail(__LINE__);
+        pio_bus.advance_cpu_cycles(1U);
+        if (pio_bus.read32(pio_ram + 4U, word) != MemoryAccess::success ||
+            word != 0x13579BDFU ||
+            pio_bus.read32(pio_chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) != 0U) return fail(__LINE__);
     }
 
     bus.reset_devices();
