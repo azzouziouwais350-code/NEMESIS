@@ -340,6 +340,11 @@ public:
         return dma_controller_.bus_owned();
     }
 
+    [[nodiscard]] auto cpu_bus_available() const noexcept -> bool {
+        return dma_controller_.bus_available_for_cpu(
+            cdrom_controller_, spu_register_file_.transfer());
+    }
+
     [[nodiscard]] auto interrupts() noexcept -> InterruptController& {
         return interrupt_controller_;
     }
