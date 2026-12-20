@@ -200,6 +200,7 @@ auto test_dma_controller() -> bool {
         bus.write32(bcr, 1U) != MemoryAccess::success ||
         bus.write32(chcr, 0x11000000U) != MemoryAccess::success)
         return fail(__LINE__);
+    bus.advance_cpu_cycles(1U); // The invalid OTC address is detected on its word grant.
     if (bus.read32(dicr, word) != MemoryAccess::success ||
         (word & (1U << 15U)) == 0U || (word & (1U << 31U)) == 0U)
         return fail(__LINE__);
