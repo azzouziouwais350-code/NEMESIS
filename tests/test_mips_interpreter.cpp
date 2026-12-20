@@ -1206,5 +1206,90 @@ auto test_mips_interpreter() -> bool {
             return false;
     }
 
+
+    // Differential architectural oracle: execute the same RAM-only program
+    // through the synchronous GuestMemory path and the live PsxBus scheduler
+    // path. Timing may differ, but architecturally visible CPU state must not.
+    {
+        GuestMemory reference_memory{};
+        PsxBus scheduled_bus{};
+        CpuState reference_cpu{};
+        CpuState scheduled_cpu{};
+        constexpr std::uint32_t reference_code = 0x00010000U;
+        constexpr std::uint32_t scheduled_code = 0xA0010000U;
+        constexpr std::array<std::uint32_t, 8U> program{{
+            0x24080005U, // ADDIU r8, r0, 5
+            0x24090007U, // ADDIU r9, r0, 7
+            0x01095021U, // ADDU r10, r8, r9
+            0x8C0B0100U, // LW r11, 0x100(r0)
+            0x01686021U, // ADDU r12, r11, r8 (load-delay slot)
+            0x01686821U, // ADDU r13, r11, r8
+            0x11AD0001U, // BEQ r13, r13, +1
+            0x00000000U  // branch delay-slot NOP
+        }};
+        if (!reference_memory.write32(0x100U, 0x11223344U) ||
+            scheduled_bus.write32(0x100U, 0x11223344U) !=
+                nemesis::mips::MemoryAccess::success)
+            return false;
+        for (std::size_t index = 0U; index < program.size(); ++index) {
+            if (!reference_memory.write32(reference_code +
+                    static_cast<std::uint32_t>(index * 4U), program[index]) ||
+                scheduled_bus.write32(scheduled_code +
+                    static_cast<std::uint32_t>(index * 4U), program[index]) !=
+                    nemesis::mips::MemoryAccess::success)
+                return false;
+        }
+        reference_cpu.set_pc(scheduled_code);
+        reference_cpu.set_next_pc(scheduled_code + 4U);
+        scheduled_cpu.set_pc(scheduled_code);
+        scheduled_cpu.set_next_pc(scheduled_code + 4U);
+        reference_cpu.write_gpr(11U, 3U);
+        scheduled_cpu.write_gpr(11U, 3U);
+
+        const auto same_architectural_state = [&]() noexcept {
+            if (reference_cpu.pc() != scheduled_cpu.pc() ||
+                reference_cpu.next_pc() != scheduled_cpu.next_pc() ||
+                reference_cpu.hi() != scheduled_cpu.hi() ||
+                reference_cpu.lo() != scheduled_cpu.lo() ||
+                reference_cpu.in_delay_slot() != scheduled_cpu.in_delay_slot() ||
+                reference_cpu.has_pending_load() != scheduled_cpu.has_pending_load())
+                return false;
+            for (std::uint32_t reg = 0U; reg < 32U; ++reg) {
+                if (reference_cpu.read_gpr(reg) != scheduled_cpu.read_gpr(reg) ||
+                    reference_cpu.read_cop0(reg) != scheduled_cpu.read_cop0(reg))
+                    return false;
+            }
+            if (reference_cpu.has_pending_load() &&
+                (reference_cpu.pending_load_register() !=
+                    scheduled_cpu.pending_load_register() ||
+                 reference_cpu.pending_load_value() !=
+                    scheduled_cpu.pending_load_value()))
+                return false;
+            return true;
+        };
+
+        for (std::size_t index = 0U; index < program.size(); ++index) {
+            const auto reference_result = nemesis::mips::step_instruction(
+                reference_cpu, reference_memory);
+            const auto scheduled_result = nemesis::mips::step_instruction(
+                scheduled_cpu, scheduled_bus);
+            if (!require(reference_result == scheduled_result &&
+                    same_architectural_state(),
+                    "GuestMemory/PsxBus differential CPU snapshot"))
+                return false;
+        }
+        std::uint32_t reference_data = 0U;
+        std::uint32_t scheduled_data = 0U;
+        if (!require(reference_memory.read32(0x100U, reference_data) &&
+                scheduled_bus.read32(0x100U, scheduled_data) ==
+                    nemesis::mips::MemoryAccess::success &&
+                reference_data == scheduled_data &&
+                scheduled_cpu.read_gpr(10U) == 12U &&
+                scheduled_cpu.read_gpr(12U) == 8U &&
+                scheduled_cpu.read_gpr(13U) == 0x11223349U,
+                "differential RAM result and R3000A load/branch delays"))
+            return false;
+    }
+
     return true;
 }
