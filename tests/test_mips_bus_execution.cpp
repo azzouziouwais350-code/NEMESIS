@@ -15,8 +15,8 @@ constexpr auto i_type(
 
 auto test_mips_bus_execution() -> bool {
     const auto fail = [](int line) noexcept {
-        std::fprintf(stderr, "MIPS bus execution failure at line %d\\n", line);
-        return fail(__LINE__);
+        std::fprintf(stderr, "MIPS bus execution failure at line %d\n", line);
+        return false;
     };
     using namespace nemesis::mips;
     constexpr std::uint32_t code = 0x80010000U;
