@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nemesis/mips/cpu_state.hpp>
+#include <nemesis/mips/external_bus_transaction.hpp>
 
 #include <cstdint>
 
@@ -104,6 +105,30 @@ enum class ExceptionCode : std::uint8_t {
     memory_load = next_memory;
     bus_load = next_bus;
     return true;
+}
+
+
+// Exception application guarded by the external bus session lifecycle.
+// A live waveform or retained arbiter owner must be resolved by its executor;
+// only an idle bus, or a completed waveform whose grant was released, may
+// accompany architectural exception application.
+[[nodiscard]] inline auto apply_cpu_instruction_exception(
+    const CpuInstructionException& exception,
+    CpuState& state,
+    CpuMemoryLoadState& memory_load,
+    CpuLoadTransactionState& bus_load,
+    const ExternalBusArbiterState& arbiter,
+    const ExternalBusTransactionSession& session) noexcept -> bool {
+    const bool no_session = session.owner == ExternalBusOwner::none &&
+        session.waveform.phase == ExternalBusWaveformPhase::idle;
+    const bool completed_session =
+        session.owner != ExternalBusOwner::none &&
+        session.waveform.phase == ExternalBusWaveformPhase::complete;
+    if (session.active || arbiter.owner != ExternalBusOwner::none ||
+        (!no_session && !completed_session))
+        return false;
+    return apply_cpu_instruction_exception(
+        exception, state, memory_load, bus_load);
 }
 
 // Enters the R3000A general exception vector and records EPC/Cause/Status.
