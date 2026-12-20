@@ -206,3 +206,21 @@ This is still not live interpreter integration. The caller must provide
 coherent arbiter/session state; DMA device readiness and scheduling remain
 owned by the DMA executor. CPU write-queue retirement and precise sampling of
 asynchronous interrupts also remain separate executor responsibilities.
+
+## CPU load sample-edge qualification
+
+The CPU load transaction API now provides
+`sample_cpu_load_transaction_at_active_strobe`. It accepts a sample only when
+the arbiter and session agree on CPU ownership, the waveform is in an active
+read strobe, the captured timing matches the supplied timing, and the plan's
+request and active strobe still match the issued load. A stale or mutated plan,
+a pre/post-strobe phase, a duplicate sample, or a DMA-owned session is rejected
+without changing the captured result.
+
+This helper qualifies the active-strobe window, not the exact silicon sampling
+edge. The future live bus executor must invoke it on the hardware-calibrated
+sampling edge. The lower-level `sample_cpu_load_transaction` and
+`sample_cpu_memory_load_pipeline` remain executor primitives and do not
+themselves establish waveform timing or perform a memory/MMIO read. Sampling
+still occurs exactly once; cancelling afterward discards the CPU-side result
+but cannot undo a read-side MMIO effect that already happened.
