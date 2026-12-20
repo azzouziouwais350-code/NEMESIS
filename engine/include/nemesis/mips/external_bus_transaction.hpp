@@ -324,7 +324,10 @@ struct ExternalBusWaveformState final {
     for (std::uint8_t i = 0U; i < plan.strobe_count; ++i) {
         if ((plan.strobes[i].payload_bits != 8U &&
              plan.strobes[i].payload_bits != 16U) ||
-            (i == 0U && plan.strobes[i].kind == ExternalBusStrobeKind::sequential) ||
+            (i == 0U && !plan.request.continues_sequential_burst &&
+             plan.strobes[i].kind != ExternalBusStrobeKind::first) ||
+            (i == 0U && plan.request.continues_sequential_burst &&
+             plan.strobes[i].kind != ExternalBusStrobeKind::sequential) ||
             (i != 0U && plan.strobes[i].kind != ExternalBusStrobeKind::sequential))
             return false;
     }
