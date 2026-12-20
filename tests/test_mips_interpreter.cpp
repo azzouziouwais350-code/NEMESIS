@@ -563,6 +563,55 @@ auto test_mips_interpreter() -> bool {
             StepResult::executed && bcc_cpu.read_gpr(8U) == 2U,
             "BCC.IS1 disables instruction cache on CPU fetch")) return false;
 
+
+    // The live PS1-bus path routes deferred instruction clocks through the
+    // shared scheduler. A cache-miss refill precedes MULT and must not age
+    // the newly-started operation; subsequent cached instructions do.
+    nemesis::mips::PsxBus timed_bus{};
+    CpuState timed_bus_cpu{};
+    constexpr std::uint32_t timed_bus_code = 0x00030000U;
+    if (!require(
+            timed_bus.memory().write32(timed_bus_code, 0x01090018U) ==
+                nemesis::mips::MemoryAccess::success &&
+            timed_bus.memory().write32(timed_bus_code + 4U, 0x254A0001U) ==
+                nemesis::mips::MemoryAccess::success &&
+            timed_bus.memory().write32(timed_bus_code + 8U, 0x254A0001U) ==
+                nemesis::mips::MemoryAccess::success &&
+            timed_bus.memory().write32(timed_bus_code + 12U, 0x254A0001U) ==
+                nemesis::mips::MemoryAccess::success &&
+            timed_bus.memory().write32(timed_bus_code + 16U, 0x254A0001U) ==
+                nemesis::mips::MemoryAccess::success &&
+            timed_bus.memory().write32(timed_bus_code + 20U, 0x254A0001U) ==
+                nemesis::mips::MemoryAccess::success &&
+            timed_bus.memory().write32(timed_bus_code + 24U, 0x00005812U) ==
+                nemesis::mips::MemoryAccess::success,
+            "shared-clock HI/LO bus program setup")) return false;
+    timed_bus_cpu.set_pc(0x80030000U);
+    timed_bus_cpu.set_next_pc(0x80030004U);
+    timed_bus_cpu.write_gpr(8U, 7U);
+    timed_bus_cpu.write_gpr(9U, 9U);
+    if (!require(
+            nemesis::mips::step_instruction(timed_bus_cpu, timed_bus) ==
+                StepResult::executed &&
+            timed_bus_cpu.hilo_busy_cycles() == 6U,
+            "shared clock does not age newly-started MULT during fetch refill"))
+        return false;
+    for (std::uint32_t i = 0U; i < 5U; ++i) {
+        if (!require(
+                nemesis::mips::step_instruction(timed_bus_cpu, timed_bus) ==
+                    StepResult::executed &&
+                timed_bus_cpu.hilo_busy_cycles() == 5U - i,
+                "shared clock ages HI/LO on each following cached instruction"))
+            return false;
+    }
+    if (!require(
+            nemesis::mips::step_instruction(timed_bus_cpu, timed_bus) ==
+                StepResult::executed &&
+            timed_bus_cpu.hilo_busy_cycles() == 0U &&
+            timed_bus_cpu.read_gpr(11U) == 63U,
+            "shared clock HI/LO interlock completes before MFLO"))
+        return false;
+
     // LOCK and INV are cache-maintenance controls only while IsC is set.
     // With normal execution they must not disturb a resident I-cache line.
     if (!require(bcc_bus.write32(0xFFFE0130U, bcc_value | 0x3U) ==
