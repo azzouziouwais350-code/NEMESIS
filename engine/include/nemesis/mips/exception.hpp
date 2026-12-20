@@ -34,6 +34,42 @@ enum class ExceptionCode : std::uint8_t {
         (status & cause & 0x0000FF00U) != 0U;
 }
 
+// Apply a previously staged exception outcome to architectural CPU state.
+// Validation happens before the first write so malformed records are atomic no-ops.
+[[nodiscard]] inline auto apply_cpu_instruction_exception(
+    const CpuInstructionException& exception,
+    CpuState& state) noexcept -> bool {
+    const auto code = exception.code;
+    const bool supported_code = code == 0U || (code >= 4U && code <= 12U);
+    const bool address_error = code == 4U || code == 5U;
+    const auto expected_vector =
+        (exception.status & cop0_status_bev) != 0U
+            ? 0xBFC00180U : 0x80000080U;
+    const auto expected_cause =
+        static_cast<std::uint32_t>(code) << 2U;
+    if (!exception.valid || !supported_code ||
+        exception.interrupt != (code == 0U) ||
+        (exception.bad_vaddr_valid && !address_error) ||
+        !exception.cancel_pending_load ||
+        (exception.cause & 0x7CU) != expected_cause ||
+        ((exception.cause & cop0_cause_branch_delay) != 0U) !=
+            exception.branch_delay ||
+        exception.vector_pc != expected_vector ||
+        exception.vector_next_pc != expected_vector + 4U)
+        return false;
+
+    state.write_cop0(cop0_epc, exception.epc);
+    state.write_cop0(cop0_cause, exception.cause);
+    if (exception.bad_vaddr_valid)
+        state.write_cop0(cop0_bad_vaddr, exception.bad_vaddr);
+    state.write_cop0(cop0_status, exception.status);
+    state.set_pc(exception.vector_pc);
+    state.set_next_pc(exception.vector_next_pc);
+    state.set_in_delay_slot(false);
+    state.clear_pending_load();
+    return true;
+}
+
 // Enters the R3000A general exception vector and records EPC/Cause/Status.
 // BadVAddr is updated only for address-error exceptions.
 inline auto raise_exception(
