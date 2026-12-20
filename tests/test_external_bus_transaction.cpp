@@ -1312,6 +1312,12 @@ auto test_external_bus_transaction() -> bool {
     if (!start_cpu_load_execution(
             execution_arbiter, execution_plan, execution_timing, execution))
         return false;
+    const auto active_execution_snapshot = execution;
+    if (reset_cpu_load_execution_after_bus_reset(
+            execution_arbiter, execution) ||
+        execution.instruction.phase != active_execution_snapshot.instruction.phase ||
+        !execution.dispatch.session.active)
+        return false;
 
     // Walk the waveform to the final read strobe, then sample exactly once.
     for (unsigned cycle = 0U;
@@ -1361,6 +1367,17 @@ auto test_external_bus_transaction() -> bool {
         execution.instruction.result_value != 0xA1B2C3D4U ||
         !retire_cpu_load_execution(execution) ||
         execution.instruction.phase != CpuInstructionContinuationPhase::idle)
+        return false;
+
+    CpuLoadExecutionState reset_execution{};
+    if (!begin_cpu_load_execution(
+            execution_request, execution_plan, reset_execution) ||
+        !cpu_load_execution_is_coherent(reset_execution) ||
+        !reset_cpu_load_execution_after_bus_reset(
+            execution_arbiter, reset_execution) ||
+        reset_execution.instruction.phase != CpuInstructionContinuationPhase::idle ||
+        reset_execution.dispatch.memory.phase != CpuMemoryOperationPhase::idle ||
+        reset_execution.dispatch.bus.phase != CpuLoadTransactionPhase::idle)
         return false;
 
     return true;
