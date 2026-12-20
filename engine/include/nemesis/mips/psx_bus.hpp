@@ -349,10 +349,9 @@ public:
         sio1_controller_.advance_cpu_cycles(cycles, interrupt_controller_);
         timer_controller_.advance_cpu_cycles(cycles, interrupt_controller_);
         cdrom_controller_.advance_cpu_cycles(cycles, interrupt_controller_);
-        dma_controller_.advance_cdrom_dma(
-            memory_, interrupt_controller_, cdrom_controller_, cycles);
-        dma_controller_.advance_spu_dma(
-            memory_, interrupt_controller_, spu_register_file_.transfer(), cycles);
+        dma_controller_.advance_dma_bus(
+            memory_, interrupt_controller_, cdrom_controller_,
+            spu_register_file_.transfer(), cycles);
     }
 
     auto advance_timer_clock(TimerClock clock, std::uint32_t pulses) noexcept -> void {
