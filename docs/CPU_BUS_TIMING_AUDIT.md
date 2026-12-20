@@ -136,3 +136,21 @@ This is a **baseline characterization**, not a load-shadow implementation and no
 - [V] Sony's primary-source note provides enqueue and per-word retirement cost bounds, but not a deterministic flush-start rule.
 - [V] PSX-SPX documents a measured on-die load-shadow curve; the current timed interpreter does not yet model it.
 - [R] Do not describe CPU bus timing, W-buffer retirement scheduling or DMA/CPU arbitration as cycle-accurate until the above discrepancies and open behaviors are resolved.
+
+
+## Interpreter load-path implementation audit (2026-12-20)
+
+A source-level audit of `interpreter.cpp`, `cpu_state.hpp` and the instruction decoder establishes the following implementation constraints for the next load-shadow change:
+
+1. **The architectural delay is already represented separately.** A load reads its value and schedules the destination GPR in `CpuState`. At the end of the following successfully executed instruction, the previous pending value is committed, and a new load (if present) is scheduled. This mechanism must be preserved; memory-transfer completion must not be conflated with the one-instruction GPR visibility rule.
+2. **The data read is currently synchronous.** `CpuBusMemory::read8/read16/read32` first perform W-buffer and bus-availability synchronization, then call the corresponding `PsxBus` read immediately. The interpreter obtains the loaded value during `execute_instruction_impl()`; it does not retain a bus transaction whose data becomes available later.
+3. **Peripheral time is advanced after instruction execution.** `step_instruction(PsxBus&)` calls `step_instruction_impl()`, then advances the bus by the returned elapsed-cycle count. A persistent transfer model therefore cannot be added safely by merely decrementing a counter after each instruction: it needs an explicit start/progress/completion contract that preserves when MMIO values are sampled and when RAM data becomes observable.
+4. **Instruction fetch shares the same memory adapter.** Cache misses and uncached fetches use the adapter's `read32` path; cache hits do not. A pending external transfer must therefore distinguish a cache-hit instruction that can overlap from an instruction-fetch bus access that must serialize. The fetch refill cost is already included separately in `fetch_cycles`.
+5. **The decoder has no operand-access metadata.** `DecodedInstruction` carries raw `rs/rt/rd` fields, but those fields do not universally indicate registers actually read or written. For example, immediate ALU operations read `rs` but not `rt`; stores read `rt`; `LWL/LWR` both read the old `rt` value for merge and later write it; branches read operation-specific operands; and instructions such as `LUI` do not read either encoded source. Load-shadow eligibility must use an operation-aware source/destination classification, not a blanket comparison against `rs` and `rt`.
+6. **Load-width calibration is absent.** The timed path currently selects `cpu_load_cycles(address)` for `LB/LBU/LH/LHU/LW/LWL/LWR` alike. Until independent measurements establish width-specific behavior, a new timing profile must not claim all widths match the documented `LW` curves.
+
+### Required design boundary
+
+The next implementation should introduce a CPU-owned pending-transfer state distinct from `pending_load_valid_`. It must define the sampled result, target register, transfer region/profile, remaining non-overlapped bus work, and the conditions that start, overlap, stall, or cancel the transfer. Before modifying timing behavior, add operation-aware register-access metadata (or an equally explicit audited classifier) and tests covering cached versus uncached fetch, independent ALU instructions, a dependent consumer, a second load, stores/MMIO, DMA ownership, and exception boundaries.
+
+**No load-shadow optimization is introduced by this audit.** The fixed-latency path remains the current provisional behavior. This is intentional: changing the timing before defining transaction sampling and bus serialization would risk making peripheral reads, back-to-back memory operations, and instruction fetch observably incorrect.
