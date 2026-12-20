@@ -21,7 +21,7 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 
 ## Gate 2 — MIPS analysis and translation
 - [ ] Validate R3000A/MIPS-I decode and execution semantics against reference test vectors.
-- [ ] Reconcile CPU load timing with R-buffer measurements; implement the four-entry write queue and KSEG1 drain stalls.
+- [ ] Reconcile CPU load timing with R-buffer measurements; integrate the four-entry write queue into CPU stores, read-after-write forwarding, KSEG1 drains and DMA interactions. The queue's standalone FIFO/capacity primitive and unit tests are present, but not yet connected to execution.
 - [ ] Complete CPU instruction coverage and exception behavior.
 - [ ] Build static/dynamic recompilation with precise guest-state and exception handling.
 - [ ] Compare interpreter and recompiler output over deterministic test programs.
