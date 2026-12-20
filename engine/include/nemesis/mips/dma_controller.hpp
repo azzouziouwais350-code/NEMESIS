@@ -140,7 +140,41 @@ public:
             ((spu_dma_ram_to_spu_ && spu.dma_write_enabled()) ||
              (!spu_dma_ram_to_spu_ && spu.dma_read_enabled()));
         const bool otc_request_ready = otc_dma_active_ &&
-            (dpcr_ & (1U << 27U)) != 0U;
+            (dpcr_ & (1U << 27U)) != 0U &&
+            otc_dma_startup_cycles_remaining_ == 0U;
+        const bool gpu_request_ready = gpu_dma_active_ &&
+            (dpcr_ & (1U << 11U)) != 0U &&
+            gpu_dma_cpu_gap_cycles_remaining_ == 0U;
+        const bool mdec_request_ready = mdec_dma_request_ready(0U) ||
+            mdec_dma_request_ready(1U);
+        const bool pio_request_ready = pio_dma_request_ready();
+        return !cdrom_request_ready && !spu_request_ready &&
+            !otc_request_ready && !gpu_request_ready && !mdec_request_ready &&
+            !pio_request_ready;
+    }
+
+    // PSX-SPX documents a short DMA6 startup window: an on-die I/O read
+    // issued within three clocks after the CHCR start may complete before OTC
+    // takes the bus. RAM accesses still wait for the transfer.
+    [[nodiscard]] auto bus_available_for_cpu(
+        std::uint32_t address, const CdromController& cdrom,
+        const SpuMemoryTransfer& spu) const noexcept -> bool {
+        if (dma_bus_owner_ >= 0) return false;
+        const auto physical = address >= 0x80000000U && address <= 0xBFFFFFFFU
+            ? address & 0x1FFFFFFFU : address;
+        const bool on_die_io = physical >= 0x1F801000U &&
+            physical < 0x1F803000U;
+        const bool cdrom_request_ready = cdrom_dma_active_ &&
+            (dpcr_ & (1U << 15U)) != 0U &&
+            cdrom.dma_data_available() >= sizeof(std::uint32_t);
+        const bool spu_request_ready = spu_dma_active_ &&
+            (dpcr_ & (1U << 19U)) != 0U &&
+            spu_dma_request_wait_cycles_ == 0U &&
+            ((spu_dma_ram_to_spu_ && spu.dma_write_enabled()) ||
+             (!spu_dma_ram_to_spu_ && spu.dma_read_enabled()));
+        const bool otc_request_ready = otc_dma_active_ &&
+            (dpcr_ & (1U << 27U)) != 0U &&
+            (otc_dma_startup_cycles_remaining_ == 0U || !on_die_io);
         const bool gpu_request_ready = gpu_dma_active_ &&
             (dpcr_ & (1U << 11U)) != 0U &&
             gpu_dma_cpu_gap_cycles_remaining_ == 0U;
@@ -350,11 +384,16 @@ public:
             if (gpu_request_possible && gpu_dma_cpu_gap_cycles_remaining_ != 0U &&
                 skipped > gpu_dma_cpu_gap_cycles_remaining_)
                 skipped = gpu_dma_cpu_gap_cycles_remaining_;
+            if (otc_dma_active_ && otc_dma_startup_cycles_remaining_ != 0U &&
+                skipped > otc_dma_startup_cycles_remaining_)
+                skipped = otc_dma_startup_cycles_remaining_;
             if (skipped == 0U) return;
             if (spu_request_possible && spu_dma_bus_cycles_remaining_ == 0U)
                 spu_dma_request_wait_cycles_ -= skipped;
             if (gpu_request_possible)
                 gpu_dma_cpu_gap_cycles_remaining_ -= skipped;
+            if (otc_dma_active_ && otc_dma_startup_cycles_remaining_ != 0U)
+                otc_dma_startup_cycles_remaining_ -= skipped;
             cycles -= skipped;
             if (cycles == 0U) return;
         }
@@ -366,12 +405,15 @@ public:
             const bool spu_request_ready_at_tick_start =
                 spu_dma_active_ && spu_dma_request_wait_cycles_ == 0U;
             const bool otc_request_ready_at_tick_start = otc_dma_active_ &&
-                (dpcr_ & (1U << 27U)) != 0U;
+                (dpcr_ & (1U << 27U)) != 0U &&
+                otc_dma_startup_cycles_remaining_ == 0U;
             const bool gpu_request_ready_at_tick_start = gpu_dma_active_ &&
                 (dpcr_ & (1U << 11U)) != 0U &&
                 gpu_dma_cpu_gap_cycles_remaining_ == 0U;
             if (gpu_dma_active_ && gpu_dma_cpu_gap_cycles_remaining_ != 0U)
                 --gpu_dma_cpu_gap_cycles_remaining_;
+            if (otc_dma_active_ && otc_dma_startup_cycles_remaining_ != 0U)
+                --otc_dma_startup_cycles_remaining_;
             if (spu_dma_active_ && spu_dma_bus_cycles_remaining_ == 0U &&
                 spu_dma_request_wait_cycles_ != 0U) {
                 --spu_dma_request_wait_cycles_;
@@ -531,6 +573,7 @@ public:
         mdec_dma_words_remaining_[0] = 0U;
         mdec_dma_words_remaining_[1] = 0U;
         otc_dma_active_ = false;
+        otc_dma_startup_cycles_remaining_ = 0U;
         otc_dma_address_ = 0U;
         otc_dma_words_remaining_ = 0U;
         gpu_dma_active_ = false;
@@ -832,6 +875,7 @@ private:
         const auto count_field = otc.bcr & 0xFFFFU;
         otc_dma_words_remaining_ = count_field == 0U ? 0x10000U : count_field;
         otc_dma_address_ = otc.madr & 0x00FFFFFFU;
+        otc_dma_startup_cycles_remaining_ = 3U;
         otc_dma_active_ = true;
     }
 
@@ -1096,6 +1140,7 @@ private:
     int dma_bus_owner_{-1};
     int last_served_channel_{-1};
     bool otc_dma_active_{};
+    std::uint32_t otc_dma_startup_cycles_remaining_{};
     std::uint32_t otc_dma_address_{};
     std::uint32_t otc_dma_words_remaining_{};
     bool gpu_dma_active_{};
