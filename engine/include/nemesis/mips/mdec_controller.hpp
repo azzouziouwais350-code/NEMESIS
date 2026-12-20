@@ -261,7 +261,7 @@ private:
         pump_staged_output();
         if (!auto_decode_enabled_ || staged_output_size_ != 0U ||
             parameter_kind_ != 1U ||
-            output_depth_ == 0U) return;
+            false) return;
 
         if (output_depth_ < 2U) {
             if (macroblock_blocks_decoded_ != 0U || input_size_ == 0U)
@@ -274,10 +274,22 @@ private:
             const auto pixels = MdecMacroblockAssembler::convert_monochrome(
                 mono, output_signed_);
             std::array<std::uint32_t, 16U> words{};
-            for (std::size_t i = 0U; i < pixels.size(); ++i)
-                words[i / 4U] |= static_cast<std::uint32_t>(pixels[i]) <<
-                    ((i % 4U) * 8U);
-            stage_output(words.data(), words.size());
+            std::size_t word_count = 0U;
+            if (output_depth_ == 0U) {
+                for (std::size_t word = 0U; word < 8U; ++word) {
+                    std::array<std::uint8_t, 8U> group{};
+                    for (std::size_t pixel = 0U; pixel < group.size(); ++pixel)
+                        group[pixel] = pixels[word * group.size() + pixel];
+                    words[word] = MdecOutputPacker::pack_monochrome4(group);
+                }
+                word_count = 8U;
+            } else {
+                for (std::size_t i = 0U; i < pixels.size(); ++i)
+                    words[i / 4U] |= static_cast<std::uint32_t>(pixels[i]) <<
+                        ((i % 4U) * 8U);
+                word_count = 16U;
+            }
+            stage_output(words.data(), word_count);
             pump_staged_output();
         } else {
             while (input_size_ != 0U && macroblock_blocks_decoded_ < 6U) {
