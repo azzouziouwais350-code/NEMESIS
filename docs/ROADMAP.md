@@ -20,6 +20,8 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [ ] Add CHD/ECM/PBP and other image-container backends.
 
 ## Gate 2 — MIPS analysis and translation
+- [x] Add operation-aware GPR read/write masks and explicit load/store operation classification for CPU hazard analysis; decoder regressions cover representative operands and all memory-operation classes.
+- [ ] Implement and validate a persistent load-transfer/load-shadow model with shared bus grants, region-specific timing, MMIO sampling semantics, and exception/DMA interaction. See docs/CPU_BUS_TIMING_AUDIT.md.
 - [ ] Validate R3000A/MIPS-I decode and execution semantics against reference test vectors.
 - [ ] Reconcile CPU load timing and write-buffer retirement with hardware measurements. Timed CPU SB/SH/SW/SWL/SWR queueing, dependent-read retirement, KSEG1 drains, full-queue retirement and CPU-issued DMA CHCR/DPCR ordering are implemented; live DMA-grant coupling, reset/exception edge cases and timing calibration remain open. See `docs/WRITE_QUEUE_INTEGRATION_AUDIT.md`.
 - [ ] Complete CPU instruction coverage and exception behavior.
