@@ -1028,6 +1028,108 @@ auto test_dma_controller() -> bool {
             return fail(__LINE__);
     }
 
+    // Independent per-cycle replay oracle for equal-priority DMA5/PIO
+    // and DMA6/OTC requests. DMA5 is immediately eligible; DMA6 must finish
+    // its startup interval before it can replace the shared RAM word.
+    {
+        constexpr std::uint32_t pio_madr = DmaController::channel_base + 0x50U;
+        constexpr std::uint32_t pio_bcr = DmaController::channel_base + 0x54U;
+        constexpr std::uint32_t pio_chcr = DmaController::channel_base + 0x58U;
+        constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
+        constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
+        constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
+        constexpr std::uint32_t shared_destination = 0x00007D80U;
+        constexpr std::uint32_t pio_value = 0xA55A3CC3U;
+        constexpr std::uint32_t interrupt_status = 0x1F801070U;
+
+        const auto configure = [&](PsxBus& replay_bus,
+                                   TestPioDmaEndpoint& replay_pio) {
+            replay_pio.output_words.push_back(pio_value);
+            replay_bus.set_pio_dma_endpoint(&replay_pio);
+            return replay_bus.write32(pio_madr, shared_destination) ==
+                       MemoryAccess::success &&
+                replay_bus.write32(pio_bcr, 1U) == MemoryAccess::success &&
+                replay_bus.write32(pio_chcr, 0x11000000U) ==
+                    MemoryAccess::success &&
+                replay_bus.write32(otc_madr, shared_destination) ==
+                    MemoryAccess::success &&
+                replay_bus.write32(otc_bcr, 1U) == MemoryAccess::success &&
+                replay_bus.write32(otc_chcr, 0x11000000U) ==
+                    MemoryAccess::success &&
+                replay_bus.write32(dpcr, 0x08800000U) ==
+                    MemoryAccess::success;
+        };
+
+        PsxBus live_bus{};
+        TestPioDmaEndpoint live_pio{};
+        if (!configure(live_bus, live_pio)) return fail(__LINE__);
+
+        for (std::uint32_t cycle = 1U; cycle <= 4U; ++cycle) {
+            live_bus.advance_cpu_cycles(1U);
+
+            PsxBus replay_bus{};
+            TestPioDmaEndpoint replay_pio{};
+            if (!configure(replay_bus, replay_pio)) return fail(__LINE__);
+            replay_bus.advance_cpu_cycles(cycle);
+
+            std::uint32_t live_pio_chcr = 0U, replay_pio_chcr = 0U;
+            std::uint32_t live_otc_chcr = 0U, replay_otc_chcr = 0U;
+            std::uint32_t live_pio_madr = 0U, replay_pio_madr = 0U;
+            std::uint32_t live_otc_madr = 0U, replay_otc_madr = 0U;
+            std::uint32_t live_pio_bcr = 0U, replay_pio_bcr = 0U;
+            std::uint32_t live_otc_bcr = 0U, replay_otc_bcr = 0U;
+            std::uint32_t live_dicr = 0U, replay_dicr = 0U;
+            std::uint32_t live_ram = 0U, replay_ram = 0U;
+            std::uint16_t live_irq = 0U, replay_irq = 0U;
+            if (live_bus.read32(pio_chcr, live_pio_chcr) != MemoryAccess::success ||
+                replay_bus.read32(pio_chcr, replay_pio_chcr) != MemoryAccess::success ||
+                live_bus.read32(otc_chcr, live_otc_chcr) != MemoryAccess::success ||
+                replay_bus.read32(otc_chcr, replay_otc_chcr) != MemoryAccess::success ||
+                live_bus.read32(pio_madr, live_pio_madr) != MemoryAccess::success ||
+                replay_bus.read32(pio_madr, replay_pio_madr) != MemoryAccess::success ||
+                live_bus.read32(otc_madr, live_otc_madr) != MemoryAccess::success ||
+                replay_bus.read32(otc_madr, replay_otc_madr) != MemoryAccess::success ||
+                live_bus.read32(pio_bcr, live_pio_bcr) != MemoryAccess::success ||
+                replay_bus.read32(pio_bcr, replay_pio_bcr) != MemoryAccess::success ||
+                live_bus.read32(otc_bcr, live_otc_bcr) != MemoryAccess::success ||
+                replay_bus.read32(otc_bcr, replay_otc_bcr) != MemoryAccess::success ||
+                live_bus.read32(dicr, live_dicr) != MemoryAccess::success ||
+                replay_bus.read32(dicr, replay_dicr) != MemoryAccess::success ||
+                live_bus.read32(shared_destination, live_ram) != MemoryAccess::success ||
+                replay_bus.read32(shared_destination, replay_ram) != MemoryAccess::success ||
+                live_bus.read16(interrupt_status, live_irq) != MemoryAccess::success ||
+                replay_bus.read16(interrupt_status, replay_irq) != MemoryAccess::success ||
+                live_pio_chcr != replay_pio_chcr ||
+                live_otc_chcr != replay_otc_chcr ||
+                live_pio_madr != replay_pio_madr ||
+                live_otc_madr != replay_otc_madr ||
+                live_pio_bcr != replay_pio_bcr ||
+                live_otc_bcr != replay_otc_bcr ||
+                live_dicr != replay_dicr ||
+                live_ram != replay_ram ||
+                live_irq != replay_irq ||
+                live_pio.output_index != replay_pio.output_index ||
+                live_bus.dma_bus_owned() != replay_bus.dma_bus_owned() ||
+                live_bus.cpu_bus_available() != replay_bus.cpu_bus_available())
+                return fail(__LINE__);
+
+            const auto pio_busy = (live_pio_chcr & (1U << 24U)) != 0U;
+            const auto otc_busy = (live_otc_chcr & (1U << 24U)) != 0U;
+            if (cycle == 1U &&
+                (pio_busy || !otc_busy || live_pio.output_index != 1U ||
+                 live_ram != pio_value))
+                return fail(__LINE__);
+            if ((cycle == 2U || cycle == 3U) &&
+                (!otc_busy || live_ram != pio_value ||
+                 live_pio.output_index != 1U))
+                return fail(__LINE__);
+            if (cycle == 4U &&
+                (pio_busy || otc_busy || live_ram != 0x00FFFFFFU ||
+                 live_pio.output_index != 1U))
+                return fail(__LINE__);
+        }
+    }
+
     // MDEC rejects unsupported sync modes and clears both BUSY and
     // FORCE_START while reporting the DMA bus-error flag.
     {
