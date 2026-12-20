@@ -15,10 +15,10 @@ namespace nemesis::mips {
 // CPU-visible MDEC registers, DMA handshakes, and block decode foundations.
 //
 // This models command/parameter accounting, request enables, status bits,
-// quantization/scale table loading, bounded FIFOs, RLE/dequantization and a
-// provisional IDCT stage. Color/monochrome sample conversion is implemented
-// as a separate helper; macroblock assembly, output packing and hardware-
-// accurate FIFO timing remain incomplete.
+// quantization/scale tables, bounded FIFOs, RLE/dequantization, a provisional
+// IDCT, six-block macroblock assembly and staged 8/15/24-bit output. Four-bit
+// packing, hardware-validated fixed-point precision and cycle-accurate FIFO
+// timing remain incomplete.
 class MdecController final : public MdecDmaEndpoint {
 public:
     static constexpr std::uint32_t data_address = 0x1F801820U;
