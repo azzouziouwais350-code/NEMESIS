@@ -9,12 +9,12 @@
 
 namespace nemesis::mips {
 
-// CPU-visible MDEC register and DMA-handshake foundation.
+// CPU-visible MDEC register, DMA-handshake and input RLE foundation.
 //
-// This models command/parameter accounting, request enables, status bits and
-// the output FIFO contract. It does not yet perform RLE decoding, IDCT or
-// YUV-to-pixel conversion; incoming parameter words are accounted for but are
-// not decoded into output pixels.
+// This models command/parameter accounting, request enables, status bits,
+// quantization/scale table loading, bounded input/output FIFOs, and one-block
+// RLE expansion/dequantization. IDCT, YUV-to-pixel conversion, macroblock
+// scheduling and hardware-accurate FIFO timing are not implemented yet.
 class MdecController final : public MdecDmaEndpoint {
 public:
     static constexpr std::uint32_t data_address = 0x1F801820U;
