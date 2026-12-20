@@ -254,7 +254,8 @@ public:
 private:
     auto service_decode_pipeline() noexcept -> void {
         pump_staged_output();
-        if (parameter_kind_ != 1U || output_depth_ == 0U) return;
+        if (staged_output_size_ != 0U || parameter_kind_ != 1U ||
+            output_depth_ == 0U) return;
 
         if (output_depth_ < 2U) {
             if (macroblock_blocks_decoded_ != 0U || input_size_ == 0U)
@@ -328,7 +329,7 @@ private:
         }
 
         if (parameter_words_remaining_ == 0U &&
-            macroblock_blocks_decoded_ == 0U &&
+            macroblock_blocks_decoded_ == 0U && input_size_ == 0U &&
             staged_output_size_ == 0U)
             busy_ = false;
     }
@@ -353,7 +354,8 @@ private:
             --staged_output_size_;
         }
         if (parameter_kind_ == 1U && parameter_words_remaining_ == 0U &&
-            macroblock_blocks_decoded_ == 0U && staged_output_size_ == 0U)
+            macroblock_blocks_decoded_ == 0U && input_size_ == 0U &&
+            staged_output_size_ == 0U)
             busy_ = false;
     }
 
