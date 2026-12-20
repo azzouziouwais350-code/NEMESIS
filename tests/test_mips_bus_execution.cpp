@@ -318,7 +318,11 @@ auto test_mips_bus_execution() -> bool {
             if (direct_dma.read32(address, direct_word) != MemoryAccess::success ||
                 scheduled_dma.read32(address, scheduled_word) != MemoryAccess::success ||
                 direct_word != scheduled_word || direct_word != expected_otc[i])
-                return fail(__LINE__);    // Differential DMA4 clock regression: advance an SPU transfer through
+                return fail(__LINE__);
+        }
+    }
+
+    // Differential DMA4 clock regression: advance an SPU transfer through
     // the direct bus clock and the shared scheduler. Compare external-bus
     // ownership and CPU main-RAM eligibility at every cycle boundary, then
     // compare the final DMA registers and transferred SPU RAM words.
@@ -386,9 +390,6 @@ auto test_mips_bus_execution() -> bool {
             dma4_scheduler.ledger().hilo_cycles != 512U ||
             dma4_scheduler.ledger().irq_sync_points != 512U)
             return fail(__LINE__);
-    }
-
-__LINE__);
     }
 
     PsxBus bus{};
