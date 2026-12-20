@@ -723,9 +723,18 @@ auto test_mips_bus_execution() -> bool {
         return fail(__LINE__);
     // The following cached LW targets main RAM and stalls until DMA4's
     // current block completes; the previous delayed load commits meanwhile.
-    if (step_instruction(stall_cpu, stall_bus) != StepResult::executed ||
+    // Timer 0 is an independent observer that the wait cycles are not lost
+    // when the adapter advances the shared clock.
+    std::uint16_t timer_before_dma_wait = 0U;
+    std::uint16_t timer_after_dma_wait = 0U;
+    if (stall_bus.timers().read16(TimerController::base_address,
+            timer_before_dma_wait) != MemoryAccess::success ||
+        step_instruction(stall_cpu, stall_bus) != StepResult::executed ||
         stall_cpu.read_gpr(2U) != 0xCAFEBABEU ||
-        !stall_cpu.has_pending_load() || stall_bus.dma_bus_owned())
+        !stall_cpu.has_pending_load() || stall_bus.dma_bus_owned() ||
+        stall_bus.timers().read16(TimerController::base_address,
+            timer_after_dma_wait) != MemoryAccess::success ||
+        timer_after_dma_wait <= timer_before_dma_wait)
         return fail(__LINE__);
     if (stall_bus.read32(spu_dma_chcr, dma_status) != MemoryAccess::success ||
         (dma_status & (1U << 24U)) == 0U ||
