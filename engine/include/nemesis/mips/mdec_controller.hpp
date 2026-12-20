@@ -109,8 +109,7 @@ public:
         std::uint32_t status = output_size_ == 0U ? (1U << 31U) : 0U;
         if (last_input_word_) status |= 1U << 30U;
         if (busy_) status |= 1U << 29U;
-        if (data_in_enabled_ && busy_ && parameter_words_remaining_ != 0U)
-            status |= 1U << 28U;
+        if (can_accept_input()) status |= 1U << 28U;
         if (data_out_enabled_ && output_size_ != 0U)
             status |= 1U << 27U;
         status |= static_cast<std::uint32_t>(output_depth_) << 25U;
