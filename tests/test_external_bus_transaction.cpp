@@ -740,6 +740,43 @@ auto test_external_bus_transaction() -> bool {
         return false;
 
 
+    // The prepared instruction request can be bound to a resolved bus
+    // plan without performing a read or granting bus ownership.
+    CpuMemoryLoadRequest prepared_memory_load{};
+    prepared_memory_load.instruction_pc = 0x80001000U;
+    prepared_memory_load.instruction_word = 0x8C080000U;
+    prepared_memory_load.virtual_address = 0xBFC00000U;
+    prepared_memory_load.destination_value_before = 0x12345678U;
+    prepared_memory_load.destination_register = 8U;
+    prepared_memory_load.transfer_bytes = 4U;
+    prepared_memory_load.next_pc = 0x80001004U;
+    CpuLoadTransactionState bridged_load{};
+    if (!begin_cpu_load_transaction_from_memory_request(
+            prepared_memory_load, plan, bridged_load) ||
+        bridged_load.phase != CpuLoadTransactionPhase::issued ||
+        bridged_load.request.virtual_address != 0xBFC00000U ||
+        bridged_load.request.physical_address != 0x1FC00000U ||
+        bridged_load.request.transfer_width != ExternalBusTransferWidth::bits32 ||
+        bridged_load.request.destination_value_before != 0x12345678U ||
+        bridged_load.request.destination_register != 8U ||
+        bridged_load.sample_valid)
+        return false;
+
+    auto mismatched_prepared_load = prepared_memory_load;
+    mismatched_prepared_load.virtual_address = 0xBFC00004U;
+    CpuLoadTransactionState rejected_bridge{};
+    if (begin_cpu_load_transaction_from_memory_request(
+            mismatched_prepared_load, plan, rejected_bridge) ||
+        rejected_bridge.phase != CpuLoadTransactionPhase::idle)
+        return false;
+
+    auto invalid_width_prepared_load = prepared_memory_load;
+    invalid_width_prepared_load.transfer_bytes = 3U;
+    if (begin_cpu_load_transaction_from_memory_request(
+            invalid_width_prepared_load, plan, rejected_bridge) ||
+        rejected_bridge.phase != CpuLoadTransactionPhase::idle)
+        return false;
+
     // A CPU load may acquire a waveform session only when the granted
     // bus plan exactly matches its virtual/physical address and width.
     CpuLoadTransactionState session_load{};
