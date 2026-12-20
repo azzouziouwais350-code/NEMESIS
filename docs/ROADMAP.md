@@ -21,7 +21,7 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 
 ## Gate 2 — MIPS analysis and translation
 - [ ] Validate R3000A/MIPS-I decode and execution semantics against reference test vectors.
-- [ ] Reconcile CPU load timing and write-buffer retirement with hardware measurements. Timed CPU SB/SH/SW/SWL/SWR queueing, dependent-read retirement, KSEG1 drains, full-queue retirement and CPU-issued DMA CHCR ordering are implemented; DMA grant integration, reset/exception edge cases and timing calibration remain open. See `docs/WRITE_QUEUE_INTEGRATION_AUDIT.md`.
+- [ ] Reconcile CPU load timing and write-buffer retirement with hardware measurements. Timed CPU SB/SH/SW/SWL/SWR queueing, dependent-read retirement, KSEG1 drains, full-queue retirement and CPU-issued DMA CHCR/DPCR ordering are implemented; live DMA-grant coupling, reset/exception edge cases and timing calibration remain open. See `docs/WRITE_QUEUE_INTEGRATION_AUDIT.md`.
 - [ ] Complete CPU instruction coverage and exception behavior.
 - [ ] Build static/dynamic recompilation with precise guest-state and exception handling.
 - [ ] Compare interpreter and recompiler output over deterministic test programs.
@@ -45,11 +45,12 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [x] DualShock-compatible analog mode, four 8-bit stick axes, configuration mode, mode-state query and initial rumble-byte mapping protocol.
 - [ ] Exact SIO0 FIFO/IRQ timing, analog-button watchdog, rumble output backend, pressure-sensitive DualShock 2 reports, memory-card directory/filesystem validation, frontend integration and hardware validation. Initial SIO1 register/FIFO/IRQ and CPU-cycle TX framing, persistent memory-card image storage, and four-slot multitap protocol are implemented; their remaining host integration and hardware fidelity are tracked separately.
 - [ ] Complete MMIO map, BIOS services and device timing integration.
-- [x] Add a central DMA2/DMA3/DMA4/OTC bus arbiter using DPCR priority, GPU node, DMA3/OTC word and DMA4 block grant boundaries, and separate SPU inter-block request wait; see `docs/DMA_ARBITRATION_AUDIT.md`.
+- [x] Add a central DMA0–DMA6 bus arbiter using DPCR priority, MDEC/PIO/OTC word, GPU node, CD-ROM word and SPU block grant boundaries, with separate SPU inter-block request wait; see `docs/DMA_ARBITRATION_AUDIT.md`.
 - [x] Add basic CPU external-bus waits while DMA0/DMA1/DMA2/DMA3/DMA4/DMA5/OTC owns or continuously requests the bus; instruction-cache hits and scratchpad accesses bypass the wait, as do modeled GPU/SPU yield windows.
 - [x] Extend shared bus grants to GPU linked-list DMA2 with node-boundary arbitration and a CPU yield slot.
-- [x] Integrate the four-entry R3000A CPU write queue for timed CPU stores, dependent reads, KSEG1 drains and CPU-issued DMA CHCR ordering; timing calibration and full DMA grant coupling remain open.
-- [x] Add MDEC DMA0/1 input/output transfers through an injected FIFO endpoint, including DPCR arbitration, manual/request sync modes and DREQ backpressure; the MDEC command/decompression device remains open. See `docs/DMA_ARBITRATION_AUDIT.md`.\n- [x] Add PIO DMA5 manual-mode bidirectional transfers through an injected expansion endpoint, including DREQ backpressure and shared DPCR arbitration; peripheral-specific behavior and timing remain open. See `docs/DMA_ARBITRATION_AUDIT.md`.
+- [x] Integrate the four-entry R3000A CPU write queue for timed CPU stores, dependent reads, KSEG1 drains and CPU-issued DMA CHCR/DPCR ordering; timing calibration and full DMA grant coupling remain open.
+- [x] Add MDEC DMA0/1 input/output transfers through an injected FIFO endpoint, including DPCR arbitration, manual/request sync modes and DREQ backpressure; the MDEC command/decompression device remains open. See `docs/DMA_ARBITRATION_AUDIT.md`.
+- [x] Add PIO DMA5 manual-mode bidirectional transfers through an injected expansion endpoint, including DREQ backpressure and shared DPCR arbitration; peripheral-specific behavior and timing remain open. See `docs/DMA_ARBITRATION_AUDIT.md`.
 
 ## Gate 4 — Game boot and compatibility
 - [x] Initial CD-ROM byte-register, parameter/response FIFO, command and IRQ2 foundation.
