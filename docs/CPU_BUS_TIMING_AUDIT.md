@@ -64,6 +64,23 @@ The current implementation is intentionally not called load-shadow accurate: `st
 
 Do not simply subtract two cycles from every load or shorten the global region constants. That would improve one measured sequence while breaking back-to-back loads and independent instruction streams.
 
+## Independent hardware load-overlap measurements
+
+A second hardware-measurement dataset on an SCPH-5501 reports load overlap in loop measurements, including cases not covered by the PSX-SPX on-die example above:
+
+- Main-RAM `LW` loops measured 954–964 cycles for zero through three independent NOPs, then 1058 cycles with four NOPs and 1471 cycles with eight NOPs (100 loop turns, with loop overhead included).
+- A second main-RAM load waits for the first: two RAM loads per loop measured 1475 cycles, versus 958 for one.
+- BIOS loads show a much longer access: 2945 cycles alone and 2971 with eight NOPs; two BIOS loads measured 5447 cycles.
+- The same study reports that using a loaded value in the immediate delay slot sees the old value, while using it after one or more independent NOPs incurs additional wait. The cost varies by device.
+
+These results use loop-difference measurements and are not directly interchangeable with the PSX-SPX single-sequence on-die table. They nevertheless independently confirm the architectural distinction that matters for the model: independent instructions can overlap a pending load, while a second memory access cannot be treated as an ordinary independent instruction. The measured main-RAM NOP curve also differs from the on-die I/O curve; one universal overlap constant would therefore be unjustified.
+
+Sources:
+- https://psx.wiki/tests/cpu-loads/ (SCPH-5501; loop measurements for RAM, BIOS, I/O and dependent-use spacing)
+- https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/ (on-die I/O load-shadow sequence and measured region baselines)
+
+Implementation consequence: retain the current fixed-latency path as an explicitly provisional baseline until the model has persistent per-load transfer state and tests for at least (1) independent ALU instructions, (2) a dependent consumer, (3) a second load, (4) a store or MMIO access, and (5) DMA contention. Do not extrapolate the on-die curve to RAM or BIOS.
+
 ## Evidence and discrepancy
 
 Sony's *PlayStation Technical Note — Speed of D-cache* (1996-01-25, S. Okamoto) describes a four-entry W-buffer:
