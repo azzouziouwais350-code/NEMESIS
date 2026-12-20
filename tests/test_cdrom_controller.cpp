@@ -740,6 +740,64 @@ auto test_cdrom_controller() -> bool {
             MemoryAccess::success || dma_word != 0x00010010U)
         return false;
 
+    // DMA3 FIFO starvation must release its bus grant. DMA3 is higher
+    // priority, but after its 512-word FIFO empties, DMA4 can complete a block.
+    PsxBus starvation_arbiter_bus{};
+    TestCdromSectorSource starvation_arbiter_source{};
+    starvation_arbiter_bus.set_cdrom_sector_source(&starvation_arbiter_source);
+    const auto starvation_arbiter_cd_write = [&starvation_arbiter_bus](
+        std::uint32_t offset, std::uint8_t data) {
+        return starvation_arbiter_bus.write8(CdromController::base_address + offset, data) ==
+            MemoryAccess::success;
+    };
+    if (!starvation_arbiter_cd_write(0U, 0U) ||
+        !starvation_arbiter_cd_write(2U, 0x00U) ||
+        !starvation_arbiter_cd_write(2U, 0x02U) ||
+        !starvation_arbiter_cd_write(2U, 0x00U) ||
+        !starvation_arbiter_cd_write(1U, CdromController::command_setloc) ||
+        !starvation_arbiter_cd_write(1U, CdromController::command_read_n))
+        return false;
+    starvation_arbiter_bus.advance_cpu_cycles(
+        CdromController::normal_sector_period_cycles);
+    if (!starvation_arbiter_cd_write(0U, 0U) ||
+        !starvation_arbiter_cd_write(3U, 0x80U))
+        return false;
+    for (std::uint32_t i = 0U; i < 32U; ++i) {
+        if (starvation_arbiter_bus.write32(arbitration_source_ram + i * 4U,
+                0x7C000000U + i) != MemoryAccess::success)
+            return false;
+    }
+    if (starvation_arbiter_bus.write16(0x1F801DA6U, 2U) != MemoryAccess::success ||
+        starvation_arbiter_bus.write16(0x1F801DACU, 0x0004U) != MemoryAccess::success ||
+        starvation_arbiter_bus.write16(0x1F801DAAU, 0x0020U) != MemoryAccess::success ||
+        starvation_arbiter_bus.write32(dma_dpcr, 0x000F8000U) != MemoryAccess::success ||
+        starvation_arbiter_bus.write32(arbitration_dma3_madr, arbitration_destination) !=
+            MemoryAccess::success ||
+        starvation_arbiter_bus.write32(arbitration_dma3_bcr, 513U) !=
+            MemoryAccess::success ||
+        starvation_arbiter_bus.write32(arbitration_dma3_chcr, 0x11000000U) !=
+            MemoryAccess::success ||
+        starvation_arbiter_bus.write32(arbitration_dma4_madr, arbitration_source_ram) !=
+            MemoryAccess::success ||
+        starvation_arbiter_bus.write32(arbitration_dma4_bcr, 0x00020010U) !=
+            MemoryAccess::success ||
+        starvation_arbiter_bus.write32(arbitration_dma4_chcr, 0x01000201U) !=
+            MemoryAccess::success)
+        return false;
+    starvation_arbiter_bus.advance_cpu_cycles(
+        512U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
+    if (starvation_arbiter_bus.read32(arbitration_dma3_chcr, dma_word) !=
+            MemoryAccess::success || (dma_word & (1U << 24U)) == 0U ||
+        starvation_arbiter_bus.read32(arbitration_dma4_madr, dma_word) !=
+            MemoryAccess::success || dma_word != arbitration_source_ram)
+        return false;
+    starvation_arbiter_bus.advance_cpu_cycles(220U);
+    if (starvation_arbiter_bus.read32(arbitration_dma3_chcr, dma_word) !=
+            MemoryAccess::success || (dma_word & (1U << 24U)) == 0U ||
+        starvation_arbiter_bus.read32(arbitration_dma4_madr, dma_word) !=
+            MemoryAccess::success || dma_word != arbitration_source_ram + 64U)
+        return false;
+
     bus.reset_devices();
     return bus.read8(base + 2U, value) == MemoryAccess::success && value == 0U;
 }
