@@ -34,6 +34,143 @@ struct DecodedInstruction final {
     }
 };
 
+// Operation-aware GPR dependency metadata for pipeline and hazard modeling.
+// Read masks include $zero when the instruction names it as a source;
+// write masks omit $zero because writes to register zero have no effect.
+[[nodiscard]] constexpr auto gpr_read_mask(
+    const DecodedInstruction& instruction) noexcept -> std::uint32_t {
+    const auto rs = static_cast<std::uint32_t>(instruction.rs);
+    const auto rt = static_cast<std::uint32_t>(instruction.rt);
+    const auto rs_bit = std::uint32_t{1U} << rs;
+    const auto rt_bit = std::uint32_t{1U} << rt;
+    switch (instruction.operation) {
+    case Operation::sll:
+    case Operation::srl:
+    case Operation::sra:
+        return rt_bit;
+    case Operation::sllv:
+    case Operation::srlv:
+    case Operation::srav:
+    case Operation::add:
+    case Operation::addu:
+    case Operation::sub:
+    case Operation::subu:
+    case Operation::bit_and:
+    case Operation::bit_or:
+    case Operation::bit_xor:
+    case Operation::bit_nor:
+    case Operation::slt:
+    case Operation::sltu:
+    case Operation::mult:
+    case Operation::multu:
+    case Operation::div:
+    case Operation::divu:
+    case Operation::beq:
+    case Operation::bne:
+        return rs_bit | rt_bit;
+    case Operation::jr:
+    case Operation::jalr:
+    case Operation::mthi:
+    case Operation::mtlo:
+    case Operation::bltz:
+    case Operation::bgez:
+    case Operation::bltzal:
+    case Operation::bgezal:
+    case Operation::blez:
+    case Operation::bgtz:
+    case Operation::addi:
+    case Operation::addiu:
+    case Operation::slti:
+    case Operation::sltiu:
+    case Operation::andi:
+    case Operation::ori:
+    case Operation::xori:
+    case Operation::lb:
+    case Operation::lh:
+    case Operation::lw:
+    case Operation::lbu:
+    case Operation::lhu:
+    case Operation::sb:
+    case Operation::sh:
+    case Operation::sw:
+        return rs_bit;
+    case Operation::lwl:
+    case Operation::lwr:
+    case Operation::swl:
+    case Operation::swr:
+        return rs_bit | rt_bit;
+    case Operation::mtc0:
+        return rt_bit;
+    default:
+        return 0U;
+    }
+}
+
+[[nodiscard]] constexpr auto gpr_write_mask(
+    const DecodedInstruction& instruction) noexcept -> std::uint32_t {
+    const auto rt = static_cast<std::uint32_t>(instruction.rt);
+    const auto rd = static_cast<std::uint32_t>(instruction.rd);
+    const auto rt_bit = rt == 0U ? 0U : (std::uint32_t{1U} << rt);
+    const auto rd_bit = rd == 0U ? 0U : (std::uint32_t{1U} << rd);
+    switch (instruction.operation) {
+    case Operation::sll:
+    case Operation::srl:
+    case Operation::sra:
+    case Operation::sllv:
+    case Operation::srlv:
+    case Operation::srav:
+    case Operation::mfhi:
+    case Operation::mflo:
+    case Operation::add:
+    case Operation::addu:
+    case Operation::sub:
+    case Operation::subu:
+    case Operation::bit_and:
+    case Operation::bit_or:
+    case Operation::bit_xor:
+    case Operation::bit_nor:
+    case Operation::slt:
+    case Operation::sltu:
+    case Operation::jalr:
+        return rd_bit;
+    case Operation::bltzal:
+    case Operation::bgezal:
+    case Operation::jal:
+        return std::uint32_t{1U} << 31U;
+    case Operation::addi:
+    case Operation::addiu:
+    case Operation::slti:
+    case Operation::sltiu:
+    case Operation::andi:
+    case Operation::ori:
+    case Operation::xori:
+    case Operation::lui:
+    case Operation::lb:
+    case Operation::lh:
+    case Operation::lwl:
+    case Operation::lw:
+    case Operation::lbu:
+    case Operation::lhu:
+    case Operation::lwr:
+    case Operation::mfc0:
+        return rt_bit;
+    default:
+        return 0U;
+    }
+}
+
+[[nodiscard]] constexpr auto reads_gpr(
+    const DecodedInstruction& instruction, std::uint8_t index) noexcept -> bool {
+    return index < 32U &&
+        (gpr_read_mask(instruction) & (std::uint32_t{1U} << index)) != 0U;
+}
+
+[[nodiscard]] constexpr auto writes_gpr(
+    const DecodedInstruction& instruction, std::uint8_t index) noexcept -> bool {
+    return index < 32U &&
+        (gpr_write_mask(instruction) & (std::uint32_t{1U} << index)) != 0U;
+}
+
 [[nodiscard]] constexpr auto decode(std::uint32_t word) noexcept -> DecodedInstruction {
     DecodedInstruction result{};
     result.raw = word;
