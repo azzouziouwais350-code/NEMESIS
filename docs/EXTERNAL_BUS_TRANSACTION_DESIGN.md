@@ -442,3 +442,10 @@ The synchronous interpreter remains the only execution path: it performs the exi
 ### Load destination `$zero` semantics
 
 A CPU load whose destination is GPR `$zero` still performs its memory transaction and any read-side device effect. The transaction lifecycle therefore accepts destination register 0 and returns the sampled value tagged with destination 0; architectural retirement discards the GPR write. Rejecting register 0 at issue would incorrectly suppress MMIO reads and other bus-visible effects. Regression coverage now verifies issue, grant, sample, completion, and consumption for a `$zero` destination.
+
+
+### Side-effect-free load preflight capture
+
+A pure preflight helper now exists in `cpu_memory_load_preflight.hpp`. Given the current CPU state and one already-decoded instruction, it computes the effective address and captures the instruction PC/word, destination GPR and its old value, transfer width, LWL/LWR merge flag, next PC, delay-slot flag, and prior architectural pending-load latch. LH/LHU and LW alignment faults are identified before output is modified; non-load instructions are reported separately.
+
+The helper does not mutate CPU state, read memory, issue a bus request, or advance clocks. Tests verify complete context capture, LWL unaligned acceptance, halfword/word alignment rejection with output preservation, and non-load rejection. This establishes the preflight half of the dispatcher seam; the existing interpreter still uses its synchronous execution path.
