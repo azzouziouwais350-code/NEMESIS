@@ -3,6 +3,8 @@
 #include <nemesis/mips/guest_memory.hpp>
 #include <nemesis/mips/psx_bus.hpp>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <iostream>
 
