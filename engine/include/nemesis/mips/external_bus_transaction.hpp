@@ -171,7 +171,8 @@ struct ExternalBusStrobeTiming final {
     // Without COM0, the default one-cycle recovery already supplies that
     // gap; COM2/COM1 is simply added to it.
     const auto phase_setup_gap =
-        recovery_enabled && release_cycles != 0U ? 1U : 0U;
+        recovery_enabled && release_cycles != 0U &&
+        !phases.enabled(ExternalBusComPhase::com3_pre_strobe) ? 1U : 0U;
 
     ExternalBusStrobeTiming timing{};
     timing.direction = direction;
