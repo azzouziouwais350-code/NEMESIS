@@ -305,5 +305,34 @@ auto test_mips_exceptions() -> bool {
             CpuMemoryFault::bus_error, memory_load, bus_load))
         return fail(__LINE__);
 
+
+    // Even a pre-sample CPU fault cannot enter the architectural exception
+    // while the external waveform still owns the arbiter.
+    CpuInstructionContinuation session_continuation{};
+    CpuInstructionException session_exception{};
+    ExternalBusArbiterState active_arbiter{};
+    active_arbiter.owner = ExternalBusOwner::cpu;
+    ExternalBusTransactionSession active_session{};
+    active_session.owner = ExternalBusOwner::cpu;
+    active_session.active = true;
+    active_session.waveform.phase = ExternalBusWaveformPhase::active_strobe;
+    state.reset();
+    state.set_pc(base + 104U);
+    state.set_next_pc(base + 108U);
+    if (!capture_cpu_instruction_continuation(
+            decode(0x8D080000U), base + 104U, base + 108U, false,
+            0x3000U, 0x11223344U, session_continuation) ||
+        !stage_cpu_instruction_exception(
+            7U, false, 0U, 0U, 0U, false, session_continuation) ||
+        !take_cpu_instruction_exception(
+            session_exception, session_continuation) ||
+        apply_cpu_instruction_exception(
+            session_exception, state, memory_load, bus_load,
+            active_arbiter, active_session) ||
+        state.pc() != base + 104U ||
+        active_arbiter.owner != ExternalBusOwner::cpu ||
+        !active_session.active)
+        return fail(__LINE__);
+
     return true;
 }
