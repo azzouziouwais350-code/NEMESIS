@@ -74,9 +74,8 @@ auto test_mips_bus_execution() -> bool {
         (state.read_cop0(cop0_cause) & (1U << 10U)) != 0U ||
         state.read_gpr(5U) != 9U) return false;
 
-    // The interpreter advances device clocks by the modeled CPU access cost.
-    // 215 base issue cycles plus one five-cycle I/O load reach 220; I-cache
-    // refill and hit timing are not yet modeled.
+    // Cached instruction fetches can continue during DMA ownership, while
+    // the first external I/O load waits for the current DMA4 block to finish.
     constexpr std::uint32_t spu_dma_madr = 0x1F8010C0U;
     constexpr std::uint32_t spu_dma_bcr = 0x1F8010C4U;
     constexpr std::uint32_t spu_dma_chcr = 0x1F8010C8U;
@@ -84,27 +83,35 @@ auto test_mips_bus_execution() -> bool {
     constexpr std::uint32_t spu_cnt = 0x1F801DAAU;
     constexpr std::uint32_t spu_ramctl = 0x1F801DACU;
     constexpr std::uint32_t dma_source = 0x00005000U;
-    constexpr std::uint32_t instruction_stream = 0xA0020000U; // KSEG1: isolate peripheral timing from I-cache misses.
+    constexpr std::uint32_t instruction_stream = 0x80020000U; // KSEG0, cached.
+    constexpr std::uint32_t instruction_stream_uncached = 0xA0020000U;
     PsxBus timed_bus{};
     CpuState timed_cpu{};
     for (std::uint32_t i = 0U; i < 220U; ++i) {
-        if (timed_bus.write32(instruction_stream + i * 4U, 0U) !=
+        if (timed_bus.write32(instruction_stream_uncached + i * 4U, 0U) !=
             MemoryAccess::success) return false;
     }
     if (timed_bus.write32(dma_source, 0xA1B2C3D4U) != MemoryAccess::success ||
-        timed_bus.write16(spu_tsa, 2U) != MemoryAccess::success ||
+        timed_bus.write32(instruction_stream_uncached + 215U * 4U,
+            i_type(0x23U, 1U, 2U, 0U)) != MemoryAccess::success)
+        return false;
+    timed_cpu.set_pc(instruction_stream);
+    timed_cpu.set_next_pc(instruction_stream + 4U);
+    timed_cpu.write_gpr(1U, spu_dma_madr);
+    // Warm every instruction-cache line used by the NOP loop before DMA starts.
+    for (std::uint32_t i = 0U; i < 215U; ++i) {
+        if (step_instruction(timed_cpu, timed_bus) != StepResult::executed)
+            return false;
+    }
+    timed_cpu.set_pc(instruction_stream);
+    timed_cpu.set_next_pc(instruction_stream + 4U);
+    if (timed_bus.write16(spu_tsa, 2U) != MemoryAccess::success ||
         timed_bus.write16(spu_ramctl, 0x0004U) != MemoryAccess::success ||
         timed_bus.write16(spu_cnt, 0x0020U) != MemoryAccess::success ||
         timed_bus.write32(0x1F8010F0U, 1U << 19U) != MemoryAccess::success ||
         timed_bus.write32(spu_dma_madr, dma_source) != MemoryAccess::success ||
         timed_bus.write32(spu_dma_bcr, 0x00010001U) != MemoryAccess::success ||
         timed_bus.write32(spu_dma_chcr, 0x01000201U) != MemoryAccess::success)
-        return false;
-    timed_cpu.set_pc(instruction_stream);
-    timed_cpu.set_next_pc(instruction_stream + 4U);
-    timed_cpu.write_gpr(1U, spu_dma_madr);
-    if (timed_bus.write32(instruction_stream + 215U * 4U,
-            i_type(0x23U, 1U, 2U, 0U)) != MemoryAccess::success)
         return false;
     for (std::uint32_t i = 0U; i < 215U; ++i) {
         if (step_instruction(timed_cpu, timed_bus) != StepResult::executed)
@@ -140,15 +147,15 @@ auto test_mips_bus_execution() -> bool {
         stall_bus.write16(spu_cnt, 0x0020U) != MemoryAccess::success ||
         stall_bus.write32(0x1F8010F0U, 1U << 19U) != MemoryAccess::success ||
         stall_bus.write32(spu_dma_madr, dma_source) != MemoryAccess::success ||
-        stall_bus.write32(spu_dma_bcr, 0x00020001U) != MemoryAccess::success ||
-        stall_bus.write32(spu_dma_chcr, 0x01000201U) != MemoryAccess::success)
+        stall_bus.write32(spu_dma_bcr, 0x00020001U) != MemoryAccess::success)
         return false;
     stall_cpu.set_pc(stall_code);
     stall_cpu.set_next_pc(stall_code + 4U);
     stall_cpu.write_gpr(1U, scratchpad_data);
     stall_cpu.write_gpr(4U, main_ram_data);
     // Prime the instruction-cache line before DMA takes the external bus.
-    if (step_instruction(stall_cpu, stall_bus) != StepResult::executed)
+    if (step_instruction(stall_cpu, stall_bus) != StepResult::executed ||
+        stall_bus.write32(spu_dma_chcr, 0x01000201U) != MemoryAccess::success)
         return false;
     stall_bus.advance_cpu_cycles(1U);
     if (!stall_bus.dma_bus_owned()) return false;
