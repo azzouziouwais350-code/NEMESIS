@@ -140,17 +140,17 @@ The full W-buffer queue IRQ boundary now has a focused live-device regression. F
 
 The current set is materially broader, but it is still not a complete per-subsystem timing ledger or a proof of full device-state equivalence.
 
-Continue with explicit accounting and differential checks for:
+The following remain explicit differential or integration checks, rather than claims that the current regression set is complete:
 
-- DMA-owned bus wait followed by CPU access;
-- W-buffer full-queue retirement and read-after-write ordering;
-- scratchpad accesses during DMA ownership;
-- SIO/CD-ROM progression across the same cycles;
-- IRQ assertion and Cause.IP2 synchronization across all wait/retirement boundaries;
-- MFHI/MFLO interlock completion;
-- MULT/DIV operation start and completion;
-- exception paths with fetch/refill cycles;
-- load-delay and branch-delay behavior.
+- DMA-owned bus wait followed by CPU access, comparing all relevant DMA registers, CPU-visible results, and peripheral state at each boundary;
+- W-buffer full-queue retirement and read-after-write ordering under scheduler timing, including IRQ visibility at the retirement boundary;
+- scratchpad accesses while DMA owns main RAM, compared against the reference execution path;
+- simultaneous SIO0, SIO1, and CD-ROM progression on one shared bus clock. Current SIO0, SIO1, and CD-ROM regressions exercise each device independently;
+- IRQ assertion and Cause.IP2 synchronization at every distinct wait, MMIO, and retirement boundary;
+- exception entry combined with instruction-fetch/cache-refill cycles, including peripheral-clock and IRQ state;
+- complete device-visible state comparison across mixed eager waits and deferred instruction cycles.
+
+HI/LO latency and MFHI/MFLO interlock are already covered by the architectural timing oracle and the live interpreter regressions listed above. Load-delay and branch-delay behavior are also covered by the RAM-only differential stream and the branch-delay AdEL oracle. Those existing tests remain regression coverage, not a substitute for the remaining device-state comparisons.
 
 The same input program must produce identical architectural CPU state and device-visible state before and after the scheduler migration.
 
