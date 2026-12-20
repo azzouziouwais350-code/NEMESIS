@@ -362,6 +362,53 @@ struct ExternalBusRegionWindow final {
     return true;
 }
 
+// Builds the four CPU-visible expansion/BIOS windows from the memory-control
+// register snapshot. DEV0's base is size-aligned; DEV8 is only decoded at its
+// documented fixed address; DEV1 and BIOS use fixed physical bases. This is a
+// pure snapshot helper: callers must retain the returned array for any
+// transaction already in flight.
+[[nodiscard]] constexpr auto make_external_bus_region_windows(
+    std::uint32_t dev0_base_register,
+    std::uint32_t dev8_base_register,
+    const ExternalBusTimingProfile& dev0_profile,
+    const ExternalBusTimingProfile& dev1_profile,
+    const ExternalBusTimingProfile& bios_profile,
+    const ExternalBusTimingProfile& dev8_profile,
+    std::array<ExternalBusRegionWindow, 4U>& output) noexcept -> bool {
+    constexpr std::uint32_t dev1_base = 0x1FA00000U;
+    constexpr std::uint32_t dev8_base = 0x1F802000U;
+    constexpr std::uint32_t bios_base = 0x1FC00000U;
+
+    std::uint32_t dev0_size = 0U;
+    std::uint32_t dev1_size = 0U;
+    std::uint32_t bios_size = 0U;
+    std::uint32_t dev8_size = 0U;
+    if (!external_bus_region_size_bytes(
+            dev0_profile, ExternalBusRegion::expansion_1, dev0_size) ||
+        !external_bus_region_size_bytes(
+            dev1_profile, ExternalBusRegion::expansion_3, dev1_size) ||
+        !external_bus_region_size_bytes(
+            bios_profile, ExternalBusRegion::bios_rom, bios_size) ||
+        !external_bus_region_size_bytes(
+            dev8_profile, ExternalBusRegion::expansion_2, dev8_size))
+        return false;
+
+    const auto dev0_low = dev0_base_register & 0x00FFFFFFU;
+    const auto aligned_dev0_low = dev0_low & ~(dev0_size - 1U);
+    const auto dev0_base = 0x1F000000U | aligned_dev0_low;
+    const bool dev8_enabled =
+        (dev8_base_register & 0x00FFFFFFU) == 0x00802000U;
+
+    const std::array<ExternalBusRegionWindow, 4U> windows{{
+        {ExternalBusRegion::expansion_1, dev0_base, dev0_size, true},
+        {ExternalBusRegion::expansion_2, dev8_base, dev8_size, dev8_enabled},
+        {ExternalBusRegion::expansion_3, dev1_base, dev1_size, true},
+        {ExternalBusRegion::bios_rom, bios_base, bios_size, true}
+    }};
+    output = windows;
+    return true;
+}
+
 [[nodiscard]] constexpr auto external_bus_intent_matches_direction(
     ExternalBusIntent intent, ExternalBusDirection direction) noexcept -> bool {
     switch (intent) {
