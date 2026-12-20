@@ -140,8 +140,7 @@ public:
             ((spu_dma_ram_to_spu_ && spu.dma_write_enabled()) ||
              (!spu_dma_ram_to_spu_ && spu.dma_read_enabled()));
         const bool otc_request_ready = otc_dma_active_ &&
-            (dpcr_ & (1U << 27U)) != 0U &&
-            otc_dma_startup_cycles_remaining_ == 0U;
+            (dpcr_ & (1U << 27U)) != 0U;
         const bool gpu_request_ready = gpu_dma_active_ &&
             (dpcr_ & (1U << 11U)) != 0U &&
             gpu_dma_cpu_gap_cycles_remaining_ == 0U;
