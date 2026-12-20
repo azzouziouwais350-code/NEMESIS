@@ -109,9 +109,9 @@ enum class ExceptionCode : std::uint8_t {
 
 
 // Exception application guarded by the external bus session lifecycle.
-// A live waveform or retained arbiter owner must be resolved by its executor;
-// only an idle bus, or a completed waveform whose grant was released, may
-// accompany architectural exception application.
+// A live CPU waveform or an inconsistent arbiter owner must be resolved by
+// its executor. A coherent DMA waveform is independent of CPU exception entry
+// and remains untouched; completed waveforms are accepted only after release.
 [[nodiscard]] inline auto apply_cpu_instruction_exception(
     const CpuInstructionException& exception,
     CpuState& state,
