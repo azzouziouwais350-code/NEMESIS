@@ -216,9 +216,14 @@ struct CpuInstructionContinuation final {
     std::uint8_t destination,
     std::uint32_t value,
     CpuInstructionContinuation& state) noexcept -> bool {
+    const auto operation = state.instruction.operation;
+    const bool is_mtc0 = operation == Operation::mtc0;
+    const bool is_rfe = operation == Operation::rfe;
+    const auto expected_destination = is_rfe
+        ? std::uint8_t{12U} : state.instruction.coprocessor_register;
     if (state.phase != CpuInstructionContinuationPhase::ready_to_resume ||
-        !state.result_valid || state.instruction.operation != Operation::mtc0 ||
-        destination != state.instruction.coprocessor_register ||
+        !state.result_valid || (!is_mtc0 && !is_rfe) ||
+        destination != expected_destination ||
         destination >= 16U || state.effects.cop0_write_valid)
         return false;
     state.effects.cop0_write_valid = true;
@@ -247,7 +252,8 @@ struct CpuInstructionContinuation final {
         operation == Operation::div || operation == Operation::divu;
     if (requires_hi != state.effects.hi_write_valid ||
         requires_lo != state.effects.lo_write_valid ||
-        (operation == Operation::mtc0) != state.effects.cop0_write_valid ||
+        ((operation == Operation::mtc0 || operation == Operation::rfe) !=
+            state.effects.cop0_write_valid) ||
         is_store_operation(operation) != state.effects.memory_write_valid)
         return false;
     output = state.effects;
