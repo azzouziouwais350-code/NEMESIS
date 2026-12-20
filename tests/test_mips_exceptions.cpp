@@ -334,5 +334,43 @@ auto test_mips_exceptions() -> bool {
         !active_session.active)
         return fail(__LINE__);
 
+
+    // A matching DMA-owned session is independent: CPU exception entry must
+    // leave the DMA owner, waveform and queued DMA requests untouched.
+    CpuInstructionContinuation dma_exception_continuation{};
+    CpuInstructionException dma_exception{};
+    ExternalBusArbiterState dma_arbiter{};
+    dma_arbiter.owner = ExternalBusOwner::dma;
+    dma_arbiter.dma_channel = 2U;
+    dma_arbiter.requests.dma_pending[4U] = true;
+    dma_arbiter.requests.dma_priority[4U] = 1U;
+    ExternalBusTransactionSession dma_session{};
+    dma_session.owner = ExternalBusOwner::dma;
+    dma_session.dma_channel = 2U;
+    dma_session.active = true;
+    dma_session.waveform.phase = ExternalBusWaveformPhase::active_strobe;
+    dma_session.waveform.remaining_phase_cycles = 3U;
+    state.reset();
+    state.set_pc(base + 112U);
+    state.set_next_pc(base + 116U);
+    if (!capture_cpu_instruction_continuation(
+            decode(0x0000000CU), base + 112U, base + 116U, false,
+            0U, 0U, dma_exception_continuation) ||
+        !stage_cpu_instruction_exception(
+            8U, false, 0U, 0U, 0U, false, dma_exception_continuation) ||
+        !take_cpu_instruction_exception(
+            dma_exception, dma_exception_continuation) ||
+        !apply_cpu_instruction_exception(
+            dma_exception, state, memory_load, bus_load,
+            dma_arbiter, dma_session) ||
+        state.pc() != normal_vector ||
+        dma_arbiter.owner != ExternalBusOwner::dma ||
+        dma_arbiter.dma_channel != 2U ||
+        !dma_arbiter.requests.dma_pending[4U] ||
+        !dma_session.active ||
+        dma_session.waveform.phase != ExternalBusWaveformPhase::active_strobe ||
+        dma_session.waveform.remaining_phase_cycles != 3U)
+        return fail(__LINE__);
+
     return true;
 }
