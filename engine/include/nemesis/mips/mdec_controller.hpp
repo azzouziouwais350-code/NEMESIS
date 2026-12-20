@@ -16,9 +16,8 @@ namespace nemesis::mips {
 //
 // This models command/parameter accounting, request enables, status bits,
 // quantization/scale tables, bounded FIFOs, RLE/dequantization, a provisional
-// IDCT, six-block macroblock assembly and staged 8/15/24-bit output. Four-bit
-// packing, hardware-validated fixed-point precision and cycle-accurate FIFO
-// timing remain incomplete.
+// IDCT, six-block macroblock assembly and staged 4/8/15/24-bit output. Hardware-
+// validated fixed-point precision and cycle-accurate FIFO timing remain incomplete.
 class MdecController final : public MdecDmaEndpoint {
 public:
     static constexpr std::uint32_t data_address = 0x1F801820U;
