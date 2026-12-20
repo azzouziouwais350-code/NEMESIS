@@ -492,10 +492,10 @@ auto test_mips_bus_execution() -> bool {
         CpuState partial_store_cpu{};
         for (std::uint32_t offset = 0U; offset < 4U; ++offset) {
             if (partial_store_bus.write32(code + offset * 4U,
-                    i_type(0x2AU, 1U, 2U, static_cast<std::int16_t>(offset))) !=
+                    i_type(0x2AU, 1U, 2U, static_cast<std::uint16_t>(offset))) !=
                     MemoryAccess::success ||
                 partial_store_bus.write32(code + 16U + offset * 4U,
-                    i_type(0x2EU, 1U, 2U, static_cast<std::int16_t>(offset))) !=
+                    i_type(0x2EU, 1U, 2U, static_cast<std::uint16_t>(offset))) !=
                     MemoryAccess::success)
                 return fail(__LINE__);
         }
