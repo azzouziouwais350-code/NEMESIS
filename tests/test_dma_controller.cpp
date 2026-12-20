@@ -545,11 +545,15 @@ auto test_dma_controller() -> bool {
                  (live_chcr & (1U << 24U)) == 0U ||
                  (live_dicr & (1U << 26U)) != 0U))
                 return fail(__LINE__);
-            if (cycle == 24U &&
-                (live_bus.dma_bus_owned() || !live_bus.cpu_bus_available() ||
-                 (live_chcr & (1U << 24U)) != 0U ||
-                 (live_dicr & (1U << 26U)) == 0U ||
-                 (live_irq & (1U << 3U)) == 0U))
+            if (cycle == 24U && live_bus.dma_bus_owned())
+                return fail(__LINE__);
+            if (cycle == 24U && !live_bus.cpu_bus_available())
+                return fail(__LINE__);
+            if (cycle == 24U && (live_chcr & (1U << 24U)) != 0U)
+                return fail(__LINE__);
+            if (cycle == 24U && (live_dicr & (1U << 26U)) == 0U)
+                return fail(__LINE__);
+            if (cycle == 24U && (live_irq & (1U << 3U)) == 0U)
                 return fail(__LINE__);
         }
         if (live_sink.words.size() != 3U ||
