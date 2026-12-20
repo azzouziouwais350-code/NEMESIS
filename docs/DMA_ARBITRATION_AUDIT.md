@@ -11,7 +11,7 @@ The existing DMA3 and DMA4 schedulers remain useful device-side timing models, b
 ## Hardware rules to preserve
 
 - DPCR assigns each channel a priority from 0 (highest) to 7 (lowest), plus a master-enable bit.
-- When priorities tie, the higher channel number is selected first. The channel just served sits out the next selection, preventing a continuously requesting channel from winning every equal-priority pick.
+- When priorities tie, the higher channel number wins (DMA6 outranks DMA4, which outranks DMA2). The PSX-Wiki priority test records this ordering; there is no verified round-robin/post-service exclusion rule in the cited PS1 sources.
 - Arbitration is reconsidered at request boundaries. In particular, SyncMode 1 SPU transfers release the bus between blocks; the CPU can run in those gaps.
 - A continuously requesting higher-priority channel can keep lower-priority channels waiting. A lower-priority transfer must not be advanced concurrently merely because its own device timer elapsed.
 - CPU execution during DMA is constrained: cache/scratchpad/COP0/GTE accesses can proceed in documented cases, while main-RAM or I/O reads can stall. The exact CPU stall model is not implemented by this audit.
@@ -28,7 +28,7 @@ The existing DMA3 and DMA4 schedulers remain useful device-side timing models, b
 
 - Introduce one central DMA arbitration tick owned by the PS1 bus.
 - Represent each channel's state explicitly: enabled, busy, requesting, waiting for device/DREQ, and bus-active work remaining.
-- Decode DPCR priority and implement tie-breaking plus the post-service exclusion rule.
+- Decode DPCR priority and implement the documented fixed tie-break (higher channel number wins).
 - Separate peripheral wait/request latency from bus-active transfer cost. Device wait periods must not reserve the bus.
 - Re-arbitrate at hardware-relevant boundaries: DMA words for SyncMode 0 and block/list boundaries for synchronized modes.
 - Add CPU bus-stall integration separately, preserving cache/scratchpad and other documented exceptions.
@@ -37,7 +37,7 @@ The existing DMA3 and DMA4 schedulers remain useful device-side timing models, b
 ## Required regression tests
 
 - Simultaneous DMA3 and DMA4 requests with different DPCR priorities.
-- Equal-priority DMA3/DMA4 selection and post-service fairness.
+- Equal-priority DMA3/DMA4 selection, with DMA4 selected ahead of DMA3.
 - DMA4 SyncMode 1 yields the bus between 16-word blocks.
 - DMA3 FIFO starvation does not reserve the bus.
 - A higher-priority continuously requesting channel blocks a lower-priority request.
@@ -50,4 +50,4 @@ The existing DMA3 and DMA4 schedulers remain useful device-side timing models, b
 - PSX-Wiki DMA priority measurements: https://psx.wiki/tests/dma-priority/
 - PSX-Wiki DMA timing and SPU block-yield observations: https://psx.wiki/tests/dmatime/
 
-These references describe hardware behavior; they do not prove this repository implements it. No hardware-accuracy claim is made by this audit.
+The DPCR decode and winner-selection helper are implemented and covered by compile-time assertions. The shared transfer scheduler, bus ownership, and CPU stall model remain unimplemented. These references describe hardware behavior; they do not prove full arbitration is implemented. No cycle-accuracy claim is made by this audit.
