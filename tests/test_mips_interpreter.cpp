@@ -273,6 +273,68 @@ auto test_mips_interpreter() -> bool {
         }
     }
 
+    // Timed divide-by-zero must publish the architecturally modeled HI/LO
+    // values only after the fixed-latency operation completes.
+    {
+        struct DivideZeroCase final {
+            std::uint32_t instruction;
+            std::uint32_t expected_hi;
+            std::uint32_t expected_lo;
+        };
+        constexpr DivideZeroCase cases[] = {
+            {0x0109001AU, 0xFFFFFFF9U, 1U},
+            {0x0109001BU, 0xFFFFFFF9U, 0xFFFFFFFFU}
+        };
+        for (const auto& test : cases) {
+            timed_state.reset();
+            timed_state.write_gpr(8U, 0xFFFFFFF9U); // -7 / 0
+            timed_state.write_gpr(9U, 0U);
+            timed_state.set_pc(timed_code);
+            timed_state.set_next_pc(timed_code + 4U);
+            if (!require(put_instruction(0U, test.instruction) &&
+                put_instruction(4U, 0x00005010U) && // MFHI r10
+                put_instruction(8U, 0x00005812U) && // MFLO r11
+                nemesis::mips::step_instruction(timed_state, timed_memory) ==
+                    StepResult::executed &&
+                timed_state.hilo_busy_cycles() == 36U,
+                "timed divide-by-zero operation starts"))
+                return false;
+            if (!require(nemesis::mips::step_instruction(timed_state, timed_memory) ==
+                    StepResult::executed &&
+                timed_state.hilo_busy_cycles() == 0U &&
+                timed_state.read_gpr(10U) == test.expected_hi,
+                "timed divide-by-zero HI result after interlock"))
+                return false;
+            if (!require(nemesis::mips::step_instruction(timed_state, timed_memory) ==
+                    StepResult::executed &&
+                timed_state.read_gpr(11U) == test.expected_lo,
+                "timed divide-by-zero LO result after interlock"))
+                return false;
+        }
+    }
+
+    // Signed overflow is defined by the R3000A result convention and must
+    // survive the timed HI/LO interlock as well as the untimed interpreter.
+    timed_state.reset();
+    timed_state.write_gpr(8U, 0x80000000U);
+    timed_state.write_gpr(9U, 0xFFFFFFFFU);
+    timed_state.set_pc(timed_code);
+    timed_state.set_next_pc(timed_code + 4U);
+    if (!require(put_instruction(0U, 0x0109001AU) &&
+        put_instruction(4U, 0x00005010U) &&
+        put_instruction(8U, 0x00005812U) &&
+        nemesis::mips::step_instruction(timed_state, timed_memory) ==
+            StepResult::executed &&
+        timed_state.hilo_busy_cycles() == 36U &&
+        nemesis::mips::step_instruction(timed_state, timed_memory) ==
+            StepResult::executed &&
+        timed_state.read_gpr(10U) == 0U &&
+        nemesis::mips::step_instruction(timed_state, timed_memory) ==
+            StepResult::executed &&
+        timed_state.read_gpr(11U) == 0x80000000U,
+        "timed signed divide overflow result"))
+        return false;
+
     timed_state.reset();
     timed_state.write_gpr(8U, 100U);
     timed_state.write_gpr(9U, 7U);
