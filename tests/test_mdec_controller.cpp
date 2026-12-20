@@ -169,6 +169,28 @@ auto test_mdec_controller() -> bool {
             return fail(__LINE__);
     }
 
+    // Integrated monochrome 8-bit block output and FIFO completion.
+    {
+        MdecController mono{};
+        mono.write_control((1U << 30U) | (1U << 29U));
+        mono.write_data(2U << 29U);
+        for (std::uint32_t i = 0U; i < 16U; ++i)
+            if (!mono.write_input(0x01010101U)) return fail(__LINE__);
+        mono.write_data(3U << 29U);
+        for (std::uint32_t i = 0U; i < 32U; ++i)
+            if (!mono.write_input(0x5A825A82U)) return fail(__LINE__);
+        mono.write_data((1U << 29U) | (1U << 27U) | 1U);
+        if (!mono.write_input(0xFE000408U) || mono.output_fifo_size() != 16U)
+            return fail(__LINE__);
+        std::uint32_t first = 0U;
+        if (!mono.read_output(first) || first != 0x81818181U)
+            return fail(__LINE__);
+        std::uint32_t drained = 1U;
+        while (mono.read_output(first)) ++drained;
+        if (drained != 16U || (mono.read_status() & (1U << 29U)) != 0U)
+            return fail(__LINE__);
+    }
+
     // Controller integration: packed MDEC(1) words enter the FIFO and are
     // consumed by the block decoder using the previously uploaded luma table.
     {
