@@ -1346,7 +1346,7 @@ auto test_dma_controller() -> bool {
                 replay_bus.write32(dma0_source + 4U, dma0_value1) == MemoryAccess::success &&
                 replay_bus.write32(dma5_source, dma5_value0) == MemoryAccess::success &&
                 replay_bus.write32(dma5_source + 4U, dma5_value1) == MemoryAccess::success &&
-                replay_bus.write32(dicr, 0x00810000U) == MemoryAccess::success &&
+                replay_bus.write32(dicr, 0x00A10000U) == MemoryAccess::success &&
                 replay_bus.write32(dma0_madr, dma0_source) == MemoryAccess::success &&
                 replay_bus.write32(dma0_bcr, 2U) == MemoryAccess::success &&
                 replay_bus.write32(dma0_chcr, 0x11000001U) == MemoryAccess::success &&
