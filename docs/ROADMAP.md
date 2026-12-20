@@ -21,7 +21,7 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 
 ## Gate 2 — MIPS analysis and translation
 - [ ] Validate R3000A/MIPS-I decode and execution semantics against reference test vectors.
-- [ ] Reconcile CPU load timing with R-buffer measurements; integrate the four-entry write queue into CPU stores, read-after-write forwarding, KSEG1 drains and DMA interactions. The queue's standalone FIFO/capacity primitive and unit tests are present, but not yet connected to execution.
+- [ ] Reconcile CPU load timing and write-buffer retirement with hardware measurements. Timed CPU SB/SH/SW/SWL/SWR queueing, dependent-read retirement, KSEG1 drains, full-queue retirement and CPU-issued DMA CHCR ordering are implemented; DMA grant integration, reset/exception edge cases and timing calibration remain open. See `docs/WRITE_QUEUE_INTEGRATION_AUDIT.md`.
 - [ ] Complete CPU instruction coverage and exception behavior.
 - [ ] Build static/dynamic recompilation with precise guest-state and exception handling.
 - [ ] Compare interpreter and recompiler output over deterministic test programs.
@@ -48,7 +48,8 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [x] Add a central DMA2/DMA3/DMA4/OTC bus arbiter using DPCR priority, GPU node, DMA3/OTC word and DMA4 block grant boundaries, and separate SPU inter-block request wait; see `docs/DMA_ARBITRATION_AUDIT.md`.
 - [x] Add basic CPU external-bus waits while DMA2/DMA3/DMA4/OTC owns or continuously requests the bus; instruction-cache hits and scratchpad accesses bypass the wait, as do modeled GPU/SPU yield windows.
 - [x] Extend shared bus grants to GPU linked-list DMA2 with node-boundary arbitration and a CPU yield slot.
-- [ ] Model the R3000A write queue/KSEG1 drain behavior; extend shared bus grants to MDEC input/output DMA0/1 and PIO DMA5.
+- [x] Integrate the four-entry R3000A CPU write queue for timed CPU stores, dependent reads, KSEG1 drains and CPU-issued DMA CHCR ordering; timing calibration and full DMA grant coupling remain open.
+- [ ] Extend shared bus grants to MDEC input/output DMA0/1 and PIO DMA5.
 
 ## Gate 4 — Game boot and compatibility
 - [x] Initial CD-ROM byte-register, parameter/response FIFO, command and IRQ2 foundation.
