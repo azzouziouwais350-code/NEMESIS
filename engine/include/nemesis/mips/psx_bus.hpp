@@ -411,10 +411,10 @@ public:
 
     [[nodiscard]] auto cpu_load_cycles(std::uint32_t address) const noexcept
         -> std::uint32_t {
-        // Provisional CPU-side load costs, including the issue cycle.
-        // Scratchpad is one cycle. The 5-cycle I/O and 7-cycle main-RAM
-        // values are conservative project estimates, not yet reconciled with
-        // the PSX-SPX/psx.wiki R-buffer timing tables or console measurements.
+        // Fixed instruction-level load baselines, including the issue cycle.
+        // PSX-SPX reports 1 cycle for scratchpad, 5 for on-die I/O and 7 for
+        // main RAM (with occasional DRAM-refresh stalls). Load-shadow overlap,
+        // refresh variation and per-width differences remain unmodeled.
         const auto physical = address & 0x1FFFFFFFU;
         if (physical >= 0x1F800000U && physical < 0x1F800400U) return 1U;
         if (physical >= 0x1F801000U && physical < 0x1F803000U) return 5U;
