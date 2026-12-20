@@ -430,3 +430,10 @@ The next interpreter integration is constrained to the following split-phase pro
 **Required implementation seam:** split the current instruction executor into (a) an operand/preflight stage, (b) a side-effect-free execution/retirement stage that accepts a supplied load value, and (c) a dispatcher-owned pending result. Keep the existing synchronous path as the reference path until both paths pass differential tests. Do not introduce a public StepResult::pending until a caller can safely preserve and resume the operation.
 
 **Differential regression gate:** for every load opcode and each relevant region, compare synchronous and resumed execution for final GPRs, pending-load latch, PC/next-PC/delay-slot state, COP0 exception state, bus/MMIO read count, and elapsed CPU/peripheral cycles. Include load→dependent ALU, load→independent ALU, load→branch delay slot, load→store, LWL/LWR, $zero destination, interrupt arrival during wait, bus fault, I-cache hit/refill, DMA ownership handoff, and W-buffer same-address ordering. The MMIO read counter must be exactly one on both successful and faulting paths where hardware performs a read.
+
+
+### Pure load-result transformation seam
+
+The interpreter now uses `cpu_memory_load_transform.hpp` to separate the pure MIPS load-result transformation from the memory read itself. The helper accepts an operation, original effective address, already-sampled value, and pre-issue destination value. It handles LB/LBU sign/zero extension, LH/LHU alignment and extension, LW alignment, and LWL/LWR merge masks. It performs no memory access, CPU mutation, bus arbitration, or cycle advancement.
+
+The synchronous interpreter remains the only execution path: it performs the existing read once, then calls the pure transform helper and schedules the architectural delayed load as before. Regression vectors cover all seven load forms, four merge offsets, sign extension, alignment rejection, and rejection of non-load opcodes. This is a safe factoring seam for a future resumed path, not yet a live suspension implementation.
