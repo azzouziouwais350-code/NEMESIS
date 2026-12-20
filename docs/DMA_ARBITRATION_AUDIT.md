@@ -51,7 +51,7 @@ No cycle-accuracy claim is made.
 - [x] CPU write-buffer ordering before CHCR-triggered DMA starts.
 - [x] CPU write-buffer ordering before DPCR enables an already-armed DMA channel.
 - [x] Uncached KSEG1 instruction fetch waits for active DMA6 OTC ownership and resumes after the DMA bus grant sequence completes.
-- [ ] DMA6 startup arbitration regression: cached I/O load passes during the three-clock startup window while the following RAM load waits for OTC completion; four-platform CI validation pending.
+- [x] DMA6 three-clock startup arbitration: the OTC request is withheld until its startup countdown expires, while ready DMA5/PIO or DMA2/GPU requests can use the bus first. Runtime regressions cover the PIO-first equal-priority case, GPU-vs-OTC priority, the SPU FIFO-yield window, and invalid OTC destinations after startup. All four CI environments passed in workflow `50625170230` (GCC, Clang, AppleClang, MSVC).
 - [x] Cached instruction execution with 32-bit MMIO `LW`/`SW` accesses (DMA6 CHCR/DICR) waiting for active OTC bus ownership to end.
 - [x] Cached instruction execution with 16-bit MMIO `LH`/`SH` accesses (interrupt-controller I_STAT/I_MASK) waiting for active OTC bus ownership to end; four-platform CI passed in workflow `50615727778`.
 - [x] Cached instruction execution with byte-width `LBU` from the CD-ROM status register waiting for active OTC bus ownership to end; four-platform CI passed in workflow `50615991482`.
@@ -59,7 +59,7 @@ No cycle-accuracy claim is made.
 - [x] I_STAT/I_MASK partial-store bus behavior: `SB` and `SH` writes are routed as shifted source data on the full 32-bit on-die register bus; I_STAT retains write-zero-to-clear semantics and I_MASK retains its valid-line mask. Bus-level regression passed all four CI environments in workflow `50616626500`.
 - [x] Timed CPU-interpreter `SB`/`SH` integration against I_MASK and I_STAT: verifies shifted byte/halfword lanes, the 11-bit I_MASK limit, and I_STAT write-zero-to-clear result (`0x700` after the upper-byte write). The regression passed Linux GCC, Linux Clang, macOS AppleClang and Windows MSVC in workflow `50617487974`.
 - [ ] Remaining device-specific stall behavior under simultaneous DMA contention.
-- [x] Equal-priority arbitration rotation: compile-time selector cases and a runtime DMA5/DMA6 shared-destination regression verify that DMA6 wins the initial tie and DMA5 receives the next equal-priority grant. All four CI environments passed in workflow `50618036172`.
+- [x] Equal-priority arbitration rotation: compile-time selector cases verify channel-number tie-breaking and last-served exclusion. Runtime DMA5/DMA6 coverage accounts for DMA6's startup countdown, so ready PIO can transfer before OTC becomes eligible. The base equal-priority rotation regression passed all four CI environments in workflow `50618036172`; the startup-aware integration cases passed in workflow `50625170230`.
 - [ ] Hardware exclusion duration: PSX-SPX documents that the just-served channel sits out the next pick, but the duration/scope of this exclusion remains unknown and is not modeled beyond the next arbitration boundary.
 - [ ] DMA arbitration against a live CPU write-buffer queue and exception/reset corner cases.
 - [ ] Independent hardware timing traces and long-transfer performance profiling.
