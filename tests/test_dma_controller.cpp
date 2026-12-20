@@ -20,6 +20,25 @@ public:
 auto test_dma_controller() -> bool {
     using nemesis::mips::MemoryAccess;
     using nemesis::mips::PsxBus;
+    using nemesis::mips::DmaController;
+
+    // DPCR priority decode: lower priority number wins; on a tie the
+    // higher channel number wins. Disabled channels cannot be selected.
+    constexpr std::uint32_t priority_dpcr =
+        (0xAU << 12U) | (0x9U << 16U); // DMA3 prio 2, DMA4 prio 1.
+    constexpr std::uint32_t equal_priority_dpcr =
+        (0x9U << 12U) | (0x9U << 16U);
+    static_assert(DmaController::channel_priority(priority_dpcr, 3U) == 2U);
+    static_assert(DmaController::channel_priority(priority_dpcr, 4U) == 1U);
+    static_assert(DmaController::channel_enabled(priority_dpcr, 3U));
+    static_assert(DmaController::channel_enabled(priority_dpcr, 4U));
+    static_assert(DmaController::select_priority_winner(
+        priority_dpcr, (1U << 3U) | (1U << 4U)) == 4);
+    static_assert(DmaController::select_priority_winner(
+        equal_priority_dpcr, (1U << 3U) | (1U << 4U)) == 4);
+    static_assert(DmaController::select_priority_winner(
+        0x00009000U, 1U << 3U) == -1);
+    static_assert(DmaController::channel_priority(0U, 7U) == 0xFFU);
 
     constexpr std::uint32_t madr = 0x1F8010E0U;
     constexpr std::uint32_t bcr = 0x1F8010E4U;
