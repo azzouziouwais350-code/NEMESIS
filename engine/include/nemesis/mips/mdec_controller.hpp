@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nemesis/mips/mdec_dma_endpoint.hpp>
+#include <nemesis/mips/mdec_rle_decoder.hpp>
 
 #include <array>
 #include <cstddef>
@@ -19,11 +20,16 @@ public:
     static constexpr std::uint32_t data_address = 0x1F801820U;
     static constexpr std::uint32_t control_status_address = 0x1F801824U;
     static constexpr std::size_t output_fifo_capacity = 32U;
+    static constexpr std::size_t input_fifo_halfword_capacity = 64U;
 
     MdecController() noexcept { reset(); }
 
     auto reset() noexcept -> void {
         output_fifo_.fill(0U);
+        input_fifo_.fill(0U);
+        input_read_ = 0U;
+        input_size_ = 0U;
+        chroma_quantization_loaded_ = false;
         quantization_tables_.fill(0U);
         scale_table_.fill(0);
         parameter_kind_ = 0U;
@@ -73,6 +79,7 @@ public:
             break;
         case 2U: // Load luminance and optional chroma quantization tables.
             parameter_kind_ = 2U;
+            chroma_quantization_loaded_ = (value & 1U) != 0U;
             parameter_words_received_ = 0U;
             parameter_words_remaining_ = (value & 1U) != 0U ? 32U : 16U;
             status_word_count_ = parameter_words_remaining_ - 1U;
@@ -121,11 +128,19 @@ public:
     }
 
     [[nodiscard]] auto can_accept_input() const noexcept -> bool override {
-        return data_in_enabled_ && busy_ && parameter_words_remaining_ != 0U;
+        if (!data_in_enabled_ || !busy_ || parameter_words_remaining_ == 0U)
+            return false;
+        if (parameter_kind_ == 1U)
+            return input_fifo_halfword_capacity - input_size_ >= 2U;
+        return true;
     }
 
     auto write_input(std::uint32_t word) noexcept -> bool override {
         if (!can_accept_input()) return false;
+        if (parameter_kind_ == 1U) {
+            push_input_halfword(static_cast<std::uint16_t>(word & 0xFFFFU));
+            push_input_halfword(static_cast<std::uint16_t>(word >> 16U));
+        }
         accept_parameter(word);
         return true;
     }
@@ -174,7 +189,50 @@ public:
         return scale_table_;
     }
 
+    [[nodiscard]] auto input_fifo_size() const noexcept -> std::size_t {
+        return input_size_;
+    }
+
+    // Consume one complete RLE block from the MDEC(1) bitstream. This performs
+    // RLE expansion/dequantization only; IDCT and pixel conversion are separate.
+    auto decode_next_block(
+        std::array<std::int16_t, 64U>& coefficients) noexcept -> bool {
+        if (input_size_ == 0U) return false;
+        std::array<std::uint16_t, input_fifo_halfword_capacity> pending{};
+        for (std::size_t i = 0U; i < input_size_; ++i)
+            pending[i] = input_fifo_[(input_read_ + i) %
+                input_fifo_halfword_capacity];
+
+        const bool chroma_block = output_depth_ >= 2U && current_block_ < 2U;
+        const auto table_offset = chroma_block && chroma_quantization_loaded_
+            ? 64U : 0U;
+        std::array<std::uint8_t, 64U> quantization{};
+        for (std::size_t i = 0U; i < quantization.size(); ++i)
+            quantization[i] = quantization_tables_[table_offset + i];
+
+        const auto decoded = MdecRleDecoder::decode_block(
+            std::span<const std::uint16_t>(pending.data(), input_size_),
+            quantization, coefficients);
+        if (decoded.status != MdecRleDecodeStatus::complete ||
+            decoded.consumed_halfwords == 0U) return false;
+
+        for (std::size_t i = 0U; i < decoded.consumed_halfwords; ++i) {
+            input_read_ = (input_read_ + 1U) % input_fifo_halfword_capacity;
+            --input_size_;
+        }
+        if (output_depth_ >= 2U)
+            current_block_ = static_cast<std::uint8_t>((current_block_ + 1U) % 6U);
+        return true;
+    }
+
 private:
+    auto push_input_halfword(std::uint16_t value) noexcept -> void {
+        const auto write_index = (input_read_ + input_size_) %
+            input_fifo_halfword_capacity;
+        input_fifo_[write_index] = value;
+        ++input_size_;
+    }
+
     auto accept_parameter(std::uint32_t word) noexcept -> void {
         if (parameter_words_remaining_ == 0U) return;
         if (parameter_kind_ == 2U && parameter_words_received_ < 32U) {
@@ -197,10 +255,13 @@ private:
     }
 
     std::array<std::uint32_t, output_fifo_capacity> output_fifo_{};
+    std::array<std::uint16_t, input_fifo_halfword_capacity> input_fifo_{};
     std::array<std::uint8_t, 128U> quantization_tables_{};
     std::array<std::int16_t, 64U> scale_table_{};
     std::uint32_t parameter_kind_{};
     std::uint32_t parameter_words_received_{};
+    std::size_t input_read_{};
+    std::size_t input_size_{};
     std::size_t output_read_{};
     std::size_t output_size_{};
     bool data_in_enabled_{};
@@ -210,6 +271,7 @@ private:
     std::uint8_t output_depth_{};
     bool output_signed_{};
     bool output_bit15_{};
+    bool chroma_quantization_loaded_{};
     std::uint8_t current_block_{4U};
     std::uint32_t parameter_words_remaining_{};
     std::uint32_t status_word_count_{};
