@@ -1,6 +1,6 @@
 # CPU Shared Clock Scheduler — Design and Integration Contract
 
-Status: Phases A–C are implemented incrementally on the feature branch; the full differential gate in Phase D remains outstanding.
+Status: Phases A–C are implemented on the feature branch and validated across GCC, Clang, MSVC, and AppleClang. Phase D is active; architectural differential coverage includes ordinary execution, load/branch delays, and AdEL exception state. A timer-device differential now checks direct bus advancement against the shared scheduler.
 
 ## Scope
 
@@ -93,7 +93,7 @@ A failed W-buffer write must not consume a retirement cycle. Scheduler overflow 
 
 ### Phase C — route instruction cycles through scheduler
 
-The scheduler now provides `advance_bus_cycles` for the cycle budget consumed by a newly-started MULT/DIV operation. Its unit test proves that peripherals and IRQ synchronization advance while the HI/LO ledger remains unchanged. This API is additive and is not yet used by the live interpreter.
+The scheduler provides `advance_bus_cycles` for the cycle budget consumed by a newly-started MULT/DIV operation. Its unit test proves that peripherals and IRQ synchronization advance while the HI/LO ledger remains unchanged. The live bus-backed interpreter uses this path for newly-started MULT/DIV instructions.
 
 `step_instruction_impl` now reports a `CpuInstructionTiming` result for the bus-backed path rather than independently advancing HI/LO. The `GuestMemory` reference path retains its existing synchronous timing behavior. The bus-backed wrapper applies deferred cycles through `advance_cycles` or `advance_bus_cycles` according to whether the decoded instruction starts a new HI/LO operation. An MFHI/MFLO interlock is advanced through the shared scheduler before the instruction executes, so the HI/LO result is ready when the register is read; those stall cycles are excluded from the post-execution remainder. Keep the existing distinction between:
 
@@ -110,7 +110,7 @@ HI/LO operation completion ordering must match the current synchronous interpret
 
 ### Phase D — differential and timing regression
 
-Status: existing bus-execution tests already exercise timer-cycle deltas, IRQ/Cause.IP2 transitions, DMA bus ownership, scratchpad access during DMA, and W-buffer visibility/FIFO behavior. The shared-clock regression also exercises cache-refill/start-MULT ordering, ordinary cached instruction cycles, and MFLO completion through the live `PsxBus` path. A new architectural differential regression now runs the same RAM-only instruction stream through the synchronous `GuestMemory` reference path and the live `PsxBus` shared-scheduler path, comparing GPRs, COP0 registers, HI/LO, PC/next-PC, branch-delay state, pending-load state, and final RAM contents after each instruction. The same regression now includes an unaligned LW fault and compares the published AdEL Cause, BadVAddr, Status, EPC, and exception vector state across both paths. This is still an architectural equivalence check, not a complete per-subsystem timing ledger or device-state differential.
+Status: existing bus-execution tests already exercise timer-cycle deltas, IRQ/Cause.IP2 transitions, DMA bus ownership, scratchpad access during DMA, and W-buffer visibility/FIFO behavior. The shared-clock regression also exercises cache-refill/start-MULT ordering, ordinary cached instruction cycles, and MFLO completion through the live `PsxBus` path. A new architectural differential regression now runs the same RAM-only instruction stream through the synchronous `GuestMemory` reference path and the live `PsxBus` shared-scheduler path, comparing GPRs, COP0 registers, HI/LO, PC/next-PC, branch-delay state, pending-load state, and final RAM contents after each instruction. The same regression now includes an unaligned LW fault and compares the published AdEL Cause, BadVAddr, Status, EPC, and exception vector state across both paths. A bus-level timer differential additionally compares direct `PsxBus` advancement with `CpuSharedClockScheduler::advance_cycles`, including timer counter, target IRQ status, interrupt-controller state, and all four scheduler ledger counters. This is still not a complete per-subsystem timing ledger or device-state differential.
 
 Run the existing interpreter/bus tests and add explicit accounting checks for:
 
