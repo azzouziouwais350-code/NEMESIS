@@ -50,6 +50,57 @@ auto test_external_bus_transaction() -> bool {
     if (invalid_phase_direction.enabled_mask != 0U)
         return false;
 
+    // The strobe waveform keeps setup, active pulse, release and the
+    // inter-unit gap distinct. It is not a total CPU access latency.
+    ExternalBusStrobeTiming bios_read_timing{};
+    if (!make_external_bus_strobe_timing(
+            bios_profile, ExternalBusDirection::read, bios_read_timing) ||
+        bios_read_timing.access_delay_field != 3U ||
+        bios_read_timing.chip_select_setup_cycles != 1U ||
+        bios_read_timing.pre_strobe_delay_cycles != 0U ||
+        bios_read_timing.strobe_active_cycles != 4U ||
+        bios_read_timing.post_strobe_release_cycles != 1U ||
+        bios_read_timing.inter_strobe_gap_cycles != 2U ||
+        bios_read_timing.post_write_recovery_cycles != 0U)
+        return false;
+
+    ExternalBusStrobeTiming bios_write_timing{};
+    if (!make_external_bus_strobe_timing(
+            bios_profile, ExternalBusDirection::write, bios_write_timing) ||
+        bios_write_timing.access_delay_field != 15U ||
+        bios_write_timing.strobe_active_cycles != 16U ||
+        bios_write_timing.post_strobe_release_cycles != 0U ||
+        bios_write_timing.inter_strobe_gap_cycles != 1U ||
+        bios_write_timing.post_write_recovery_cycles != 1U)
+        return false;
+
+    // SPU-style read: COM0 recovery + COM2 floating release produce
+    // the documented 7-cycle gap between 16-bit units.
+    constexpr auto spu_profile = decode_external_bus_timing_profile(
+        0x200935E1U, 0x00031125U);
+    ExternalBusStrobeTiming spu_read_timing{};
+    if (!make_external_bus_strobe_timing(
+            spu_profile, ExternalBusDirection::read, spu_read_timing) ||
+        spu_read_timing.strobe_active_cycles != 15U ||
+        spu_read_timing.post_strobe_release_cycles != 1U ||
+        spu_read_timing.inter_strobe_gap_cycles != 7U)
+        return false;
+
+    // Pre-strobe delays the active edge and shortens the pulse, but
+    // never reduces the active strobe below one cycle.
+    ExternalBusStrobeTiming pre_strobe_timing{};
+    if (!make_external_bus_strobe_timing(
+            all_phases, ExternalBusDirection::read, pre_strobe_timing) ||
+        pre_strobe_timing.pre_strobe_delay_cycles != 4U ||
+        pre_strobe_timing.strobe_active_cycles != 1U ||
+        pre_strobe_timing.post_strobe_release_cycles != 3U ||
+        pre_strobe_timing.inter_strobe_gap_cycles != 5U)
+        return false;
+    if (make_external_bus_strobe_timing(
+            all_phases, static_cast<ExternalBusDirection>(2U),
+            pre_strobe_timing))
+        return false;
+
     const ExternalBusTransactionRequest bios_lw{
         ExternalBusMaster::cpu,
         ExternalBusIntent::data_read,
