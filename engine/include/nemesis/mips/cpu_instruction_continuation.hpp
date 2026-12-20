@@ -114,6 +114,20 @@ struct CpuInstructionContinuation final {
     return true;
 }
 
+// Non-memory instructions can use the same staged-retirement boundary
+// without fabricating a memory address or a bus sample.
+[[nodiscard]] constexpr auto prepare_cpu_non_memory_instruction_resume(
+    std::uint32_t result_value,
+    CpuInstructionContinuation& state) noexcept -> bool {
+    if (state.phase != CpuInstructionContinuationPhase::captured ||
+        is_memory_access_operation(state.instruction.operation))
+        return false;
+    state.result_value = result_value;
+    state.result_valid = true;
+    state.phase = CpuInstructionContinuationPhase::ready_to_resume;
+    return true;
+}
+
 // Stage, but do not publish, a single architectural GPR write.
 [[nodiscard]] constexpr auto stage_cpu_instruction_gpr_write(
     std::uint8_t destination,
