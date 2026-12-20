@@ -1439,7 +1439,7 @@ auto test_dma_controller() -> bool {
             (1U << 20U) | (1U << 22U) | (1U << 23U);
 
         const auto configure_competing_dma = [&](PsxBus& replay_bus) {
-            return replay_bus->write32(spu_source, 0xA1B2C3D4U) ==
+            return replay_bus.write32(spu_source, 0xA1B2C3D4U) ==
                        MemoryAccess::success &&
                 replay_bus.write16(0x1F801DA6U, 2U) == MemoryAccess::success &&
                 replay_bus.write16(0x1F801DACU, 0x0004U) == MemoryAccess::success &&
@@ -1476,23 +1476,23 @@ auto test_dma_controller() -> bool {
             std::uint32_t live_otc_word = 0U, replay_otc_word = 0U;
             std::uint16_t live_irq = 0U, replay_irq = 0U;
             if (live_bus->read32(spu_madr, live_spu_madr) != MemoryAccess::success ||
-                replay_bus.read32(spu_madr, replay_spu_madr) != MemoryAccess::success ||
-                live_bus.read32(spu_bcr, live_spu_bcr) != MemoryAccess::success ||
-                replay_bus.read32(spu_bcr, replay_spu_bcr) != MemoryAccess::success ||
-                live_bus.read32(spu_chcr, live_spu_chcr) != MemoryAccess::success ||
-                replay_bus.read32(spu_chcr, replay_spu_chcr) != MemoryAccess::success ||
-                live_bus.read32(otc_madr, live_otc_madr) != MemoryAccess::success ||
-                replay_bus.read32(otc_madr, replay_otc_madr) != MemoryAccess::success ||
-                live_bus.read32(otc_bcr, live_otc_bcr) != MemoryAccess::success ||
-                replay_bus.read32(otc_bcr, replay_otc_bcr) != MemoryAccess::success ||
-                live_bus.read32(otc_chcr, live_otc_chcr) != MemoryAccess::success ||
-                replay_bus.read32(otc_chcr, replay_otc_chcr) != MemoryAccess::success ||
-                live_bus.read32(dicr, live_dicr) != MemoryAccess::success ||
-                replay_bus.read32(dicr, replay_dicr) != MemoryAccess::success ||
-                live_bus.read32(otc_destination, live_otc_word) != MemoryAccess::success ||
-                replay_bus.read32(otc_destination, replay_otc_word) != MemoryAccess::success ||
-                live_bus.read16(interrupt_status, live_irq) != MemoryAccess::success ||
-                replay_bus.read16(interrupt_status, replay_irq) != MemoryAccess::success ||
+                replay_bus->read32(spu_madr, replay_spu_madr) != MemoryAccess::success ||
+                live_bus->read32(spu_bcr, live_spu_bcr) != MemoryAccess::success ||
+                replay_bus->read32(spu_bcr, replay_spu_bcr) != MemoryAccess::success ||
+                live_bus->read32(spu_chcr, live_spu_chcr) != MemoryAccess::success ||
+                replay_bus->read32(spu_chcr, replay_spu_chcr) != MemoryAccess::success ||
+                live_bus->read32(otc_madr, live_otc_madr) != MemoryAccess::success ||
+                replay_bus->read32(otc_madr, replay_otc_madr) != MemoryAccess::success ||
+                live_bus->read32(otc_bcr, live_otc_bcr) != MemoryAccess::success ||
+                replay_bus->read32(otc_bcr, replay_otc_bcr) != MemoryAccess::success ||
+                live_bus->read32(otc_chcr, live_otc_chcr) != MemoryAccess::success ||
+                replay_bus->read32(otc_chcr, replay_otc_chcr) != MemoryAccess::success ||
+                live_bus->read32(dicr, live_dicr) != MemoryAccess::success ||
+                replay_bus->read32(dicr, replay_dicr) != MemoryAccess::success ||
+                live_bus->read32(otc_destination, live_otc_word) != MemoryAccess::success ||
+                replay_bus->read32(otc_destination, replay_otc_word) != MemoryAccess::success ||
+                live_bus->read16(interrupt_status, live_irq) != MemoryAccess::success ||
+                replay_bus->read16(interrupt_status, replay_irq) != MemoryAccess::success ||
                 live_spu_madr != replay_spu_madr ||
                 live_spu_bcr != replay_spu_bcr ||
                 live_spu_chcr != replay_spu_chcr ||
@@ -1501,19 +1501,19 @@ auto test_dma_controller() -> bool {
                 live_otc_chcr != replay_otc_chcr ||
                 live_dicr != replay_dicr || live_otc_word != replay_otc_word ||
                 live_irq != replay_irq ||
-                live_bus.dma_bus_owned() != replay_bus.dma_bus_owned() ||
-                live_bus.cpu_bus_available() != replay_bus.cpu_bus_available() ||
-                live_bus.spu_ram().read16(16U) != replay_bus.spu_ram().read16(16U) ||
-                live_bus.spu_ram().read16(18U) != replay_bus.spu_ram().read16(18U))
+                live_bus->dma_bus_owned() != replay_bus->dma_bus_owned() ||
+                live_bus->cpu_bus_available() != replay_bus->cpu_bus_available() ||
+                live_bus->spu_ram().read16(16U) != replay_bus->spu_ram().read16(16U) ||
+                live_bus->spu_ram().read16(18U) != replay_bus->spu_ram().read16(18U))
                 return fail(__LINE__);
 
             const auto spu_busy = (live_spu_chcr & (1U << 24U)) != 0U;
             const auto otc_busy = (live_otc_chcr & (1U << 24U)) != 0U;
-            if (!spu_busy && !otc_busy && live_bus.cpu_bus_available()) {
+            if (!spu_busy && !otc_busy && live_bus->cpu_bus_available()) {
                 completed = true;
                 if (live_otc_word != 0x00FFFFFFU ||
-                    live_bus.spu_ram().read16(16U) != 0xC3D4U ||
-                    live_bus.spu_ram().read16(18U) != 0xA1B2U ||
+                    live_bus->spu_ram().read16(16U) != 0xC3D4U ||
+                    live_bus->spu_ram().read16(18U) != 0xA1B2U ||
                     (live_dicr & (1U << 28U)) == 0U ||
                     (live_dicr & (1U << 30U)) == 0U ||
                     (live_dicr & (1U << 31U)) == 0U ||
