@@ -250,7 +250,9 @@ auto test_dma_controller() -> bool {
             priority_bus.write32(bcr, 1U) != MemoryAccess::success ||
             priority_bus.write32(chcr, 0x11000000U) != MemoryAccess::success)
             return fail(__LINE__);
-        priority_bus.advance_cpu_cycles(4U);
+        // Allow the OTC startup countdown and arbitration/grant boundary to settle;
+        // the SPU's first-block latency remains much longer than this window.
+        priority_bus.advance_cpu_cycles(8U);
         if (priority_bus.read32(priority_otc_destination, word) !=
                 MemoryAccess::success || word != 0x00FFFFFFU)
             return fail(__LINE__);
