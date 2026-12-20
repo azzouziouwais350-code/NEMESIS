@@ -66,6 +66,54 @@ struct CpuLoadTransactionResult final {
     return true;
 }
 
+// Bind a granted CPU data-read waveform to its issued architectural load.
+// This is still a pure orchestration layer: it does not read PsxBus or choose
+// the hardware sampling edge. All identity checks happen before either output
+// state is changed.
+[[nodiscard]] constexpr auto begin_cpu_load_transaction_session(
+    const ExternalBusArbiterState& arbiter,
+    const ExternalBusTransactionPlan& plan,
+    const ExternalBusStrobeTiming& timing,
+    CpuLoadTransactionState& load,
+    ExternalBusTransactionSession& session) noexcept -> bool {
+    if (load.phase != CpuLoadTransactionPhase::issued ||
+        arbiter.owner != ExternalBusOwner::cpu ||
+        arbiter.dma_channel != 0xFFU ||
+        plan.request.master != ExternalBusMaster::cpu ||
+        plan.request.intent != ExternalBusIntent::data_read ||
+        plan.request.direction != ExternalBusDirection::read ||
+        plan.request.virtual_address != load.request.virtual_address ||
+        plan.request.physical_address != load.request.physical_address ||
+        plan.request.transfer_width != load.request.transfer_width ||
+        session.active)
+        return false;
+
+    ExternalBusTransactionSession next_session{};
+    if (!begin_external_bus_transaction_session(
+            arbiter, plan, timing, next_session))
+        return false;
+    if (!grant_cpu_load_transaction(load))
+        return false;
+    session = next_session;
+    return true;
+}
+
+// Advance only the granted bus waveform. Completion releases bus ownership,
+// but intentionally leaves the load in GRANTED: the actual read value must be
+// sampled by the future executor at a separately validated hardware edge.
+[[nodiscard]] constexpr auto advance_cpu_load_transaction_session_one_cycle(
+    ExternalBusArbiterState& arbiter,
+    const ExternalBusTransactionPlan& plan,
+    const ExternalBusStrobeTiming& timing,
+    CpuLoadTransactionState& load,
+    ExternalBusTransactionSession& session) noexcept -> bool {
+    if (load.phase != CpuLoadTransactionPhase::granted ||
+        session.owner != ExternalBusOwner::cpu)
+        return false;
+    return advance_external_bus_transaction_session_one_cycle(
+        arbiter, plan, timing, session);
+}
+
 // The caller supplies the value at the hardware-qualified sampling edge.
 // This helper enforces exactly-once capture but deliberately does not choose
 // that edge or invoke the underlying memory/MMIO read.
