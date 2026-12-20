@@ -129,7 +129,7 @@ public:
         -> MemoryAccess {
         if (queueable_store(address))
             return enqueue_store(address, value, byte_enable);
-        if (is_dma_channel_control(address)) {
+        if (is_dma_start_register(address)) {
             const auto result = drain_all();
             if (result != MemoryAccess::success) return result;
         }
