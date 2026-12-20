@@ -49,7 +49,8 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [x] Add basic CPU external-bus waits while DMA0/DMA1/DMA2/DMA3/DMA4/DMA5/OTC owns or continuously requests the bus; instruction-cache hits and scratchpad accesses bypass the wait, as do modeled GPU/SPU yield windows.
 - [x] Extend shared bus grants to GPU linked-list DMA2 with node-boundary arbitration and a CPU yield slot.
 - [x] Integrate the four-entry R3000A CPU write queue for timed CPU stores, dependent reads, KSEG1 drains and CPU-issued DMA CHCR/DPCR ordering; timing calibration and full DMA grant coupling remain open.
-- [x] Add MDEC DMA0/1 input/output transfers through an injected FIFO endpoint, including DPCR arbitration, manual/request sync modes and DREQ backpressure; the MDEC command/decompression device remains open. See `docs/DMA_ARBITRATION_AUDIT.md`.
+- [x] Add CPU-visible MDEC0/MDEC1 registers, reset/status/control, MDEC(1)/(2)/(3) parameter-word accounting, bounded output FIFO and internal DMA0/1 endpoint wiring. Incoming words are not decoded yet; RLE, IDCT, YUV conversion and hardware FIFO timing remain open. See `docs/DMA_ARBITRATION_AUDIT.md`.
+- [x] Add MDEC DMA0/1 transfers through the MDEC endpoint, including DPCR arbitration, manual/request sync modes and DREQ backpressure.
 - [x] Add PIO DMA5 manual-mode bidirectional transfers through an injected expansion endpoint, including DREQ backpressure and shared DPCR arbitration; peripheral-specific behavior and timing remain open. See `docs/DMA_ARBITRATION_AUDIT.md`.
 
 ## Gate 4 — Game boot and compatibility
