@@ -774,10 +774,12 @@ auto test_external_bus_transaction() -> bool {
         pipeline_bus_state.request.physical_address != 0x1FC00000U)
         return false;
 
+    auto rejected_pipeline_request = prepared_memory_load;
+    rejected_pipeline_request.virtual_address += 4U;
     CpuMemoryLoadState rejected_pipeline_memory{};
     CpuLoadTransactionState rejected_pipeline_bus{};
     if (begin_cpu_memory_load_pipeline(
-            mismatched_prepared_load, plan,
+            rejected_pipeline_request, plan,
             rejected_pipeline_memory, rejected_pipeline_bus) ||
         rejected_pipeline_memory.phase != CpuMemoryOperationPhase::idle ||
         rejected_pipeline_bus.phase != CpuLoadTransactionPhase::idle)
