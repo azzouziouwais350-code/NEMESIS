@@ -135,6 +135,9 @@ A live-device bus-only differential now compares two independent `PsxBus` instan
 
 A mixed eager/deferred live Timer 0 differential now compares the scheduled bus against an independently advanced `PsxBus` reference. The first three cycles are consumed eagerly through `advance_bus_cycles` (peripherals and IRQ synchronization, without HI/LO aging); the following four use ordinary `advance_cycles` (bus, HI/LO, then IRQ synchronization). Every boundary compares timer counter/mode, interrupt status/pending, COP0 Cause.IP2, and all scheduler ledger counters. Workflow run `50668171643` passed Build and Test on GCC, Clang, AppleClang, and MSVC.
 
+
+The full W-buffer queue IRQ boundary now has a focused live-device regression. Four stores fill the queue; Timer 0 is then armed with its target IRQ, and a fifth store forces the oldest queued write to retire. The test verifies that the retired write is visible, the next entry remains buffered, Timer 0 asserts its interrupt, the interrupt controller reports it pending, and COP0 Cause.IP2 is synchronized during that retirement boundary. Workflow run `50668542390` passed Build and Test on GCC, Clang, AppleClang, and MSVC.
+
 The current set is materially broader, but it is still not a complete per-subsystem timing ledger or a proof of full device-state equivalence.
 
 Continue with explicit accounting and differential checks for:
