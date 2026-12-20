@@ -40,7 +40,7 @@ Status: **The software MDEC block-to-output pipeline is integrated for 4/8-bit m
 - Extend IDCT vectors with overflow/saturation boundaries and compare the provisional arithmetic against hardware captures or a trusted emulator; refine rounding only when supported by evidence.
 - Keep the two-macroblock RGB24 split-request DMA1 test, RGB15 DMA1 integration test, 4-bit/8-bit monochrome DMA1-to-RAM tests, direct input DREQ0 capacity/resume test and full DMA0 request-mode starvation/resume integration test green; validate the same thresholds and transitions against hardware traces.
 - Validate 4-bit monochrome nibble order and byte/word order for all output depths against hardware or trusted reference traces; current emulator cross-checks are not hardware proof.
-- Feed the output FIFO from the completed pixel pipeline and verify DMA1 drains the expected words under backpressure.
+- Compare output words for all four depths against independent hardware captures or trusted reference traces, including color-channel and byte-order boundaries.
 - Keep command BUSY, word count and DREQ state coherent while data is buffered, decoded and emitted.
 - Run the full CI matrix before marking any stage complete.
 
