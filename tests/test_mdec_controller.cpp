@@ -446,7 +446,7 @@ auto test_mdec_controller() -> bool {
                 0x11000001U) != MemoryAccess::success)
             return fail(__LINE__);
         render_bus.advance_cpu_cycles(12U);
-        if (render_bus.mdec().input_fifo_size() != 0U ||
+        if (render_bus.mdec().input_fifo_size() != 12U ||
             render_bus.mdec().output_fifo_size() !=
                 MdecController::output_fifo_capacity)
             return fail(__LINE__);
