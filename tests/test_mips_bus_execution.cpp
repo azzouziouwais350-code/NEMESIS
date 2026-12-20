@@ -1234,6 +1234,187 @@ auto test_mips_bus_execution() -> bool {
         return fail(__LINE__);
 
 
+    // Independent DMA4 CPU-wait oracle: the scheduled interpreter and the
+    // synchronous execute_instruction path run the same instruction stream
+    // against separate live buses. The reference advances bus clocks directly
+    // and applies the same documented load baseline after its explicit wait.
+    {
+        constexpr std::uint32_t code = 0x80010000U;
+        constexpr std::uint32_t code_uncached = 0xA0010000U;
+        constexpr std::uint32_t scratchpad_data = 0x1F800100U;
+        constexpr std::uint32_t main_ram_data = 0x00006000U;
+        constexpr std::uint32_t dma_source = 0x00005000U;
+        constexpr std::uint32_t dma_madr = DmaController::channel_base + 0x40U;
+        constexpr std::uint32_t dma_bcr = DmaController::channel_base + 0x44U;
+        constexpr std::uint32_t dma_chcr = DmaController::channel_base + 0x48U;
+        constexpr std::uint32_t timer0 = TimerController::base_address;
+        constexpr std::uint32_t lw_scratch = i_type(0x23U, 1U, 2U, 0U);
+        constexpr std::uint32_t lw_main = i_type(0x23U, 4U, 3U, 0U);
+        auto reference_bus = std::make_unique<PsxBus>();
+        auto scheduled_bus = std::make_unique<PsxBus>();
+        CpuState reference_cpu{};
+        CpuState scheduled_cpu{};
+
+        const auto configure = [&](PsxBus& bus) {
+            return bus.write32(code_uncached, 0U) == MemoryAccess::success &&
+                bus.write32(code_uncached + 4U, 0U) == MemoryAccess::success &&
+                bus.write32(code_uncached + 8U, lw_scratch) == MemoryAccess::success &&
+                bus.write32(code_uncached + 12U, lw_main) == MemoryAccess::success &&
+                bus.write32(code_uncached + 16U, 0U) == MemoryAccess::success &&
+                bus.write32(scratchpad_data, 0xCAFEBABEU) == MemoryAccess::success &&
+                bus.write32(main_ram_data, 0x12345678U) == MemoryAccess::success &&
+                bus.write32(dma_source, 0xA1B2C3D4U) == MemoryAccess::success &&
+                bus.write16(0x1F801DA6U, 2U) == MemoryAccess::success &&
+                bus.write16(0x1F801DACU, 0x0004U) == MemoryAccess::success &&
+                bus.write16(0x1F801DAAU, 0x0020U) == MemoryAccess::success &&
+                bus.write32(DmaController::dpcr_address, 1U << 19U) ==
+                    MemoryAccess::success &&
+                bus.write32(dma_madr, dma_source) == MemoryAccess::success &&
+                bus.write32(dma_bcr, 0x00020001U) == MemoryAccess::success;
+        };
+        if (!configure(*reference_bus) || !configure(*scheduled_bus))
+            return fail(__LINE__);
+
+        std::uint32_t direct_scratch_word = 0U;
+        std::uint32_t direct_main_word = 0U;
+        std::uint32_t direct_nop_word = 0U;
+        if (reference_bus->read32(code_uncached + 8U, direct_scratch_word) !=
+                MemoryAccess::success ||
+            reference_bus->read32(code_uncached + 12U, direct_main_word) !=
+                MemoryAccess::success ||
+            reference_bus->read32(code_uncached + 16U, direct_nop_word) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+        const auto direct_scratch_instruction = decode(direct_scratch_word);
+        const auto direct_main_instruction = decode(direct_main_word);
+        const auto direct_nop_instruction = decode(direct_nop_word);
+        reference_cpu.set_pc(code);
+        reference_cpu.set_next_pc(code + 4U);
+        scheduled_cpu.set_pc(code);
+        scheduled_cpu.set_next_pc(code + 4U);
+
+        // Prime the scheduled instruction-cache line. The synchronous oracle
+        // executes the same NOP and advances the equivalent four refill cycles.
+        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+            execute_instruction(reference_cpu, decode(0U), *reference_bus) !=
+                StepResult::executed)
+            return fail(__LINE__);
+        reference_bus->advance_cpu_cycles(InstructionCache::miss_cycles);
+        reference_cpu.set_pc(code + 8U);
+        reference_cpu.set_next_pc(code + 12U);
+        scheduled_cpu.set_pc(code + 8U);
+        scheduled_cpu.set_next_pc(code + 12U);
+        reference_cpu.write_gpr(1U, scratchpad_data);
+        reference_cpu.write_gpr(4U, main_ram_data);
+        scheduled_cpu.write_gpr(1U, scratchpad_data);
+        scheduled_cpu.write_gpr(4U, main_ram_data);
+
+        if (reference_bus->write32(dma_chcr, 0x01000201U) != MemoryAccess::success ||
+            scheduled_bus->write32(dma_chcr, 0x01000201U) != MemoryAccess::success)
+            return fail(__LINE__);
+        reference_bus->advance_cpu_cycles(1U);
+        scheduled_bus->advance_cpu_cycles(1U);
+        if (!reference_bus->dma_bus_owned() || !scheduled_bus->dma_bus_owned())
+            return fail(__LINE__);
+
+        const auto cpu_states_match = [&]() {
+            if (reference_cpu.pc() != scheduled_cpu.pc() ||
+                reference_cpu.next_pc() != scheduled_cpu.next_pc() ||
+                reference_cpu.in_delay_slot() != scheduled_cpu.in_delay_slot() ||
+                reference_cpu.hi() != scheduled_cpu.hi() ||
+                reference_cpu.lo() != scheduled_cpu.lo() ||
+                reference_cpu.hilo_busy_cycles() != scheduled_cpu.hilo_busy_cycles() ||
+                reference_cpu.has_pending_load() != scheduled_cpu.has_pending_load() ||
+                reference_cpu.pending_load_register() !=
+                    scheduled_cpu.pending_load_register() ||
+                reference_cpu.pending_load_value() != scheduled_cpu.pending_load_value())
+                return false;
+            for (std::size_t reg = 0U; reg < gpr_count; ++reg)
+                if (reference_cpu.read_gpr(reg) != scheduled_cpu.read_gpr(reg))
+                    return false;
+            for (std::size_t reg = 0U; reg < cop0_register_count; ++reg)
+                if (reference_cpu.read_cop0(reg) != scheduled_cpu.read_cop0(reg))
+                    return false;
+            return true;
+        };
+        const auto buses_match = [&]() {
+            std::uint32_t ref_madr = 0U;
+            std::uint32_t sch_madr = 0U;
+            std::uint32_t ref_bcr = 0U;
+            std::uint32_t sch_bcr = 0U;
+            std::uint32_t ref_chcr = 0U;
+            std::uint32_t sch_chcr = 0U;
+            std::uint16_t ref_timer = 0U;
+            std::uint16_t sch_timer = 0U;
+            std::uint32_t ref_ram = 0U;
+            std::uint32_t sch_ram = 0U;
+            return reference_bus->read32(dma_madr, ref_madr) == MemoryAccess::success &&
+                scheduled_bus->read32(dma_madr, sch_madr) == MemoryAccess::success &&
+                reference_bus->read32(dma_bcr, ref_bcr) == MemoryAccess::success &&
+                scheduled_bus->read32(dma_bcr, sch_bcr) == MemoryAccess::success &&
+                reference_bus->read32(dma_chcr, ref_chcr) == MemoryAccess::success &&
+                scheduled_bus->read32(dma_chcr, sch_chcr) == MemoryAccess::success &&
+                reference_bus->timers().read16(timer0, ref_timer) == MemoryAccess::success &&
+                scheduled_bus->timers().read16(timer0, sch_timer) == MemoryAccess::success &&
+                reference_bus->read32(main_ram_data, ref_ram) == MemoryAccess::success &&
+                scheduled_bus->read32(main_ram_data, sch_ram) == MemoryAccess::success &&
+                ref_madr == sch_madr && ref_bcr == sch_bcr && ref_chcr == sch_chcr &&
+                ref_timer == sch_timer && ref_ram == sch_ram &&
+                reference_bus->dma_bus_owned() == scheduled_bus->dma_bus_owned() &&
+                reference_bus->cpu_bus_available_for(main_ram_data, true) ==
+                    scheduled_bus->cpu_bus_available_for(main_ram_data, true) &&
+                reference_bus->interrupts().status() == scheduled_bus->interrupts().status() &&
+                reference_bus->interrupts().pending() == scheduled_bus->interrupts().pending() &&
+                reference_bus->spu_ram().read16(16U) == scheduled_bus->spu_ram().read16(16U) &&
+                reference_bus->spu_ram().read16(18U) == scheduled_bus->spu_ram().read16(18U);
+        };
+        if (!cpu_states_match() || !buses_match()) return fail(__LINE__);
+
+        // Scratchpad is independent of the DMA-owned main-RAM bus.
+        const auto scratch_cycles = reference_bus->cpu_load_cycles(scratchpad_data);
+        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+            execute_instruction(reference_cpu, direct_scratch_instruction,
+                *reference_bus) != StepResult::executed)
+            return fail(__LINE__);
+        reference_bus->advance_cpu_cycles(scratch_cycles);
+        if (!cpu_states_match() || !buses_match() ||
+            reference_cpu.pending_load_value() != 0xCAFEBABEU)
+            return fail(__LINE__);
+
+        // The reference waits by advancing the bus directly; the scheduled
+        // adapter must reach the same grant boundary and architectural result.
+        std::uint32_t reference_wait_cycles = 0U;
+        while (!reference_bus->cpu_bus_available_for(main_ram_data, true) &&
+               reference_wait_cycles < 4096U) {
+            reference_bus->advance_cpu_cycles(1U);
+            ++reference_wait_cycles;
+        }
+        if (reference_wait_cycles == 0U ||
+            !reference_bus->cpu_bus_available_for(main_ram_data, true))
+            return fail(__LINE__);
+        const auto main_load_cycles = reference_bus->cpu_load_cycles(main_ram_data);
+        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+            execute_instruction(reference_cpu, direct_main_instruction,
+                *reference_bus) != StepResult::executed)
+            return fail(__LINE__);
+        reference_bus->advance_cpu_cycles(main_load_cycles);
+        if (!cpu_states_match() || !buses_match() ||
+            !reference_cpu.has_pending_load() ||
+            reference_cpu.pending_load_value() != 0x12345678U)
+            return fail(__LINE__);
+
+        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+            execute_instruction(reference_cpu, direct_nop_instruction,
+                *reference_bus) != StepResult::executed)
+            return fail(__LINE__);
+        reference_bus->advance_cpu_cycles(1U);
+        if (!cpu_states_match() || !buses_match() ||
+            reference_cpu.has_pending_load() ||
+            reference_cpu.read_gpr(3U) != 0x12345678U ||
+            scheduled_cpu.read_gpr(3U) != 0x12345678U)
+            return fail(__LINE__);
+    }
+
     // A cached CPU load must wait for GPU DMA2's active linked-list node,
     // then use the documented CPU slot between nodes rather than waiting for
     // the complete linked-list transfer.
