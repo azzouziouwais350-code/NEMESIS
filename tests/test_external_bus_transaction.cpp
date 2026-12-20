@@ -1051,5 +1051,52 @@ auto test_external_bus_transaction() -> bool {
         cancel_cpu_memory_load(invalid_load))
         return false;
 
+
+    // Paired pipeline progression: grant -> pending -> exactly one sample ->
+    // waveform completion -> transformed architectural result -> atomic consume.
+    CpuMemoryLoadState paired_memory{};
+    CpuLoadTransactionState paired_bus{};
+    const CpuLoadTransactionRequest paired_bus_request{
+        resumable_request.virtual_address, 0x00002004U,
+        resumable_request.destination_value_before,
+        resumable_request.destination_register,
+        ExternalBusTransferWidth::bits32,
+        resumable_request.merges_destination};
+    if (!begin_cpu_memory_load(resumable_request, paired_memory) ||
+        !begin_cpu_load_transaction(paired_bus_request, paired_bus) ||
+        !grant_cpu_load_transaction(paired_bus) ||
+        !mark_cpu_memory_load_pipeline_pending(paired_memory, paired_bus) ||
+        paired_memory.phase != CpuMemoryOperationPhase::pending ||
+        sample_cpu_memory_load_pipeline(0x89ABCDEFU, paired_memory, paired_bus) == false ||
+        paired_bus.phase != CpuLoadTransactionPhase::sampled ||
+        sample_cpu_memory_load_pipeline(0x11111111U, paired_memory, paired_bus) ||
+        !complete_cpu_load_transaction(paired_bus) ||
+        !complete_cpu_memory_load_pipeline(0x76543210U, paired_memory, paired_bus))
+        return false;
+
+    CpuMemoryLoadPipelineResult paired_result{};
+    if (!consume_cpu_memory_load_pipeline(
+            paired_memory, paired_bus, paired_result) ||
+        paired_memory.phase != CpuMemoryOperationPhase::idle ||
+        paired_bus.phase != CpuLoadTransactionPhase::idle ||
+        paired_result.memory.value != 0x76543210U ||
+        paired_result.bus.value != 0x89ABCDEFU ||
+        paired_result.memory.instruction_pc != resumable_request.instruction_pc ||
+        paired_result.bus.destination_register != resumable_request.destination_register)
+        return false;
+
+    // A mismatched CPU/bus pair cannot advance or partially consume either side.
+    CpuMemoryLoadState mismatched_memory{};
+    CpuLoadTransactionState mismatched_bus{};
+    auto mismatched_bus_request = paired_bus_request;
+    mismatched_bus_request.virtual_address += 4U;
+    if (!begin_cpu_memory_load(resumable_request, mismatched_memory) ||
+        !begin_cpu_load_transaction(mismatched_bus_request, mismatched_bus) ||
+        !grant_cpu_load_transaction(mismatched_bus) ||
+        mark_cpu_memory_load_pipeline_pending(mismatched_memory, mismatched_bus) ||
+        mismatched_memory.phase != CpuMemoryOperationPhase::issued ||
+        mismatched_bus.phase != CpuLoadTransactionPhase::granted)
+        return false;
+
     return true;
 }
