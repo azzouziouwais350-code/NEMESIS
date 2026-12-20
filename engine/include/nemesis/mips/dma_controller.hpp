@@ -199,12 +199,6 @@ public:
         return MemoryAccess::unmapped;
     }
 
-    auto service_cdrom_dma(
-        GuestMemory& memory, InterruptController& interrupts,
-        CdromController& cdrom) noexcept -> void {
-        advance_cdrom_dma(memory, interrupts, cdrom, 0U);
-    }
-
     // Starts a pending CD-ROM request when its FIFO and channel state allow it.
     auto service_cdrom_dma(
         GuestMemory&, InterruptController& interrupts,
