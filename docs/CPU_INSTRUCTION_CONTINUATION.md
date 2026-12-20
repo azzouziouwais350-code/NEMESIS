@@ -71,3 +71,10 @@ not mutate CpuState registers or PC. The caller must apply the returned record
 as one controlled commit point and must not retry after taking it. Exception
 rollback, branch target calculation, load-delay scheduling, and interaction
 with existing interpreter retirement remain outside this helper.
+
+
+Load-result staging intentionally accepts a transformed architectural value
+rather than requiring it to equal the raw sampled bus word. This is necessary
+for LB/LH sign extension and LWL/LWR merge operations. The regression suite
+covers a transformed LWL result. Store continuations are also checked to retire
+without a read sample or a GPR write.
