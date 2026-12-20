@@ -224,6 +224,13 @@ private:
             clock_failed_ = true;
     }
 
+    [[nodiscard]] auto advance_hilo_interlock(std::uint32_t cycles) const noexcept
+        -> bool {
+        return scheduler_.advance_cycles(
+            bus_, state_, cycles,
+            [this]() noexcept { synchronize_interrupt_line(); });
+    }
+
     auto wait_for_bus(
         std::uint32_t address, bool is_read = false) const noexcept -> void {
         // Scratchpad is private to the CPU and remains accessible while DMA
@@ -971,12 +978,22 @@ static auto step_instruction_impl(
          instruction.operation == Operation::mflo) &&
         state.hilo_busy_cycles() != 0U) {
         hilo_stall_cycles = state.hilo_busy_cycles();
-        if (timing == nullptr) state.advance_hilo_cycles(hilo_stall_cycles);
+        if (timing == nullptr) {
+            state.advance_hilo_cycles(hilo_stall_cycles);
+        } else if constexpr (requires(Memory& candidate, std::uint32_t cycles) {
+            candidate.advance_hilo_interlock(cycles);
+        }) {
+            if (!memory.advance_hilo_interlock(hilo_stall_cycles)) {
+                raise_exception(state, ExceptionCode::data_bus_error);
+                return StepResult::exception_taken;
+            }
+        }
     }
 
     auto result = execute_instruction_impl(state, instruction, &memory, true);
     if (result != StepResult::executed) instruction_cycles = 1U;
-    instruction_cycles += (fetch_cycles - 1U) + hilo_stall_cycles;
+    instruction_cycles += (fetch_cycles - 1U) +
+        (timing == nullptr ? hilo_stall_cycles : 0U);
     if (timing == nullptr) {
         if (!starts_hilo) state.advance_hilo_cycles(instruction_cycles);
     } else {
