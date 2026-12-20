@@ -371,6 +371,91 @@ auto test_mips_bus_execution() -> bool {
             direct_cd.interrupts().pending() != scheduled_cd.interrupts().pending() ||
             cd_scheduler.ledger().total_cycles != CdromController::normal_sector_period_cycles)
             return fail(__LINE__);
+
+        // Run all three serial/storage peripherals concurrently on one bus.
+        // This catches clock-accounting regressions that isolated device tests
+        // cannot detect when their elapsed intervals overlap.
+        auto direct_mixed = std::make_unique<PsxBus>();
+        auto scheduled_mixed = std::make_unique<PsxBus>();
+        CpuState mixed_cpu{};
+        CacheFlushSectorSource mixed_direct_source{};
+        CacheFlushSectorSource mixed_scheduled_source{};
+        direct_mixed->set_cdrom_sector_source(&mixed_direct_source);
+        scheduled_mixed->set_cdrom_sector_source(&mixed_scheduled_source);
+        const auto configure_mixed = [&](PsxBus& target) {
+            if (!target.sio0().set_pressed_buttons(0U, (1U << 4U) | (1U << 14U)) ||
+                target.write16(sio0_mode, 0x000DU) != MemoryAccess::success ||
+                target.write16(sio0_baud, 0x0088U) != MemoryAccess::success ||
+                target.write16(sio0_control, 0x1003U) != MemoryAccess::success)
+                return false;
+            constexpr std::array<std::uint8_t, 5U> pad_tx{{0x01U, 0x42U, 0U, 0U, 0U}};
+            for (const auto byte : pad_tx)
+                if (target.write8(sio0_data, byte) != MemoryAccess::success)
+                    return false;
+            if (target.write16(sio1_control, 0x0040U) != MemoryAccess::success ||
+                target.write16(sio1_mode, 0U) != MemoryAccess::success ||
+                target.write16(sio1_baud, 18U) != MemoryAccess::success ||
+                target.write16(sio1_control, 0x0827U) != MemoryAccess::success ||
+                target.write8(sio1_data, 0xA4U) != MemoryAccess::success)
+                return false;
+            target.sio1().set_cts(true, target.interrupts());
+            if (target.write8(cd_base, 0U) != MemoryAccess::success ||
+                target.write8(cd_base + 2U, 0x00U) != MemoryAccess::success ||
+                target.write8(cd_base + 2U, 0x02U) != MemoryAccess::success ||
+                target.write8(cd_base + 2U, 0x00U) != MemoryAccess::success ||
+                target.write8(cd_base + 1U, CdromController::command_setloc) !=
+                    MemoryAccess::success)
+                return false;
+            std::uint8_t response = 0U;
+            return target.read8(cd_base + 1U, response) == MemoryAccess::success &&
+                target.write8(cd_base + 1U, CdromController::command_read_n) ==
+                    MemoryAccess::success;
+        };
+        if (!configure_mixed(*direct_mixed) || !configure_mixed(*scheduled_mixed))
+            return fail(__LINE__);
+        direct_mixed->advance_cpu_cycles(10000U);
+        CpuSharedClockScheduler mixed_scheduler{};
+        if (!mixed_scheduler.advance_cycles(
+                *scheduled_mixed, mixed_cpu, 10000U, []() noexcept {}))
+            return fail(__LINE__);
+        std::array<std::uint8_t, 5U> direct_pad_rx{};
+        std::array<std::uint8_t, 5U> scheduled_pad_rx{};
+        for (std::size_t i = 0U; i < direct_pad_rx.size(); ++i)
+            if (direct_mixed->read8(sio0_data, direct_pad_rx[i]) != MemoryAccess::success ||
+                scheduled_mixed->read8(sio0_data, scheduled_pad_rx[i]) !=
+                    MemoryAccess::success)
+                return fail(__LINE__);
+        std::uint8_t direct_serial_tx = 0U;
+        std::uint8_t scheduled_serial_tx = 0U;
+        std::uint32_t direct_sio0_status = 0U;
+        std::uint32_t scheduled_sio0_status = 0U;
+        std::uint32_t direct_sio1_status = 0U;
+        std::uint32_t scheduled_sio1_status = 0U;
+        std::uint8_t direct_cd_status = 0U;
+        std::uint8_t scheduled_cd_status = 0U;
+        if (direct_pad_rx != scheduled_pad_rx ||
+            !direct_mixed->sio1().pop_transmitted(direct_serial_tx) ||
+            !scheduled_mixed->sio1().pop_transmitted(scheduled_serial_tx) ||
+            direct_serial_tx != scheduled_serial_tx || direct_serial_tx != 0xA4U ||
+            direct_mixed->read32(sio0_status, direct_sio0_status) != MemoryAccess::success ||
+            scheduled_mixed->read32(sio0_status, scheduled_sio0_status) !=
+                MemoryAccess::success ||
+            direct_mixed->read32(sio1_status, direct_sio1_status) != MemoryAccess::success ||
+            scheduled_mixed->read32(sio1_status, scheduled_sio1_status) !=
+                MemoryAccess::success ||
+            direct_mixed->read8(cd_base + 3U, direct_cd_status) != MemoryAccess::success ||
+            scheduled_mixed->read8(cd_base + 3U, scheduled_cd_status) !=
+                MemoryAccess::success ||
+            direct_sio0_status != scheduled_sio0_status ||
+            direct_sio1_status != scheduled_sio1_status ||
+            direct_cd_status != scheduled_cd_status ||
+            direct_mixed->interrupts().status() != scheduled_mixed->interrupts().status() ||
+            direct_mixed->interrupts().pending() != scheduled_mixed->interrupts().pending() ||
+            mixed_scheduler.ledger().total_cycles != 10000U ||
+            mixed_scheduler.ledger().bus_cycles != 10000U ||
+            mixed_scheduler.ledger().hilo_cycles != 10000U ||
+            mixed_scheduler.ledger().irq_sync_points != 10000U)
+            return fail(__LINE__);
     }
 
     // Differential DMA-clock regression: OTC DMA6 is advanced by the
