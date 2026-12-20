@@ -173,7 +173,9 @@ private:
 
     [[nodiscard]] static auto canonical_ram_address(std::uint32_t address) noexcept
         -> std::uint32_t {
-        return physical_address(address) & 0x001FFFFFU;
+        const auto physical = physical_address(address);
+        return GuestMemory::is_main_ram_address(address)
+            ? physical & 0x001FFFFFU : physical;
     }
 
     [[nodiscard]] static auto is_dma_channel_control(std::uint32_t address) noexcept
