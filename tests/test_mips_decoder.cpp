@@ -64,5 +64,58 @@ auto test_mips_decoder() -> bool {
     if (decode(0x40886001U).supported()) return false; // MTC0 low reserved bits
     if (decode(0x42000011U).supported()) return false; // malformed RFE
     if (decode(0xFC000000U).supported()) return false;
+
+    // Operation-aware GPR dependency metadata used by CPU hazard modeling.
+    const auto lui_dependencies = decode(0x3C080123U); // lui $t0, 0x123
+    if (nemesis::mips::gpr_read_mask(lui_dependencies) != 0U ||
+        !nemesis::mips::writes_gpr(lui_dependencies, 8U) ||
+        nemesis::mips::writes_gpr(lui_dependencies, 0U)) return false;
+
+    const auto addiu_dependencies = decode(0x25280004U); // addiu $t0, $t1, 4
+    if (!nemesis::mips::reads_gpr(addiu_dependencies, 9U) ||
+        nemesis::mips::reads_gpr(addiu_dependencies, 8U) ||
+        !nemesis::mips::writes_gpr(addiu_dependencies, 8U)) return false;
+
+    const auto addu_dependencies = decode(0x012A4021U); // addu $t0, $t1, $t2
+    if (!nemesis::mips::reads_gpr(addu_dependencies, 9U) ||
+        !nemesis::mips::reads_gpr(addu_dependencies, 10U) ||
+        !nemesis::mips::writes_gpr(addu_dependencies, 8U)) return false;
+
+    const auto lw_dependencies = decode(0x8FA80010U); // lw $t0, 16($sp)
+    if (!nemesis::mips::reads_gpr(lw_dependencies, 29U) ||
+        nemesis::mips::reads_gpr(lw_dependencies, 8U) ||
+        !nemesis::mips::writes_gpr(lw_dependencies, 8U)) return false;
+
+    const auto lwl_dependencies = decode(0x89280001U); // lwl $t0, 1($t1)
+    if (!nemesis::mips::reads_gpr(lwl_dependencies, 9U) ||
+        !nemesis::mips::reads_gpr(lwl_dependencies, 8U) ||
+        !nemesis::mips::writes_gpr(lwl_dependencies, 8U)) return false;
+
+    const auto sw_dependencies = decode(0xAD280010U); // sw $t0, 16($t1)
+    if (!nemesis::mips::reads_gpr(sw_dependencies, 9U) ||
+        !nemesis::mips::reads_gpr(sw_dependencies, 8U) ||
+        nemesis::mips::writes_gpr(sw_dependencies, 8U)) return false;
+
+    const auto mfc0_dependencies = decode(0x40086000U);
+    const auto mtc0_dependencies = decode(0x40886000U);
+    if (nemesis::mips::gpr_read_mask(mfc0_dependencies) != 0U ||
+        !nemesis::mips::writes_gpr(mfc0_dependencies, 8U) ||
+        !nemesis::mips::reads_gpr(mtc0_dependencies, 8U) ||
+        nemesis::mips::gpr_write_mask(mtc0_dependencies) != 0U) return false;
+
+    const auto jal_dependencies = decode(0x0C123456U);
+    const auto jalr_dependencies = decode(0x0120F809U); // jalr $ra, $t1
+    const auto bgezal_dependencies = decode(0x05310001U);
+    if (!nemesis::mips::writes_gpr(jal_dependencies, 31U) ||
+        !nemesis::mips::reads_gpr(jalr_dependencies, 9U) ||
+        !nemesis::mips::writes_gpr(jalr_dependencies, 31U) ||
+        !nemesis::mips::reads_gpr(bgezal_dependencies, 9U) ||
+        !nemesis::mips::writes_gpr(bgezal_dependencies, 31U)) return false;
+
+    const auto shift_dependencies = decode(0x00094080U); // sll $t0, $t1, 2
+    if (!nemesis::mips::reads_gpr(shift_dependencies, 9U) ||
+        nemesis::mips::reads_gpr(shift_dependencies, 0U) ||
+        !nemesis::mips::writes_gpr(shift_dependencies, 8U)) return false;
+
     return true;
 }
