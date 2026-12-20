@@ -44,7 +44,7 @@ auto test_mdec_controller() -> bool {
             coefficients[0] != 5) return fail(__LINE__);
 
         quantization.fill(255U);
-        constexpr std::array<std::uint16_t, 1U> saturated{0xFC01U};
+        constexpr std::array<std::uint16_t, 1U> saturated{0xFDFFU};
         const auto saturated_result = MdecRleDecoder::decode_block(
             saturated, quantization, coefficients);
         if (saturated_result.status != MdecRleDecodeStatus::input_exhausted ||
