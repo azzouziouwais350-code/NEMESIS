@@ -321,6 +321,111 @@ auto test_mips_bus_execution() -> bool {
         }
     }
 
+    // Differential DMA4 clock regression: SPU DMA owns main RAM while the
+    // CPU-private scratchpad remains accessible. Direct and scheduled clocks
+    // must agree at every boundary on ownership, address eligibility, Timer 0,
+    // IRQ state, and the Cause.IP2 level synchronized by the scheduler.
+    {
+        constexpr std::uint32_t spu_dma_madr = DmaController::channel_base + 0x40U;
+        constexpr std::uint32_t spu_dma_bcr = DmaController::channel_base + 0x44U;
+        constexpr std::uint32_t spu_dma_chcr = DmaController::channel_base + 0x48U;
+        constexpr std::uint32_t source = 0x00005000U;
+        constexpr std::uint32_t scratchpad = 0x1F800100U;
+        constexpr std::uint32_t main_ram = 0x00006000U;
+        constexpr std::uint32_t timer0 = TimerController::base_address;
+        constexpr std::uint16_t timer_mode =
+            TimerController::mode_irq_target | TimerController::mode_irq_repeat;
+        PsxBus direct_dma4{};
+        PsxBus scheduled_dma4{};
+        CpuState scheduled_dma4_cpu{};
+        const auto configure_dma4 = [&](PsxBus& target) {
+            return target.write32(source, 0xA1B2C3D4U) == MemoryAccess::success &&
+                target.write32(main_ram, 0x12345678U) == MemoryAccess::success &&
+                target.write16(0x1F801DA6U, 2U) == MemoryAccess::success &&
+                target.write16(0x1F801DACU, 0x0004U) == MemoryAccess::success &&
+                target.write16(0x1F801DAAU, 0x0020U) == MemoryAccess::success &&
+                target.write32(DmaController::dpcr_address, 1U << 19U) ==
+                    MemoryAccess::success &&
+                target.write32(spu_dma_madr, source) == MemoryAccess::success &&
+                target.write32(spu_dma_bcr, 0x00020001U) == MemoryAccess::success &&
+                target.write32(spu_dma_chcr, 0x01000201U) == MemoryAccess::success;
+        };
+        if (!configure_dma4(direct_dma4) || !configure_dma4(scheduled_dma4))
+            return fail(__LINE__);
+        direct_dma4.advance_cpu_cycles(1U);
+        CpuSharedClockScheduler dma4_scheduler{};
+        if (!dma4_scheduler.advance_cycles(
+                scheduled_dma4, scheduled_dma4_cpu, 1U, []() noexcept {}) ||
+            !direct_dma4.dma_bus_owned() || !scheduled_dma4.dma_bus_owned())
+            return fail(__LINE__);
+
+        direct_dma4.interrupts().write_mask(TimerController::irq_line_base);
+        scheduled_dma4.interrupts().write_mask(TimerController::irq_line_base);
+        if (direct_dma4.write16(timer0 + 4U, timer_mode) != MemoryAccess::success ||
+            scheduled_dma4.write16(timer0 + 4U, timer_mode) != MemoryAccess::success ||
+            direct_dma4.write16(timer0 + 8U, 2U) != MemoryAccess::success ||
+            scheduled_dma4.write16(timer0 + 8U, 2U) != MemoryAccess::success)
+            return fail(__LINE__);
+
+        bool saw_dma_owned = true;
+        bool saw_dma_released = false;
+        bool saw_timer_irq = false;
+        std::uint32_t irq_sync_points = 0U;
+        for (std::uint32_t cycle = 0U; cycle < 48U; ++cycle) {
+            direct_dma4.advance_cpu_cycles(1U);
+            if (!dma4_scheduler.advance_cycles(
+                    scheduled_dma4, scheduled_dma4_cpu, 1U, [&]() noexcept {
+                        ++irq_sync_points;
+                        auto cause = scheduled_dma4_cpu.read_cop0(cop0_cause);
+                        if (scheduled_dma4.interrupts().pending())
+                            cause |= (1U << 10U);
+                        else
+                            cause &= ~(1U << 10U);
+                        scheduled_dma4_cpu.write_cop0(cop0_cause, cause);
+                    }))
+                return fail(__LINE__);
+
+            std::uint16_t direct_counter = 0U;
+            std::uint16_t scheduled_counter = 0U;
+            std::uint16_t direct_mode = 0U;
+            std::uint16_t scheduled_mode = 0U;
+            if (direct_dma4.read16(timer0, direct_counter) != MemoryAccess::success ||
+                scheduled_dma4.read16(timer0, scheduled_counter) != MemoryAccess::success ||
+                direct_dma4.read16(timer0 + 4U, direct_mode) != MemoryAccess::success ||
+                scheduled_dma4.read16(timer0 + 4U, scheduled_mode) != MemoryAccess::success ||
+                direct_counter != scheduled_counter || direct_mode != scheduled_mode ||
+                direct_dma4.dma_bus_owned() != scheduled_dma4.dma_bus_owned() ||
+                direct_dma4.cpu_bus_available_for(scratchpad, true) !=
+                    scheduled_dma4.cpu_bus_available_for(scratchpad, true) ||
+                direct_dma4.cpu_bus_available_for(main_ram, true) !=
+                    scheduled_dma4.cpu_bus_available_for(main_ram, true) ||
+                direct_dma4.interrupts().status() != scheduled_dma4.interrupts().status() ||
+                direct_dma4.interrupts().pending() != scheduled_dma4.interrupts().pending() ||
+                (((scheduled_dma4_cpu.read_cop0(cop0_cause) & (1U << 10U)) != 0U) !=
+                    scheduled_dma4.interrupts().pending()))
+                return fail(__LINE__);
+
+            if (direct_dma4.dma_bus_owned()) {
+                saw_dma_owned = true;
+                if (!direct_dma4.cpu_bus_available_for(scratchpad, true) ||
+                    direct_dma4.cpu_bus_available_for(main_ram, true))
+                    return fail(__LINE__);
+            } else {
+                saw_dma_released = true;
+            }
+            if (direct_dma4.interrupts().pending()) saw_timer_irq = true;
+        }
+
+        if (!saw_dma_owned || !saw_dma_released || !saw_timer_irq ||
+            irq_sync_points != 48U ||
+            dma4_scheduler.ledger().total_cycles != 48U ||
+            dma4_scheduler.ledger().bus_cycles != 48U ||
+            dma4_scheduler.ledger().hilo_cycles != 48U ||
+            dma4_scheduler.ledger().irq_sync_points != 48U ||
+            (direct_dma4.interrupts().status() & TimerController::irq_line_base) == 0U)
+            return fail(__LINE__);
+    }
+
     PsxBus bus{};
     CpuState state{};
     // DEV2 controls the external BIOS ROM timing window. The register is
