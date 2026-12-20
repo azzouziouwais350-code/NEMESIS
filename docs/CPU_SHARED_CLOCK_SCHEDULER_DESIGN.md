@@ -1,0 +1,137 @@
+# CPU Shared Clock Scheduler — Design and Integration Contract
+
+Status: source-level architecture decision. No runtime behavior is changed by this document.
+
+## Scope
+
+Define one owner for elapsed CPU clocks shared by the R3000A, DMA controller, timers, SIO0/SIO1, CD-ROM, and interrupt synchronization. This is a prerequisite for connecting a persistent CPU-load continuation to the live interpreter.
+
+The scheduler must not replace the live DMA controller, invent bus grants, or reinterpret external-bus waveform timing as total CPU instruction latency.
+
+## Verified current implementation
+
+The following observations were checked against the current `feature/r3000a-multiply-divide` sources.
+
+### Peripheral/DMA clock advancement
+
+`PsxBus::advance_cpu_cycles(cycles)` advances, in order:
+
+1. SIO0;
+2. SIO1;
+3. timers;
+4. CD-ROM;
+5. the live `DmaController::advance_dma_bus(..., cycles)`.
+
+This is currently the single bus-side peripheral advancement entry point. DMA arbitration and ownership remain inside `DmaController`.
+
+`PsxBus::cpu_bus_available_for(address, is_read)` delegates CPU eligibility to `DmaController::bus_available_for_cpu(...)`. A new scheduler must continue to use this live decision; `ExternalBusArbiterState` is not a substitute for DMA ownership.
+
+### Eager cycles inside the interpreter memory adapter
+
+The private `CpuBusMemory` adapter in `engine/src/mips/interpreter.cpp` currently advances time eagerly in two places:
+
+- `wait_for_bus`: while the live bus denies the CPU, it advances `PsxBus` by one cycle, advances HI/LO by one cycle, and synchronizes COP0 Cause.IP2 from the interrupt controller.
+- `retire_one`: after a queued W-buffer write is successfully made visible and removed from the queue, it advances `PsxBus` and HI/LO by one cycle, then synchronizes Cause.IP2.
+
+The W-buffer write is therefore visible before the retirement cycle is advanced. This ordering is observable and must be retained.
+
+### Deferred instruction cycles
+
+`step_instruction_impl` initializes `elapsed_cycles` to one. It calculates instruction cycles, adds instruction-cache refill cost and HI/LO interlock cost, advances HI/LO itself (except when starting a new HI/LO operation), and returns the aggregate through `elapsed_cycles`.
+
+The public `step_instruction(CpuState&, PsxBus&)` wrapper then advances `PsxBus` by that aggregate after `step_instruction_impl` returns.
+
+Consequently, current execution has two timing paths:
+
+- eager cycles: bus + HI/LO + interrupt-line synchronization inside `CpuBusMemory`;
+- deferred cycles: HI/LO inside `step_instruction_impl`, then bus/peripherals in the outer wrapper.
+
+They are intentionally distinct today. A scheduler integration cannot simply add a second call to `advance_cpu_cycles` or replay eager cycles from the aggregate.
+
+## Required ownership model
+
+Introduce one scheduler object at the public interpreter-step boundary, with references to the live `PsxBus` and `CpuState`. The scheduler owns cycle advancement and IRQ-line synchronization for that step.
+
+Its responsibilities are deliberately narrow:
+
+- apply each elapsed CPU cycle to `PsxBus::advance_cpu_cycles(1)` exactly once;
+- apply the same elapsed cycle to `CpuState::advance_hilo_cycles(1)` exactly once, subject to the existing HI/LO operation-start semantics;
+- synchronize COP0 Cause.IP2 after peripheral advancement at the same points as the current implementation;
+- account for eager wait/W-buffer cycles separately from instruction/fetch/interlock cycles;
+- expose a per-step ledger sufficient to prove that no cycle is omitted or replayed.
+
+It must not own DMA arbitration. It must not independently advance DMA, timers, SIO, CD-ROM, or external-bus waveform state.
+
+## Migration sequence
+
+### Phase A — scheduler primitive, no interpreter behavior change
+
+Create a small scheduler/ledger abstraction and unit-test it against fake or instrumented advancement endpoints. Prove:
+
+- a requested cycle is applied once to the bus and once to HI/LO;
+- zero cycles are a no-op;
+- multi-cycle advancement preserves order;
+- IRQ synchronization occurs only after the relevant bus advancement;
+- counter overflow is rejected or safely bounded;
+- a failed/invalid scheduler transition leaves its ledger unchanged.
+
+Do not yet replace the interpreter's existing advancement sites.
+
+### Phase B — route eager adapter cycles through scheduler
+
+Give `CpuBusMemory` a scheduler reference instead of directly advancing bus and HI/LO.
+
+Preserve exact ordering:
+
+- wait cycle: bus/peripherals advance, HI/LO advances, then Cause.IP2 synchronization;
+- W-buffer retirement: RAM write succeeds, queue entry is removed, then one bus/HI/LO cycle advances, then Cause.IP2 synchronization.
+
+A failed W-buffer write must not consume a retirement cycle.
+
+### Phase C — route instruction cycles through scheduler
+
+Refactor `step_instruction_impl` to report cycle categories rather than independently advancing HI/LO. Keep the existing distinction between:
+
+- base instruction cycle;
+- instruction-cache refill cycles;
+- load access timing estimate;
+- HI/LO interlock stall;
+- eager bus wait cycles already applied by the adapter;
+- instructions that start a new HI/LO operation.
+
+The public step boundary applies only the not-yet-accounted deferred cycles. It must not replay eager cycles.
+
+HI/LO operation completion ordering must match the current synchronous interpreter exactly. In particular, starting MULT/DIV must not immediately consume the newly created operation's latency as if it were a pre-existing operation.
+
+### Phase D — differential and timing regression
+
+Run the existing interpreter/bus tests and add explicit accounting checks for:
+
+- DMA-owned bus wait followed by CPU access;
+- W-buffer full-queue retirement and read-after-write ordering;
+- cached versus uncached instruction fetch;
+- scratchpad accesses during DMA ownership;
+- timer progression across eager and deferred cycles;
+- SIO/CD-ROM progression across the same cycles;
+- IRQ assertion and Cause.IP2 synchronization;
+- MFHI/MFLO interlock completion;
+- MULT/DIV operation start and completion;
+- exception paths with fetch/refill cycles;
+- load-delay and branch-delay behavior.
+
+The same input program must produce identical architectural CPU state and device-visible state before and after the scheduler migration.
+
+## Critical invariants
+
+1. **One cycle, one owner:** every CPU cycle reaches the live bus/peripheral clock once and HI/LO timing once.
+2. **No second DMA arbiter:** CPU eligibility always comes from the live `DmaController`.
+3. **No hidden replay:** eager wait/W-buffer cycles are excluded from the deferred-cycle remainder.
+4. **Preserve write visibility:** a W-buffer write becomes visible before its retirement cycle advances.
+5. **Preserve interrupt ordering:** Cause.IP2 reflects the live interrupt controller at the same synchronization boundaries.
+6. **Preserve HI/LO start semantics:** a newly started operation is not aged by cycles that precede its start.
+7. **No waveform conflation:** external-bus strobe phases are not automatically equated with instruction-level cycle estimates.
+8. **Reference path remains available:** keep the existing synchronous execution path as the differential oracle until all regression gates pass.
+
+## Integration gate
+
+Do not connect `CpuLoadExecutionState` to `step_instruction_impl` until Phases A–D pass on GCC, Clang, MSVC, and AppleClang. The first deferred memory tier remains RAM/scratchpad only. MMIO reads remain synchronous until each device's access width and read-side effects are individually characterized.
