@@ -74,19 +74,19 @@ public:
 
     [[nodiscard]] auto read8(std::uint32_t address, std::uint8_t& value) const noexcept
         -> MemoryAccess {
-        prepare_read(address);
+        if (prepare_read(address) != MemoryAccess::success) return MemoryAccess::unmapped;
         return bus_.read8(address, value);
     }
 
     [[nodiscard]] auto read16(std::uint32_t address, std::uint16_t& value) const noexcept
         -> MemoryAccess {
-        prepare_read(address);
+        if (prepare_read(address) != MemoryAccess::success) return MemoryAccess::unmapped;
         return bus_.read16(address, value);
     }
 
     [[nodiscard]] auto read32(std::uint32_t address, std::uint32_t& value) const noexcept
         -> MemoryAccess {
-        prepare_read(address);
+        if (prepare_read(address) != MemoryAccess::success) return MemoryAccess::unmapped;
         return bus_.read32(address, value);
     }
 
@@ -96,7 +96,7 @@ public:
             return enqueue_store(address, static_cast<std::uint32_t>(value) << (lane * 8U),
                 static_cast<std::uint8_t>(1U << lane));
         }
-        prepare_write(address);
+        if (prepare_write(address) != MemoryAccess::success) return MemoryAccess::unmapped;
         return bus_.write8(address, value);
     }
 
@@ -107,14 +107,14 @@ public:
                 static_cast<std::uint32_t>(value) << (lane * 8U),
                 static_cast<std::uint8_t>(3U << lane));
         }
-        prepare_write(address);
+        if (prepare_write(address) != MemoryAccess::success) return MemoryAccess::unmapped;
         return bus_.write16(address, value);
     }
 
     auto write32(std::uint32_t address, std::uint32_t value) noexcept -> MemoryAccess {
         if (queueable_store(address))
             return enqueue_store(address, value, 0x0FU);
-        prepare_write(address);
+        if (prepare_write(address) != MemoryAccess::success) return MemoryAccess::unmapped;
         return bus_.write32(address, value);
     }
 
@@ -204,15 +204,21 @@ private:
         return MemoryAccess::success;
     }
 
-    auto prepare_read(std::uint32_t address) const noexcept -> void {
-        if (is_kseg1_address(address)) (void)drain_all();
-        else (void)drain_through(address);
+    auto prepare_read(std::uint32_t address) const noexcept -> MemoryAccess {
+        const auto result = is_kseg1_address(address)
+            ? drain_all() : drain_through(address);
+        if (result != MemoryAccess::success) return result;
         wait_for_bus(address);
+        return MemoryAccess::success;
     }
 
-    auto prepare_write(std::uint32_t address) const noexcept -> void {
-        if (is_kseg1_address(address)) (void)drain_all();
+    auto prepare_write(std::uint32_t address) const noexcept -> MemoryAccess {
+        if (is_kseg1_address(address)) {
+            const auto result = drain_all();
+            if (result != MemoryAccess::success) return result;
+        }
         wait_for_bus(address);
+        return MemoryAccess::success;
     }
 
     auto enqueue_store(
