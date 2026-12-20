@@ -152,6 +152,57 @@ auto test_mips_bus_execution() -> bool {
                 0xCFC00000U, region) || region != ExternalBusRegion::expansion_2)
             return fail(__LINE__);
 
+        // Resolve a CPU fetch into a stable BIOS transaction plan. The plan
+        // captures the current timing registers and expands the 32-bit fetch
+        // into four byte strobes on the default 8-bit BIOS bus.
+        ExternalBusTransactionPlan bios_plan{};
+        if (!memory_control_bus.make_external_bus_transaction_plan_for_address(
+                0xBFC00000U, ExternalBusIntent::instruction_fetch,
+                ExternalBusDirection::read, ExternalBusTransferWidth::bits32,
+                bios_plan) ||
+            bios_plan.request.master != ExternalBusMaster::cpu ||
+            bios_plan.request.region != ExternalBusRegion::bios_rom ||
+            bios_plan.request.virtual_address != 0xBFC00000U ||
+            bios_plan.request.physical_address != 0x1FC00000U ||
+            bios_plan.profile.dev_delay_raw != 0x0013243FU ||
+            bios_plan.strobe_count != 4U ||
+            bios_plan.strobes[0].byte_offset != 0U ||
+            bios_plan.strobes[0].kind != ExternalBusStrobeKind::first ||
+            bios_plan.strobes[3].byte_offset != 3U ||
+            bios_plan.strobes[3].payload_bits != 8U)
+            return fail(__LINE__);
+
+        // DEV0 uses its remapped base and profile; a sequential continuation
+        // marks every beat as sequential without changing the saved BIOS plan.
+        ExternalBusTransactionPlan dev0_plan{};
+        if (!memory_control_bus.make_external_bus_transaction_plan_for_address(
+                0x9F480000U, ExternalBusIntent::data_write,
+                ExternalBusDirection::write, ExternalBusTransferWidth::bits16,
+                dev0_plan, true) ||
+            dev0_plan.request.region != ExternalBusRegion::expansion_1 ||
+            dev0_plan.request.physical_address != 0x1F480000U ||
+            dev0_plan.profile.dev_delay_raw != 0x0013243FU ||
+            dev0_plan.strobe_count != 2U ||
+            dev0_plan.strobes[0].kind != ExternalBusStrobeKind::sequential ||
+            dev0_plan.strobes[1].kind != ExternalBusStrobeKind::sequential ||
+            bios_plan.request.region != ExternalBusRegion::bios_rom)
+            return fail(__LINE__);
+
+        // Invalid intent/direction pairs and DMA requests cannot be silently
+        // reinterpreted as CPU external transactions.
+        const auto preserved_plan = bios_plan;
+        if (memory_control_bus.make_external_bus_transaction_plan_for_address(
+                0xBFC00000U, ExternalBusIntent::data_read,
+                ExternalBusDirection::write, ExternalBusTransferWidth::bits32,
+                bios_plan) ||
+            memory_control_bus.make_external_bus_transaction_plan_for_address(
+                0xBFC00000U, ExternalBusIntent::dma_transfer,
+                ExternalBusDirection::read, ExternalBusTransferWidth::bits32,
+                bios_plan) ||
+            bios_plan.request.region != preserved_plan.request.region ||
+            bios_plan.profile.dev_delay_raw != preserved_plan.profile.dev_delay_raw)
+            return fail(__LINE__);
+
         // A later DEV0/DEV8 reconfiguration produces a new snapshot without
         // changing the previously captured transaction input.
         const auto captured_windows = active_windows;
