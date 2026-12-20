@@ -1,6 +1,7 @@
 #include <nemesis/mips/external_bus_transaction.hpp>
 #include <nemesis/mips/cpu_load_transaction.hpp>
 #include <nemesis/mips/cpu_load_dispatcher.hpp>
+#include <nemesis/mips/cpu_load_execution.hpp>
 #include <nemesis/mips/cpu_memory_operation.hpp>
 #include <nemesis/mips/cpu_memory_load_transform.hpp>
 #include <nemesis/mips/cpu_memory_load_preflight.hpp>
@@ -1256,6 +1257,110 @@ auto test_external_bus_transaction() -> bool {
         mark_cpu_memory_load_pipeline_pending(mismatched_memory, mismatched_bus) ||
         mismatched_memory.phase != CpuMemoryOperationPhase::issued ||
         mismatched_bus.phase != CpuLoadTransactionPhase::granted)
+        return false;
+
+
+    // Composite coordinator joins decoded instruction, memory request and
+    // bus transaction. It rejects mismatched identity without partial issue.
+    CpuLoadExecutionState execution{};
+    CpuLoadExecutionRequest execution_request{};
+    execution_request.instruction = decode(0x8C670004U);
+    execution_request.instruction_pc = 0x80004000U;
+    execution_request.next_pc = 0x80004004U;
+    execution_request.rs_value = 0x1F000000U;
+    execution_request.rt_value = 0x11223344U;
+    execution_request.effective_address = 0x1F000004U;
+    execution_request.memory.instruction_pc = execution_request.instruction_pc;
+    execution_request.memory.instruction_word = execution_request.instruction.raw;
+    execution_request.memory.virtual_address = execution_request.effective_address;
+    execution_request.memory.destination_value_before = execution_request.rt_value;
+    execution_request.memory.destination_register = 7U;
+    execution_request.memory.transfer_bytes = 4U;
+    execution_request.memory.next_pc = execution_request.next_pc;
+
+    ExternalBusTransactionRequest execution_bus_request{};
+    execution_bus_request.master = ExternalBusMaster::cpu;
+    execution_bus_request.intent = ExternalBusIntent::data_read;
+    execution_bus_request.direction = ExternalBusDirection::read;
+    execution_bus_request.region = ExternalBusRegion::expansion_1;
+    execution_bus_request.virtual_address = execution_request.effective_address;
+    execution_bus_request.physical_address = execution_request.effective_address;
+    execution_bus_request.transfer_width = ExternalBusTransferWidth::bits32;
+    ExternalBusTimingProfile execution_profile{};
+    execution_profile.device_width = ExternalDeviceBusWidth::bits16;
+    ExternalBusTransactionPlan execution_plan{};
+    if (!make_external_bus_transaction_plan(
+            execution_bus_request, execution_profile, execution_plan))
+        return false;
+
+    auto mismatched_execution_request = execution_request;
+    mismatched_execution_request.memory.destination_register = 8U;
+    if (begin_cpu_load_execution(
+            mismatched_execution_request, execution_plan, execution) ||
+        execution.instruction.phase != CpuInstructionContinuationPhase::idle ||
+        execution.dispatch.memory.phase != CpuMemoryOperationPhase::idle ||
+        execution.dispatch.bus.phase != CpuLoadTransactionPhase::idle ||
+        !begin_cpu_load_execution(execution_request, execution_plan, execution))
+        return false;
+
+    ExternalBusArbiterState execution_arbiter{};
+    execution_arbiter.owner = ExternalBusOwner::cpu;
+    ExternalBusStrobeTiming execution_timing{};
+    execution_timing.direction = ExternalBusDirection::read;
+    execution_timing.chip_select_setup_cycles = 1U;
+    execution_timing.strobe_active_cycles = 1U;
+    if (!start_cpu_load_execution(
+            execution_arbiter, execution_plan, execution_timing, execution))
+        return false;
+
+    // Walk the waveform to the final read strobe, then sample exactly once.
+    for (unsigned cycle = 0U;
+         cycle < 16U &&
+             (execution.dispatch.session.waveform.phase !=
+                  ExternalBusWaveformPhase::active_strobe ||
+              execution.dispatch.session.waveform.strobe_index + 1U !=
+                  execution.dispatch.session.waveform.strobe_count_snapshot);
+         ++cycle) {
+        if (!advance_cpu_load_execution_one_cycle(
+                execution_arbiter, execution_plan, execution_timing, execution))
+            return false;
+    }
+    CpuLoadDispatcherReadProbe execution_probe{0xA1B2C3D4U, 0U};
+    if (execution.dispatch.session.waveform.phase !=
+            ExternalBusWaveformPhase::active_strobe ||
+        !read_cpu_load_execution_at_active_strobe(
+            &execution_probe, read_cpu_load_dispatch_probe,
+            execution_arbiter, execution_plan, execution_timing, execution) ||
+        execution_probe.calls != 1U ||
+        !execution.instruction.sample_valid ||
+        execution.instruction.sampled_value != 0xA1B2C3D4U ||
+        read_cpu_load_execution_at_active_strobe(
+            &execution_probe, read_cpu_load_dispatch_probe,
+            execution_arbiter, execution_plan, execution_timing, execution) ||
+        execution_probe.calls != 1U)
+        return false;
+
+    for (unsigned cycle = 0U;
+         cycle < 16U && execution.dispatch.session.active;
+         ++cycle) {
+        if (!advance_cpu_load_execution_one_cycle(
+                execution_arbiter, execution_plan, execution_timing, execution))
+            return false;
+    }
+    if (execution.dispatch.session.active ||
+        !complete_cpu_load_execution(0xA1B2C3D4U, execution))
+        return false;
+
+    CpuMemoryLoadPipelineResult execution_result{};
+    if (!consume_cpu_load_execution(execution_result, execution) ||
+        !execution.result_consumed ||
+        execution_result.memory.instruction_pc != execution_request.instruction_pc ||
+        execution_result.memory.instruction_word != execution_request.instruction.raw ||
+        execution_result.memory.destination_register != 7U ||
+        execution_result.memory.value != 0xA1B2C3D4U ||
+        execution.instruction.result_value != 0xA1B2C3D4U ||
+        !retire_cpu_load_execution(execution) ||
+        execution.instruction.phase != CpuInstructionContinuationPhase::idle)
         return false;
 
     return true;
