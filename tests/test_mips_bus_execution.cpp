@@ -58,10 +58,21 @@ auto test_mips_bus_execution() -> bool {
 
     PsxBus bus{};
     CpuState state{};
-    if (bus.cpu_load_cycles(0x80000000U) != 7U ||
+    // Load timing address decoding must agree across KUSEG, KSEG0 and
+    // KSEG1 aliases. These are current model baselines, not load-shadow
+    // overlap targets or a claim of full hardware timing calibration.
+    if (bus.cpu_load_cycles(0x00000000U) != 7U ||
+        bus.cpu_load_cycles(0x00400000U) != 7U ||
+        bus.cpu_load_cycles(0x80000000U) != 7U ||
+        bus.cpu_load_cycles(0x80400000U) != 7U ||
         bus.cpu_load_cycles(0xA0000000U) != 7U ||
+        bus.cpu_load_cycles(0xA0400000U) != 7U ||
         bus.cpu_load_cycles(i_stat) != 5U ||
-        bus.cpu_load_cycles(0x1F800000U) != 1U)
+        bus.cpu_load_cycles(0x9F801070U) != 5U ||
+        bus.cpu_load_cycles(0xBF801070U) != 5U ||
+        bus.cpu_load_cycles(0x1F800000U) != 1U ||
+        bus.cpu_load_cycles(0x9F800000U) != 1U ||
+        bus.cpu_load_cycles(0xBF800000U) != 1U)
         return fail(__LINE__);
     state.set_pc(code);
     state.set_next_pc(code + 4U);
