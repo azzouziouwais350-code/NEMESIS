@@ -635,6 +635,58 @@ auto test_external_bus_transaction() -> bool {
         return false;
 
 
+    // A CPU load may acquire a waveform session only when the granted
+    // bus plan exactly matches its virtual/physical address and width.
+    CpuLoadTransactionState session_load{};
+    const CpuLoadTransactionRequest session_load_request{
+        0xBFC00000U, 0x1FC00000U, 0xA5A5A5A5U, 8U,
+        ExternalBusTransferWidth::bits32, false};
+    ExternalBusArbiterState load_arbiter{};
+    ExternalBusTransactionSession load_session{};
+    if (!begin_cpu_load_transaction(session_load_request, session_load) ||
+        !request_external_bus_cpu(load_arbiter) ||
+        !grant_external_bus(load_arbiter) ||
+        !begin_cpu_load_transaction_session(
+            load_arbiter, session_plan, session_timing,
+            session_load, load_session) ||
+        session_load.phase != CpuLoadTransactionPhase::granted ||
+        !load_session.active || load_session.owner != ExternalBusOwner::cpu ||
+        session_load.sample_valid)
+        return false;
+
+    // The waveform completes and releases ownership, but does not sample the
+    // peripheral or mark the load complete: sampling remains a separate gate.
+    std::uint32_t load_session_clocks = 0U;
+    while (load_session.active && load_session_clocks < 64U) {
+        if (!advance_cpu_load_transaction_session_one_cycle(
+                load_arbiter, session_plan, session_timing,
+                session_load, load_session))
+            return false;
+        ++load_session_clocks;
+    }
+    if (load_session.active || load_session_clocks == 0U ||
+        load_arbiter.owner != ExternalBusOwner::none ||
+        session_load.phase != CpuLoadTransactionPhase::granted ||
+        session_load.sample_valid)
+        return false;
+
+    // A mismatched address cannot acquire ownership or mutate either state.
+    CpuLoadTransactionState mismatched_load{};
+    auto mismatched_request = session_load_request;
+    mismatched_request.virtual_address += 4U;
+    ExternalBusArbiterState mismatched_arbiter{};
+    ExternalBusTransactionSession mismatched_session{};
+    if (!begin_cpu_load_transaction(mismatched_request, mismatched_load) ||
+        !request_external_bus_cpu(mismatched_arbiter) ||
+        !grant_external_bus(mismatched_arbiter) ||
+        begin_cpu_load_transaction_session(
+            mismatched_arbiter, session_plan, session_timing,
+            mismatched_load, mismatched_session) ||
+        mismatched_load.phase != CpuLoadTransactionPhase::issued ||
+        mismatched_session.active ||
+        mismatched_arbiter.owner != ExternalBusOwner::cpu)
+        return false;
+
     // CPU bus-result lifecycle is separate from the architectural load delay.
     // No read may be sampled before grant or more than once.
     CpuLoadTransactionState load_transaction{};
