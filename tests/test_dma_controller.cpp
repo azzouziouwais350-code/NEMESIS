@@ -1367,19 +1367,34 @@ auto test_dma_controller() -> bool {
                     return fail(__LINE__);
                 replay_bus.advance_cpu_cycles(cycle);
 
+                std::uint32_t live_dma0_madr = 0U, replay_dma0_madr = 0U;
+                std::uint32_t live_dma0_bcr = 0U, replay_dma0_bcr = 0U;
                 std::uint32_t live_dma0_chcr = 0U, replay_dma0_chcr = 0U;
+                std::uint32_t live_dma5_madr = 0U, replay_dma5_madr = 0U;
+                std::uint32_t live_dma5_bcr = 0U, replay_dma5_bcr = 0U;
                 std::uint32_t live_dma5_chcr = 0U, replay_dma5_chcr = 0U;
                 std::uint32_t live_dicr = 0U, replay_dicr = 0U;
                 std::uint16_t live_irq = 0U, replay_irq = 0U;
-                if (live_bus.read32(dma0_chcr, live_dma0_chcr) != MemoryAccess::success ||
+                if (live_bus.read32(dma0_madr, live_dma0_madr) != MemoryAccess::success ||
+                    replay_bus.read32(dma0_madr, replay_dma0_madr) != MemoryAccess::success ||
+                    live_bus.read32(dma0_bcr, live_dma0_bcr) != MemoryAccess::success ||
+                    replay_bus.read32(dma0_bcr, replay_dma0_bcr) != MemoryAccess::success ||
+                    live_bus.read32(dma0_chcr, live_dma0_chcr) != MemoryAccess::success ||
                     replay_bus.read32(dma0_chcr, replay_dma0_chcr) != MemoryAccess::success ||
+                    live_bus.read32(dma5_madr, live_dma5_madr) != MemoryAccess::success ||
+                    replay_bus.read32(dma5_madr, replay_dma5_madr) != MemoryAccess::success ||
+                    live_bus.read32(dma5_bcr, live_dma5_bcr) != MemoryAccess::success ||
+                    replay_bus.read32(dma5_bcr, replay_dma5_bcr) != MemoryAccess::success ||
                     live_bus.read32(dma5_chcr, live_dma5_chcr) != MemoryAccess::success ||
-                    replay_bus.read32(dma5_chcr, replay_dma5_chcr) != MemoryAccess::success ||
                     live_bus.read32(dicr, live_dicr) != MemoryAccess::success ||
                     replay_bus.read32(dicr, replay_dicr) != MemoryAccess::success ||
                     live_bus.read16(interrupt_status, live_irq) != MemoryAccess::success ||
                     replay_bus.read16(interrupt_status, replay_irq) != MemoryAccess::success ||
+                    live_dma0_madr != replay_dma0_madr ||
+                    live_dma0_bcr != replay_dma0_bcr ||
                     live_dma0_chcr != replay_dma0_chcr ||
+                    live_dma5_madr != replay_dma5_madr ||
+                    live_dma5_bcr != replay_dma5_bcr ||
                     live_dma5_chcr != replay_dma5_chcr ||
                     live_dicr != replay_dicr || live_irq != replay_irq ||
                     live_mdec.input_words != replay_mdec.input_words ||
