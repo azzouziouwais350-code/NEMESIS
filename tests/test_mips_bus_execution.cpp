@@ -391,7 +391,7 @@ auto test_mips_bus_execution() -> bool {
             if (target.write8(sio0_data, 0x01U) != MemoryAccess::success)
                 return false;
             if (target.write16(sio1_control, 0x0040U) != MemoryAccess::success ||
-                target.write16(sio1_mode, 0U) != MemoryAccess::success ||
+                target.write16(sio1_mode, 0x004EU) != MemoryAccess::success ||
                 target.write16(sio1_baud, 18U) != MemoryAccess::success ||
                 target.write16(sio1_control, 0x0827U) != MemoryAccess::success)
                 return false;
@@ -455,18 +455,8 @@ auto test_mips_bus_execution() -> bool {
             direct_sio1_status != scheduled_sio1_status ||
             mixed_direct_cd_status != mixed_scheduled_cd_status ||
             direct_mixed->interrupts().status() != scheduled_mixed->interrupts().status() ||
-            direct_mixed->interrupts().pending() != scheduled_mixed->interrupts().pending()) {
-            std::fprintf(stderr,
-                "mixed peripheral mismatch: sio0=%08X/%08X sio1=%08X/%08X "
-                "cd=%02X/%02X irq=%04X/%04X pending=%d/%d serial=%02X/%02X\\n",
-                direct_sio0_status, scheduled_sio0_status,
-                direct_sio1_status, scheduled_sio1_status,
-                mixed_direct_cd_status, mixed_scheduled_cd_status,
-                direct_mixed->interrupts().status(), scheduled_mixed->interrupts().status(),
-                direct_mixed->interrupts().pending(), scheduled_mixed->interrupts().pending(),
-                direct_serial_tx, scheduled_serial_tx);
+            direct_mixed->interrupts().pending() != scheduled_mixed->interrupts().pending())
             return fail(__LINE__);
-        }
         if (mixed_scheduler.ledger().total_cycles != 10000U ||
             mixed_scheduler.ledger().bus_cycles != 10000U ||
             mixed_scheduler.ledger().hilo_cycles != 10000U ||
