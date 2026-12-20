@@ -4,7 +4,7 @@ Status: **All seven PS1 DMA channels have a shared request/grant path. MDEC now 
 
 ## Implemented architecture
 
-`PsxBus::advance_cpu_cycles()` advances one `DmaController::advance_dma_bus()` scheduler. DMA0/1 MDEC, DMA2 GPU, DMA3 CD-ROM, DMA4 SPU, DMA5 expansion PIO and DMA6 OTC submit requests to one DPCR-based selector. The selector applies channel master-enable and priority, with the modeled higher-channel-number tie-break for equal priorities.
+`PsxBus::advance_cpu_cycles()` advances one `DmaController::advance_dma_bus()` scheduler. DMA0/1 MDEC, DMA2 GPU, DMA3 CD-ROM, DMA4 SPU, DMA5 expansion PIO and DMA6 OTC submit requests to one DPCR-based selector. The selector applies channel master-enable and priority. At equal priority it prefers the higher channel number, except that the channel served at the preceding grant boundary is excluded when an equal-priority peer is also requesting. The hardware exclusion duration remains unknown.
 
 - **DMA0/1 MDEC:** DMA0 transfers RAM to an injected MDEC input endpoint; DMA1 transfers endpoint output to RAM. Manual mode uses the BCR word count and force-start. Request mode uses BS × BA and pauses when the endpoint has no DREQ. Both re-arbitrate at word boundaries.
 - **DMA2 GPU:** linked-list nodes are serviced as bounded grants, with a modeled one-clock CPU window between nodes. The current model uses 10 setup clocks plus one clock per payload word; the latter rounds the measured ~1.07-clock word cost.
@@ -56,7 +56,7 @@ No cycle-accuracy claim is made.
 - [x] I_STAT/I_MASK partial-store bus behavior: `SB` and `SH` writes are routed as shifted source data on the full 32-bit on-die register bus; I_STAT retains write-zero-to-clear semantics and I_MASK retains its valid-line mask. Bus-level regression passed all four CI environments in workflow `50616626500`.
 - [x] Timed CPU-interpreter `SB`/`SH` integration against I_MASK and I_STAT: verifies shifted byte/halfword lanes, the 11-bit I_MASK limit, and I_STAT write-zero-to-clear result (`0x700` after the upper-byte write). The regression passed Linux GCC, Linux Clang, macOS AppleClang and Windows MSVC in workflow `50617487974`.
 - [ ] Remaining device-specific stall behavior under simultaneous DMA contention.
-- [ ] Equal-priority arbitration fidelity: the current selector always resolves ties toward the higher channel number. PSX-SPX reports that the channel just served sits out the next arbitration pick; the duration/scope of that exclusion is not fully specified. Add a stateful regression before claiming hardware-faithful tie handling.
+- [ ] CI validation of equal-priority arbitration rotation: the selector now excludes the previously served channel from the next equal-priority pick when a peer is requesting. Compile-time selector cases and a runtime DMA5/ DMA6 shared-destination regression have been added; the exclusion duration is still unknown and all four CI environments must pass before this item is closed.
 - [ ] DMA arbitration against a live CPU write-buffer queue and exception/reset corner cases.
 - [ ] Independent hardware timing traces and long-transfer performance profiling.
 
