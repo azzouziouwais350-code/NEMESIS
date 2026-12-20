@@ -115,7 +115,10 @@ struct CpuInstructionContinuation final {
     if (state.phase != CpuInstructionContinuationPhase::ready_to_resume ||
         !state.result_valid || destination == 0U || destination >= 32U ||
         state.effects.gpr_write_valid ||
-        !writes_gpr(state.instruction, destination))
+        !writes_gpr(state.instruction, destination) ||
+        (is_load_operation(state.instruction.operation) &&
+            (destination != state.destination_register ||
+             value != state.result_value)))
         return false;
     state.effects.gpr_write_valid = true;
     state.effects.gpr_destination = destination;
