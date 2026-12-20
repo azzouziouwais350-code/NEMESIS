@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <span>
+#include <utility>
 
 namespace {
 constexpr auto i_type(
@@ -72,6 +73,103 @@ auto test_mips_bus_execution() -> bool {
     if (reset_bus.read32(0x1F801010U, dev2_delay) != MemoryAccess::success ||
         dev2_delay != 0x0013243FU)
         return fail(__LINE__);
+
+    // The full memory-control base/size register set is CPU-visible through
+    // KUSEG/KSEG1 aliases and feeds a copied external-window snapshot.
+    {
+        PsxBus memory_control_bus{};
+        constexpr std::array<std::pair<std::uint32_t, std::uint32_t>, 6U>
+            defaults{{
+                {0x1F801000U, 0x1F000000U},
+                {0x1F801004U, 0x1F802000U},
+                {0x1F801008U, 0x0013243FU},
+                {0x1F80100CU, 0x00003022U},
+                {0x1F801010U, 0x0013243FU},
+                {0x1F80101CU, 0x00070777U}
+            }};
+        for (const auto& [address, expected] : defaults) {
+            std::uint32_t actual = 0U;
+            if (memory_control_bus.read32(address, actual) != MemoryAccess::success ||
+                actual != expected)
+                return fail(__LINE__);
+        }
+
+        // Base registers always read the fixed 1Fh high byte. DEV0 is
+        // size-aligned when the window snapshot is derived; DEV8 is fixed.
+        if (memory_control_bus.write32(0xBF801000U, 0xAA480123U) !=
+                MemoryAccess::success ||
+            memory_control_bus.write32(0x1F801004U, 0xAA802000U) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+        std::uint32_t base_value = 0U;
+        if (memory_control_bus.read32(0x1F801000U, base_value) !=
+                MemoryAccess::success || base_value != 0x1F480123U ||
+            memory_control_bus.read32(0xBF801004U, base_value) !=
+                MemoryAccess::success || base_value != 0x1F802000U)
+            return fail(__LINE__);
+
+        std::array<ExternalBusRegionWindow, 4U> active_windows{};
+        if (!memory_control_bus.external_bus_region_windows(active_windows) ||
+            active_windows[0].base_address != 0x1F480000U ||
+            active_windows[0].size_bytes != 0x00080000U ||
+            !active_windows[0].enabled ||
+            active_windows[1].base_address != 0x1F802000U ||
+            active_windows[1].size_bytes != 0x00000080U ||
+            !active_windows[1].enabled ||
+            active_windows[2].base_address != 0x1FA00000U ||
+            active_windows[2].size_bytes != 1U ||
+            !active_windows[2].enabled ||
+            active_windows[3].base_address != 0x1FC00000U ||
+            active_windows[3].size_bytes != 0x00080000U ||
+            !active_windows[3].enabled)
+            return fail(__LINE__);
+
+        // A later DEV0/DEV8 reconfiguration produces a new snapshot without
+        // changing the previously captured transaction input.
+        const auto captured_windows = active_windows;
+        if (memory_control_bus.write32(0x1F801008U, 0x0017243FU) !=
+                MemoryAccess::success ||
+            memory_control_bus.write32(0x1F801004U, 0x1F803000U) !=
+                MemoryAccess::success ||
+            !memory_control_bus.external_bus_region_windows(active_windows) ||
+            active_windows[0].base_address != 0x1F000000U ||
+            active_windows[0].size_bytes != 0x00800000U ||
+            active_windows[1].enabled)
+            return fail(__LINE__);
+        for (std::size_t index = 0U; index < captured_windows.size(); ++index) {
+            if (captured_windows[index].region != active_windows[index].region &&
+                index == 0U)
+                return fail(__LINE__);
+            if (captured_windows[index].base_address !=
+                    (index == 0U ? 0x1F480000U : captured_windows[index].base_address) ||
+                captured_windows[index].size_bytes !=
+                    (index == 0U ? 0x00080000U : captured_windows[index].size_bytes) ||
+                !captured_windows[index].enabled)
+                return fail(__LINE__);
+        }
+
+        // Invalid BIOS window sizes fail closed and preserve the caller's
+        // previous snapshot. Device reset restores all memory-control values.
+        const auto before_invalid = active_windows;
+        if (memory_control_bus.write32(0x1F801010U, 0x0017243FU) !=
+                MemoryAccess::success ||
+            memory_control_bus.external_bus_region_windows(active_windows))
+            return fail(__LINE__);
+        for (std::size_t index = 0U; index < before_invalid.size(); ++index) {
+            if (active_windows[index].region != before_invalid[index].region ||
+                active_windows[index].base_address != before_invalid[index].base_address ||
+                active_windows[index].size_bytes != before_invalid[index].size_bytes ||
+                active_windows[index].enabled != before_invalid[index].enabled)
+                return fail(__LINE__);
+        }
+        memory_control_bus.reset_devices();
+        for (const auto& [address, expected] : defaults) {
+            std::uint32_t actual = 0U;
+            if (memory_control_bus.read32(address, actual) != MemoryAccess::success ||
+                actual != expected)
+                return fail(__LINE__);
+        }
+    }
 
     // COM_DELAY is a separate shared phase register. Verify its live value
     // and KSEG1 write path without claiming a calibrated BIOS wait-state model.
