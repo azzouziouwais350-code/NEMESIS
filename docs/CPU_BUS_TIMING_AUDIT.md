@@ -209,3 +209,10 @@ The bus-execution test now checks the current provisional load-cost classificati
 The bus now exposes the 32-bit DEV2 delay/size register at 1F801010h, with the documented BIOS-normal reset value 0013243Fh. Reads, writes through the KSEG1 alias, and reset restoration are covered by the bus-execution regression. This is register-state plumbing only: `cpu_load_cycles()` still does not derive BIOS access time from DEV2/COM_DELAY, and no 27/33-cycle BIOS timing claim is made by the implementation.
 
 PSX-SPX documents BIOS ROM reads as 27 cycles with DEV2=0013243Fh and COM_DELAY=00031125h, and 33 cycles after the BIOS CD-ROM path changes COM_DELAY to 0000132Ch. The register model must therefore retain both DEV2 and COM_DELAY before a width-aware timing calculation can be implemented. See https://psx-spx.consoledev.net/dev/ps1/system/memorycontrol/ and https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/.
+
+
+### COM_DELAY state regression and BIOS timing qualification
+
+The bus-execution test now verifies the current COM_DELAY reset value (00001325h), a KSEG1 write of 00031125h, and the subsequent readback. DEV2 and COM_DELAY are therefore independently addressable and retain state in the current bus model.
+
+The hardware references report 27-cycle BIOS ROM LW timing for DEV2=0013243Fh with COM_DELAY=00031125h, and 33 cycles with COM_DELAY=0000132Ch. The current model's COM_DELAY reset value is 00001325h, and its load-cost function does not yet consume either register. The new tests validate register state only; they do not establish that the current reset profile reproduces BIOS boot timing or implement the 27/33-cycle values. See https://psx-spx.consoledev.net/dev/ps1/system/memorycontrol/ and https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/.
