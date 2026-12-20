@@ -466,6 +466,18 @@ public:
             dev0_profile, dev1_profile, bios_profile, dev8_profile, output);
     }
 
+    // Resolves a CPU-visible address through the current memory-control
+    // window snapshot. This is classification only: it does not grant the
+    // bus, calculate wait states, or change the live memory access path.
+    [[nodiscard]] auto external_bus_region_for_address(
+        std::uint32_t address, ExternalBusRegion& output) const noexcept -> bool {
+        std::uint32_t physical = 0U;
+        if (!to_physical(address, physical)) return false;
+        std::array<ExternalBusRegionWindow, 4U> windows{};
+        if (!external_bus_region_windows(windows)) return false;
+        return decode_external_bus_region(physical, windows, output);
+    }
+
     [[nodiscard]] auto instruction_cache_enabled() const noexcept -> bool {
         return (bcc_ & (1U << 11U)) != 0U; // BCC.IS1
     }
