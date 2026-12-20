@@ -14,12 +14,24 @@ namespace {
 
 struct CpuClockBusProbe final {
     std::uint32_t cycles{};
-    auto advance_cpu_cycles(std::uint32_t count) noexcept -> void { cycles += count; }
+    std::array<std::uint8_t, 9U>* events{};
+    std::uint32_t* event_count{};
+    auto advance_cpu_cycles(std::uint32_t count) noexcept -> void {
+        cycles += count;
+        if (events != nullptr && event_count != nullptr)
+            (*events)[(*event_count)++] = 1U;
+    }
 };
 
 struct CpuClockCpuProbe final {
     std::uint32_t cycles{};
-    auto advance_hilo_cycles(std::uint32_t count) noexcept -> void { cycles += count; }
+    std::array<std::uint8_t, 9U>* events{};
+    std::uint32_t* event_count{};
+    auto advance_hilo_cycles(std::uint32_t count) noexcept -> void {
+        cycles += count;
+        if (events != nullptr && event_count != nullptr)
+            (*events)[(*event_count)++] = 2U;
+    }
 };
 
 struct CpuLoadDispatcherReadProbe final {
@@ -1395,14 +1407,23 @@ auto test_external_bus_transaction() -> bool {
     CpuSharedClockScheduler clock_scheduler{};
     CpuClockBusProbe clock_bus{};
     CpuClockCpuProbe clock_cpu{};
+    std::array<std::uint8_t, 9U> clock_events{};
+    std::uint32_t clock_event_count = 0U;
+    clock_bus.events = &clock_events;
+    clock_bus.event_count = &clock_event_count;
+    clock_cpu.events = &clock_events;
+    clock_cpu.event_count = &clock_event_count;
     std::uint32_t irq_syncs = 0U;
     if (!clock_scheduler.advance_cycles(
             clock_bus, clock_cpu, 3U, [&]() noexcept {
                 if (clock_bus.cycles != clock_cpu.cycles) return;
                 ++irq_syncs;
+                clock_events[clock_event_count++] = 3U;
             }) ||
         clock_bus.cycles != 3U || clock_cpu.cycles != 3U ||
-        irq_syncs != 3U ||
+        irq_syncs != 3U || clock_event_count != clock_events.size() ||
+        clock_events != std::array<std::uint8_t, 9U>{
+            1U, 2U, 3U, 1U, 2U, 3U, 1U, 2U, 3U} ||
         clock_scheduler.ledger().total_cycles != 3U ||
         clock_scheduler.ledger().bus_cycles != 3U ||
         clock_scheduler.ledger().hilo_cycles != 3U ||
