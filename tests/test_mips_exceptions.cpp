@@ -372,5 +372,34 @@ auto test_mips_exceptions() -> bool {
         dma_session.waveform.remaining_phase_cycles != 3U)
         return fail(__LINE__);
 
+
+    // A completed DMA waveform has released the arbiter and is a safe
+    // boundary for CPU exception entry, regardless of which master owned it.
+    CpuInstructionContinuation completed_dma_continuation{};
+    CpuInstructionException completed_dma_exception{};
+    dma_arbiter.owner = ExternalBusOwner::none;
+    dma_arbiter.dma_channel = 0xFFU;
+    dma_session.active = false;
+    dma_session.waveform.phase = ExternalBusWaveformPhase::complete;
+    state.reset();
+    state.set_pc(base + 120U);
+    state.set_next_pc(base + 124U);
+    if (!capture_cpu_instruction_continuation(
+            decode(0x0000000CU), base + 120U, base + 124U, false,
+            0U, 0U, completed_dma_continuation) ||
+        !stage_cpu_instruction_exception(
+            8U, false, 0U, 0U, 0U, false, completed_dma_continuation) ||
+        !take_cpu_instruction_exception(
+            completed_dma_exception, completed_dma_continuation) ||
+        !apply_cpu_instruction_exception(
+            completed_dma_exception, state, memory_load, bus_load,
+            dma_arbiter, dma_session) ||
+        state.pc() != normal_vector ||
+        dma_arbiter.owner != ExternalBusOwner::none ||
+        dma_session.active ||
+        dma_session.owner != ExternalBusOwner::dma ||
+        dma_session.waveform.phase != ExternalBusWaveformPhase::complete)
+        return fail(__LINE__);
+
     return true;
 }
