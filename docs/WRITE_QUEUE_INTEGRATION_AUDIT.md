@@ -40,7 +40,7 @@ The four-entry `CpuWriteQueue` primitive is now connected to timed CPU execution
 - [x] KSEG1 read drains queued stores and waits for bus availability after DMA yields.
 - [x] Reset clears pending queue entries.
 - [x] A pending store survives a SYSCALL exception and is drained by the handler's KSEG1 read.
-- [ ] Cache-isolated stores and instruction-cache coherence.
+- [ ] Cache-isolated stores and instruction-cache coherence. The timed `SWL`/`SWR` implementation detects `Status.IsC` and routes partial-word operations to `InstructionCache::isolated_read/isolated_write` (including TAG mode) rather than the normal RAM W-buffer. Add integration tests proving these operations update code SRAM or TAG metadata as appropriate, leave unrelated queued RAM stores intact, and do not retire or forward those stores accidentally. Separately test that DMA writes to backing RAM do not silently invalidate cached instruction lines; the expected cache visibility/flush behavior must be grounded in the PS1 cache model rather than assumed.
 - [ ] Timing calibration against reliable hardware measurements or established reference tests.
 
 ## Validation boundary
