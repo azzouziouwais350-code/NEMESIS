@@ -51,7 +51,8 @@ No cycle-accuracy claim is made.
 - [x] Uncached KSEG1 instruction fetch waits for active DMA6 OTC ownership and resumes after the DMA bus grant sequence completes.
 - [x] Cached instruction execution with 32-bit MMIO `LW`/`SW` accesses (DMA6 CHCR/DICR) waiting for active OTC bus ownership to end.
 - [x] Cached instruction execution with 16-bit MMIO `LH`/`SH` accesses (interrupt-controller I_STAT/I_MASK) waiting for active OTC bus ownership to end; four-platform CI passed in workflow `50615727778`.
-- [ ] Remaining byte-width MMIO accesses and device-specific stall behavior under simultaneous DMA contention.
+- [x] Cached instruction execution with byte-width `LBU` from the CD-ROM status register waiting for active OTC bus ownership to end; four-platform CI passed in workflow `50615991482`.
+- [ ] Byte-width `SB` MMIO stores and remaining device-specific stall behavior under simultaneous DMA contention.
 - [ ] DMA arbitration against a live CPU write-buffer queue and exception/reset corner cases.
 - [ ] Independent hardware timing traces and long-transfer performance profiling.
 
