@@ -287,6 +287,121 @@ struct ExternalBusTransactionPlan final {
     std::uint8_t strobe_count{};
 };
 
+// A deterministic clock-stepper for the already-derived waveform fragment.
+// It does not arbitrate ownership, access memory, sample/commit data, or model
+// CPU issue/retirement. It is intentionally not the live PS1 bus executor.
+enum class ExternalBusWaveformPhase : std::uint8_t {
+    idle,
+    chip_select_setup,
+    pre_strobe,
+    active_strobe,
+    post_strobe_release,
+    inter_strobe_gap,
+    post_write_recovery,
+    complete
+};
+
+struct ExternalBusWaveformState final {
+    ExternalBusWaveformPhase phase{ExternalBusWaveformPhase::idle};
+    std::uint8_t strobe_index{};
+    std::uint32_t remaining_phase_cycles{};
+    std::uint32_t elapsed_cycles{};
+    bool active{};
+};
+
+[[nodiscard]] constexpr auto begin_external_bus_waveform(
+    const ExternalBusTransactionPlan& plan,
+    const ExternalBusStrobeTiming& timing,
+    ExternalBusWaveformState& output) noexcept -> bool {
+    if (plan.strobe_count == 0U || plan.strobe_count > plan.strobes.size() ||
+        timing.direction != plan.request.direction ||
+        (timing.direction != ExternalBusDirection::read &&
+         timing.direction != ExternalBusDirection::write) ||
+        timing.chip_select_setup_cycles == 0U ||
+        timing.strobe_active_cycles == 0U)
+        return false;
+
+    for (std::uint8_t i = 0U; i < plan.strobe_count; ++i) {
+        if ((plan.strobes[i].payload_bits != 8U &&
+             plan.strobes[i].payload_bits != 16U) ||
+            (i == 0U && plan.strobes[i].kind == ExternalBusStrobeKind::sequential) ||
+            (i != 0U && plan.strobes[i].kind != ExternalBusStrobeKind::sequential))
+            return false;
+    }
+
+    output = ExternalBusWaveformState{
+        ExternalBusWaveformPhase::chip_select_setup,
+        0U,
+        timing.chip_select_setup_cycles,
+        0U,
+        true
+    };
+    return true;
+}
+
+// Consumes exactly one waveform clock. Zero-length optional phases are skipped
+// without consuming a clock. False means the waveform is already complete.
+[[nodiscard]] constexpr auto advance_external_bus_waveform_one_cycle(
+    const ExternalBusTransactionPlan& plan,
+    const ExternalBusStrobeTiming& timing,
+    ExternalBusWaveformState& state) noexcept -> bool {
+    if (!state.active || state.phase == ExternalBusWaveformPhase::complete ||
+        state.remaining_phase_cycles == 0U)
+        return false;
+
+    --state.remaining_phase_cycles;
+    ++state.elapsed_cycles;
+    if (state.remaining_phase_cycles != 0U) return true;
+
+    for (;;) {
+        switch (state.phase) {
+        case ExternalBusWaveformPhase::chip_select_setup:
+            state.phase = ExternalBusWaveformPhase::pre_strobe;
+            state.remaining_phase_cycles = timing.pre_strobe_delay_cycles;
+            break;
+        case ExternalBusWaveformPhase::pre_strobe:
+            state.phase = ExternalBusWaveformPhase::active_strobe;
+            state.remaining_phase_cycles = timing.strobe_active_cycles;
+            break;
+        case ExternalBusWaveformPhase::active_strobe:
+            state.phase = ExternalBusWaveformPhase::post_strobe_release;
+            state.remaining_phase_cycles = timing.post_strobe_release_cycles;
+            break;
+        case ExternalBusWaveformPhase::post_strobe_release:
+            if (static_cast<std::uint8_t>(state.strobe_index + 1U) < plan.strobe_count) {
+                state.phase = ExternalBusWaveformPhase::inter_strobe_gap;
+                state.remaining_phase_cycles = timing.inter_strobe_gap_cycles;
+            } else if (timing.direction == ExternalBusDirection::write &&
+                       timing.post_write_recovery_cycles != 0U) {
+                state.phase = ExternalBusWaveformPhase::post_write_recovery;
+                state.remaining_phase_cycles = timing.post_write_recovery_cycles;
+            } else {
+                state.phase = ExternalBusWaveformPhase::complete;
+                state.active = false;
+                state.remaining_phase_cycles = 0U;
+                return true;
+            }
+            break;
+        case ExternalBusWaveformPhase::inter_strobe_gap:
+            ++state.strobe_index;
+            state.phase = ExternalBusWaveformPhase::pre_strobe;
+            state.remaining_phase_cycles = timing.pre_strobe_delay_cycles;
+            break;
+        case ExternalBusWaveformPhase::post_write_recovery:
+            state.phase = ExternalBusWaveformPhase::complete;
+            state.active = false;
+            state.remaining_phase_cycles = 0U;
+            return true;
+        case ExternalBusWaveformPhase::idle:
+        case ExternalBusWaveformPhase::complete:
+            state.active = false;
+            state.remaining_phase_cycles = 0U;
+            return true;
+        }
+        if (state.remaining_phase_cycles != 0U) return true;
+    }
+}
+
 [[nodiscard]] constexpr auto is_valid_external_bus_region(
     ExternalBusRegion region) noexcept -> bool {
     switch (region) {
