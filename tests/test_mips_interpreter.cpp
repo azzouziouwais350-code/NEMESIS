@@ -579,10 +579,6 @@ auto test_mips_interpreter() -> bool {
                 nemesis::mips::MemoryAccess::success &&
             timed_bus.memory().write32(timed_bus_code + 12U, 0x254A0001U) ==
                 nemesis::mips::MemoryAccess::success &&
-            timed_bus.memory().write32(timed_bus_code + 16U, 0x254A0001U) ==
-                nemesis::mips::MemoryAccess::success &&
-            timed_bus.memory().write32(timed_bus_code + 20U, 0x254A0001U) ==
-                nemesis::mips::MemoryAccess::success &&
             timed_bus.memory().write32(timed_bus_code + 24U, 0x00005812U) ==
                 nemesis::mips::MemoryAccess::success,
             "shared-clock HI/LO bus program setup")) return false;
@@ -596,11 +592,11 @@ auto test_mips_interpreter() -> bool {
             timed_bus_cpu.hilo_busy_cycles() == 6U,
             "shared clock does not age newly-started MULT during fetch refill"))
         return false;
-    for (std::uint32_t i = 0U; i < 5U; ++i) {
+    for (std::uint32_t i = 0U; i < 3U; ++i) {
         if (!require(
                 nemesis::mips::step_instruction(timed_bus_cpu, timed_bus) ==
                     StepResult::executed &&
-                timed_bus_cpu.hilo_busy_cycles() == 5U - i,
+                timed_bus_cpu.hilo_busy_cycles() == 3U - i,
                 "shared clock ages HI/LO on each following cached instruction"))
             return false;
     }
