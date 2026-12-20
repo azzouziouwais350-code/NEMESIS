@@ -121,7 +121,7 @@ enum class ExceptionCode : std::uint8_t {
     const ExternalBusTransactionSession& session) noexcept -> bool {
     const bool no_session = session.owner == ExternalBusOwner::none &&
         session.waveform.phase == ExternalBusWaveformPhase::idle &&
-        !session.active;
+        !session.active && arbiter.owner == ExternalBusOwner::none;
     const bool completed_session = !session.active &&
         session.owner == ExternalBusOwner::cpu &&
         session.waveform.phase == ExternalBusWaveformPhase::complete &&
