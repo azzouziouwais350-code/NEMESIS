@@ -72,7 +72,7 @@ Create a small scheduler/ledger abstraction and unit-test it against fake or ins
 - endpoint and IRQ callbacks satisfy the scheduler's non-throwing contract;
 - zero cycles are a no-op;
 - multi-cycle advancement preserves order;
-- the exact per-cycle order is bus/peripherals, HI/LO, then IRQ synchronization;
+- the exact per-cycle order is bus/peripherals, HI/LO, then IRQ synchronization; bus-only cycles preserve bus/peripheral then IRQ order without aging a newly-started HI/LO operation;
 - counter overflow is rejected or safely bounded;
 - a failed/invalid scheduler transition leaves its ledger unchanged.
 
@@ -104,7 +104,7 @@ Refactor `step_instruction_impl` to report cycle categories rather than independ
 
 The public step boundary applies only the not-yet-accounted deferred cycles. It must not replay eager cycles.
 
-HI/LO operation completion ordering must match the current synchronous interpreter exactly. In particular, starting MULT/DIV must not immediately consume the newly created operation's latency as if it were a pre-existing operation.
+HI/LO operation completion ordering must match the current synchronous interpreter exactly. The scheduler's bus-only advancement path is reserved for cycles consumed by an instruction that starts a new MULT/DIV operation, so those cycles cannot immediately age the newly-created result latency. In particular, starting MULT/DIV must not immediately consume the newly created operation's latency as if it were a pre-existing operation.
 
 ### Phase D — differential and timing regression
 
