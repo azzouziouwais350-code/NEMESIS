@@ -310,5 +310,50 @@ auto test_mips_bus_execution() -> bool {
         partial_cpu.read_gpr(4U) != 0xDDDDDDDDU)
         return false;
 
+
+    // A CPU-issued DMA6 CHCR write must retire older CPU stores before OTC
+    // starts writing the same RAM word.
+    constexpr std::uint32_t ordering_code = 0x80060000U;
+    constexpr std::uint32_t ordering_code_uncached = 0xA0060000U;
+    constexpr std::uint32_t ordering_destination = 0x00003000U;
+    constexpr std::uint32_t otc_chcr = 0x1F8010E8U;
+    PsxBus ordering_bus{};
+    CpuState ordering_cpu{};
+    if (ordering_bus.write32(ordering_destination, 0x12345678U) !=
+            MemoryAccess::success ||
+        ordering_bus.write32(0x1F8010E0U, ordering_destination) !=
+            MemoryAccess::success ||
+        ordering_bus.write32(0x1F8010E4U, 1U) != MemoryAccess::success ||
+        ordering_bus.write32(0x1F8010F0U, 0x08000000U) !=
+            MemoryAccess::success ||
+        ordering_bus.write32(ordering_code_uncached,
+            i_type(0x2BU, 1U, 2U, 0U)) != MemoryAccess::success ||
+        ordering_bus.write32(ordering_code_uncached + 4U,
+            i_type(0x2BU, 4U, 3U, 0U)) != MemoryAccess::success ||
+        ordering_bus.write32(ordering_code_uncached + 8U,
+            i_type(0x23U, 5U, 6U, 0U)) != MemoryAccess::success ||
+        ordering_bus.write32(ordering_code_uncached + 12U, 0U) !=
+            MemoryAccess::success)
+        return false;
+    ordering_cpu.set_pc(ordering_code);
+    ordering_cpu.set_next_pc(ordering_code + 4U);
+    ordering_cpu.write_gpr(1U, ordering_destination);
+    ordering_cpu.write_gpr(2U, 0xDEADBEEFU);
+    ordering_cpu.write_gpr(4U, otc_chcr);
+    ordering_cpu.write_gpr(3U, 0x11000000U);
+    ordering_cpu.write_gpr(5U, 0xA0003000U);
+    if (step_instruction(ordering_cpu, ordering_bus) != StepResult::executed ||
+        ordering_cpu.write_queue().size() != 1U ||
+        step_instruction(ordering_cpu, ordering_bus) != StepResult::executed ||
+        !ordering_cpu.write_queue().empty() ||
+        ordering_bus.read32(ordering_destination, word) != MemoryAccess::success ||
+        word != 0x00FFFFFFU)
+        return false;
+    if (step_instruction(ordering_cpu, ordering_bus) != StepResult::executed ||
+        !ordering_cpu.has_pending_load() ||
+        step_instruction(ordering_cpu, ordering_bus) != StepResult::executed ||
+        ordering_cpu.read_gpr(6U) != 0x00FFFFFFU)
+        return false;
+
     return true;
 }
