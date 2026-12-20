@@ -210,6 +210,20 @@ public:
         if (address == bcc_address) return MemoryAccess::unmapped;
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
+        const auto register_address = physical & ~3U;
+        const auto byte_shift = (physical & 3U) * 8U;
+        // I_STAT and I_MASK are 32-bit on-die registers. Their byte-enable
+        // signals are ignored: SB drives the source byte shifted onto D[31:0].
+        if (register_address == InterruptController::status_address) {
+            interrupt_controller_.write_status(
+                static_cast<std::uint32_t>(value) << byte_shift);
+            return MemoryAccess::success;
+        }
+        if (register_address == InterruptController::mask_address) {
+            interrupt_controller_.write_mask(
+                static_cast<std::uint32_t>(value) << byte_shift);
+            return MemoryAccess::success;
+        }
         if (physical >= CdromController::base_address &&
             physical < CdromController::base_address + 4U) {
             if (!cdrom_controller_.write_register(
@@ -237,12 +251,16 @@ public:
         if (address == bcc_address) return MemoryAccess::unmapped;
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
-        if (physical == InterruptController::status_address) {
-            interrupt_controller_.write_status(value);
+        const auto register_address = physical & ~3U;
+        const auto halfword_shift = (physical & 2U) * 8U;
+        if (register_address == InterruptController::status_address) {
+            interrupt_controller_.write_status(
+                static_cast<std::uint32_t>(value) << halfword_shift);
             return MemoryAccess::success;
         }
-        if (physical == InterruptController::mask_address) {
-            interrupt_controller_.write_mask(value);
+        if (register_address == InterruptController::mask_address) {
+            interrupt_controller_.write_mask(
+                static_cast<std::uint32_t>(value) << halfword_shift);
             return MemoryAccess::success;
         }
         if (physical == Sio0Controller::base_address + Sio0Controller::mode_offset ||
