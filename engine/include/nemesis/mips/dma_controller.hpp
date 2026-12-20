@@ -156,7 +156,7 @@ public:
     // issued within three clocks after the CHCR start may complete before OTC
     // takes the bus. RAM accesses still wait for the transfer.
     [[nodiscard]] auto bus_available_for_cpu(
-        std::uint32_t address, const CdromController& cdrom,
+        std::uint32_t address, bool is_read, const CdromController& cdrom,
         const SpuMemoryTransfer& spu) const noexcept -> bool {
         if (dma_bus_owner_ >= 0) return false;
         const auto physical = address >= 0x80000000U && address <= 0xBFFFFFFFU
@@ -173,7 +173,8 @@ public:
              (!spu_dma_ram_to_spu_ && spu.dma_read_enabled()));
         const bool otc_request_ready = otc_dma_active_ &&
             (dpcr_ & (1U << 27U)) != 0U &&
-            (otc_dma_startup_cycles_remaining_ == 0U || !on_die_io);
+            (otc_dma_startup_cycles_remaining_ == 0U ||
+             !on_die_io || !is_read);
         const bool gpu_request_ready = gpu_dma_active_ &&
             (dpcr_ & (1U << 11U)) != 0U &&
             gpu_dma_cpu_gap_cycles_remaining_ == 0U;
