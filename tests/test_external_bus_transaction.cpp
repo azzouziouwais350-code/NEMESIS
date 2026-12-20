@@ -1,5 +1,6 @@
 #include <nemesis/mips/external_bus_transaction.hpp>
 #include <nemesis/mips/cpu_load_transaction.hpp>
+#include <nemesis/mips/cpu_load_dispatcher.hpp>
 #include <nemesis/mips/cpu_memory_operation.hpp>
 #include <nemesis/mips/cpu_memory_load_transform.hpp>
 #include <nemesis/mips/cpu_memory_load_preflight.hpp>
@@ -853,6 +854,67 @@ auto test_external_bus_transaction() -> bool {
         mismatched_load.phase != CpuLoadTransactionPhase::issued ||
         mismatched_session.active ||
         mismatched_arbiter.owner != ExternalBusOwner::cpu)
+        return false;
+
+    // Persistent dispatcher owns the complete CPU load lifecycle. The
+    // value is sampled once on the final active read strobe, the waveform is
+    // still clocked to release, and architectural transform/consume follow.
+    CpuLoadDispatcherState dispatcher{};
+    ExternalBusArbiterState dispatcher_arbiter{};
+    if (!begin_cpu_load_dispatch(
+            prepared_memory_load, bridge_plan, dispatcher) ||
+        !request_external_bus_cpu(dispatcher_arbiter) ||
+        !grant_external_bus(dispatcher_arbiter) ||
+        !start_cpu_load_dispatch_session(
+            dispatcher_arbiter, bridge_plan, session_timing, dispatcher) ||
+        dispatcher.memory.phase != CpuMemoryOperationPhase::pending ||
+        dispatcher.bus.phase != CpuLoadTransactionPhase::granted ||
+        !dispatcher.session.active)
+        return false;
+
+    bool dispatcher_sampled = false;
+    std::uint32_t dispatcher_clocks = 0U;
+    while (dispatcher.session.active && dispatcher_clocks < 64U) {
+        if (!dispatcher_sampled &&
+            dispatcher.session.waveform.phase ==
+                ExternalBusWaveformPhase::active_strobe &&
+            dispatcher.session.waveform.strobe_index + 1U ==
+                dispatcher.session.waveform.strobe_count_snapshot) {
+            if (!sample_cpu_load_dispatch(0x89ABCDEFU, dispatcher) ||
+                sample_cpu_load_dispatch(0x11111111U, dispatcher))
+                return false;
+            dispatcher_sampled = true;
+        }
+        if (!advance_cpu_load_dispatch_one_cycle(
+                dispatcher_arbiter, bridge_plan, session_timing, dispatcher))
+            return false;
+        ++dispatcher_clocks;
+    }
+    if (!dispatcher_sampled || dispatcher.session.active ||
+        dispatcher_arbiter.owner != ExternalBusOwner::none ||
+        dispatcher.bus.phase != CpuLoadTransactionPhase::sampled ||
+        !complete_cpu_load_dispatch(0x76543210U, dispatcher))
+        return false;
+
+    CpuMemoryLoadPipelineResult dispatcher_result{};
+    if (!consume_cpu_load_dispatch(dispatcher, dispatcher_result) ||
+        dispatcher.memory.phase != CpuMemoryOperationPhase::idle ||
+        dispatcher.bus.phase != CpuLoadTransactionPhase::idle ||
+        dispatcher.session.active ||
+        dispatcher_result.memory.value != 0x76543210U ||
+        dispatcher_result.bus.value != 0x89ABCDEFU ||
+        dispatcher_result.memory.instruction_pc !=
+            prepared_memory_load.instruction_pc ||
+        dispatcher_result.memory.in_delay_slot)
+        return false;
+
+    // An issued request may be cancelled before the arbiter grants a session.
+    CpuLoadDispatcherState unstarted_dispatcher{};
+    if (!begin_cpu_load_dispatch(
+            prepared_memory_load, bridge_plan, unstarted_dispatcher) ||
+        !cancel_unstarted_cpu_load_dispatch(unstarted_dispatcher) ||
+        unstarted_dispatcher.memory.phase != CpuMemoryOperationPhase::idle ||
+        unstarted_dispatcher.bus.phase != CpuLoadTransactionPhase::idle)
         return false;
 
     // CPU bus-result lifecycle is separate from the architectural load delay.
