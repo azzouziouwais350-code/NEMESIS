@@ -321,6 +321,34 @@ struct CpuMemoryLoadPipelineResult final {
     return true;
 }
 
+// Waveform-qualified variant of pipeline sampling. It keeps the
+// architectural continuation and bus-side sample correlated: a rejected
+// strobe/plan or mismatched pending continuation leaves both states unchanged.
+[[nodiscard]] constexpr auto sample_cpu_memory_load_pipeline_at_active_strobe(
+    std::uint32_t value,
+    const ExternalBusArbiterState& arbiter,
+    const ExternalBusTransactionPlan& plan,
+    const ExternalBusStrobeTiming& timing,
+    const ExternalBusTransactionSession& session,
+    const CpuMemoryLoadState& memory,
+    CpuLoadTransactionState& bus) noexcept -> bool {
+    if (memory.phase != CpuMemoryOperationPhase::pending ||
+        bus.phase != CpuLoadTransactionPhase::granted ||
+        memory.request.virtual_address != bus.request.virtual_address ||
+        memory.request.destination_register != bus.request.destination_register ||
+        memory.request.destination_value_before !=
+            bus.request.destination_value_before ||
+        memory.request.merges_destination != bus.request.merges_destination)
+        return false;
+
+    auto next_bus = bus;
+    if (!sample_cpu_load_transaction_at_active_strobe(
+            value, arbiter, plan, timing, session, next_bus))
+        return false;
+    bus = next_bus;
+    return true;
+}
+
 // Called after the bus waveform has finished and the bus transaction has
 // entered completed. transformed_value is produced from the one captured
 // sample by the operation-specific pure load transform.
