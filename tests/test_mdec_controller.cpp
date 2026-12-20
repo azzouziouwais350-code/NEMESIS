@@ -6,12 +6,12 @@
 
 auto test_mdec_controller() -> bool {
     const auto fail = [](int line) noexcept {
-        std::fprintf(stderr, "MDEC controller failure at line %d\\n", line);
-        return fail(__LINE__);
+        std::fprintf(stderr, "MDEC controller failure at line %d\n", line);
+        return false;
     };
     using namespace nemesis::mips;
     MdecController mdec{};
-    if (mdec.read_status() != 0x80040000U) return false;
+    if (mdec.read_status() != 0x80040000U) return fail(__LINE__);
 
     // MDEC(1): depth/sign flags and the parameter-word countdown.
     constexpr std::uint32_t decode_command =
@@ -23,71 +23,71 @@ auto test_mdec_controller() -> bool {
         (status & (1U << 24U)) == 0U ||
         (status & (1U << 23U)) == 0U ||
         (status & 0xFFFFU) != 1U ||
-        mdec.can_accept_input()) return false;
+        mdec.can_accept_input()) return fail(__LINE__);
 
     mdec.write_control(1U << 30U);
     if (!mdec.can_accept_input() ||
-        (mdec.read_status() & (1U << 28U)) == 0U) return false;
+        (mdec.read_status() & (1U << 28U)) == 0U) return fail(__LINE__);
     if (!mdec.write_input(0x11223344U) ||
         mdec.parameter_words_remaining() != 1U ||
         (mdec.read_status() & 0xFFFFU) != 0U ||
-        (mdec.read_status() & (1U << 29U)) == 0U) return false;
+        (mdec.read_status() & (1U << 29U)) == 0U) return fail(__LINE__);
     if (!mdec.write_input(0x55667788U) ||
-        mdec.parameter_words_remaining() != 0U) return false;
+        mdec.parameter_words_remaining() != 0U) return fail(__LINE__);
     status = mdec.read_status();
     if ((status & (1U << 29U)) != 0U ||
         (status & (1U << 30U)) == 0U ||
         (status & (1U << 28U)) != 0U ||
-        !mdec.write_input(0xDEADBEEFU)) return false;
+        !mdec.write_input(0xDEADBEEFU)) return fail(__LINE__);
 
     // MDEC(2) consumes 16 or 32 parameter words; MDEC(3) consumes 32.
     mdec.write_data(2U << 29U);
     if (mdec.parameter_words_remaining() != 16U ||
-        (mdec.read_status() & 0xFFFFU) != 15U) return false;
+        (mdec.read_status() & 0xFFFFU) != 15U) return fail(__LINE__);
     for (std::uint32_t i = 0U; i < 16U; ++i)
-        if (!mdec.write_input(i)) return false;
+        if (!mdec.write_input(i)) return fail(__LINE__);
     mdec.write_data((2U << 29U) | 1U);
-    if (mdec.parameter_words_remaining() != 32U) return false;
+    if (mdec.parameter_words_remaining() != 32U) return fail(__LINE__);
     for (std::uint32_t i = 0U; i < 32U; ++i)
-        if (!mdec.write_input(i)) return false;
+        if (!mdec.write_input(i)) return fail(__LINE__);
     mdec.write_data(3U << 29U);
-    if (mdec.parameter_words_remaining() != 32U) return false;
+    if (mdec.parameter_words_remaining() != 32U) return fail(__LINE__);
     for (std::uint32_t i = 0U; i < 32U; ++i)
-        if (!mdec.write_input(i)) return false;
+        if (!mdec.write_input(i)) return fail(__LINE__);
 
     // Output FIFO backpressure, DMA enable and FIFO pop order.
     if (!mdec.push_output(0xAABBCCDDU) ||
         !mdec.push_output(0x12345678U) ||
-        mdec.has_output()) return false;
+        mdec.has_output()) return fail(__LINE__);
     mdec.write_control((1U << 30U) | (1U << 29U));
     if (!mdec.has_output() ||
         (mdec.read_status() & (1U << 27U)) == 0U ||
-        mdec.read_data() != 0xAABBCCDDU) return false;
+        mdec.read_data() != 0xAABBCCDDU) return fail(__LINE__);
     std::uint32_t output = 0U;
     if (!mdec.read_output(output) || output != 0x12345678U ||
-        mdec.has_output() || mdec.output_fifo_size() != 0U) return false;
+        mdec.has_output() || mdec.output_fifo_size() != 0U) return fail(__LINE__);
 
     // Exercise the bounded FIFO's full condition and ring wrap-around.
     for (std::uint32_t i = 0U; i < MdecController::output_fifo_capacity; ++i)
-        if (!mdec.push_output(0x90000000U + i)) return false;
+        if (!mdec.push_output(0x90000000U + i)) return fail(__LINE__);
     if (mdec.push_output(0xFFFFFFFFU) ||
         mdec.output_fifo_size() != MdecController::output_fifo_capacity)
-        return false;
+        return fail(__LINE__);
     for (std::uint32_t i = 0U; i < 12U; ++i) {
         if (!mdec.read_output(output) || output != 0x90000000U + i)
-            return false;
+            return fail(__LINE__);
     }
     for (std::uint32_t i = 0U; i < 12U; ++i)
-        if (!mdec.push_output(0xA0000000U + i)) return false;
+        if (!mdec.push_output(0xA0000000U + i)) return fail(__LINE__);
     for (std::uint32_t i = 12U; i < MdecController::output_fifo_capacity; ++i) {
         if (!mdec.read_output(output) || output != 0x90000000U + i)
-            return false;
+            return fail(__LINE__);
     }
     for (std::uint32_t i = 0U; i < 12U; ++i) {
         if (!mdec.read_output(output) || output != 0xA0000000U + i)
-            return false;
+            return fail(__LINE__);
     }
-    if (mdec.output_fifo_size() != 0U || mdec.has_output()) return false;
+    if (mdec.output_fifo_size() != 0U || mdec.has_output()) return fail(__LINE__);
 
     // Reset aborts command/FIFO state and restores the documented idle status.
     mdec.write_data(3U << 29U);
@@ -96,7 +96,7 @@ auto test_mdec_controller() -> bool {
     if (mdec.read_status() != 0x80040000U ||
         mdec.parameter_words_remaining() != 0U ||
         mdec.output_fifo_size() != 0U ||
-        mdec.can_accept_input() || mdec.has_output()) return false;
+        mdec.can_accept_input() || mdec.has_output()) return fail(__LINE__);
 
     // MMIO integration and default DMA0/DMA1 endpoint wiring.
     PsxBus bus{};
@@ -118,12 +118,12 @@ auto test_mdec_controller() -> bool {
         bus.write32(dma0_madr, source) != MemoryAccess::success ||
         bus.write32(dma0_bcr, 1U) != MemoryAccess::success ||
         bus.write32(dma0_chcr, 0x11000001U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     bus.advance_cpu_cycles(1U);
     if (bus.mdec().parameter_words_remaining() != 0U ||
         (bus.mdec().read_status() & (1U << 30U)) == 0U ||
         bus.read32(dma0_chcr, status) != MemoryAccess::success ||
-        (status & (1U << 24U)) != 0U) return false;
+        (status & (1U << 24U)) != 0U) return fail(__LINE__);
 
     if (!bus.mdec().push_output(0x76543210U) ||
         bus.write32(MdecController::control_status_address,
@@ -133,12 +133,12 @@ auto test_mdec_controller() -> bool {
         bus.write32(dma1_madr, destination) != MemoryAccess::success ||
         bus.write32(dma1_bcr, 1U) != MemoryAccess::success ||
         bus.write32(dma1_chcr, 0x11000000U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     bus.advance_cpu_cycles(1U);
     if (bus.read32(destination, status) != MemoryAccess::success ||
         status != 0x76543210U ||
         bus.mdec().output_fifo_size() != 0U ||
         bus.read32(dma1_chcr, status) != MemoryAccess::success ||
-        (status & (1U << 24U)) != 0U) return false;
+        (status & (1U << 24U)) != 0U) return fail(__LINE__);
     return true;
 }
