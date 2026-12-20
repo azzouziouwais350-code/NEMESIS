@@ -78,7 +78,7 @@ auto test_mips_bus_execution() -> bool {
     std::uint32_t com_delay = 0U;
     if (reset_bus.read32(0x1F801020U, com_delay) != MemoryAccess::success ||
         com_delay != 0x00001325U ||
-        reset_bus.write32(0xBF801020U, 0x00031125U) != MemoryAccess::success ||
+        reset_bus.write32(0xBF801020U, 0xFFFF1125U) != MemoryAccess::success ||
         reset_bus.read32(0x1F801020U, com_delay) != MemoryAccess::success ||
         com_delay != 0x00031125U)
         return fail(__LINE__);
