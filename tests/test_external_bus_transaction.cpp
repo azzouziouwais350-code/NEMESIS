@@ -1103,6 +1103,27 @@ auto test_external_bus_transaction() -> bool {
             cancelled_pipeline_memory, cancelled_pipeline_bus))
         return false;
 
+    // A pre-sample bus fault preserves the architectural fault while
+    // discarding the uncompleted bus request; no value is fabricated.
+    CpuMemoryLoadState faulted_pipeline_memory{};
+    CpuLoadTransactionState faulted_pipeline_bus{};
+    CpuMemoryFault pipeline_fault = CpuMemoryFault::none;
+    if (!begin_cpu_memory_load(resumable_request, faulted_pipeline_memory) ||
+        !begin_cpu_load_transaction(paired_bus_request, faulted_pipeline_bus) ||
+        !grant_cpu_load_transaction(faulted_pipeline_bus) ||
+        !mark_cpu_memory_load_pipeline_pending(
+            faulted_pipeline_memory, faulted_pipeline_bus) ||
+        !fault_cpu_memory_load_pipeline(
+            CpuMemoryFault::bus_error,
+            faulted_pipeline_memory, faulted_pipeline_bus) ||
+        faulted_pipeline_memory.phase != CpuMemoryOperationPhase::faulted ||
+        faulted_pipeline_bus.phase != CpuLoadTransactionPhase::idle ||
+        faulted_pipeline_bus.sample_valid ||
+        !consume_cpu_memory_load_fault(faulted_pipeline_memory, pipeline_fault) ||
+        pipeline_fault != CpuMemoryFault::bus_error ||
+        faulted_pipeline_memory.phase != CpuMemoryOperationPhase::idle)
+        return false;
+
     // A mismatched CPU/bus pair cannot advance or partially consume either side.
     CpuMemoryLoadState mismatched_memory{};
     CpuLoadTransactionState mismatched_bus{};
