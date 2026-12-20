@@ -56,11 +56,12 @@ public:
     [[nodiscard]] auto entries_through(std::uint32_t physical_address) const noexcept
         -> std::size_t {
         const auto word_address = physical_address & ~3U;
+        std::size_t last_match = 0U;
         for (std::size_t i = 0U; i < size_; ++i) {
             const auto index = (head_ + i) % capacity;
-            if (entries_[index].address == word_address) return i + 1U;
+            if (entries_[index].address == word_address) last_match = i + 1U;
         }
-        return 0U;
+        return last_match;
     }
 
     auto clear() noexcept -> void {
