@@ -19,7 +19,8 @@ struct CpuClockBusProbe final {
     auto advance_cpu_cycles(std::uint32_t count) noexcept -> void {
         cycles += count;
         if (events != nullptr && event_count != nullptr)
-            (*events)[(*event_count)++] = 1U;
+            if (*event_count < events->size()) (*events)[*event_count] = 1U;
+            ++(*event_count);
     }
 };
 
@@ -30,7 +31,8 @@ struct CpuClockCpuProbe final {
     auto advance_hilo_cycles(std::uint32_t count) noexcept -> void {
         cycles += count;
         if (events != nullptr && event_count != nullptr)
-            (*events)[(*event_count)++] = 2U;
+            if (*event_count < events->size()) (*events)[*event_count] = 2U;
+            ++(*event_count);
     }
 };
 
@@ -1418,7 +1420,9 @@ auto test_external_bus_transaction() -> bool {
             clock_bus, clock_cpu, 3U, [&]() noexcept {
                 if (clock_bus.cycles != clock_cpu.cycles) return;
                 ++irq_syncs;
-                clock_events[clock_event_count++] = 3U;
+                if (clock_event_count < clock_events.size())
+                    clock_events[clock_event_count] = 3U;
+                ++clock_event_count;
             }) ||
         clock_bus.cycles != 3U || clock_cpu.cycles != 3U ||
         irq_syncs != 3U || clock_event_count != clock_events.size() ||
