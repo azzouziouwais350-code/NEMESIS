@@ -1,4 +1,5 @@
 #include <nemesis/mips/interpreter.hpp>
+#include <nemesis/mips/exception.hpp>
 #include <nemesis/mips/guest_memory.hpp>
 #include <nemesis/mips/psx_bus.hpp>
 
@@ -17,6 +18,50 @@ auto test_mips_interpreter() -> bool {
         }
         return condition;
     };
+
+    {
+        CpuState exception_state{};
+        exception_state.set_pc(0x80012004U);
+        exception_state.set_next_pc(0x80012008U);
+        exception_state.set_in_delay_slot(true);
+        exception_state.write_cop0(nemesis::mips::cop0_status, 0x00000015U);
+        exception_state.write_cop0(nemesis::mips::cop0_cause, 0x0000A500U);
+        exception_state.write_cop0(nemesis::mips::cop0_bad_vaddr, 0xDEADBEEFU);
+        exception_state.schedule_load(8U, 0x12345678U);
+        nemesis::mips::raise_exception(
+            exception_state, nemesis::mips::ExceptionCode::address_error_load,
+            0x00003003U, true);
+        if (!require(exception_state.pc() == 0x80000080U &&
+            exception_state.next_pc() == 0x80000084U &&
+            exception_state.read_cop0(nemesis::mips::cop0_epc) == 0x80012000U &&
+            (exception_state.read_cop0(nemesis::mips::cop0_cause) &
+                nemesis::mips::cop0_cause_branch_delay) != 0U &&
+            (exception_state.read_cop0(nemesis::mips::cop0_cause) & 0x7CU) == 0x10U &&
+            (exception_state.read_cop0(nemesis::mips::cop0_cause) & 0x0000FF00U) ==
+                0x0000A500U &&
+            exception_state.read_cop0(nemesis::mips::cop0_bad_vaddr) == 0x00003003U &&
+            exception_state.read_cop0(nemesis::mips::cop0_status) ==
+                ((0x15U & ~0x3FU) | ((0x15U << 2U) & 0x3FU)) &&
+            !exception_state.has_pending_load() && !exception_state.in_delay_slot(),
+            "exception entry records delay-slot EPC, Cause, Status and BadVAddr"))
+            return false;
+
+        exception_state.set_pc(0x80013000U);
+        exception_state.set_next_pc(0x80013004U);
+        exception_state.set_in_delay_slot(false);
+        exception_state.write_cop0(nemesis::mips::cop0_status,
+            nemesis::mips::cop0_status_bev);
+        nemesis::mips::raise_exception(
+            exception_state, nemesis::mips::ExceptionCode::reserved_instruction);
+        if (!require(exception_state.pc() == 0xBFC00180U &&
+            exception_state.next_pc() == 0xBFC00184U &&
+            exception_state.read_cop0(nemesis::mips::cop0_epc) == 0x80013000U &&
+            (exception_state.read_cop0(nemesis::mips::cop0_cause) &
+                nemesis::mips::cop0_cause_branch_delay) == 0U &&
+            exception_state.read_cop0(nemesis::mips::cop0_bad_vaddr) == 0x00003003U,
+            "BEV exception uses boot vector and preserves unrelated BadVAddr"))
+            return false;
+    }
 
     CpuState state{};
     state.set_pc(0x80010000U);
