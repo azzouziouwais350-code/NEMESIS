@@ -330,7 +330,6 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t spu_dma_bcr = DmaController::channel_base + 0x44U;
         constexpr std::uint32_t spu_dma_chcr = DmaController::channel_base + 0x48U;
         constexpr std::uint32_t source = 0x00005000U;
-        constexpr std::uint32_t scratchpad = 0x1F800100U;
         constexpr std::uint32_t main_ram = 0x00006000U;
         constexpr std::uint32_t timer0 = TimerController::base_address;
         constexpr std::uint16_t timer_mode =
