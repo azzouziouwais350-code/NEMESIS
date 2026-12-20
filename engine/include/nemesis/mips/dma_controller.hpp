@@ -316,6 +316,7 @@ public:
                             spu_dma_block_words_ * 2U * spu_cycles_per_halfword +
                             spu_request_bus_overhead_cycles -
                             (spu_dma_ram_to_spu_ ? 3U : 0U);
+                        dma_bus_owner_ = -1;
                     }
                 }
             }
