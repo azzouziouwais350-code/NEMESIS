@@ -51,6 +51,27 @@ auto test_mdec_controller() -> bool {
             coefficients[0] != 1023) return fail(__LINE__);
     }
 
+    // Controller integration: packed MDEC(1) words enter the FIFO and are
+    // consumed by the block decoder using the previously uploaded luma table.
+    {
+        MdecController stream{};
+        stream.write_data(2U << 29U);
+        stream.write_control(1U << 30U);
+        for (std::uint32_t i = 0U; i < 16U; ++i)
+            if (!stream.write_input(0x01010101U)) return fail(__LINE__);
+        stream.write_data((1U << 29U) | (3U << 27U) | 2U);
+        if (!stream.write_input(0x07FD2005U) ||
+            !stream.write_input(0x0000FE00U) ||
+            stream.input_fifo_size() != 4U) return fail(__LINE__);
+        std::array<std::int16_t, 64U> block_coefficients{};
+        if (!stream.decode_next_block(block_coefficients) ||
+            block_coefficients[0] != 5 ||
+            block_coefficients[5] != -2 ||
+            stream.input_fifo_size() != 1U ||
+            (stream.read_status() & (7U << 16U)) != (1U << 16U))
+            return fail(__LINE__);
+    }
+
     MdecController mdec{};
     if (mdec.read_status() != 0x80040000U) return fail(__LINE__);
 
