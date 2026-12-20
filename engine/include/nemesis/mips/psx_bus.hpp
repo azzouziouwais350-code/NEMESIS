@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nemesis/mips/guest_memory.hpp>
+#include <nemesis/mips/write_queue.hpp>
 #include <nemesis/mips/interrupt_controller.hpp>
 #include <nemesis/mips/gpu_dma_sink.hpp>
 #include <nemesis/mips/dma_controller.hpp>
@@ -309,6 +310,20 @@ public:
         // I_STAT and I_MASK are 16-bit registers; 32-bit accesses are invalid.
         if (is_io_physical(physical)) return MemoryAccess::unmapped;
         return memory_.write32(address, value);
+    }
+
+    // Queue eligibility is deliberately limited to ordinary mirrored main RAM.
+    // MMIO and scratchpad writes must retain their immediate device semantics.
+    [[nodiscard]] auto can_queue_cpu_write(std::uint32_t address) const noexcept -> bool {
+        return GuestMemory::is_main_ram_address(address);
+    }
+
+    // Retire one already-arbitrated W-buffer entry directly into main RAM.
+    // The caller owns bus arbitration and cycle accounting.
+    [[nodiscard]] auto retire_cpu_write(const CpuWriteQueueEntry& entry) noexcept
+        -> MemoryAccess {
+        return memory_.write_masked_word(
+            entry.address, entry.value, entry.byte_enable);
     }
 
     [[nodiscard]] auto instruction_cache_enabled() const noexcept -> bool {
