@@ -2,6 +2,7 @@
 #include <nemesis/mips/mdec_color_converter.hpp>
 #include <nemesis/mips/mdec_idct.hpp>
 #include <nemesis/mips/mdec_macroblock.hpp>
+#include <nemesis/mips/mdec_output_packer.hpp>
 #include <nemesis/mips/mdec_rle_decoder.hpp>
 #include <nemesis/mips/psx_bus.hpp>
 
@@ -106,6 +107,18 @@ auto test_mdec_controller() -> bool {
             MdecMacroblockAssembler::convert_monochrome(mono, true);
         for (const auto sample : mono_pixels)
             if (sample != 0xFFU) return fail(__LINE__);
+    }
+
+    // Output packing: PS1 15-bit channel lanes, STP and RGB24 byte order.
+    {
+        const MdecColorConverter::RgbPixel pixel{255U, 128U, 64U};
+        if (MdecOutputPacker::pack_rgb15(pixel, false) != 0x221FU ||
+            MdecOutputPacker::pack_rgb15(pixel, true) != 0xA21FU)
+            return fail(__LINE__);
+        const auto rgb24 = MdecOutputPacker::pack_rgb24(pixel);
+        if (rgb24[0] != 255U || rgb24[1] != 128U || rgb24[2] != 64U ||
+            MdecOutputPacker::pack_monochrome8(0xA5U) != 0xA5U)
+            return fail(__LINE__);
     }
 
     // Programmable two-pass IDCT: deterministic DC-only and zero vectors.
