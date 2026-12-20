@@ -133,15 +133,15 @@ The scheduler primitive also has a focused bus-only accounting regression: three
 
 A live-device bus-only differential now compares two independent `PsxBus` instances cycle by cycle across Timer 0 target IRQ assertion. It verifies timer counter/mode, interrupt status/pending, COP0 Cause.IP2 synchronization, and scheduler ledger accounting while HI/LO remains untouched. The two large bus fixtures are heap-allocated to stay within the Windows test-thread stack. Workflow run `50668099250` passed Build and Test on GCC, Clang, AppleClang, and MSVC.
 
+A mixed eager/deferred live Timer 0 differential now compares the scheduled bus against an independently advanced `PsxBus` reference. The first three cycles are consumed eagerly through `advance_bus_cycles` (peripherals and IRQ synchronization, without HI/LO aging); the following four use ordinary `advance_cycles` (bus, HI/LO, then IRQ synchronization). Every boundary compares timer counter/mode, interrupt status/pending, COP0 Cause.IP2, and all scheduler ledger counters. Workflow run `50668171643` passed Build and Test on GCC, Clang, AppleClang, and MSVC.
+
 The current set is materially broader, but it is still not a complete per-subsystem timing ledger or a proof of full device-state equivalence.
 
 Continue with explicit accounting and differential checks for:
 
 - DMA-owned bus wait followed by CPU access;
 - W-buffer full-queue retirement and read-after-write ordering;
-- cached versus uncached instruction fetch;
 - scratchpad accesses during DMA ownership;
-- timer progression across eager and deferred cycles;
 - SIO/CD-ROM progression across the same cycles;
 - IRQ assertion and Cause.IP2 synchronization across all wait/retirement boundaries;
 - MFHI/MFLO interlock completion;
