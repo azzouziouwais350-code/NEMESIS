@@ -1077,6 +1077,9 @@ auto test_mips_interpreter() -> bool {
             continuation.phase ==
                 nemesis::mips::CpuInstructionContinuationPhase::exception_pending &&
             !continuation.effects.memory_write_valid &&
+            !nemesis::mips::cancel_cpu_instruction_continuation(continuation) &&
+            continuation.phase ==
+                nemesis::mips::CpuInstructionContinuationPhase::exception_pending &&
             !nemesis::mips::take_cpu_instruction_continuation_effects(
                 committed_effects, continuation),
             "store exception supersedes normal staged instruction effects"))
