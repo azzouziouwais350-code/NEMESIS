@@ -430,9 +430,9 @@ auto test_mdec_controller() -> bool {
             if (render_bus.write32(MdecController::data_address, 0x5A825A82U) !=
                 MemoryAccess::success) return fail(__LINE__);
         if (render_bus.write32(MdecController::data_address,
-                (1U << 29U) | (2U << 27U) | 6U) != MemoryAccess::success)
+                (1U << 29U) | (2U << 27U) | 12U) != MemoryAccess::success)
             return fail(__LINE__);
-        for (std::uint32_t i = 0U; i < 6U; ++i)
+        for (std::uint32_t i = 0U; i < 12U; ++i)
             if (render_bus.write32(render_source + i * 4U, 0xFE000408U) !=
                 MemoryAccess::success) return fail(__LINE__);
 
@@ -440,12 +440,12 @@ auto test_mdec_controller() -> bool {
                 MemoryAccess::success ||
             render_bus.write32(DmaController::channel_base, render_source) !=
                 MemoryAccess::success ||
-            render_bus.write32(DmaController::channel_base + 4U, 6U) !=
+            render_bus.write32(DmaController::channel_base + 4U, 12U) !=
                 MemoryAccess::success ||
             render_bus.write32(DmaController::channel_base + 8U,
                 0x11000001U) != MemoryAccess::success)
             return fail(__LINE__);
-        render_bus.advance_cpu_cycles(6U);
+        render_bus.advance_cpu_cycles(12U);
         if (render_bus.mdec().input_fifo_size() != 0U ||
             render_bus.mdec().output_fifo_size() !=
                 MdecController::output_fifo_capacity)
@@ -454,14 +454,18 @@ auto test_mdec_controller() -> bool {
         if (render_bus.write32(DmaController::channel_base + 0x10U,
                 render_destination) != MemoryAccess::success ||
             render_bus.write32(DmaController::channel_base + 0x14U,
-                192U) != MemoryAccess::success ||
+                384U) != MemoryAccess::success ||
             render_bus.write32(DmaController::channel_base + 0x18U,
                 0x11000000U) != MemoryAccess::success)
             return fail(__LINE__);
-        render_bus.advance_cpu_cycles(220U);
+        render_bus.advance_cpu_cycles(420U);
         std::uint32_t rendered_word = 0U;
+        std::uint32_t second_macroblock_word = 0U;
         if (render_bus.read32(render_destination, rendered_word) !=
                 MemoryAccess::success || rendered_word != 0x82838082U ||
+            render_bus.read32(render_destination + 192U * 4U,
+                second_macroblock_word) != MemoryAccess::success ||
+            second_macroblock_word != 0x82838082U ||
             render_bus.mdec().output_fifo_size() != 0U ||
             render_bus.read32(DmaController::channel_base + 0x18U, status) !=
                 MemoryAccess::success || (status & (1U << 24U)) != 0U)
