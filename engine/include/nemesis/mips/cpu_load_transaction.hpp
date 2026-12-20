@@ -349,6 +349,43 @@ struct CpuMemoryLoadPipelineResult final {
     return true;
 }
 
+// A read callback is invoked only after the pending continuation and
+// active-strobe identity have been validated. If it returns false, its
+// contract requires that no externally visible read-side effect occurred.
+using CpuLoadSampleReader = bool (*)(void*, std::uint32_t&) noexcept;
+
+[[nodiscard]] constexpr auto read_cpu_memory_load_pipeline_at_active_strobe(
+    void* context,
+    CpuLoadSampleReader reader,
+    const ExternalBusArbiterState& arbiter,
+    const ExternalBusTransactionPlan& plan,
+    const ExternalBusStrobeTiming& timing,
+    const ExternalBusTransactionSession& session,
+    const CpuMemoryLoadState& memory,
+    CpuLoadTransactionState& bus) noexcept -> bool {
+    if (reader == nullptr ||
+        memory.phase != CpuMemoryOperationPhase::pending ||
+        bus.phase != CpuLoadTransactionPhase::granted ||
+        memory.request.virtual_address != bus.request.virtual_address ||
+        memory.request.destination_register != bus.request.destination_register ||
+        memory.request.destination_value_before !=
+            bus.request.destination_value_before ||
+        memory.request.merges_destination != bus.request.merges_destination)
+        return false;
+
+    auto next_bus = bus;
+    // Validate the entire waveform and continuation before touching MMIO.
+    if (!sample_cpu_load_transaction_at_active_strobe(
+            0U, arbiter, plan, timing, session, next_bus))
+        return false;
+
+    std::uint32_t sampled_value = 0U;
+    if (!reader(context, sampled_value)) return false;
+    next_bus.sampled_value = sampled_value;
+    bus = next_bus;
+    return true;
+}
+
 // Called after the bus waveform has finished and the bus transaction has
 // entered completed. transformed_value is produced from the one captured
 // sample by the operation-specific pure load transform.
