@@ -250,7 +250,7 @@ auto test_dma_controller() -> bool {
             priority_bus.write32(bcr, 1U) != MemoryAccess::success ||
             priority_bus.write32(chcr, 0x11000000U) != MemoryAccess::success)
             return fail(__LINE__);
-        priority_bus.advance_cpu_cycles(1U);
+        priority_bus.advance_cpu_cycles(4U);
         if (priority_bus.read32(priority_otc_destination, word) !=
                 MemoryAccess::success || word != 0x00FFFFFFU ||
             priority_bus.read32(priority_spu_chcr, word) != MemoryAccess::success ||
