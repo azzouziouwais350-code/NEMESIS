@@ -86,6 +86,14 @@ Sources:
 - https://psx-spx.consoledev.net/dev/ps1/system/dmachannels/
 - https://psx.arthus.net/sdk/Psy-Q/DOCS/TECHNOTE/DCACHE.PDF
 
+## DMA6 startup access-class timing
+
+PSX-SPX documents a separate DMA6 startup exception: an on-die I/O read issued within three clocks of the CPU CHCR start can complete before OTC takes the bus, while the next RAM read waits for the transfer. NEMESIS now tracks a three-clock DMA6 startup countdown in the shared DMA scheduler and makes the CPU bus-availability query address-aware. During that countdown, on-die I/O reads can proceed, but RAM accesses still wait; the countdown advances with peripheral/system time and does not delay other DMA requesters.
+
+A CPU-level regression uses cached instructions so instruction fetch does not mask the access-class distinction: a CPU store starts an eight-word OTC transfer, an immediate I/O load completes while OTC remains active, and the next RAM load waits until the OTC writes have completed. This is a functional interpretation of the PSX-SPX observation. The precise cycle-edge boundary and behavior for other access classes remain unverified.
+
+Source: https://psx-spx.consoledev.net/dev/ps1/system/dmachannels/ (CPU Operation during DMA).
+
 ## Current on-die load timing characterization
 
 A timed CPU-bus regression now measures the current interpreter's on-die I/O `LW` baseline with Timer 0's system-clock counter. It warms the instruction-cache line before measurement, then records `LW` followed by 0 through 7 independent cached NOPs. The current model reports exactly five elapsed clocks for the load plus one clock per NOP (`5 + N`). This confirms the existing five-cycle on-die load cost is actually propagated through the shared peripheral clock and excludes instruction-cache refill from the measurement.
