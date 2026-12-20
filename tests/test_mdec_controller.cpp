@@ -563,5 +563,64 @@ auto test_mdec_controller() -> bool {
         !verify_monochrome_dma(1U, 16U, 0x81818181U))
         return fail(__LINE__);
 
+
+    // Full RGB15 DMA0 -> MDEC -> DMA1 -> RAM integration.
+    {
+        PsxBus rgb15_bus{};
+        constexpr std::uint32_t source = 0x00009000U;
+        constexpr std::uint32_t destination = 0x0000A000U;
+        if (rgb15_bus.write32(MdecController::control_status_address,
+                (1U << 30U) | (1U << 29U)) != MemoryAccess::success ||
+            rgb15_bus.write32(MdecController::data_address,
+                2U << 29U) != MemoryAccess::success)
+            return fail(__LINE__);
+        for (std::uint32_t i = 0U; i < 16U; ++i)
+            if (rgb15_bus.write32(MdecController::data_address, 0x01010101U) !=
+                MemoryAccess::success) return fail(__LINE__);
+        if (rgb15_bus.write32(MdecController::data_address,
+                3U << 29U) != MemoryAccess::success)
+            return fail(__LINE__);
+        for (std::uint32_t i = 0U; i < 32U; ++i)
+            if (rgb15_bus.write32(MdecController::data_address, 0x5A825A82U) !=
+                MemoryAccess::success) return fail(__LINE__);
+        if (rgb15_bus.write32(MdecController::data_address,
+                (1U << 29U) | (3U << 27U) | 12U) != MemoryAccess::success)
+            return fail(__LINE__);
+        for (std::uint32_t i = 0U; i < 12U; ++i)
+            if (rgb15_bus.write32(source + i * 4U, 0xFE000408U) !=
+                MemoryAccess::success) return fail(__LINE__);
+        if (rgb15_bus.write32(DmaController::dpcr_address, 0x88U) !=
+                MemoryAccess::success ||
+            rgb15_bus.write32(DmaController::channel_base, source) !=
+                MemoryAccess::success ||
+            rgb15_bus.write32(DmaController::channel_base + 4U, 12U) !=
+                MemoryAccess::success ||
+            rgb15_bus.write32(DmaController::channel_base + 8U, 0x11000001U) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+        rgb15_bus.advance_cpu_cycles(16U);
+        if (rgb15_bus.mdec().output_fifo_size() !=
+                MdecController::output_fifo_capacity)
+            return fail(__LINE__);
+        if (rgb15_bus.write32(DmaController::channel_base + 0x10U,
+                destination) != MemoryAccess::success ||
+            rgb15_bus.write32(DmaController::channel_base + 0x14U,
+                128U) != MemoryAccess::success ||
+            rgb15_bus.write32(DmaController::channel_base + 0x18U,
+                0x11000000U) != MemoryAccess::success)
+            return fail(__LINE__);
+        rgb15_bus.advance_cpu_cycles(160U);
+        std::uint32_t first_rgb15_word = 0U;
+        std::uint32_t dma_status = 0U;
+        if (rgb15_bus.read32(destination, first_rgb15_word) !=
+                MemoryAccess::success ||
+            first_rgb15_word != 0x42104210U ||
+            rgb15_bus.mdec().output_fifo_size() != 0U ||
+            rgb15_bus.read32(DmaController::channel_base + 0x18U,
+                dma_status) != MemoryAccess::success ||
+            (dma_status & (1U << 24U)) != 0U)
+            return fail(__LINE__);
+    }
+
     return true;
 }
