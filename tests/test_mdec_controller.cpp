@@ -509,22 +509,43 @@ auto test_mdec_controller() -> bool {
                 MdecController::output_fifo_capacity)
             return fail(__LINE__);
 
+        // Drain only the first 32 words, then stop DMA1. The output FIFO
+        // must refill from the staging buffer and remain request-ready.
         if (render_bus.write32(DmaController::channel_base + 0x10U,
                 render_destination) != MemoryAccess::success ||
             render_bus.write32(DmaController::channel_base + 0x14U,
-                384U) != MemoryAccess::success ||
+                32U) != MemoryAccess::success ||
             render_bus.write32(DmaController::channel_base + 0x18U,
                 0x11000000U) != MemoryAccess::success)
             return fail(__LINE__);
-        render_bus.advance_cpu_cycles(420U);
+        render_bus.advance_cpu_cycles(48U);
         std::uint32_t rendered_word = 0U;
-        std::uint32_t second_macroblock_word = 0U;
+        std::uint32_t mdec_status = render_bus.mdec().read_status();
         if (render_bus.read32(render_destination, rendered_word) !=
                 MemoryAccess::success || rendered_word != 0x82838082U ||
-            render_bus.read32(render_destination + 192U * 4U,
+            render_bus.mdec().output_fifo_size() !=
+                MdecController::output_fifo_capacity ||
+            (mdec_status & (1U << 27U)) == 0U ||
+            render_bus.read32(DmaController::channel_base + 0x18U, status) !=
+                MemoryAccess::success || (status & (1U << 24U)) != 0U)
+            return fail(__LINE__);
+
+        // Restart DMA1 at the next RAM word. It drains the remaining 352
+        // words, including the second macroblock, while the FIFO refills.
+        if (render_bus.write32(DmaController::channel_base + 0x10U,
+                render_destination + 32U * 4U) != MemoryAccess::success ||
+            render_bus.write32(DmaController::channel_base + 0x14U,
+                352U) != MemoryAccess::success ||
+            render_bus.write32(DmaController::channel_base + 0x18U,
+                0x11000000U) != MemoryAccess::success)
+            return fail(__LINE__);
+        render_bus.advance_cpu_cycles(400U);
+        std::uint32_t second_macroblock_word = 0U;
+        if (render_bus.read32(render_destination + 192U * 4U,
                 second_macroblock_word) != MemoryAccess::success ||
             second_macroblock_word != 0x82838082U ||
             render_bus.mdec().output_fifo_size() != 0U ||
+            (render_bus.mdec().read_status() & (1U << 27U)) != 0U ||
             render_bus.read32(DmaController::channel_base + 0x18U, status) !=
                 MemoryAccess::success || (status & (1U << 24U)) != 0U)
             return fail(__LINE__);
