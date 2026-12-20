@@ -1423,8 +1423,9 @@ auto test_dma_controller() -> bool {
         }
     }
 
-    // Differential replay for competing DMA4/SPU and DMA6/OTC requests.
-    // Exercise both priority orderings; every cumulative clock is replayed.
+    // Differential replay for DMA4/SPU and DMA6/OTC under both DPCR priority encodings.
+    // The SPU's 220-clock initial request delay means this fixture does not
+    // establish simultaneous DMA4/DMA6 arbitration; that remains a separate gate.
     for (const auto dpcr_value : std::vector<std::uint32_t>{
              0x080F0000U, // DMA6 priority 0; DMA4 priority 7.
              0x0F080000U  // DMA4 priority 0; DMA6 priority 7.
