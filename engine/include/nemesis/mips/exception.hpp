@@ -120,12 +120,22 @@ enum class ExceptionCode : std::uint8_t {
     const ExternalBusArbiterState& arbiter,
     const ExternalBusTransactionSession& session) noexcept -> bool {
     const bool no_session = session.owner == ExternalBusOwner::none &&
-        session.waveform.phase == ExternalBusWaveformPhase::idle;
-    const bool completed_session =
-        session.owner != ExternalBusOwner::none &&
-        session.waveform.phase == ExternalBusWaveformPhase::complete;
-    if (session.active || arbiter.owner != ExternalBusOwner::none ||
-        (!no_session && !completed_session))
+        session.waveform.phase == ExternalBusWaveformPhase::idle &&
+        !session.active;
+    const bool completed_session = !session.active &&
+        session.owner == ExternalBusOwner::cpu &&
+        session.waveform.phase == ExternalBusWaveformPhase::complete &&
+        arbiter.owner == ExternalBusOwner::none;
+    const bool independent_dma_session =
+        session.owner == ExternalBusOwner::dma &&
+        session.waveform.phase != ExternalBusWaveformPhase::idle &&
+        session.waveform.phase != ExternalBusWaveformPhase::complete &&
+        external_bus_session_matches_owner(arbiter, session);
+    // An active CPU session may still be the faulting operation. A matching
+    // DMA session is independent and remains untouched while CPU exception
+    // state is applied; an untracked DMA owner is conservatively rejected.
+    if ((!no_session && !completed_session && !independent_dma_session) ||
+        (arbiter.owner == ExternalBusOwner::cpu))
         return false;
     return apply_cpu_instruction_exception(
         exception, state, memory_load, bus_load);
