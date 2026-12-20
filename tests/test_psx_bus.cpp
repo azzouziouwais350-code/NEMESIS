@@ -88,7 +88,7 @@ auto test_psx_bus() -> bool {
         word != nemesis::mips::DmaController::cdrom_dev5_bios)
         return false;
 
-    // I_STAT and I_MASK are 16-bit registers reachable through all direct aliases.
+    // I_STAT and I_MASK expose 11 valid bits in 32-bit on-die registers.
     if (bus.write16(0x1F801070U, 0xFFFFU) != MemoryAccess::success) return false;
     std::uint16_t half = 0U;
     if (bus.read16(0x9F801070U, half) != MemoryAccess::success || half != 0U)
@@ -105,11 +105,27 @@ auto test_psx_bus() -> bool {
     if (bus.read16(0xBF801070U, half) != MemoryAccess::success || half != gpu)
         return false;
 
-    // Register width is 16 bits: byte and word accesses must fail.
+    // On-die byte/halfword stores ignore byte enables and latch the shifted
+    // source on the full 32-bit register data bus.
+    bus.interrupts().request(static_cast<std::uint32_t>(vblank | gpu));
+    if (bus.write8(0x1F801071U, 0xFFU) != MemoryAccess::success ||
+        bus.interrupts().status() != 0U)
+        return false;
+    if (bus.write8(0x1F801075U, 0xA5U) != MemoryAccess::success ||
+        bus.interrupts().mask() != 0x500U)
+        return false;
+    if (bus.write16(0x1F801076U, 0xFFFFU) != MemoryAccess::success ||
+        bus.interrupts().mask() != 0U)
+        return false;
+    if (bus.write16(0x1F801074U, gpu) != MemoryAccess::success ||
+        bus.interrupts().mask() != gpu)
+        return false;
+
+    // Reads are still exposed through the modeled low-halfword register view;
+    // a full 32-bit I_STAT access is not part of this bus adapter contract.
     std::uint8_t byte = 0U;
     if (bus.read8(0x1F801070U, byte) != MemoryAccess::unmapped) return false;
     if (bus.read32(0x1F801070U, word) != MemoryAccess::unmapped) return false;
-    if (bus.write8(0x1F801070U, 0U) != MemoryAccess::unmapped) return false;
     if (bus.write32(0x1F801070U, 0U) != MemoryAccess::unmapped) return false;
 
     // GP0/GPUREAD share the 1F801810h port. CPU writes stream an A0h
