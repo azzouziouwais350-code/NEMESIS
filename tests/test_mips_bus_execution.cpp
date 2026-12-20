@@ -1503,6 +1503,78 @@ auto test_mips_bus_execution() -> bool {
         return fail(__LINE__);
 
 
+    // W-buffer retirement must consume exactly one shared clock. Compare
+    // two otherwise-identical five-instruction streams: the control stream
+    // ends in a NOP, while the measured stream's fifth SW overflows the
+    // four-entry queue and retires its oldest word. Timer 0 is an independent
+    // observer of elapsed bus clocks; both streams have identical fetch and
+    // instruction timing, so their counter delta must differ by exactly one.
+    {
+        constexpr std::uint32_t timing_code = 0x800D0000U;
+        constexpr std::uint32_t timing_code_uncached = 0xA00D0000U;
+        constexpr std::uint32_t timing_data = 0x0000B000U;
+        constexpr std::uint32_t timer0 = TimerController::base_address;
+        PsxBus control_bus{};
+        PsxBus retire_bus{};
+        CpuState control_cpu{};
+        CpuState retire_cpu{};
+        const auto configure = [&](PsxBus& target, bool fifth_store) {
+            for (std::uint32_t i = 0U; i < 4U; ++i) {
+                if (target.write32(timing_data + i * 4U, 0xA5A50000U + i) !=
+                        MemoryAccess::success ||
+                    target.write32(timing_code_uncached + i * 4U,
+                        i_type(0x2BU, 1U, i + 2U,
+                            static_cast<std::uint16_t>(i * 4U))) !=
+                        MemoryAccess::success)
+                    return false;
+            }
+            const auto fifth = fifth_store
+                ? i_type(0x2BU, 1U, 6U, 16U) : 0U;
+            if (target.write32(timing_code_uncached + 16U, fifth) !=
+                    MemoryAccess::success ||
+                target.timers().write16(timer0 + 4U, 0U) != MemoryAccess::success)
+                return false;
+            return true;
+        };
+        if (!configure(control_bus, false) || !configure(retire_bus, true))
+            return fail(__LINE__);
+        for (std::uint32_t i = 0U; i < 2U; ++i) {
+            control_cpu.write_gpr(i + 2U, 0xC0DE0000U + i);
+            retire_cpu.write_gpr(i + 2U, 0xC0DE0000U + i);
+        }
+        control_cpu.write_gpr(4U, 0xC0DE0002U);
+        control_cpu.write_gpr(5U, 0xC0DE0003U);
+        retire_cpu.write_gpr(4U, 0xC0DE0002U);
+        retire_cpu.write_gpr(5U, 0xC0DE0003U);
+        control_cpu.write_gpr(1U, timing_data);
+        retire_cpu.write_gpr(1U, timing_data);
+        control_cpu.write_gpr(6U, 0xC0DE0004U);
+        retire_cpu.write_gpr(6U, 0xC0DE0004U);
+        control_cpu.set_pc(timing_code);
+        control_cpu.set_next_pc(timing_code + 4U);
+        retire_cpu.set_pc(timing_code);
+        retire_cpu.set_next_pc(timing_code + 4U);
+        for (std::uint32_t i = 0U; i < 5U; ++i) {
+            if (step_instruction(control_cpu, control_bus) != StepResult::executed ||
+                step_instruction(retire_cpu, retire_bus) != StepResult::executed)
+                return fail(__LINE__);
+        }
+        std::uint16_t control_cycles = 0U;
+        std::uint16_t retire_cycles = 0U;
+        std::uint32_t control_oldest = 0U;
+        std::uint32_t retire_oldest = 0U;
+        if (control_bus.timers().read16(timer0, control_cycles) != MemoryAccess::success ||
+            retire_bus.timers().read16(timer0, retire_cycles) != MemoryAccess::success ||
+            control_cpu.write_queue().size() != 4U ||
+            retire_cpu.write_queue().size() != 4U ||
+            control_bus.read32(timing_data, control_oldest) != MemoryAccess::success ||
+            retire_bus.read32(timing_data, retire_oldest) != MemoryAccess::success ||
+            control_oldest != 0xA5A50000U ||
+            retire_oldest != 0xC0DE0000U ||
+            static_cast<std::uint16_t>(retire_cycles - control_cycles) != 1U)
+            return fail(__LINE__);
+    }
+
     // During an active DMA transfer, the CPU may continue filling its
     // four-entry W-buffer. A fifth store must wait for DMA to release the
     // main bus before retiring the oldest entry.
