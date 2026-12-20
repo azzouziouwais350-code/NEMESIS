@@ -1885,12 +1885,25 @@ auto test_mips_bus_execution() -> bool {
             overflow_cpu.write_queue().size() != i + 1U)
             return fail(__LINE__);
     }
+    // Arm Timer 0 only after the queue is full. Its target IRQ must be
+    // synchronized into COP0 Cause.IP2 while the fifth store retires the
+    // oldest entry, not deferred until an unrelated later instruction.
+    constexpr std::uint32_t overflow_timer0 = TimerController::base_address;
+    overflow_bus.interrupts().write_mask(TimerController::irq_line_base);
+    if (overflow_bus.write16(overflow_timer0 + 4U,
+            TimerController::mode_irq_target | TimerController::mode_irq_repeat) !=
+            MemoryAccess::success ||
+        overflow_bus.write16(overflow_timer0 + 8U, 1U) != MemoryAccess::success)
+        return fail(__LINE__);
     if (step_instruction(overflow_cpu, overflow_bus) != StepResult::executed ||
         overflow_cpu.write_queue().size() != 4U ||
         overflow_bus.read32(overflow_data, ordering_value) != MemoryAccess::success ||
         ordering_value != 0x11110000U ||
         overflow_bus.read32(overflow_data + 4U, ordering_value) != MemoryAccess::success ||
-        ordering_value != 0U)
+        ordering_value != 0U ||
+        (overflow_bus.interrupts().status() & TimerController::irq_line_base) == 0U ||
+        !overflow_bus.interrupts().pending() ||
+        (overflow_cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U)
         return fail(__LINE__);
     if (step_instruction(overflow_cpu, overflow_bus) != StepResult::executed ||
         !overflow_cpu.write_queue().empty() || !overflow_cpu.has_pending_load() ||
