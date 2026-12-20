@@ -874,5 +874,57 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+
+    // TAG-mode SW updates cache tag/valid metadata directly and must leave
+    // an older ordinary-RAM W-buffer entry untouched.
+    {
+        constexpr std::uint32_t tag_code = 0xA00C0000U;
+        constexpr std::uint32_t tag_ram = 0x00001000U;
+        constexpr std::uint32_t tag_target = 0x00002000U;
+        PsxBus tag_bus{};
+        CpuState tag_cpu{};
+        if (tag_bus.write32(tag_ram, 0U) != MemoryAccess::success ||
+            tag_bus.write32(tag_code,
+                i_type(0x2BU, 1U, 2U, 0U)) != MemoryAccess::success ||
+            tag_bus.write32(tag_code + 4U,
+                i_type(0x2BU, 3U, 4U, 0U)) != MemoryAccess::success ||
+            tag_bus.write32(tag_code + 8U,
+                i_type(0x23U, 5U, 6U, 0U)) != MemoryAccess::success ||
+            tag_bus.write32(tag_code + 12U, 0U) != MemoryAccess::success)
+            return fail(__LINE__);
+        tag_cpu.set_pc(tag_code);
+        tag_cpu.set_next_pc(tag_code + 4U);
+        tag_cpu.write_gpr(1U, tag_ram);
+        tag_cpu.write_gpr(2U, 0xCAFEBABEU);
+        tag_cpu.write_gpr(3U, tag_target);
+        tag_cpu.write_gpr(4U, 0x0000000FU);
+        tag_cpu.write_gpr(5U, tag_ram | 0xA0000000U);
+        if (step_instruction(tag_cpu, tag_bus) != StepResult::executed ||
+            tag_cpu.write_queue().size() != 1U)
+            return fail(__LINE__);
+        if (tag_bus.write32(0xFFFE0130U,
+                (1U << 11U) | (1U << 2U)) != MemoryAccess::success)
+            return fail(__LINE__);
+        tag_cpu.write_cop0(cop0_status, 1U << 16U); // Status.IsC
+        if (step_instruction(tag_cpu, tag_bus) != StepResult::executed ||
+            tag_cpu.write_queue().size() != 1U)
+            return fail(__LINE__);
+        std::uint32_t tag_word = 0U;
+        std::uint32_t ram_word = 0xFFFFFFFFU;
+        if (!tag_cpu.instruction_cache().isolated_read(
+                tag_target, true, tag_word) ||
+            tag_word != 0x0000001FU ||
+            tag_bus.read32(tag_ram, ram_word) != MemoryAccess::success ||
+            ram_word != 0U)
+            return fail(__LINE__);
+        tag_cpu.write_cop0(cop0_status, 0U);
+        if (step_instruction(tag_cpu, tag_bus) != StepResult::executed ||
+            !tag_cpu.write_queue().empty() || !tag_cpu.has_pending_load() ||
+            tag_cpu.read_gpr(6U) != 0U ||
+            step_instruction(tag_cpu, tag_bus) != StepResult::executed ||
+            tag_cpu.read_gpr(6U) != 0xCAFEBABEU)
+            return fail(__LINE__);
+    }
+
     return true;
 }
