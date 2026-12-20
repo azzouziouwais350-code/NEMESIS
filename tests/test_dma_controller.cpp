@@ -456,6 +456,109 @@ auto test_dma_controller() -> bool {
     if (gpu_bus.read16(0x1F801070U, irq_status) != MemoryAccess::success ||
         (irq_status & (1U << 3U)) == 0U) return fail(__LINE__);
 
+    // Independent replay oracle: compare the live one-clock-at-a-time
+    // transfer with a freshly configured bus replayed from reset to each
+    // exact clock boundary. This catches state drift hidden by final-state
+    // assertions or by advancing the controller only at packet boundaries.
+    {
+        constexpr std::uint32_t replay_node_a = 0x00006000U;
+        constexpr std::uint32_t replay_node_b = 0x00006100U;
+        constexpr std::uint32_t replay_madr = DmaController::channel_base + 0x20U;
+        constexpr std::uint32_t replay_bcr = DmaController::channel_base + 0x24U;
+        constexpr std::uint32_t replay_chcr = DmaController::channel_base + 0x28U;
+        constexpr std::uint32_t replay_dicr = DmaController::dicr_address;
+        constexpr std::uint32_t replay_dicr_enable = 1U << 18U;
+        TestGpuDmaSink live_sink{};
+        PsxBus live_bus{&live_sink};
+        const auto configure_replay = [&](PsxBus& replay_bus,
+                                          TestGpuDmaSink& replay_sink) {
+            replay_bus.set_gpu_dma_sink(&replay_sink);
+            return replay_bus.write32(replay_node_a,
+                    (2U << 24U) | replay_node_b) == MemoryAccess::success &&
+                replay_bus.write32(replay_node_a + 4U, 0xA1000001U) ==
+                    MemoryAccess::success &&
+                replay_bus.write32(replay_node_a + 8U, 0xA2000002U) ==
+                    MemoryAccess::success &&
+                replay_bus.write32(replay_node_b,
+                    (1U << 24U) | 0x00FFFFFFU) == MemoryAccess::success &&
+                replay_bus.write32(replay_node_b + 4U, 0xB3000003U) ==
+                    MemoryAccess::success &&
+                replay_bus.write32(replay_dicr,
+                    replay_dicr_enable) == MemoryAccess::success &&
+                replay_bus.write32(replay_madr, replay_node_a) ==
+                    MemoryAccess::success &&
+                replay_bus.write32(replay_bcr, 0U) == MemoryAccess::success &&
+                replay_bus.write32(dpcr, 1U << 11U) == MemoryAccess::success &&
+                replay_bus.write32(replay_chcr, 0x01000401U) ==
+                    MemoryAccess::success;
+        };
+        if (!configure_replay(live_bus, live_sink)) return fail(__LINE__);
+
+        for (std::uint32_t cycle = 1U; cycle <= 24U; ++cycle) {
+            live_bus.advance_cpu_cycles(1U);
+            TestGpuDmaSink replay_sink{};
+            PsxBus replay_bus{&replay_sink};
+            if (!configure_replay(replay_bus, replay_sink)) return fail(__LINE__);
+            replay_bus.advance_cpu_cycles(cycle);
+
+            std::uint32_t live_chcr = 0U, replay_chcr_value = 0U;
+            std::uint32_t live_dicr = 0U, replay_dicr_value = 0U;
+            std::uint32_t live_madr = 0U, replay_madr_value = 0U;
+            std::uint16_t live_irq = 0U, replay_irq = 0U;
+            if (live_bus.read32(replay_chcr, live_chcr) != MemoryAccess::success ||
+                replay_bus.read32(replay_chcr, replay_chcr_value) !=
+                    MemoryAccess::success ||
+                live_bus.read32(replay_dicr, live_dicr) != MemoryAccess::success ||
+                replay_bus.read32(replay_dicr, replay_dicr_value) !=
+                    MemoryAccess::success ||
+                live_bus.read32(replay_madr, live_madr) != MemoryAccess::success ||
+                replay_bus.read32(replay_madr, replay_madr_value) !=
+                    MemoryAccess::success ||
+                live_bus.read16(0x1F801070U, live_irq) != MemoryAccess::success ||
+                replay_bus.read16(0x1F801070U, replay_irq) !=
+                    MemoryAccess::success ||
+                live_chcr != replay_chcr_value ||
+                live_dicr != replay_dicr_value ||
+                live_madr != replay_madr_value ||
+                live_irq != replay_irq ||
+                live_bus.dma_bus_owned() != replay_bus.dma_bus_owned() ||
+                live_bus.cpu_bus_available() != replay_bus.cpu_bus_available() ||
+                live_sink.words != replay_sink.words)
+                return fail(__LINE__);
+
+            const auto payload_count = cycle <= 10U ? 0U
+                : cycle == 11U ? 1U
+                : cycle == 12U ? 2U
+                : cycle <= 13U ? 2U
+                : cycle <= 23U ? 2U : 3U;
+            if (live_sink.words.size() != payload_count) return fail(__LINE__);
+            if (cycle <= 10U &&
+                (!live_bus.dma_bus_owned() || live_bus.cpu_bus_available() ||
+                 (live_chcr & (1U << 24U)) == 0U ||
+                 (live_dicr & (1U << 26U)) != 0U))
+                return fail(__LINE__);
+            if (cycle == 13U &&
+                (live_bus.dma_bus_owned() || live_bus.cpu_bus_available()))
+                return fail(__LINE__);
+            if (cycle >= 14U && cycle <= 23U &&
+                (!live_bus.dma_bus_owned() || live_bus.cpu_bus_available() ||
+                 (live_chcr & (1U << 24U)) == 0U ||
+                 (live_dicr & (1U << 26U)) != 0U))
+                return fail(__LINE__);
+            if (cycle == 24U &&
+                (live_bus.dma_bus_owned() || !live_bus.cpu_bus_available() ||
+                 (live_chcr & (1U << 24U)) != 0U ||
+                 (live_dicr & (1U << 26U)) == 0U ||
+                 (live_irq & (1U << 3U)) == 0U))
+                return fail(__LINE__);
+        }
+        if (live_sink.words.size() != 3U ||
+            live_sink.words[0] != 0xA1000001U ||
+            live_sink.words[1] != 0xA2000002U ||
+            live_sink.words[2] != 0xB3000003U)
+            return fail(__LINE__);
+    }
+
     // A configured GPU path is mandatory: no sink must fail explicitly.
     PsxBus no_sink_bus{};
     if (no_sink_bus.write32(node_a, (1U << 24U) | 0x00FFFFFFU) !=
