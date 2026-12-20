@@ -281,6 +281,8 @@ auto test_dma_controller() -> bool {
                 (1U << 24U) | 0x00FFFFFFU) != MemoryAccess::success ||
             priority_gpu_bus.write32(priority_gpu_node + 4U, 0xDEADBEEFU) !=
                 MemoryAccess::success ||
+            priority_gpu_bus.write32(priority_otc_destination, 0x12345678U) !=
+                MemoryAccess::success ||
             // DMA2 priority 7 + enable; DMA6 priority 0 + enable.
             priority_gpu_bus.write32(dpcr, 0x08000F00U) != MemoryAccess::success ||
             priority_gpu_bus.write32(priority_gpu_madr, priority_gpu_node) !=
@@ -299,7 +301,7 @@ auto test_dma_controller() -> bool {
         if (priority_gpu_sink.words.size() != 1U ||
             priority_gpu_sink.words[0] != 0xDEADBEEFU ||
             priority_gpu_bus.read32(priority_otc_destination, word) !=
-                MemoryAccess::success || word != 0xDEADBEEFU ||
+                MemoryAccess::success || word != 0x12345678U ||
             priority_gpu_bus.cpu_bus_available())
             return fail(__LINE__);
         priority_gpu_bus.advance_cpu_cycles(1U);
