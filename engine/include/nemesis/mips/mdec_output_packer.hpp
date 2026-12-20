@@ -9,8 +9,8 @@
 namespace nemesis::mips {
 
 // Byte/word encodings for the documented MDEC output depths.
-// The 4-bit monochrome packing mode is deliberately not exposed until its
-// nibble ordering is independently verified.
+// Four-bit monochrome packing is implemented below; nibble ordering is
+// emulator-cross-checked but not yet verified against physical hardware.
 class MdecOutputPacker final {
 public:
     using Rgb24Bytes = std::array<std::uint8_t, 3U>;
