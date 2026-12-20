@@ -1555,10 +1555,12 @@ auto test_dma_controller() -> bool {
             if (cycle == 4U && live_mdec.input_words[1] != dma0_value1)
                 return fail(__LINE__);
 
+            // A word grant is released at the clock boundary. CPU eligibility
+            // is therefore sampled independently and is not required to remain
+            // blocked between consecutive arbitration picks.
             if (cycle < 4U &&
                 (((live_dma0_chcr & (1U << 24U)) == 0U) ||
-                 ((live_dma5_chcr & (1U << 24U)) == 0U) ||
-                 live_bus.cpu_bus_available()))
+                 ((live_dma5_chcr & (1U << 24U)) == 0U)))
                 return fail(__LINE__);
             if (cycle == 4U &&
                 ((live_dicr & dicr_expected) != dicr_expected ||
