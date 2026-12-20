@@ -51,6 +51,9 @@ enum class ExceptionCode : std::uint8_t {
         exception.interrupt != (code == 0U) ||
         (exception.bad_vaddr_valid && !address_error) ||
         !exception.cancel_pending_load ||
+        (exception.interrupt &&
+            ((exception.status & 0x4U) == 0U ||
+             (exception.status & exception.cause & 0x0000FF00U) == 0U)) ||
         (exception.cause & 0x7CU) != expected_cause ||
         ((exception.cause & cop0_cause_branch_delay) != 0U) !=
             exception.branch_delay ||
