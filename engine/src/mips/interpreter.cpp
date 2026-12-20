@@ -128,9 +128,16 @@ private:
         // owns the external bus. Instruction-cache hits never call this path;
         // cache refills and uncached fetches do.
         if (is_scratchpad_instruction_address(address)) return;
-        while (bus_.dma_bus_owned()) {
+        while (!bus_.cpu_bus_available()) {
             bus_.advance_cpu_cycles(1U);
             state_.advance_hilo_cycles(1U);
+            auto cause = state_.read_cop0(cop0_cause);
+            if (bus_.interrupts().pending()) {
+                cause |= (1U << 10U);
+            } else {
+                cause &= ~(1U << 10U);
+            }
+            state_.write_cop0(cop0_cause, cause);
         }
     }
 
