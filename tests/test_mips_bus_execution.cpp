@@ -122,6 +122,51 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+    // Bus-only cycles used when MULT/DIV starts must advance peripherals and
+    // IRQ synchronization without aging the newly-started HI/LO countdown.
+    {
+        struct BusClockProbe final {
+            std::uint32_t cycles{};
+            auto advance_cpu_cycles(std::uint32_t count) noexcept -> void {
+                cycles += count;
+            }
+        };
+        struct CpuClockProbe final {
+            std::uint32_t cycles{};
+            auto advance_hilo_cycles(std::uint32_t count) noexcept -> void {
+                cycles += count;
+            }
+        };
+
+        BusClockProbe bus{};
+        CpuClockProbe cpu{};
+        CpuSharedClockScheduler scheduler{};
+        std::uint32_t irq_sync_points = 0U;
+        const auto synchronize = [&]() noexcept { ++irq_sync_points; };
+
+        if (!scheduler.advance_bus_cycles(bus, 3U, synchronize) ||
+            bus.cycles != 3U || cpu.cycles != 0U || irq_sync_points != 3U ||
+            scheduler.ledger().total_cycles != 3U ||
+            scheduler.ledger().bus_cycles != 3U ||
+            scheduler.ledger().hilo_cycles != 0U ||
+            scheduler.ledger().irq_sync_points != 3U)
+            return fail(__LINE__);
+
+        // A zero-cycle bus-only request is a strict no-op.
+        if (!scheduler.advance_bus_cycles(bus, 0U, synchronize) ||
+            bus.cycles != 3U || cpu.cycles != 0U || irq_sync_points != 3U)
+            return fail(__LINE__);
+
+        // Once the operation has started, ordinary shared cycles age HI/LO.
+        if (!scheduler.advance_cycles(bus, cpu, 2U, synchronize) ||
+            bus.cycles != 5U || cpu.cycles != 2U || irq_sync_points != 5U ||
+            scheduler.ledger().total_cycles != 5U ||
+            scheduler.ledger().bus_cycles != 5U ||
+            scheduler.ledger().hilo_cycles != 2U ||
+            scheduler.ledger().irq_sync_points != 5U)
+            return fail(__LINE__);
+    }
+
     // Differential peripheral-clock regression: SIO0, SIO1 and CD-ROM
     // receive identical setup and elapsed cycles through the direct bus clock
     // and the shared scheduler. Compare externally visible registers/FIFOs and
