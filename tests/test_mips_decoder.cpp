@@ -117,5 +117,27 @@ auto test_mips_decoder() -> bool {
         nemesis::mips::reads_gpr(shift_dependencies, 0U) ||
         !nemesis::mips::writes_gpr(shift_dependencies, 8U)) return false;
 
+    // Centralized memory-operation classification for bus hazard modeling.
+    constexpr Operation loads[] = {
+        Operation::lb, Operation::lh, Operation::lwl, Operation::lw,
+        Operation::lbu, Operation::lhu, Operation::lwr
+    };
+    constexpr Operation stores[] = {
+        Operation::sb, Operation::sh, Operation::swl, Operation::sw, Operation::swr
+    };
+    for (const auto operation : loads) {
+        if (!nemesis::mips::is_load_operation(operation) ||
+            nemesis::mips::is_store_operation(operation) ||
+            !nemesis::mips::is_memory_access_operation(operation)) return false;
+    }
+    for (const auto operation : stores) {
+        if (nemesis::mips::is_load_operation(operation) ||
+            !nemesis::mips::is_store_operation(operation) ||
+            !nemesis::mips::is_memory_access_operation(operation)) return false;
+    }
+    if (nemesis::mips::is_memory_access_operation(Operation::addu) ||
+        nemesis::mips::is_load_operation(Operation::unknown) ||
+        nemesis::mips::is_store_operation(Operation::unknown)) return false;
+
     return true;
 }
