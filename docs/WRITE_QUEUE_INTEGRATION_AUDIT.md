@@ -2,45 +2,42 @@
 
 ## Status
 
-The four-entry `CpuWriteQueue` primitive and its unit tests are present. The queue is not yet connected to instruction execution or the shared PS1 bus. This document records the integration contract established by inspecting the current interpreter, CPU state, guest-memory and bus implementations.
+The four-entry `CpuWriteQueue` primitive is now connected to timed CPU execution through `CpuBusMemory`. The queue remains persistent in `CpuState` across instruction-adapter instances.
 
-## Verified implementation facts
+## Implemented behavior
 
-- `CpuState` owns persistent architectural state, but currently has no write-queue member.
-- `step_instruction(CpuState&, PsxBus&)` constructs a new `CpuBusMemory` adapter for every instruction. Queue state must therefore live in `CpuState` or `PsxBus`, never solely in that adapter.
-- The adapter currently waits for DMA bus availability before every non-scratchpad access, then forwards accesses to `PsxBus`.
-- `GuestMemory` implements 2 MiB RAM mirrored across the 8 MiB physical RAM window, and a 1 KiB scratchpad. KSEG1 scratchpad accesses are deliberately not mapped.
-- `PsxBus::write8/write16/write32` route MMIO and device side effects before falling back to guest memory. A queued write must never bypass this routing for an MMIO address.
-- `SWL` currently performs a read/modify/write through the generic word helpers. `SWR` currently writes through `memory->write32` directly, bypassing the local `write_word` helper. This asymmetry must be addressed when partial-store queueing and cache-isolation behavior are revised.
-- The existing queue stores aligned physical word addresses, data and four byte-enable bits. Its `entries_through` operation correctly selects the newest matching queued word and includes all older FIFO entries.
+- Timed CPU `SB`, `SH` and `SW` stores to ordinary main RAM enqueue aligned word entries with little-endian byte-enable masks.
+- `SWL` and `SWR` now generate their corresponding partial-word lane masks on the timed bus path. Cache-isolated stores retain the instruction-cache path; generic memory adapters retain a read/modify/write fallback.
+- Queue entries are retired strictly FIFO. A full queue retires its oldest entry before accepting another store.
+- A CPU read from a word with pending stores retires through the newest queued store to that canonical RAM word, including all older entries.
+- RAM aliases are canonicalized to the 2 MiB backing-store offset, so reads through another 2 MiB mirror still detect pending writes.
+- Any KSEG1 read or write drains the complete queue before the access.
+- CPU writes to DMA channel-control (CHCR) registers drain older buffered CPU stores before starting the DMA transfer.
+- Retirement waits for CPU bus availability, writes the masked word to main RAM, then advances the shared bus by one modeled clock.
+- MMIO and scratchpad stores are not enqueued. Non-queueable accesses retain their normal bus/device routing.
+- The `SWR` path no longer bypasses the common masked-store helper.
 
-## Required integration contract
+## Validation boundary and remaining work
 
-1. **Persistent ownership:** put the queue in a persistent CPU/bus state object and clear it only at the appropriate reset boundary.
-2. **RAM eligibility:** enqueue only ordinary main-RAM stores. Scratchpad, MMIO, unmapped regions, cache-isolated operations and other special mappings must retain their separately defined behavior.
-3. **Address normalization:** normalize aliases to the physical RAM address and preserve the 2 MiB RAM mirror semantics. Do not treat all addresses below the 8 MiB RAM window as distinct backing storage.
-4. **Byte lanes:** encode SB, SH, SW, SWL and SWR as byte-enabled word writes. Preserve little-endian lane ordering and reject invalid alignment before enqueueing.
-5. **FIFO retirement:** retire entries strictly from the head. A dependent read must retire through the newest pending store to that aligned word, including all older entries.
-6. **KSEG1 ordering:** a KSEG1 access must drain the complete queue before performing that access. This applies to reads and writes.
-7. **Full queue:** a fifth pending store must wait for retirement rather than silently overwrite or drop an entry.
-8. **DMA visibility:** DMA must observe only writes that have retired to backing RAM. Queue retirement must participate in shared-bus arbitration and must not commit through an active DMA owner.
-9. **Timing discipline:** do not assign a universal store latency without evidence. Separate functional ordering tests from calibrated timing tests; label provisional timing assumptions explicitly.
-10. **Failure behavior:** if retirement cannot commit an entry, preserve ordering and surface a defined bus/error result. Never pop an entry before its backing write succeeds.
+- The one-clock retirement cost is a provisional functional timing model, not a hardware-calibrated R3000A W-buffer timing result.
+- CPU-issued CHCR writes are ordered against older buffered stores. DMA requests initiated outside timed CPU execution are not automatically coupled to `CpuState` queue ownership.
+- DMA arbitration does not yet have an explicit W-buffer drain/grant handshake for every DMA source and every external bus master.
+- CPU exception/reset interactions with queued writes need further targeted tests.
+- Instruction-cache isolation and all `SWL`/`SWR` offsets need dedicated regression coverage.
+- The current `execute_instruction` non-timed APIs intentionally retain their direct memory semantics; the integrated queue is used by `step_instruction(CpuState&, PsxBus&)`.
 
-## Required regression tests
+## Required follow-up tests
 
-- Queue persistence across multiple calls to `step_instruction`.
-- Four queued stores followed by a fifth store, proving FIFO retirement and no data loss.
-- SB/SH/SW byte-lane results for each lane and valid halfword position.
-- SWL/SWR results for all four address offsets, including when older writes to the same word are pending.
-- Read-after-write to the same word, with intervening writes to other words, proving retirement through the newest matching entry.
-- KSEG1 read and write draining the entire queue before the access.
-- KUSEG/KSEG0 aliases and mirrored RAM addresses mapping to the same backing word.
-- Scratchpad and MMIO writes remaining outside the main-RAM queue.
-- DMA reads observing committed stores in FIFO order, with DMA arbitration preventing premature retirement.
-- Reset behavior and exceptions between enqueue and retirement.
-- Instruction-cache isolation paths, including SWL/SWR, remaining coherent with their existing cache semantics.
+- Four pending stores followed by a fifth, proving oldest-first retirement and no data loss.
+- All byte lanes for `SB`, `SH`, `SWL` and `SWR`.
+- `SWL`/`SWR` at every offset, including multiple pending writes to the same word.
+- KUSEG/KSEG0/KSEG1 aliases and 2 MiB mirrored addresses.
+- KSEG1 read and write drains.
+- DMA CHCR ordering and DMA reads observing committed CPU stores.
+- Reset and exception behavior with pending queue entries.
+- Cache-isolated stores and instruction-cache coherence.
+- Timing calibration against reliable hardware measurements or established reference tests.
 
 ## Validation boundary
 
-The queue primitive tests validate capacity and FIFO data structure behavior only. They do not prove CPU W-buffer semantics, bus arbitration, DMA visibility, timing accuracy or complete R3000A compatibility. Those claims remain open until the integration and regression tests above pass on the supported CI matrix.
+Passing the queue data-structure tests and CPU bus integration tests proves only the covered functional ordering. It does not prove complete bus timing accuracy, DMA arbitration fidelity or full R3000A compatibility.
