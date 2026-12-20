@@ -704,5 +704,75 @@ auto test_mips_bus_execution() -> bool {
         exception_queue_cpu.read_gpr(4U) != 0xCAFEBABEU)
         return fail(__LINE__);
 
+
+    // Status.IsC routes SWL/SWR into isolated I-cache storage. These
+    // operations must not enqueue into, retire, or overwrite an older RAM
+    // W-buffer entry.
+    constexpr std::uint32_t isolated_code = 0xA00B0000U;
+    constexpr std::uint32_t isolated_ram = 0x00001000U;
+    constexpr std::uint32_t isolated_cache_a = 0x00002000U;
+    constexpr std::uint32_t isolated_cache_b = 0x00002004U;
+    PsxBus isolated_bus{};
+    CpuState isolated_cpu{};
+    if (isolated_bus.write32(isolated_ram, 0U) != MemoryAccess::success ||
+        isolated_bus.write32(isolated_code, i_type(0x2BU, 1U, 2U, 0U)) !=
+            MemoryAccess::success ||
+        isolated_bus.write32(isolated_code + 4U, i_type(0x2AU, 3U, 4U, 0U)) !=
+            MemoryAccess::success ||
+        isolated_bus.write32(isolated_code + 8U, i_type(0x2EU, 5U, 4U, 0U)) !=
+            MemoryAccess::success ||
+        isolated_bus.write32(isolated_code + 12U, i_type(0x23U, 6U, 7U, 0U)) !=
+            MemoryAccess::success)
+        return fail(__LINE__);
+    if (!isolated_cpu.instruction_cache().isolated_write(
+            isolated_cache_a, false, 0x11223344U) ||
+        !isolated_cpu.instruction_cache().isolated_write(
+            isolated_cache_b, false, 0x55667788U))
+        return fail(__LINE__);
+    isolated_cpu.set_pc(isolated_code);
+    isolated_cpu.set_next_pc(isolated_code + 4U);
+    isolated_cpu.write_gpr(1U, isolated_ram);
+    isolated_cpu.write_gpr(2U, 0xCAFEBABEU);
+    isolated_cpu.write_gpr(3U, isolated_cache_a + 1U);
+    isolated_cpu.write_gpr(4U, 0xAABBCCDDU);
+    isolated_cpu.write_gpr(5U, isolated_cache_b + 2U);
+    isolated_cpu.write_gpr(6U, isolated_ram | 0xA0000000U);
+    if (step_instruction(isolated_cpu, isolated_bus) != StepResult::executed ||
+        isolated_cpu.write_queue().size() != 1U)
+        return fail(__LINE__);
+    if (isolated_bus.write32(0xFFFE0130U, 1U << 11U) != MemoryAccess::success)
+        return fail(__LINE__);
+    isolated_cpu.write_cop0(cop0_status, 1U << 16U); // Status.IsC
+    if (step_instruction(isolated_cpu, isolated_bus) != StepResult::executed ||
+        isolated_cpu.write_queue().size() != 1U ||
+        isolated_bus.read32(isolated_ram, ordering_value) != MemoryAccess::success ||
+        ordering_value != 0U ||
+        !isolated_cpu.instruction_cache().isolated_read(
+            isolated_cache_a, false, ordering_value) ||
+        ordering_value != 0x1122AABBU)
+        return fail(__LINE__);
+    if (step_instruction(isolated_cpu, isolated_bus) != StepResult::executed ||
+        isolated_cpu.write_queue().size() != 1U ||
+        !isolated_cpu.instruction_cache().isolated_read(
+            isolated_cache_b, false, ordering_value) ||
+        ordering_value != 0xCCDD7788U)
+        return fail(__LINE__);
+    // Leaving cache-isolated mode and reading the pending RAM word must
+    // drain the pre-existing queue without disturbing the isolated code data.
+    isolated_cpu.write_cop0(cop0_status, 0U);
+    if (step_instruction(isolated_cpu, isolated_bus) != StepResult::executed ||
+        !isolated_cpu.write_queue().empty() ||
+        !isolated_cpu.has_pending_load() ||
+        isolated_bus.read32(isolated_ram, ordering_value) != MemoryAccess::success ||
+        ordering_value != 0xCAFEBABEU ||
+        !isolated_cpu.instruction_cache().isolated_read(
+            isolated_cache_a, false, ordering_value) ||
+        ordering_value != 0x1122AABBU)
+        return fail(__LINE__);
+    if (step_instruction(isolated_cpu, isolated_bus) != StepResult::executed ||
+        isolated_cpu.has_pending_load() ||
+        isolated_cpu.read_gpr(7U) != 0xCAFEBABEU)
+        return fail(__LINE__);
+
     return true;
 }
