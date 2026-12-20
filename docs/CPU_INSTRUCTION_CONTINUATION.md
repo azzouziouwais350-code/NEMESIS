@@ -195,8 +195,11 @@ requests. A completed DMA waveform is also accepted once its arbiter grant has
 been released. Tests verify rejection of a CPU-owned active waveform,
 preservation of an independent active DMA session and pending request,
 rejection of a mismatched arbiter/session DMA channel, and exception entry at
-a completed DMA waveform boundary. Released arbiter snapshots must also carry
-the no-owner DMA-channel sentinel; inconsistent idle snapshots are rejected.
+a completed DMA waveform boundary. The regression also verifies that a queued
+CPU W-buffer store survives exception entry unchanged. Released arbiter
+snapshots must carry the no-owner DMA-channel sentinel; inconsistent idle
+snapshots are rejected. The W-buffer entry is retained for the bus executor
+to retire under its normal ordering rules, not synchronously flushed here.
 
 This is still not live interpreter integration. The caller must provide
 coherent arbiter/session state; DMA device readiness and scheduling remain
