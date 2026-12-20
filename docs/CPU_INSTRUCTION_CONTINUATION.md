@@ -133,3 +133,10 @@ until a future executor applies it. Precise asynchronous interrupt sampling,
 instruction-boundary selection, bus transaction rollback, and integration with
 the live interpreter remain unimplemented and are explicit prerequisites for
 enabling runtime suspension.
+
+
+A staged exception is terminal: the generic cancellation helper refuses to
+discard `exception_pending`. The caller must take the exception outcome, or
+reset the owning CPU state as part of an explicit reset path. This prevents a
+generic transaction-cancellation path from silently losing an already selected
+architectural exception.
