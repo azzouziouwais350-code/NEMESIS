@@ -98,6 +98,35 @@ constexpr auto dpcr_priority_matrix_is_consistent() noexcept -> bool {
             word != mdec_source + 8U) return fail(__LINE__);
     }
 
+    // MDEC request-mode DMA waits for endpoint DREQ and resumes without
+    // losing its address/count when the FIFO becomes ready.
+    {
+        PsxBus mdec_wait_bus{};
+        TestMdecDmaEndpoint mdec;
+        mdec.accept_input = false;
+        mdec_wait_bus.set_mdec_dma_endpoint(&mdec);
+        constexpr std::uint32_t mdec_dma0_madr = DmaController::channel_base;
+        constexpr std::uint32_t mdec_dma0_bcr = DmaController::channel_base + 4U;
+        constexpr std::uint32_t mdec_dma0_chcr = DmaController::channel_base + 8U;
+        constexpr std::uint32_t mdec_source = 0x00006800U;
+        if (mdec_wait_bus.write32(mdec_source, 0x55667788U) != MemoryAccess::success ||
+            mdec_wait_bus.write32(dpcr, 0x00000008U) != MemoryAccess::success ||
+            mdec_wait_bus.write32(mdec_dma0_madr, mdec_source) != MemoryAccess::success ||
+            mdec_wait_bus.write32(mdec_dma0_bcr, (1U << 16U) | 1U) != MemoryAccess::success ||
+            // SyncMode 1: one block containing one word; force-start is not required.
+            mdec_wait_bus.write32(mdec_dma0_chcr, 0x01000201U) != MemoryAccess::success)
+            return fail(__LINE__);
+        mdec_wait_bus.advance_cpu_cycles(3U);
+        if (!mdec.input_words.empty() || mdec_wait_bus.cpu_bus_available() == false)
+            return fail(__LINE__);
+        mdec.accept_input = true;
+        mdec_wait_bus.advance_cpu_cycles(1U);
+        if (mdec.input_words.size() != 1U ||
+            mdec.input_words[0] != 0x55667788U ||
+            mdec_wait_bus.read32(mdec_dma0_chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) != 0U) return fail(__LINE__);
+    }
+
     // MDEC DMA1 drains endpoint output into RAM with the same grant cadence.
     {
         PsxBus mdec_out_bus{};
