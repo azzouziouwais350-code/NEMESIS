@@ -310,6 +310,26 @@ struct ExternalBusRegionWindow final {
     bool enabled{};
 };
 
+// Converts the DEVn_DELAY address-line count into a byte window size.
+// Region-specific maxima prevent impossible configurations from being treated
+// as valid windows. The caller still supplies the active region base address.
+[[nodiscard]] constexpr auto external_bus_region_size_bytes(
+    const ExternalBusTimingProfile& profile,
+    ExternalBusRegion region,
+    std::uint32_t& output) noexcept -> bool {
+    std::uint8_t maximum_address_bits = 0U;
+    switch (region) {
+    case ExternalBusRegion::expansion_1: maximum_address_bits = 0x17U; break;
+    case ExternalBusRegion::expansion_2: maximum_address_bits = 0x0DU; break;
+    case ExternalBusRegion::expansion_3: maximum_address_bits = 0x15U; break;
+    case ExternalBusRegion::bios_rom: maximum_address_bits = 0x16U; break;
+    case ExternalBusRegion::unknown: return false;
+    }
+    if (profile.region_size_field > maximum_address_bits) return false;
+    output = std::uint32_t{1U} << profile.region_size_field;
+    return true;
+}
+
 [[nodiscard]] constexpr auto is_power_of_two(std::uint32_t value) noexcept -> bool {
     return value != 0U && (value & (value - 1U)) == 0U;
 }
