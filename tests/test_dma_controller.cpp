@@ -816,6 +816,56 @@ auto test_dma_controller() -> bool {
             (word & (1U << 15U)) == 0U) return fail(__LINE__);
     }
 
+
+    // Output-side DREQ starvation pauses DMA1 and DMA5 without reserving
+    // the external bus; both channels resume when endpoint data appears.
+    {
+        PsxBus mdec_output_bus{};
+        TestMdecDmaEndpoint mdec;
+        constexpr std::uint32_t mdec_madr = DmaController::channel_base + 0x10U;
+        constexpr std::uint32_t mdec_bcr = DmaController::channel_base + 0x14U;
+        constexpr std::uint32_t mdec_chcr = DmaController::channel_base + 0x18U;
+        constexpr std::uint32_t mdec_destination = 0x00007E00U;
+        mdec_output_bus.set_mdec_dma_endpoint(&mdec);
+        if (mdec_output_bus.write32(dpcr, 0x00000080U) != MemoryAccess::success ||
+            mdec_output_bus.write32(mdec_madr, mdec_destination) != MemoryAccess::success ||
+            mdec_output_bus.write32(mdec_bcr, 1U) != MemoryAccess::success ||
+            mdec_output_bus.write32(mdec_chcr, 0x11000000U) != MemoryAccess::success)
+            return fail(__LINE__);
+        mdec_output_bus.advance_cpu_cycles(3U);
+        if (!mdec_output_bus.cpu_bus_available() || !mdec.input_words.empty())
+            return fail(__LINE__);
+        mdec.output_words.push_back(0xC0DEC0DEU);
+        mdec_output_bus.advance_cpu_cycles(1U);
+        if (mdec_output_bus.read32(mdec_destination, word) != MemoryAccess::success ||
+            word != 0xC0DEC0DEU ||
+            mdec_output_bus.read32(mdec_chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) != 0U) return fail(__LINE__);
+    }
+    {
+        PsxBus pio_output_bus{};
+        TestPioDmaEndpoint pio;
+        constexpr std::uint32_t pio_madr = DmaController::channel_base + 0x50U;
+        constexpr std::uint32_t pio_bcr = DmaController::channel_base + 0x54U;
+        constexpr std::uint32_t pio_chcr = DmaController::channel_base + 0x58U;
+        constexpr std::uint32_t pio_destination = 0x00007E04U;
+        pio_output_bus.set_pio_dma_endpoint(&pio);
+        if (pio_output_bus.write32(dpcr, 0x00800000U) != MemoryAccess::success ||
+            pio_output_bus.write32(pio_madr, pio_destination) != MemoryAccess::success ||
+            pio_output_bus.write32(pio_bcr, 1U) != MemoryAccess::success ||
+            pio_output_bus.write32(pio_chcr, 0x11000000U) != MemoryAccess::success)
+            return fail(__LINE__);
+        pio_output_bus.advance_cpu_cycles(3U);
+        if (!pio_output_bus.cpu_bus_available() || pio.output_index != 0U)
+            return fail(__LINE__);
+        pio.output_words.push_back(0xFACEB00CU);
+        pio_output_bus.advance_cpu_cycles(1U);
+        if (pio_output_bus.read32(pio_destination, word) != MemoryAccess::success ||
+            word != 0xFACEB00CU ||
+            pio_output_bus.read32(pio_chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) != 0U) return fail(__LINE__);
+    }
+
     bus.reset_devices();
     if (bus.read32(dpcr, word) != MemoryAccess::success ||
         word != 0x07654321U) return fail(__LINE__);
