@@ -987,6 +987,8 @@ static auto step_instruction_impl(
                 raise_exception(state, ExceptionCode::data_bus_error);
                 return StepResult::exception_taken;
             }
+        } else {
+            state.advance_hilo_cycles(hilo_stall_cycles);
         }
     }
 
