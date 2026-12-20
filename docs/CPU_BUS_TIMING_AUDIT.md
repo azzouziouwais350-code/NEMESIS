@@ -196,3 +196,10 @@ The dependency metadata and source audit are now sufficient to define the requir
 - CPU elapsed cycles and peripheral clock advancement checked separately in every timing case.
 
 Until this matrix can be validated, keep the current fixed-latency path. The current synchronous data read plus post-instruction peripheral advancement is not a safe foundation for an overlap counter alone. This is a deliberate design gate, not a claim that the load-shadow feature is implemented.
+
+
+### Current load-cost address decoding regression
+
+The bus-execution test now checks the current provisional load-cost classification through KUSEG, KSEG0 and KSEG1 aliases for main RAM, on-die I/O and scratchpad. It includes a main-RAM mirror address to ensure virtual-segment translation does not change the selected baseline. These are regression checks for the current address decoder only; they do not validate the hardware load-shadow curve.
+
+**Known limitation:** `PsxBus::cpu_load_cycles()` currently returns the base one-cycle cost for regions outside the explicitly modeled scratchpad, on-die I/O and main-RAM ranges. BIOS therefore remains on that fallback despite separate BIOS timing evidence in the hardware references. Do not treat this fallback as a BIOS timing implementation. BIOS wait-state selection and width-specific load timing remain open calibration work.
