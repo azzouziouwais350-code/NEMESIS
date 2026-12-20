@@ -233,3 +233,12 @@ Known reference points:
 Implementation gate: before using DEV2/COM_DELAY to calculate CPU load cycles, add a width-aware external-bus transaction representation with first/sequential strobes, explicit COM phase enables, access direction, region size, and timing-profile activation boundary. Validate LW/LH/LB separately, as well as instruction fetches and CPU code executing from uncached RAM. Do not encode 27/33 as unconditional constants or infer every load width by dividing the LW total.
 
 Reference: https://psx-spx.consoledev.net/dev/ps1/system/memorycontrol/ (sections DEV2 and COM_DELAY); https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/.
+
+
+### COM_DELAY writable high bits correction
+
+A regression failure exposed an incorrect 16-bit write mask in the register model. The PSX Wiki hardware measurements show that writing FFFF1125h to COM_DELAY reads back 00031125h: bits 16-17 are writable, while bits 18-31 read zero. A second measurement shows writing FFFF1325h reads back 00031325h. The previous `0xFFFF` mask incorrectly discarded the two writable high bits and made the canonical 00031125h profile impossible to represent.
+
+The bus now retains bits 0-17 and masks bits 18-31 (`0x0003FFFF`). The CPU bus regression writes FFFF1125h through KSEG1 and expects 00031125h on readback. This is a register-state correction, not yet an implementation of BIOS external-bus wait-state timing.
+
+Hardware evidence: https://psx.wiki/tests/memctl/ (COM_DELAY reserved-bit write/readback results). Note the source's summary table describes bits 16-31 as unused, but its direct hardware measurement demonstrates bits 16-17 are writable; the direct write/readback observation takes precedence for this implementation.
