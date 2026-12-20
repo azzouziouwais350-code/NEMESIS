@@ -1555,12 +1555,12 @@ auto test_dma_controller() -> bool {
             if (cycle == 4U && live_mdec.input_words[1] != dma0_value1)
                 return fail(__LINE__);
 
-            // A word grant is released at the clock boundary. CPU eligibility
-            // is therefore sampled independently and is not required to remain
-            // blocked between consecutive arbitration picks.
-            if (cycle < 4U &&
-                (((live_dma0_chcr & (1U << 24U)) == 0U) ||
-                 ((live_dma5_chcr & (1U << 24U)) == 0U)))
+            // A word grant is released at the clock boundary. Each channel
+            // clears BUSY as soon as its own second word is transferred.
+            const bool dma0_busy = (live_dma0_chcr & (1U << 24U)) != 0U;
+            const bool dma5_busy = (live_dma5_chcr & (1U << 24U)) != 0U;
+            if (dma0_busy != (expected_mdec_count < 2U) ||
+                dma5_busy != (expected_pio_count < 2U))
                 return fail(__LINE__);
             if (cycle == 4U) {
                 if ((live_dicr & (1U << 29U)) == 0U) {
