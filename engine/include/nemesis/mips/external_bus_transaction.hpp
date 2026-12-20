@@ -160,10 +160,18 @@ struct ExternalBusStrobeTiming final {
         : ExternalBusComPhase::com1_hold;
     const auto release_cycles = phases.enabled(release_phase)
         ? phases.cycles(release_phase) : 0U;
-    const auto recovery_cycles = phases.enabled(ExternalBusComPhase::com0_recovery)
+    const auto recovery_enabled =
+        phases.enabled(ExternalBusComPhase::com0_recovery);
+    const auto recovery_cycles = recovery_enabled
         ? phases.cycles(ExternalBusComPhase::com0_recovery) : 1U;
     const auto pre_strobe_gap = phases.enabled(ExternalBusComPhase::com3_pre_strobe)
         ? 1U : 0U;
+    // With COM0 enabled, a read floating-release or write hold interval
+    // also includes the one-cycle strobe setup gap between device units.
+    // Without COM0, the default one-cycle recovery already supplies that
+    // gap; COM2/COM1 is simply added to it.
+    const auto phase_setup_gap =
+        recovery_enabled && release_cycles != 0U ? 1U : 0U;
 
     ExternalBusStrobeTiming timing{};
     timing.direction = direction;
@@ -173,7 +181,7 @@ struct ExternalBusStrobeTiming final {
     timing.strobe_active_cycles = shortened;
     timing.post_strobe_release_cycles = release_cycles;
     timing.inter_strobe_gap_cycles = static_cast<std::uint8_t>(
-        recovery_cycles + release_cycles + pre_strobe_gap);
+        recovery_cycles + release_cycles + pre_strobe_gap + phase_setup_gap);
     timing.post_write_recovery_cycles =
         direction == ExternalBusDirection::write ? recovery_cycles : 0U;
     output = timing;
