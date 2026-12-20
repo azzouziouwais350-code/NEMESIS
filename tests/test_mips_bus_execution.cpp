@@ -364,7 +364,7 @@ auto test_mips_bus_execution() -> bool {
         startup_cpu.set_pc(startup_code + 4U);
         startup_cpu.set_next_pc(startup_code + 8U);
         if (step_instruction(startup_cpu, startup_bus) != StepResult::executed ||
-            startup_bus.cpu_bus_available())
+            startup_bus.cpu_bus_available_for(ram_terminal))
             return fail(__LINE__);
 
         // The I/O load is issued inside the three-clock startup window. Its
