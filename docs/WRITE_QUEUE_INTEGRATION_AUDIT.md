@@ -29,11 +29,11 @@ The four-entry `CpuWriteQueue` primitive is now connected to timed CPU execution
 ## Required follow-up tests
 
 - [x] Four pending stores followed by a fifth, proving oldest-first retirement and no data loss.
-- All byte lanes for `SB`, `SH`, `SWL` and `SWR`.
+- [x] All byte lanes for `SB`, `SH`, `SWL` and `SWR` in the timed interpreter bus tests.
 - [x] `SWL`/`SWR` at every offset, including multiple pending writes to the same word.
 - [x] KUSEG/KSEG0/KSEG1 aliases and 2 MiB mirrored addresses.
 - [x] KSEG1 read and write drains.
-- DMA CHCR ordering and DMA reads observing committed CPU stores (CPU-issued OTC path covered; all DMA channels and externally initiated requests remain open).
+- [x] DMA CHCR and DPCR ordering before explicit CPU-triggered starts (OTC DMA path covered); all DMA channels and independently initiated requests remain open.
 - Reset and exception behavior with pending queue entries.
 - Cache-isolated stores and instruction-cache coherence.
 - Timing calibration against reliable hardware measurements or established reference tests.
