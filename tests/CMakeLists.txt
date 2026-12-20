@@ -19,6 +19,7 @@ add_executable(nemesis_tests
     test_psx_bus.cpp
     test_mips_bus_execution.cpp
     test_dma_controller.cpp
+    test_mdec_controller.cpp
     test_psx_gpu.cpp
     test_timer_controller.cpp
     test_cue_sheet.cpp
