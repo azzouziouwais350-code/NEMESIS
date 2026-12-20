@@ -20,7 +20,7 @@ Status: **central DMA3/DMA4 bus arbitration implemented; CPU stalls and hardware
 2. DMA4's first-block latency uses the existing approximately 220-clock measurement; subsequent SPU FIFO/request wait and DEV4 bus cost are now separate countdowns, but the timing remains approximate.
 3. DMA3 bus cost is modeled per word using the current BIOS/game DEV5 profiles; arbitrary DEV5 configurations remain incompletely calibrated.
 4. The CPU is not yet stalled according to DMA bus ownership and access type. Cache/scratchpad/COP0/GTE exceptions are not integrated.
-5. The scheduler advances one system-clock tick at a time while DMA is active; performance under long-running DMA workloads has not been profiled.
+5. The scheduler advances one system-clock tick at a time while a bus grant is active. It skips idle periods when no implemented DMA request is eligible and fast-forwards the SPU request wait when no CD-ROM request can use the bus; long-running DMA performance has not been profiled.
 
 
 
@@ -41,9 +41,9 @@ Status: **central DMA3/DMA4 bus arbitration implemented; CPU stalls and hardware
 - [x] Simultaneous DMA3/DMA4 requests with different DPCR priorities; DMA4 wins when its priority is higher.
 - [x] DMA4 SyncMode 1 yields the bus between blocks, allowing DMA3 to transfer during the inter-block request wait.
 - [x] DPCR pairwise priority matrix, equal-priority channel-number tie-break and disabled-channel exclusion (compile-time coverage).
-- [ ] Simultaneous DMA3/DMA4 in the opposite priority order, including sustained DMA3 requests.
-- [ ] DMA3 FIFO starvation while DMA4 is requesting, verifying that starvation never reserves the bus.
-- [ ] DPCR disable/re-enable in the middle of a granted word/block, with state preservation.
+- [x] Simultaneous DMA3/DMA4 in both priority orders; higher-priority channel receives the first grant.
+- [x] DMA3 FIFO starvation while DMA4 is requesting; starvation does not reserve the bus.
+- [x] DPCR disable/re-enable in the middle of a DMA3 word; the partial word resumes without restart.
 - [ ] CPU RAM/I/O read stalls versus permitted cache/scratchpad execution.
 
 
@@ -54,4 +54,4 @@ Status: **central DMA3/DMA4 bus arbitration implemented; CPU stalls and hardware
 - PSX-Wiki DMA priority measurements: https://psx.wiki/tests/dma-priority/
 - PSX-Wiki DMA timing and SPU block-yield observations: https://psx.wiki/tests/dmatime/
 
-The DPCR selector has exhaustive compile-time pairwise coverage across all seven channels and 8×8 priority combinations. A runtime regression now arms DMA3 and DMA4 together with DMA4 at higher priority, verifies DMA4 completes its first block before DMA3, then verifies DMA3 uses the bus during the SPU inter-block wait and DMA4 subsequently completes its next block. This test has been added but has not yet been executed in CI or locally. The implementation is limited to DMA3/DMA4 and remains an approximate timing model; CPU stalls and complete seven-channel arbitration are still open. No cycle-accuracy claim is made.
+The DPCR selector has exhaustive compile-time pairwise coverage across all seven channels and 8×8 priority combinations. Runtime regressions cover both DMA3/DMA4 priority orders, SPU inter-block yielding, DMA3 FIFO starvation, and DPCR pause/resume during a partial word. GitHub Actions run 971 completed successfully on GCC, Clang, Apple Clang and MSVC, including these tests. Later scheduler fast-forward optimizations are under a separate CI run. The implementation remains limited to DMA3/DMA4 and approximate timing; CPU stalls and complete seven-channel arbitration are still open. No cycle-accuracy claim is made.
