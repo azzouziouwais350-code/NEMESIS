@@ -70,6 +70,38 @@ enum class ExceptionCode : std::uint8_t {
     return true;
 }
 
+// Exception application coupled to the resumable CPU-load lifecycle.
+// Only idle/idle, completed/completed, or faulted/idle pairs are safe to
+// discard here. An issued/pending/granted/sampled bus operation may still own
+// the external bus waveform and must be resolved by its bus executor first.
+[[nodiscard]] inline auto apply_cpu_instruction_exception(
+    const CpuInstructionException& exception,
+    CpuState& state,
+    CpuMemoryLoadState& memory_load,
+    CpuLoadTransactionState& bus_load) noexcept -> bool {
+    const bool both_idle =
+        memory_load.phase == CpuMemoryOperationPhase::idle &&
+        bus_load.phase == CpuLoadTransactionPhase::idle;
+    const bool both_completed =
+        memory_load.phase == CpuMemoryOperationPhase::completed &&
+        bus_load.phase == CpuLoadTransactionPhase::completed;
+    const bool pre_sample_fault =
+        memory_load.phase == CpuMemoryOperationPhase::faulted &&
+        bus_load.phase == CpuLoadTransactionPhase::idle;
+    if (!both_idle && !both_completed && !pre_sample_fault)
+        return false;
+
+    auto next_memory = memory_load;
+    auto next_bus = bus_load;
+    if (!cancel_cpu_memory_load_pipeline(next_memory, next_bus))
+        return false;
+    if (!apply_cpu_instruction_exception(exception, state))
+        return false;
+    memory_load = next_memory;
+    bus_load = next_bus;
+    return true;
+}
+
 // Enters the R3000A general exception vector and records EPC/Cause/Status.
 // BadVAddr is updated only for address-error exceptions.
 inline auto raise_exception(
