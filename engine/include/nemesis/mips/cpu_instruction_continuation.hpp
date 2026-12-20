@@ -12,7 +12,23 @@ enum class CpuInstructionContinuationPhase : std::uint8_t {
     idle,
     captured,
     suspended,
-    ready_to_resume
+    ready_to_resume,
+    exception_pending
+};
+
+struct CpuInstructionException final {
+    bool valid{};
+    bool interrupt{};
+    std::uint8_t code{};
+    std::uint32_t epc{};
+    bool branch_delay{};
+    bool bad_vaddr_valid{};
+    std::uint32_t bad_vaddr{};
+    std::uint32_t cause{};
+    std::uint32_t status{};
+    std::uint32_t vector_pc{};
+    std::uint32_t vector_next_pc{};
+    bool cancel_pending_load{true};
 };
 
 struct CpuInstructionContinuationEffects final {
@@ -54,6 +70,7 @@ struct CpuInstructionContinuation final {
     bool sample_valid{};
     bool result_valid{};
     CpuInstructionContinuationEffects effects{};
+    CpuInstructionException exception{};
 };
 
 [[nodiscard]] constexpr auto capture_cpu_instruction_continuation(
@@ -272,6 +289,60 @@ struct CpuInstructionContinuation final {
     state.effects.cop0_write_valid = true;
     state.effects.cop0_destination = destination;
     state.effects.cop0_value = value;
+    return true;
+}
+
+// Stage an exception as an exclusive terminal outcome. Normal instruction
+// effects are discarded and cannot subsequently be published.
+[[nodiscard]] constexpr auto stage_cpu_instruction_exception(
+    std::uint8_t exception_code,
+    bool interrupt,
+    std::uint32_t old_status,
+    std::uint32_t old_cause,
+    std::uint32_t bad_vaddr,
+    bool update_bad_vaddr,
+    CpuInstructionContinuation& state) noexcept -> bool {
+    if (state.phase == CpuInstructionContinuationPhase::idle ||
+        state.phase == CpuInstructionContinuationPhase::exception_pending)
+        return false;
+
+    const bool address_error = exception_code == 4U || exception_code == 5U;
+    if (update_bad_vaddr && !address_error) return false;
+
+    CpuInstructionException exception{};
+    exception.valid = true;
+    exception.interrupt = interrupt;
+    exception.code = exception_code;
+    exception.branch_delay = state.in_delay_slot;
+    exception.epc = state.in_delay_slot
+        ? state.instruction_pc - 4U : state.instruction_pc;
+    exception.bad_vaddr_valid = update_bad_vaddr;
+    exception.bad_vaddr = bad_vaddr;
+    exception.cause = old_cause & 0x0000FF00U;
+    exception.cause |= static_cast<std::uint32_t>(exception_code) << 2U;
+    if (exception.branch_delay) exception.cause |= 0x80000000U;
+    exception.status = (old_status & ~0x3FU) |
+        ((old_status << 2U) & 0x3FU);
+    exception.vector_pc = (old_status & (1U << 22U)) != 0U
+        ? 0xBFC00180U : 0x80000080U;
+    exception.vector_next_pc = exception.vector_pc + 4U;
+
+    state.effects = {};
+    state.exception = exception;
+    state.phase = CpuInstructionContinuationPhase::exception_pending;
+    return true;
+}
+
+// Transfers a staged exception exactly once. No normal instruction effects
+// are returned; the caller applies the COP0 and PC fields atomically.
+[[nodiscard]] constexpr auto take_cpu_instruction_exception(
+    CpuInstructionException& output,
+    CpuInstructionContinuation& state) noexcept -> bool {
+    if (state.phase != CpuInstructionContinuationPhase::exception_pending ||
+        !state.exception.valid)
+        return false;
+    output = state.exception;
+    state = {};
     return true;
 }
 
