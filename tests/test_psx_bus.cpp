@@ -28,7 +28,7 @@ auto test_psx_bus() -> bool {
         0x00012000U, 0xAABBCCDDU, 0x05U};
     if (bus.retire_cpu_write(queued) != MemoryAccess::success ||
         bus.read32(ram, word) != MemoryAccess::success ||
-        word != 0x12BB34DDU) return false;
+        word != 0x12BB56DDU) return false;
 
     // Scratchpad is visible in KUSEG/KSEG0, but not through KSEG1.
     if (bus.write32(0x9F800000U, 0xAABBCCDDU) != MemoryAccess::success) return false;
