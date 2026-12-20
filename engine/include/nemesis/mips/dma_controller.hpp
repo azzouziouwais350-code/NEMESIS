@@ -341,7 +341,6 @@ public:
         spu_dma_decrement_ = false;
         spu_dma_block_words_ = 0U;
         spu_dma_blocks_remaining_ = 0U;
-        spu_dma_cycles_until_block_ = 0U;
         spu_dma_request_wait_cycles_ = 0U;
         spu_dma_bus_cycles_remaining_ = 0U;
         spu_dev4_delay_ = 0x200931E1U;
@@ -572,7 +571,6 @@ private:
         // bus occupancy; subsequent FIFO/DREQ waits are tracked separately.
         spu_dma_request_wait_cycles_ = 0U;
         spu_dma_bus_cycles_remaining_ = spu_initial_request_cycles;
-        spu_dma_cycles_until_block_ = 0U;
     }
 
     auto transfer_spu_dma_block(
@@ -703,7 +701,6 @@ private:
     bool spu_dma_decrement_{};
     std::uint32_t spu_dma_block_words_{};
     std::uint32_t spu_dma_blocks_remaining_{};
-    std::uint32_t spu_dma_cycles_until_block_{};
     std::uint32_t spu_dma_request_wait_cycles_{};
     std::uint32_t spu_dma_bus_cycles_remaining_{};
     std::uint32_t spu_dev4_delay_{0x200931E1U};
