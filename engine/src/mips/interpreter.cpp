@@ -949,21 +949,10 @@ static auto step_instruction_impl(
     if constexpr (requires(Memory& candidate, std::uint32_t address) {
         candidate.cpu_load_cycles(address);
     }) {
-        switch (instruction.operation) {
-        case Operation::lb:
-        case Operation::lbu:
-        case Operation::lh:
-        case Operation::lhu:
-        case Operation::lw:
-        case Operation::lwl:
-        case Operation::lwr: {
+        if (is_load_operation(instruction.operation)) {
             const auto address = state.read_gpr(instruction.rs) +
                 static_cast<std::uint32_t>(instruction.immediate);
             instruction_cycles = memory.cpu_load_cycles(address);
-            break;
-        }
-        default:
-            break;
         }
     }
     const bool starts_hilo = instruction.operation == Operation::mult ||
@@ -1005,9 +994,7 @@ static auto step_instruction_impl(
         return StepResult::exception_taken;
     case StepResult::address_error: {
         const auto operation = instruction.operation;
-        const bool store = operation == Operation::sb ||
-            operation == Operation::sh || operation == Operation::sw ||
-            operation == Operation::swl || operation == Operation::swr;
+        const bool store = is_store_operation(operation);
         raise_exception(state, store ? ExceptionCode::address_error_store
                                      : ExceptionCode::address_error_load,
             instruction.rs == 0U
