@@ -587,7 +587,7 @@ auto test_mips_interpreter() -> bool {
                 nemesis::mips::MemoryAccess::success &&
             timed_bus.memory().write32(timed_bus_code + 12U, 0x254A0001U) ==
                 nemesis::mips::MemoryAccess::success &&
-            timed_bus.memory().write32(timed_bus_code + 24U, 0x00005812U) ==
+            timed_bus.memory().write32(timed_bus_code + 16U, 0x00005812U) ==
                 nemesis::mips::MemoryAccess::success,
             "shared-clock HI/LO bus program setup")) return false;
     timed_bus_cpu.set_pc(0x80030000U);
