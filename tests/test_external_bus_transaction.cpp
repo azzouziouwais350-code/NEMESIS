@@ -790,7 +790,8 @@ auto test_external_bus_transaction() -> bool {
     // destination across a pending bus service, then consume one sampled value.
     CpuMemoryLoadState resumable_load{};
     const CpuMemoryLoadRequest resumable_request{
-        0x80001000U, 0x8C280004U, 0x00002004U, 0xAABBCCDDU, 8U, 4U, false};
+        0x80001000U, 0x8C280004U, 0x00002004U, 0xAABBCCDDU, 8U, 4U, false,
+        0x80001008U, 0xCAFEBABEU, 7U, true, true};
     CpuMemoryLoadResult resumable_result{};
     if (!begin_cpu_memory_load(resumable_request, resumable_load) ||
         resumable_load.phase != CpuMemoryOperationPhase::issued ||
@@ -807,7 +808,12 @@ auto test_external_bus_transaction() -> bool {
         resumable_result.value != 0x12345678U ||
         resumable_result.destination_value_before != 0xAABBCCDDU ||
         resumable_result.destination_register != 8U ||
-        resumable_result.merges_destination)
+        resumable_result.merges_destination ||
+        resumable_result.next_pc != 0x80001008U ||
+        resumable_result.pending_load_value != 0xCAFEBABEU ||
+        resumable_result.pending_load_register != 7U ||
+        !resumable_result.in_delay_slot ||
+        !resumable_result.pending_load_valid)
         return false;
 
     // LWL/LWR continuation retains the pre-load rt value, and a fault is
