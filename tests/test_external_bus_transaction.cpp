@@ -22,6 +22,34 @@ auto test_external_bus_transaction() -> bool {
         bios_profile.com_phase_enabled(ExternalBusComPhase::com0_recovery))
         return false;
 
+    // COM1 is selected for writes; COM2 is selected for reads.
+    // COM0 and COM3 remain direction-independent when enabled.
+    constexpr auto all_phases = decode_external_bus_timing_profile(
+        0x00000F00U, 0x00004321U);
+    constexpr auto read_phases = select_external_bus_phases(
+        all_phases, ExternalBusDirection::read);
+    constexpr auto write_phases = select_external_bus_phases(
+        all_phases, ExternalBusDirection::write);
+    if (read_phases.enabled_mask != 0x0DU ||
+        write_phases.enabled_mask != 0x0BU ||
+        !read_phases.enabled(ExternalBusComPhase::com0_recovery) ||
+        read_phases.enabled(ExternalBusComPhase::com1_hold) ||
+        !read_phases.enabled(ExternalBusComPhase::com2_floating_release) ||
+        !read_phases.enabled(ExternalBusComPhase::com3_pre_strobe) ||
+        !write_phases.enabled(ExternalBusComPhase::com0_recovery) ||
+        !write_phases.enabled(ExternalBusComPhase::com1_hold) ||
+        write_phases.enabled(ExternalBusComPhase::com2_floating_release) ||
+        !write_phases.enabled(ExternalBusComPhase::com3_pre_strobe) ||
+        read_phases.cycles(ExternalBusComPhase::com0_recovery) != 1U ||
+        read_phases.cycles(ExternalBusComPhase::com1_hold) != 2U ||
+        read_phases.cycles(ExternalBusComPhase::com2_floating_release) != 3U ||
+        read_phases.cycles(ExternalBusComPhase::com3_pre_strobe) != 4U)
+        return false;
+    const auto invalid_phase_direction = select_external_bus_phases(
+        all_phases, static_cast<ExternalBusDirection>(2U));
+    if (invalid_phase_direction.enabled_mask != 0U)
+        return false;
+
     const ExternalBusTransactionRequest bios_lw{
         ExternalBusMaster::cpu,
         ExternalBusIntent::data_read,
