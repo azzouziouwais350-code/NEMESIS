@@ -719,13 +719,13 @@ private:
         const auto mode = state.chcr & sync_mask;
         if (mode != manual && mode != request) {
             fail_transfer(interrupts);
-            state.chcr &= ~busy;
+            state.chcr &= ~(busy | force_start);
             return;
         }
         const bool ram_to_mdec = (state.chcr & 1U) != 0U;
         if (ram_to_mdec != (channel == 0U)) {
             fail_transfer(interrupts);
-            state.chcr &= ~busy;
+            state.chcr &= ~(busy | force_start);
             return;
         }
         if (mode == manual && (state.chcr & force_start) == 0U) return;
