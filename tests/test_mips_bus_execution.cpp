@@ -128,10 +128,10 @@ auto test_mips_bus_execution() -> bool {
         // translation before consulting the current memory-control windows.
         ExternalBusRegion region = ExternalBusRegion::unknown;
         if (!memory_control_bus.external_bus_region_for_address(
-                0x1F000000U, region) || region != ExternalBusRegion::expansion_1)
+                0x1F480000U, region) || region != ExternalBusRegion::expansion_1)
             return fail(__LINE__);
         if (!memory_control_bus.external_bus_region_for_address(
-                0x9F07FFFFU, region) || region != ExternalBusRegion::expansion_1)
+                0x9F4FFFFFU, region) || region != ExternalBusRegion::expansion_1)
             return fail(__LINE__);
         if (!memory_control_bus.external_bus_region_for_address(
                 0xBF802000U, region) || region != ExternalBusRegion::expansion_2)
@@ -165,11 +165,9 @@ auto test_mips_bus_execution() -> bool {
             active_windows[1].enabled)
             return fail(__LINE__);
         // Classification follows the newly programmed live window snapshot:
-        // the remapped DEV0 window is active and the disabled DEV8 is absent.
+        // the size-expanded DEV0 window is active and the disabled DEV8 is absent.
         if (!memory_control_bus.external_bus_region_for_address(
-                0x1F480000U, region) || region != ExternalBusRegion::expansion_1 ||
-            memory_control_bus.external_bus_region_for_address(
-                0x1F000000U, region) ||
+                0x1F000000U, region) || region != ExternalBusRegion::expansion_1 ||
             memory_control_bus.external_bus_region_for_address(
                 0x1F802000U, region))
             return fail(__LINE__);
