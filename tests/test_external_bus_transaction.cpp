@@ -330,6 +330,63 @@ auto test_external_bus_transaction() -> bool {
             return false;
     }
 
+    // The isolated waveform sequencer consumes one and only one clock per
+    // call. It walks the four BIOS byte strobes but performs no memory access.
+    ExternalBusWaveformState read_waveform{};
+    if (!begin_external_bus_waveform(plan, bios_read_timing, read_waveform) ||
+        read_waveform.phase != ExternalBusWaveformPhase::chip_select_setup ||
+        read_waveform.remaining_phase_cycles != 1U)
+        return false;
+    std::uint32_t read_waveform_cycles = 0U;
+    while (read_waveform.active && read_waveform_cycles < 64U) {
+        const auto previous_cycles = read_waveform.elapsed_cycles;
+        if (!advance_external_bus_waveform_one_cycle(
+                plan, bios_read_timing, read_waveform) ||
+            read_waveform.elapsed_cycles != previous_cycles + 1U)
+            return false;
+        ++read_waveform_cycles;
+    }
+    if (read_waveform.active ||
+        read_waveform.phase != ExternalBusWaveformPhase::complete ||
+        read_waveform.strobe_index != 3U ||
+        read_waveform.elapsed_cycles != 27U ||
+        advance_external_bus_waveform_one_cycle(
+            plan, bios_read_timing, read_waveform))
+        return false;
+
+    // Invalid timing metadata cannot replace a caller's existing state.
+    auto preserved_waveform = read_waveform;
+    auto mismatched_timing = bios_read_timing;
+    mismatched_timing.direction = ExternalBusDirection::write;
+    if (begin_external_bus_waveform(plan, mismatched_timing, read_waveform) ||
+        read_waveform.phase != preserved_waveform.phase ||
+        read_waveform.elapsed_cycles != preserved_waveform.elapsed_cycles)
+        return false;
+
+    // The write path adds its explicit final recovery interval.
+    auto write_request = bios_lw;
+    write_request.intent = ExternalBusIntent::data_write;
+    write_request.direction = ExternalBusDirection::write;
+    ExternalBusTransactionPlan write_plan{};
+    if (!make_external_bus_transaction_plan(
+            write_request, bios_profile, write_plan) ||
+        !begin_external_bus_waveform(
+            write_plan, bios_write_timing, read_waveform))
+        return false;
+    std::uint32_t write_waveform_cycles = 0U;
+    while (read_waveform.active && write_waveform_cycles < 96U) {
+        if (!advance_external_bus_waveform_one_cycle(
+                write_plan, bios_write_timing, read_waveform))
+            return false;
+        ++write_waveform_cycles;
+    }
+    if (read_waveform.active ||
+        read_waveform.phase != ExternalBusWaveformPhase::complete ||
+        read_waveform.strobe_index != 3U ||
+        read_waveform.elapsed_cycles != 69U ||
+        write_waveform_cycles != 69U)
+        return false;
+
     // The DEV2 width bit selects a 16-bit device bus: a 32-bit transfer
     // has two beats. The planner records shape only, not cycle counts.
     const auto bios_16bit = decode_external_bus_timing_profile(
