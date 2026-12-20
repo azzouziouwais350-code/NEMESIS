@@ -1598,6 +1598,101 @@ auto test_mips_interpreter() -> bool {
     }
 
 
+    // IBLKSZ limits a refill that starts at word zero; a later miss
+    // starts at its requested word and fills the remaining suffix.
+    {
+        nemesis::mips::InstructionCache cache{};
+        constexpr std::uint32_t base = 0x0001E000U;
+        constexpr std::array<std::uint32_t, 4U> words{{
+            0x31000001U, 0x31000002U, 0x31000003U, 0x31000004U
+        }};
+        std::uint32_t reader_calls = 0U;
+        const auto reader = [&](std::uint32_t address,
+                                std::uint32_t& value) noexcept {
+            if (address < base || address >= base + 16U ||
+                ((address - base) & 3U) != 0U) return false;
+            ++reader_calls;
+            value = words[(address - base) / 4U];
+            return true;
+        };
+        std::uint32_t instruction = 0U;
+        std::uint32_t elapsed_cycles = 0U;
+        if (!require(cache.fetch(0x8001E000U, reader, instruction,
+                    elapsed_cycles, 2U) && instruction == words[0] &&
+                elapsed_cycles == nemesis::mips::InstructionCache::miss_cycles &&
+                reader_calls == 2U,
+                "IBLKSZ two-word setting limits word-zero refill"))
+            return false;
+        if (!require(cache.fetch(0x8001E004U, reader, instruction,
+                    elapsed_cycles, 2U) && instruction == words[1] &&
+                elapsed_cycles == 1U && reader_calls == 2U,
+                "IBLKSZ-limited second word is resident"))
+            return false;
+        if (!require(cache.fetch(0x8001E008U, reader, instruction,
+                    elapsed_cycles, 2U) && instruction == words[2] &&
+                elapsed_cycles == nemesis::mips::InstructionCache::miss_cycles &&
+                reader_calls == 4U,
+                "nonzero-word miss fills remaining suffix beyond IBLKSZ"))
+            return false;
+        if (!require(cache.fetch(0x8001E00CU, reader, instruction,
+                    elapsed_cycles, 2U) && instruction == words[3] &&
+                elapsed_cycles == 1U && reader_calls == 4U,
+                "suffix refill makes final line word resident"))
+            return false;
+
+        cache.reset();
+        reader_calls = 0U;
+        if (!require(cache.fetch(0x8001E000U, reader, instruction,
+                    elapsed_cycles, 0U) && instruction == words[0] &&
+                elapsed_cycles == nemesis::mips::InstructionCache::miss_cycles &&
+                reader_calls == 1U,
+                "zero IBLKSZ encoding is normalized to one word"))
+            return false;
+        if (!require(cache.fetch(0x8001E004U, reader, instruction,
+                    elapsed_cycles, 0U) && instruction == words[1] &&
+                elapsed_cycles == nemesis::mips::InstructionCache::miss_cycles &&
+                reader_calls == 4U,
+                "nonzero-word miss fills suffix with one-word IBLKSZ"))
+            return false;
+    }
+
+    // Cache disable bypasses line allocation and observes every backing read.
+    {
+        nemesis::mips::InstructionCache cache{};
+        constexpr std::uint32_t base = 0x0001F000U;
+        std::uint32_t backing_word = 0x24080001U;
+        std::uint32_t reader_calls = 0U;
+        const auto reader = [&](std::uint32_t address,
+                                std::uint32_t& value) noexcept {
+            if (address != base) return false;
+            ++reader_calls;
+            value = backing_word;
+            return true;
+        };
+        std::uint32_t instruction = 0U;
+        std::uint32_t elapsed_cycles = 0U;
+        if (!require(cache.fetch(0x8001F000U, reader, instruction,
+                    elapsed_cycles, 4U, false) &&
+                instruction == 0x24080001U && elapsed_cycles == 1U &&
+                reader_calls == 1U,
+                "disabled I-cache performs one-cycle backing read"))
+            return false;
+        backing_word = 0x24080009U;
+        if (!require(cache.fetch(0x8001F000U, reader, instruction,
+                    elapsed_cycles, 4U, false) &&
+                instruction == 0x24080009U && elapsed_cycles == 1U &&
+                reader_calls == 2U,
+                "disabled I-cache never returns stale resident data"))
+            return false;
+        if (!require(cache.fetch(0x8001F000U, reader, instruction,
+                    elapsed_cycles, 4U, true) &&
+                instruction == 0x24080009U &&
+                elapsed_cycles == nemesis::mips::InstructionCache::miss_cycles &&
+                reader_calls == 6U,
+                "re-enabling I-cache performs a fresh line refill"))
+            return false;
+    }
+
     // An uncached KSEG1 fetch reads current backing RAM without replacing or
     // invalidating a resident cached KSEG0 line.
     {
