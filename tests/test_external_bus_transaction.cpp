@@ -1,0 +1,115 @@
+#include <nemesis/mips/external_bus_transaction.hpp>
+
+#include <cstdint>
+
+auto test_external_bus_transaction() -> bool {
+    using namespace nemesis::mips;
+
+    constexpr auto bios_profile = decode_external_bus_timing_profile(
+        0x0013243FU, 0x00031125U);
+    if (bios_profile.dev_delay_raw != 0x0013243FU ||
+        bios_profile.com_delay_raw != 0x00031125U ||
+        bios_profile.write_delay_field != 0x0FU ||
+        bios_profile.read_delay_field != 0x03U ||
+        bios_profile.com_phase_enable_mask != 0x04U ||
+        bios_profile.region_size_field != 0x13U ||
+        bios_profile.device_width != ExternalDeviceBusWidth::bits8 ||
+        bios_profile.com_phase_enabled(ExternalBusComPhase::com2_floating_release) ||
+        bios_profile.com_phase_enabled(ExternalBusComPhase::com0_recovery))
+        return false;
+
+    const ExternalBusTransactionRequest bios_lw{
+        ExternalBusMaster::cpu,
+        ExternalBusIntent::data_read,
+        ExternalBusDirection::read,
+        ExternalBusRegion::bios_rom,
+        0xBFC00000U,
+        0x1FC00000U,
+        ExternalBusTransferWidth::bits32,
+        false
+    };
+    ExternalBusTransactionPlan plan{};
+    if (!make_external_bus_transaction_plan(bios_lw, bios_profile, plan) ||
+        plan.strobe_count != 4U || plan.request.physical_address != 0x1FC00000U ||
+        plan.profile.com_delay_raw != 0x00031125U)
+        return false;
+    for (std::uint8_t index = 0U; index < plan.strobe_count; ++index) {
+        const auto& strobe = plan.strobes[index];
+        const auto expected_kind = index == 0U
+            ? ExternalBusStrobeKind::first
+            : ExternalBusStrobeKind::sequential;
+        if (strobe.byte_offset != index || strobe.payload_bits != 8U ||
+            strobe.kind != expected_kind)
+            return false;
+    }
+
+    // The DEV2 width bit selects a 16-bit device bus: a 32-bit transfer
+    // has two beats. The planner records shape only, not cycle counts.
+    const auto bios_16bit = decode_external_bus_timing_profile(
+        0x0013343FU, 0x00031125U);
+    if (bios_16bit.device_width != ExternalDeviceBusWidth::bits16 ||
+        !make_external_bus_transaction_plan(bios_lw, bios_16bit, plan) ||
+        plan.strobe_count != 2U ||
+        plan.strobes[0].byte_offset != 0U ||
+        plan.strobes[0].payload_bits != 16U ||
+        plan.strobes[0].kind != ExternalBusStrobeKind::first ||
+        plan.strobes[1].byte_offset != 2U ||
+        plan.strobes[1].payload_bits != 16U ||
+        plan.strobes[1].kind != ExternalBusStrobeKind::sequential)
+        return false;
+
+    auto halfword = bios_lw;
+    halfword.transfer_width = ExternalBusTransferWidth::bits16;
+    if (!make_external_bus_transaction_plan(halfword, bios_profile, plan) ||
+        plan.strobe_count != 2U || plan.strobes[1].byte_offset != 1U)
+        return false;
+
+    auto byte_access = bios_lw;
+    byte_access.transfer_width = ExternalBusTransferWidth::bits8;
+    if (!make_external_bus_transaction_plan(byte_access, bios_16bit, plan) ||
+        plan.strobe_count != 1U || plan.strobes[0].payload_bits != 8U)
+        return false;
+
+    auto sequential = bios_lw;
+    sequential.continues_sequential_burst = true;
+    if (!make_external_bus_transaction_plan(sequential, bios_profile, plan) ||
+        plan.strobe_count != 4U)
+        return false;
+    for (std::uint8_t index = 0U; index < plan.strobe_count; ++index) {
+        if (plan.strobes[index].kind != ExternalBusStrobeKind::sequential)
+            return false;
+    }
+
+    auto write = bios_lw;
+    write.intent = ExternalBusIntent::data_write;
+    write.direction = ExternalBusDirection::write;
+    if (!make_external_bus_transaction_plan(write, bios_profile, plan))
+        return false;
+    write.direction = ExternalBusDirection::read;
+    if (make_external_bus_transaction_plan(write, bios_profile, plan))
+        return false;
+
+    auto dma = bios_lw;
+    dma.master = ExternalBusMaster::dma;
+    dma.intent = ExternalBusIntent::dma_transfer;
+    if (!make_external_bus_transaction_plan(dma, bios_profile, plan))
+        return false;
+    dma.master = ExternalBusMaster::cpu;
+    if (make_external_bus_transaction_plan(dma, bios_profile, plan))
+        return false;
+
+    auto invalid_region = bios_lw;
+    invalid_region.region = ExternalBusRegion::unknown;
+    if (make_external_bus_transaction_plan(invalid_region, bios_profile, plan))
+        return false;
+    auto invalid_width = bios_lw;
+    invalid_width.transfer_width = static_cast<ExternalBusTransferWidth>(24U);
+    if (make_external_bus_transaction_plan(invalid_width, bios_profile, plan))
+        return false;
+    auto invalid_device_width = bios_profile;
+    invalid_device_width.device_width = static_cast<ExternalDeviceBusWidth>(32U);
+    if (make_external_bus_transaction_plan(bios_lw, invalid_device_width, plan))
+        return false;
+
+    return true;
+}
