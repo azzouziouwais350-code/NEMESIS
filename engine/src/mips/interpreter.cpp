@@ -114,6 +114,12 @@ public:
     auto write32(std::uint32_t address, std::uint32_t value) noexcept -> MemoryAccess {
         if (queueable_store(address))
             return enqueue_store(address, value, 0x0FU);
+        // DMA may begin reading/writing RAM as soon as CHCR is written.
+        // Commit all older CPU stores first so the DMA sees program order.
+        if (is_dma_channel_control(address)) {
+            const auto result = drain_all();
+            if (result != MemoryAccess::success) return result;
+        }
         if (prepare_write(address) != MemoryAccess::success) return MemoryAccess::unmapped;
         return bus_.write32(address, value);
     }
@@ -144,6 +150,13 @@ private:
         -> std::uint32_t {
         return address >= 0x80000000U && address <= 0xBFFFFFFFU
             ? address & 0x1FFFFFFFU : address;
+    }
+
+    [[nodiscard]] static auto is_dma_channel_control(std::uint32_t address) noexcept
+        -> bool {
+        const auto physical = physical_address(address);
+        return physical >= 0x1F801088U && physical <= 0x1F8010E8U &&
+            ((physical - 0x1F801088U) & 0x0FU) == 0U;
     }
 
     [[nodiscard]] auto queueable_store(std::uint32_t address) const noexcept -> bool {
