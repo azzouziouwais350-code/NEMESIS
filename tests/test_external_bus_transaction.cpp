@@ -889,6 +889,20 @@ auto test_external_bus_transaction() -> bool {
         resumable_result.value != 0x55667788U)
         return false;
 
+    // A load to $zero remains a real memory operation; only the final
+    // architectural GPR write is discarded by the interpreter.
+    CpuMemoryLoadState zero_destination_load{};
+    auto zero_destination_request = resumable_request;
+    zero_destination_request.destination_register = 0U;
+    CpuMemoryLoadResult zero_destination_result{};
+    if (!begin_cpu_memory_load(zero_destination_request, zero_destination_load) ||
+        !complete_cpu_memory_load(0x0BADF00DU, zero_destination_load) ||
+        !consume_cpu_memory_load(zero_destination_load, zero_destination_result) ||
+        zero_destination_result.destination_register != 0U ||
+        zero_destination_result.value != 0x0BADF00DU ||
+        zero_destination_load.phase != CpuMemoryOperationPhase::idle)
+        return false;
+
     // Invalid architectural continuation metadata must not be captured.
     CpuMemoryLoadState invalid_context_load{};
     auto invalid_context_request = resumable_request;
