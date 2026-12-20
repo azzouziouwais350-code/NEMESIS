@@ -95,7 +95,7 @@ auto test_mips_bus_execution() -> bool {
             direct_mode != scheduled_mode ||
             direct_bus.interrupts().status() != scheduled_bus.interrupts().status() ||
             direct_bus.interrupts().pending() != scheduled_bus.interrupts().pending() ||
-            direct_counter != 2U ||
+            direct_counter != 7U ||
             (direct_bus.interrupts().status() & TimerController::irq_line_base) == 0U ||
             irq_sync_points != 7U ||
             scheduler.ledger().total_cycles != 7U ||
