@@ -62,6 +62,28 @@ auto test_mdec_controller() -> bool {
     if (!mdec.read_output(output) || output != 0x12345678U ||
         mdec.has_output() || mdec.output_fifo_size() != 0U) return false;
 
+    // Exercise the bounded FIFO's full condition and ring wrap-around.
+    for (std::uint32_t i = 0U; i < MdecController::output_fifo_capacity; ++i)
+        if (!mdec.push_output(0x90000000U + i)) return false;
+    if (mdec.push_output(0xFFFFFFFFU) ||
+        mdec.output_fifo_size() != MdecController::output_fifo_capacity)
+        return false;
+    for (std::uint32_t i = 0U; i < 12U; ++i) {
+        if (!mdec.read_output(output) || output != 0x90000000U + i)
+            return false;
+    }
+    for (std::uint32_t i = 0U; i < 12U; ++i)
+        if (!mdec.push_output(0xA0000000U + i)) return false;
+    for (std::uint32_t i = 12U; i < MdecController::output_fifo_capacity; ++i) {
+        if (!mdec.read_output(output) || output != 0x90000000U + i)
+            return false;
+    }
+    for (std::uint32_t i = 0U; i < 12U; ++i) {
+        if (!mdec.read_output(output) || output != 0xA0000000U + i)
+            return false;
+    }
+    if (mdec.output_fifo_size() != 0U || mdec.has_output()) return false;
+
     // Reset aborts command/FIFO state and restores the documented idle status.
     mdec.write_data(3U << 29U);
     mdec.push_output(0xCAFEBABEU);
