@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nemesis/mips/cpu_load_transaction.hpp>
+#include <nemesis/mips/cpu_instruction_continuation.hpp>
 #include <nemesis/mips/cpu_memory_operation.hpp>
 #include <nemesis/mips/instruction_cache.hpp>
 #include <nemesis/mips/write_queue.hpp>
@@ -30,6 +31,7 @@ public:
         clear_pending_load();
         cpu_load_transaction_ = {};
         cpu_memory_load_ = {};
+        instruction_continuation_ = {};
         instruction_cache_.reset();
         write_queue_.clear();
         instruction_cache_refill_words_ = 4U;
@@ -87,6 +89,21 @@ public:
 
     auto cancel_cpu_memory_load() noexcept -> bool {
         return nemesis::mips::cancel_cpu_memory_load(cpu_memory_load_);
+    }
+
+    // Persistent decoded-instruction context for future resumable execution.
+    [[nodiscard]] auto instruction_continuation() noexcept
+        -> CpuInstructionContinuation& {
+        return instruction_continuation_;
+    }
+
+    [[nodiscard]] auto instruction_continuation() const noexcept
+        -> const CpuInstructionContinuation& {
+        return instruction_continuation_;
+    }
+
+    auto cancel_instruction_continuation() noexcept -> bool {
+        return cancel_cpu_instruction_continuation(instruction_continuation_);
     }
 
     // The W-buffer is CPU state and therefore persists across interpreter
@@ -198,6 +215,7 @@ private:
     std::uint32_t pending_load_value_{};
     CpuLoadTransactionState cpu_load_transaction_{};
     CpuMemoryLoadState cpu_memory_load_{};
+    CpuInstructionContinuation instruction_continuation_{};
     InstructionCache instruction_cache_{};
     CpuWriteQueue write_queue_{};
     std::size_t instruction_cache_refill_words_{4U};
