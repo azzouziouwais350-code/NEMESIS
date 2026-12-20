@@ -837,6 +837,15 @@ auto test_external_bus_transaction() -> bool {
         resumable_result.value != 0x55667788U)
         return false;
 
+    // Invalid architectural continuation metadata must not be captured.
+    CpuMemoryLoadState invalid_context_load{};
+    auto invalid_context_request = resumable_request;
+    invalid_context_request.pending_load_valid = true;
+    invalid_context_request.pending_load_register = 0U;
+    if (begin_cpu_memory_load(invalid_context_request, invalid_context_load) ||
+        invalid_context_load.phase != CpuMemoryOperationPhase::idle)
+        return false;
+
     // Invalid widths and duplicate issue leave the previous state unchanged.
     CpuMemoryLoadState invalid_load{};
     const CpuMemoryLoadRequest invalid_request{
