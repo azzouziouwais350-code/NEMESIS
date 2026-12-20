@@ -55,7 +55,7 @@ auto test_dma_controller() -> bool {
     using nemesis::mips::MemoryAccess;
     using nemesis::mips::PsxBus;
     using nemesis::mips::DmaController;
-    const auto fail = [](int line) { std::fprintf(stderr, "[DMA TEST] failed at line %d\\n", line); return fail(__LINE__); };
+    const auto fail = [](int line) { std::fprintf(stderr, "[DMA TEST] failed at line %d\\n", line); return false; };
 
     // DPCR priority decode: lower priority number wins; on a tie the
     // higher channel number wins. Disabled channels cannot be selected.
