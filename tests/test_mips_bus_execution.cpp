@@ -182,6 +182,49 @@ auto test_mips_bus_execution() -> bool {
         return fail(__LINE__);
 
 
+    // An uncached KSEG1 instruction fetch is an external-bus access and
+    // must wait while OTC DMA6 owns the bus. Unlike a cached KSEG0 hit, it
+    // cannot execute from the instruction cache during DMA ownership.
+    {
+        constexpr std::uint32_t uncached_code = 0xA0090000U;
+        constexpr std::uint32_t otc_destination = 0x00007000U;
+        constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
+        constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
+        constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
+        constexpr std::uint32_t dpcr = DmaController::dpcr_address;
+        PsxBus uncached_fetch_bus{};
+        CpuState uncached_fetch_cpu{};
+        if (uncached_fetch_bus.write32(uncached_code,
+                i_type(0x09U, 0U, 1U, 0x0055U)) != MemoryAccess::success ||
+            uncached_fetch_bus.write32(uncached_code + 4U, 0U) !=
+                MemoryAccess::success ||
+            uncached_fetch_bus.write32(dpcr, 0x08000000U) !=
+                MemoryAccess::success ||
+            uncached_fetch_bus.write32(otc_madr, otc_destination) !=
+                MemoryAccess::success ||
+            uncached_fetch_bus.write32(otc_bcr, 3U) != MemoryAccess::success ||
+            uncached_fetch_bus.write32(otc_chcr, 0x11000000U) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+        if (!uncached_fetch_bus.dma_bus_owned())
+            return fail(__LINE__);
+        uncached_fetch_cpu.set_pc(uncached_code);
+        uncached_fetch_cpu.set_next_pc(uncached_code + 4U);
+        if (step_instruction(uncached_fetch_cpu, uncached_fetch_bus) !=
+                StepResult::executed ||
+            uncached_fetch_cpu.read_gpr(1U) != 0x55U ||
+            uncached_fetch_bus.dma_bus_owned())
+            return fail(__LINE__);
+        std::uint32_t otc_word = 0U;
+        if (uncached_fetch_bus.read32(otc_destination, otc_word) !=
+                MemoryAccess::success || otc_word != otc_destination - 4U ||
+            uncached_fetch_bus.read32(otc_destination - 4U, otc_word) !=
+                MemoryAccess::success || otc_word != otc_destination - 8U ||
+            uncached_fetch_bus.read32(otc_destination - 8U, otc_word) !=
+                MemoryAccess::success || otc_word != 0x00FFFFFFU)
+            return fail(__LINE__);
+    }
+
     // The four-entry CPU W-buffer delays ordinary RAM stores, preserves
     // byte lanes in FIFO order, and drains dependent reads before forwarding.
     constexpr std::uint32_t wbuf_code = 0x80030000U;
