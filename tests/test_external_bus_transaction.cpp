@@ -496,5 +496,52 @@ auto test_external_bus_transaction() -> bool {
     if (make_external_bus_transaction_plan(invalid_region_value, bios_profile, plan))
         return false;
 
+    // The isolated arbiter grants one owner at a time and only
+    // re-arbitrates after an explicit transaction-boundary release.
+    ExternalBusArbiterState arbiter{};
+    if (!request_external_bus_cpu(arbiter) ||
+        !request_external_bus_dma(arbiter, 2U, 4U) ||
+        !request_external_bus_dma(arbiter, 6U, 4U) ||
+        !request_external_bus_dma(arbiter, 1U, 1U) ||
+        grant_external_bus(arbiter) ||
+        arbiter.owner != ExternalBusOwner::none)
+        return false;
+    if (!grant_external_bus(arbiter) ||
+        arbiter.owner != ExternalBusOwner::dma || arbiter.dma_channel != 1U ||
+        grant_external_bus(arbiter))
+        return false;
+    // A higher-priority request arriving mid-transaction cannot preempt.
+    if (!request_external_bus_dma(arbiter, 0U, 0U) ||
+        arbiter.owner != ExternalBusOwner::dma ||
+        !release_external_bus_at_boundary(
+            arbiter, ExternalBusOwner::dma, 1U) ||
+        !grant_external_bus(arbiter) ||
+        arbiter.owner != ExternalBusOwner::dma || arbiter.dma_channel != 0U)
+        return false;
+    if (!release_external_bus_at_boundary(
+            arbiter, ExternalBusOwner::dma, 0U) ||
+        !grant_external_bus(arbiter) ||
+        arbiter.owner != ExternalBusOwner::dma || arbiter.dma_channel != 6U)
+        return false;
+    if (!release_external_bus_at_boundary(
+            arbiter, ExternalBusOwner::dma, 6U) ||
+        !grant_external_bus(arbiter) ||
+        arbiter.owner != ExternalBusOwner::dma || arbiter.dma_channel != 2U)
+        return false;
+    if (!release_external_bus_at_boundary(
+            arbiter, ExternalBusOwner::dma, 2U) ||
+        !grant_external_bus(arbiter) ||
+        arbiter.owner != ExternalBusOwner::cpu ||
+        !release_external_bus_at_boundary(arbiter, ExternalBusOwner::cpu) ||
+        grant_external_bus(arbiter))
+        return false;
+
+    ExternalBusArbiterState invalid_arbiter{};
+    if (request_external_bus_dma(invalid_arbiter, 7U, 0U) ||
+        request_external_bus_dma(invalid_arbiter, 0U, 8U) ||
+        release_external_bus_at_boundary(
+            invalid_arbiter, ExternalBusOwner::cpu))
+        return false;
+
     return true;
 }
