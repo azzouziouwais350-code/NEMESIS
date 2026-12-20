@@ -116,8 +116,12 @@ auto test_mdec_controller() -> bool {
             MdecOutputPacker::pack_rgb15(pixel, true) != 0xA21FU)
             return fail(__LINE__);
         const auto rgb24 = MdecOutputPacker::pack_rgb24(pixel);
+        constexpr std::array<std::uint8_t, 8U> gray_samples{
+            0x10U, 0x20U, 0x30U, 0x40U, 0x50U, 0x60U, 0x70U, 0x80U
+        };
         if (rgb24[0] != 255U || rgb24[1] != 128U || rgb24[2] != 64U ||
-            MdecOutputPacker::pack_monochrome8(0xA5U) != 0xA5U)
+            MdecOutputPacker::pack_monochrome8(0xA5U) != 0xA5U ||
+            MdecOutputPacker::pack_monochrome4(gray_samples) != 0x87654321U)
             return fail(__LINE__);
     }
 
@@ -166,6 +170,28 @@ auto test_mdec_controller() -> bool {
         while (rendered.read_output(word)) ++drained;
         if (drained != 192U || rendered.output_fifo_size() != 0U ||
             (rendered.read_status() & (1U << 29U)) != 0U)
+            return fail(__LINE__);
+    }
+
+    // Integrated monochrome 4-bit mode: eight high nibbles per output word.
+    {
+        MdecController mono4{};
+        mono4.write_control((1U << 30U) | (1U << 29U));
+        mono4.write_data(2U << 29U);
+        for (std::uint32_t i = 0U; i < 16U; ++i)
+            if (!mono4.write_input(0x01010101U)) return fail(__LINE__);
+        mono4.write_data(3U << 29U);
+        for (std::uint32_t i = 0U; i < 32U; ++i)
+            if (!mono4.write_input(0x5A825A82U)) return fail(__LINE__);
+        mono4.write_data((1U << 29U) | 1U);
+        if (!mono4.write_input(0xFE000408U) || mono4.output_fifo_size() != 8U)
+            return fail(__LINE__);
+        std::uint32_t first = 0U;
+        if (!mono4.read_output(first) || first != 0x88888888U)
+            return fail(__LINE__);
+        std::uint32_t drained = 1U;
+        while (mono4.read_output(first)) ++drained;
+        if (drained != 8U || (mono4.read_status() & (1U << 29U)) != 0U)
             return fail(__LINE__);
     }
 
