@@ -71,4 +71,13 @@ The DPCR selector has exhaustive compile-time pairwise coverage across all seven
 - Manual sync mode uses BCR's low-halfword word count (zero encodes 65536) and requires force-start. Request sync mode uses BS × BA (zero in either field encodes 65536); a not-ready endpoint pauses without consuming a bus grant and resumes when DREQ becomes available.
 - MADR advances by the programmed direction; channel busy clears and DICR completion is signalled after the programmed transfer completes. Invalid direction/mode and endpoint transfer failures raise the DMA bus-error flag.
 - Tests cover DMA0 input, DMA1 output, request-mode backpressure/resume, bus blocking, completion and MADR advancement.
-- Scope boundary: this is the DMA-side adapter only. A complete MDEC command/FIFO/decompression implementation is not present, and no MDEC cycle-accuracy claim is made. PIO DMA5 remains unimplemented.
+- Scope boundary: this is the DMA-side adapter only. A complete MDEC command/FIFO/decompression implementation is not present, and no MDEC cycle-accuracy claim is made. PIO DMA5 manual-mode endpoint transfers are now implemented; a concrete expansion peripheral, non-manual modes and timing calibration remain open.
+
+
+## Expansion PIO DMA5 endpoint integration
+
+- Added an injected `PioDmaEndpoint` contract with input-ready/output-available handshakes.
+- DMA5 supports manual sync mode in both RAM-to-expansion and expansion-to-RAM directions, uses the shared DPCR priority arbiter, and yields at each word boundary.
+- A missing/not-ready endpoint leaves the programmed transfer pending without consuming a bus grant. A transfer-side failure raises the DMA bus-error flag; successful completion clears busy and raises the configured DICR channel flag.
+- Tests cover both transfer directions, bus ownership and completion.
+- Scope boundary: this is a DMA-side expansion endpoint, not a model of a specific expansion peripheral. Request/block sync modes and hardware-specific PIO timing are not implemented or claimed.
