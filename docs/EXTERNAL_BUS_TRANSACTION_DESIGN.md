@@ -120,6 +120,32 @@ live DMA scheduler. The primitive arbiter uses strict priority and has no
 round-robin fairness or starvation bound; callers must not treat it as a
 complete hardware arbitration policy.
 
+### CPU load-result lifecycle foundation
+
+A new pure helper, `engine/include/nemesis/mips/cpu_load_transaction.hpp`,
+models the CPU-side lifetime of a load result independently from the existing
+architectural one-instruction load delay. Its explicit states are
+`idle → issued → granted → sampled → completed`. It captures the virtual and
+physical address, destination GPR, transfer width, and old destination value
+needed by merge loads such as LWL/LWR. The caller supplies the sampled value
+only after grant; the helper accepts that sample exactly once and exposes it
+only after completion. Consuming the result resets the lifecycle state, while
+the caller remains responsible for applying the R3000A architectural load
+delay and any LWL/LWR merge operation.
+
+Regression coverage checks invalid destination/width, illegal transition
+ordering, duplicate issue, pre-grant and duplicate sampling, premature
+completion/consumption, exactly-once result consumption, and preservation of
+the old destination value for merge loads.
+
+This is a lifecycle primitive only. It does not call PsxBus, choose the
+hardware sampling edge, perform an MMIO read, arbitrate or release the bus,
+advance clocks, model cancellation/exception behavior, or integrate with the
+interpreter. In particular, exactly-once state capture is not itself proof
+that the underlying MMIO side effect occurs exactly once; the future executor
+must call the real read at one qualified sampling edge and retain its result.
+Runtime load-shadow remains disabled.
+
 ## CPU pipeline integration
 
 The architectural R3000A load delay remains distinct from bus-transfer occupancy:
