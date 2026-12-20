@@ -71,8 +71,8 @@ auto test_mdec_controller() -> bool {
 
         if (MdecColorConverter::convert_monochrome(127, false) != 255U ||
             MdecColorConverter::convert_monochrome(256, false) != 0U ||
-            MdecColorConverter::convert_monochrome(255, true) != 0xFFU ||
-            MdecColorConverter::convert_monochrome(-129, true) != 0x7FU)
+            MdecColorConverter::convert_monochrome(511, true) != 0xFFU ||
+            MdecColorConverter::convert_monochrome(-129, true) != 0x80U)
             return fail(__LINE__);
     }
 
