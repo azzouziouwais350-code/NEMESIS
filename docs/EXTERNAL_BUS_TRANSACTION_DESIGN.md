@@ -134,10 +134,12 @@ read/write asymmetry of the device strobes.
 The planner now also builds a per-strobe waveform fragment with separate
 chip-select setup, pre-strobe offset, active strobe width, read floating-release
 or write hold interval, inter-unit gap, and post-write recovery. The pulse
-width is shortened by COM3 but clamped to at least one cycle; the inter-unit
-gap combines the selected COM0 recovery, direction-specific release, and the
-COM3 setup cycle. This matches the signal-level observations documented by
-PSX-SPX, including the BIOS 8-bit read and SPU 16-bit read examples.
+width is shortened by COM3 but clamped to at least one cycle. The inter-unit
+gap keeps the default one-cycle recovery when COM0 is disabled; when COM0 is
+enabled, its programmed recovery is combined with the direction-specific
+COM1/COM2 interval and the additional strobe-setup cycle. COM3 contributes its
+own inter-unit setup cycle. This preserves the distinct BIOS-read and SPU-read
+reference cases rather than treating all COM fields as interchangeable.
 
 This remains a signal-fragment model, not an aggregate CPU access latency.
 The planner deliberately does **not** infer CPU issue/retirement overhead,
