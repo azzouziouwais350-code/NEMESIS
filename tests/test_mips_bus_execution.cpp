@@ -1146,6 +1146,9 @@ auto test_mips_bus_execution() -> bool {
             i_type(0x23U, 1U, 2U, 0U)) != MemoryAccess::success ||
         stall_bus.write32(stall_code_uncached + 8U,
             i_type(0x23U, 4U, 3U, 0U)) != MemoryAccess::success ||
+        stall_bus.write32(stall_code_uncached + 12U,
+            i_type(0x23U, 4U, 5U, 0U)) != MemoryAccess::success ||
+        stall_bus.write32(stall_code_uncached + 16U, 0U) != MemoryAccess::success ||
         stall_bus.write32(scratchpad_data, 0xCAFEBABEU) != MemoryAccess::success ||
         stall_bus.write32(main_ram_data, 0x12345678U) != MemoryAccess::success ||
         stall_bus.write16(spu_tsa, 2U) != MemoryAccess::success ||
@@ -1204,6 +1207,17 @@ auto test_mips_bus_execution() -> bool {
         (dma_status & (1U << 24U)) == 0U ||
         stall_bus.read32(spu_dma_bcr, dma_status) != MemoryAccess::success ||
         dma_status != 0x00010001U)
+        return fail(__LINE__);
+    // Continue through the remaining DMA block, then prove a subsequent
+    // cached CPU RAM load executes after DMA relinquishes the bus. The load
+    // delay is retired by the following instruction, so compare only then.
+    if (step_instruction(stall_cpu, stall_bus) != StepResult::executed ||
+        !stall_cpu.has_pending_load() || stall_cpu.read_gpr(5U) != 0U ||
+        step_instruction(stall_cpu, stall_bus) != StepResult::executed ||
+        stall_cpu.has_pending_load() || stall_cpu.read_gpr(5U) != 0x12345678U ||
+        stall_bus.dma_bus_owned() ||
+        stall_bus.read32(spu_dma_chcr, dma_status) != MemoryAccess::success ||
+        (dma_status & (1U << 24U)) != 0U)
         return fail(__LINE__);
 
 
