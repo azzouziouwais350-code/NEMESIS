@@ -33,6 +33,18 @@ public:
         std::uint8_t sample) noexcept -> std::uint8_t {
         return sample;
     }
+
+    // Eight 4-bit grayscale pixels are packed low-nibble first into one word.
+    // The sample's high nibble is retained, matching the documented 4bpp
+    // luminance reduction; nibble order is cross-checked against emulator code.
+    [[nodiscard]] static constexpr auto pack_monochrome4(
+        const std::array<std::uint8_t, 8U>& samples) noexcept -> std::uint32_t {
+        std::uint32_t packed = 0U;
+        for (std::size_t i = 0U; i < samples.size(); ++i)
+            packed |= static_cast<std::uint32_t>(samples[i] >> 4U) <<
+                (i * 4U);
+        return packed;
+    }
 };
 
 } // namespace nemesis::mips
