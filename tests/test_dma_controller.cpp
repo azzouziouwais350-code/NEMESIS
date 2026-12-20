@@ -1,6 +1,7 @@
 #include <nemesis/mips/psx_bus.hpp>
 
 #include <cstddef>
+#include <cstdio>
 
 #include <cstdint>
 #include <vector>
@@ -54,6 +55,7 @@ auto test_dma_controller() -> bool {
     using nemesis::mips::MemoryAccess;
     using nemesis::mips::PsxBus;
     using nemesis::mips::DmaController;
+    const auto fail = [](int line) { std::fprintf(stderr, "[DMA TEST] failed at line %d\\n", line); return fail(__LINE__); };
 
     // DPCR priority decode: lower priority number wins; on a tie the
     // higher channel number wins. Disabled channels cannot be selected.
@@ -94,113 +96,113 @@ auto test_dma_controller() -> bool {
         word != 0x00001325U ||
         dev4_register_bus.write32(com_delay, 0xFFFF4321U) != MemoryAccess::success ||
         dev4_register_bus.read32(com_delay, word) != MemoryAccess::success ||
-        word != 0x00004321U) return false;
+        word != 0x00004321U) return fail(__LINE__);
 
     // Hardware-observed register masks: MADR is 24-bit; OTC CHCR preserves
     // bits 30/28/24 and always reads bit 1 as set.
     PsxBus register_bus{};
     if (register_bus.write32(madr, 0xFFFFFFFFU) != MemoryAccess::success ||
         register_bus.read32(madr, word) != MemoryAccess::success ||
-        word != 0x00FFFFFFU) return false;
+        word != 0x00FFFFFFU) return fail(__LINE__);
     if (register_bus.write32(bcr, 0xFFFFFFFFU) != MemoryAccess::success ||
         register_bus.read32(bcr, word) != MemoryAccess::success ||
-        word != 0xFFFFFFFFU) return false;
+        word != 0xFFFFFFFFU) return fail(__LINE__);
     if (register_bus.write32(chcr, 0xFFFFFFFFU) != MemoryAccess::success ||
         register_bus.read32(chcr, word) != MemoryAccess::success ||
-        word != 0x51000002U) return false;
+        word != 0x51000002U) return fail(__LINE__);
     if (register_bus.write32(dicr, 1U << 15U) != MemoryAccess::success ||
         register_bus.read32(dicr, word) != MemoryAccess::success ||
-        (word & 0x80008000U) != 0x80008000U) return false;
+        (word & 0x80008000U) != 0x80008000U) return fail(__LINE__);
 
     PsxBus bus{};
     if (bus.write32(destination, 0xDEADBEEFU) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     if (bus.write32(madr, destination) != MemoryAccess::success ||
         bus.write32(bcr, 3U) != MemoryAccess::success ||
         bus.write32(dicr, (1U << 22U)) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
 
     // OTC can be armed while its DPCR master-enable is off; it must wait.
     if (bus.write32(chcr, 0x11000000U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     if (bus.read32(chcr, word) != MemoryAccess::success ||
-        (word & (1U << 24U)) == 0U) return false;
+        (word & (1U << 24U)) == 0U) return fail(__LINE__);
     if (bus.read32(destination, word) != MemoryAccess::success ||
-        word != 0xDEADBEEFU) return false;
+        word != 0xDEADBEEFU) return fail(__LINE__);
 
     // Enabling DMA6 creates a bus request; OTC then writes one word per
     // granted system clock and keeps MADR/BCR at their programmed values.
     if (bus.write32(dpcr, 0x08000000U) != MemoryAccess::success ||
         bus.cpu_bus_available())
-        return false;
+        return fail(__LINE__);
     if (bus.read32(chcr, word) != MemoryAccess::success ||
         (word & (1U << 24U)) == 0U ||
         (word & (1U << 28U)) == 0U ||
-        (word & (1U << 1U)) == 0U) return false;
+        (word & (1U << 1U)) == 0U) return fail(__LINE__);
     bus.advance_cpu_cycles(1U);
     if (bus.read32(destination, word) != MemoryAccess::success ||
         word != destination - 4U ||
-        bus.cpu_bus_available()) return false;
+        bus.cpu_bus_available()) return fail(__LINE__);
     bus.advance_cpu_cycles(2U);
     if (bus.read32(chcr, word) != MemoryAccess::success ||
         (word & ((1U << 24U) | (1U << 28U))) != 0U ||
         (word & (1U << 1U)) == 0U ||
-        !bus.cpu_bus_available()) return false;
+        !bus.cpu_bus_available()) return fail(__LINE__);
     if (bus.read32(destination, word) != MemoryAccess::success ||
-        word != destination - 4U) return false;
+        word != destination - 4U) return fail(__LINE__);
     if (bus.read32(destination - 4U, word) != MemoryAccess::success ||
-        word != destination - 8U) return false;
+        word != destination - 8U) return fail(__LINE__);
     if (bus.read32(destination - 8U, word) != MemoryAccess::success ||
-        word != 0x00FFFFFFU) return false;
+        word != 0x00FFFFFFU) return fail(__LINE__);
     if (bus.read32(madr, word) != MemoryAccess::success ||
         word != destination ||
         bus.read32(bcr, word) != MemoryAccess::success || word != 3U)
-        return false;
+        return fail(__LINE__);
 
     // Channel flag 30 is latched by its channel mask even with master IRQ disabled.
     if (bus.read32(dicr, word) != MemoryAccess::success ||
         (word & (1U << 30U)) == 0U || (word & (1U << 31U)) != 0U)
-        return false;
+        return fail(__LINE__);
     std::uint16_t irq_status = 0U;
     if (bus.read16(0x1F801070U, irq_status) != MemoryAccess::success ||
-        (irq_status & (1U << 3U)) != 0U) return false;
+        (irq_status & (1U << 3U)) != 0U) return fail(__LINE__);
 
     // Enabling the DICR master bit raises IRQ3 on the 0-to-1 transition.
     if (bus.write32(dicr, (1U << 23U)) != MemoryAccess::success ||
         bus.read32(dicr, word) != MemoryAccess::success ||
         (word & (1U << 30U)) == 0U || (word & (1U << 31U)) == 0U)
-        return false;
+        return fail(__LINE__);
     if (bus.read16(0x1F801070U, irq_status) != MemoryAccess::success ||
-        (irq_status & (1U << 3U)) == 0U) return false;
+        (irq_status & (1U << 3U)) == 0U) return fail(__LINE__);
 
     // DICR flag acknowledgement does not itself clear the I_STAT latch.
     if (bus.write32(dicr, (1U << 30U)) != MemoryAccess::success ||
         bus.read32(dicr, word) != MemoryAccess::success ||
         (word & (1U << 30U)) != 0U || (word & (1U << 31U)) != 0U)
-        return false;
+        return fail(__LINE__);
     if (bus.read16(0x1F801070U, irq_status) != MemoryAccess::success ||
-        (irq_status & (1U << 3U)) == 0U) return false;
+        (irq_status & (1U << 3U)) == 0U) return fail(__LINE__);
     if (bus.write16(0x1F801070U, static_cast<std::uint16_t>(~(1U << 3U))) !=
-        MemoryAccess::success) return false;
+        MemoryAccess::success) return fail(__LINE__);
 
     // DICR bit 15 can force the master interrupt independently.
     if (bus.write32(dicr, 1U << 15U) != MemoryAccess::success ||
         bus.read32(dicr, word) != MemoryAccess::success ||
-        (word & (1U << 31U)) == 0U) return false;
+        (word & (1U << 31U)) == 0U) return fail(__LINE__);
     if (bus.read16(0x1F801070U, irq_status) != MemoryAccess::success ||
-        (irq_status & (1U << 3U)) == 0U) return false;
+        (irq_status & (1U << 3U)) == 0U) return fail(__LINE__);
     if (bus.write32(dicr, 0U) != MemoryAccess::success ||
         bus.write16(0x1F801070U, static_cast<std::uint16_t>(~(1U << 3U))) !=
-        MemoryAccess::success) return false;
+        MemoryAccess::success) return fail(__LINE__);
 
     // Invalid RAM destination raises DICR bus-error flag and the DMA IRQ.
     if (bus.write32(madr, 0x00F00000U) != MemoryAccess::success ||
         bus.write32(bcr, 1U) != MemoryAccess::success ||
         bus.write32(chcr, 0x11000000U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     if (bus.read32(dicr, word) != MemoryAccess::success ||
         (word & (1U << 15U)) == 0U || (word & (1U << 31U)) == 0U)
-        return false;
+        return fail(__LINE__);
 
     // GPU DMA2 linked-list mode forwards each packet payload word to the
     // injected GP0 sink, follows the 24-bit next pointer, and completes IRQ2.
@@ -216,23 +218,23 @@ auto test_dma_controller() -> bool {
         gpu_bus.write32(node_a + 8U, 0xB0000002U) != MemoryAccess::success ||
         gpu_bus.write32(node_b, (1U << 24U) | 0x00FFFFFFU) != MemoryAccess::success ||
         gpu_bus.write32(node_b + 4U, 0xC0000003U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     if (gpu_bus.write32(dicr, (1U << 18U) | (1U << 23U)) != MemoryAccess::success ||
         gpu_bus.write32(gpu_madr, node_a) != MemoryAccess::success ||
         gpu_bus.write32(gpu_bcr, 0U) != MemoryAccess::success ||
         gpu_bus.write32(dpcr, 1U << 11U) != MemoryAccess::success ||
         gpu_bus.write32(gpu_chcr, 0x01000401U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     if (sink.words.size() != 3U || sink.words[0] != 0xA0000001U ||
         sink.words[1] != 0xB0000002U || sink.words[2] != 0xC0000003U)
-        return false;
+        return fail(__LINE__);
     if (gpu_bus.read32(gpu_chcr, word) != MemoryAccess::success ||
-        (word & (1U << 24U)) != 0U) return false;
+        (word & (1U << 24U)) != 0U) return fail(__LINE__);
     if (gpu_bus.read32(dicr, word) != MemoryAccess::success ||
         (word & (1U << 26U)) == 0U || (word & (1U << 31U)) == 0U)
-        return false;
+        return fail(__LINE__);
     if (gpu_bus.read16(0x1F801070U, irq_status) != MemoryAccess::success ||
-        (irq_status & (1U << 3U)) == 0U) return false;
+        (irq_status & (1U << 3U)) == 0U) return fail(__LINE__);
 
     // A configured GPU path is mandatory: no sink must fail explicitly.
     PsxBus no_sink_bus{};
@@ -243,7 +245,7 @@ auto test_dma_controller() -> bool {
         no_sink_bus.write32(gpu_madr, node_a) != MemoryAccess::success ||
         no_sink_bus.write32(gpu_chcr, 0x01000401U) != MemoryAccess::success ||
         no_sink_bus.read32(dicr, word) != MemoryAccess::success ||
-        (word & (1U << 15U)) == 0U) return false;
+        (word & (1U << 15U)) == 0U) return fail(__LINE__);
 
     // An unmapped node header is reported as a DMA bus error.
     TestGpuDmaSink unmapped_sink{};
@@ -252,7 +254,7 @@ auto test_dma_controller() -> bool {
         unmapped_bus.write32(gpu_madr, 0x00F00000U) != MemoryAccess::success ||
         unmapped_bus.write32(gpu_chcr, 0x01000401U) != MemoryAccess::success ||
         unmapped_bus.read32(dicr, word) != MemoryAccess::success ||
-        (word & (1U << 15U)) == 0U) return false;
+        (word & (1U << 15U)) == 0U) return fail(__LINE__);
 
     // A sink rejection aborts the transfer and is not silently discarded.
     TestGpuDmaSink rejecting_sink{};
@@ -265,7 +267,7 @@ auto test_dma_controller() -> bool {
         rejecting_bus.write32(gpu_madr, node_a) != MemoryAccess::success ||
         rejecting_bus.write32(gpu_chcr, 0x01000401U) != MemoryAccess::success ||
         rejecting_bus.read32(dicr, word) != MemoryAccess::success ||
-        (word & (1U << 15U)) == 0U) return false;
+        (word & (1U << 15U)) == 0U) return fail(__LINE__);
 
     // An unaligned next-node pointer is rejected without following it.
     TestGpuDmaSink malformed_sink{};
@@ -278,7 +280,7 @@ auto test_dma_controller() -> bool {
         malformed_bus.write32(gpu_chcr, 0x01000401U) != MemoryAccess::success ||
         malformed_bus.read32(dicr, word) != MemoryAccess::success ||
         (word & (1U << 15U)) == 0U || malformed_sink.words.size() != 0U)
-        return false;
+        return fail(__LINE__);
 
     // DMA4 SPU block transfer, RAM -> SPU and SPU -> RAM.
     constexpr std::uint32_t spu_dma_madr = 0x1F8010C0U;
@@ -293,7 +295,7 @@ auto test_dma_controller() -> bool {
     for (std::uint32_t i = 0U; i < 32U; ++i) {
         if (spu_dma_bus.write32(spu_dma_source + i * 4U,
                 0xA5000000U | (i * 0x010101U)) != MemoryAccess::success)
-            return false;
+            return fail(__LINE__);
     }
     if (spu_dma_bus.write16(spu_tsa, 2U) != MemoryAccess::success ||
         spu_dma_bus.write16(spu_ramctl, 0x0004U) != MemoryAccess::success ||
@@ -304,18 +306,18 @@ auto test_dma_controller() -> bool {
         spu_dma_bus.write32(spu_dma_madr, spu_dma_source) != MemoryAccess::success ||
         spu_dma_bus.write32(spu_dma_bcr, 0x00020010U) != MemoryAccess::success ||
         spu_dma_bus.write32(spu_dma_chcr, 0x01000201U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
 
     // DMA4 remains busy until the first block interval has elapsed.
     if (spu_dma_bus.read32(spu_dma_chcr, word) != MemoryAccess::success ||
         (word & (1U << 24U)) == 0U ||
         spu_dma_bus.spu_ram().read16(16U) != 0U)
-        return false;
+        return fail(__LINE__);
     spu_dma_bus.advance_cpu_cycles(219U);
     if (spu_dma_bus.spu_ram().read16(16U) != 0U ||
         spu_dma_bus.read32(spu_dma_bcr, word) != MemoryAccess::success ||
         word != 0x00020010U)
-        return false;
+        return fail(__LINE__);
 
     // The first request occurs after the measured ~220-clock startup interval.
     spu_dma_bus.advance_cpu_cycles(1U);
@@ -325,16 +327,16 @@ auto test_dma_controller() -> bool {
         word != spu_dma_source + 64U ||
         spu_dma_bus.read32(spu_dma_bcr, word) != MemoryAccess::success ||
         word != 0x00010010U)
-        return false;
+        return fail(__LINE__);
     for (std::uint32_t i = 0U; i < 16U; ++i) {
         const auto expected = 0xA5000000U | (i * 0x010101U);
         if (spu_dma_bus.spu_ram().read16(16U + i * 4U) !=
                 static_cast<std::uint16_t>(expected) ||
             spu_dma_bus.spu_ram().read16(18U + i * 4U) !=
                 static_cast<std::uint16_t>(expected >> 16U))
-            return false;
+            return fail(__LINE__);
     }
-    if (spu_dma_bus.spu_ram().read16(80U) != 0U) return false;
+    if (spu_dma_bus.spu_ram().read16(80U) != 0U) return fail(__LINE__);
 
     // The next request follows FIFO drain plus measured bus overhead.
     spu_dma_bus.advance_cpu_cycles(1160U);
@@ -344,7 +346,7 @@ auto test_dma_controller() -> bool {
                 static_cast<std::uint16_t>(expected) ||
             spu_dma_bus.spu_ram().read16(18U + i * 4U) !=
                 static_cast<std::uint16_t>(expected >> 16U))
-            return false;
+            return fail(__LINE__);
     }
     if (spu_dma_bus.read32(spu_dma_chcr, word) != MemoryAccess::success ||
         (word & (1U << 24U)) != 0U ||
@@ -354,19 +356,19 @@ auto test_dma_controller() -> bool {
         word != 0x00000010U ||
         spu_dma_bus.read32(dicr, word) != MemoryAccess::success ||
         (word & (1U << 28U)) == 0U || (word & (1U << 31U)) == 0U)
-        return false;
+        return fail(__LINE__);
     if (spu_dma_bus.write16(spu_tsa, 2U) != MemoryAccess::success ||
         spu_dma_bus.write16(spu_cnt, 0x0030U) != MemoryAccess::success ||
         spu_dma_bus.write32(spu_dma_madr, spu_dma_destination) != MemoryAccess::success ||
         spu_dma_bus.write32(spu_dma_bcr, 0x00020010U) != MemoryAccess::success ||
         spu_dma_bus.write32(spu_dma_chcr, 0x01000200U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     spu_dma_bus.advance_cpu_cycles(1380U);
     for (std::uint32_t i = 0U; i < 32U; ++i) {
         if (spu_dma_bus.read32(spu_dma_destination + i * 4U, word) !=
                 MemoryAccess::success ||
             word != (0xA5000000U | (i * 0x010101U)))
-            return false;
+            return fail(__LINE__);
     }
     if (spu_dma_bus.read32(spu_dma_chcr, word) != MemoryAccess::success ||
         (word & (1U << 24U)) != 0U ||
@@ -376,7 +378,7 @@ auto test_dma_controller() -> bool {
         word != 0x00000010U ||
         spu_dma_bus.read32(dicr, word) != MemoryAccess::success ||
         (word & (1U << 28U)) == 0U)
-        return false;
+        return fail(__LINE__);
 
     // DEV4 DMA override changes the bus component of subsequent SPU requests.
     // 0x220931E1 selects 8 clocks/word instead of the default 4.
@@ -384,7 +386,7 @@ auto test_dma_controller() -> bool {
     constexpr std::uint32_t override_source = 0x00005000U;
     for (std::uint32_t i = 0U; i < 32U; ++i) {
         if (override_bus.write32(override_source + i * 4U, 0x5A000000U + i) !=
-            MemoryAccess::success) return false;
+            MemoryAccess::success) return fail(__LINE__);
     }
     if (override_bus.write32(dev4_delay, 0x220931E1U) != MemoryAccess::success ||
         override_bus.write16(spu_tsa, 2U) != MemoryAccess::success ||
@@ -394,13 +396,13 @@ auto test_dma_controller() -> bool {
         override_bus.write32(spu_dma_madr, override_source) != MemoryAccess::success ||
         override_bus.write32(spu_dma_bcr, 0x00020010U) != MemoryAccess::success ||
         override_bus.write32(spu_dma_chcr, 0x01000201U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     override_bus.advance_cpu_cycles(220U);
-    if (override_bus.spu_ram().read16(80U) != 0U) return false;
+    if (override_bus.spu_ram().read16(80U) != 0U) return fail(__LINE__);
     override_bus.advance_cpu_cycles(1223U);
-    if (override_bus.spu_ram().read16(80U) != 0U) return false;
+    if (override_bus.spu_ram().read16(80U) != 0U) return fail(__LINE__);
     override_bus.advance_cpu_cycles(1U);
-    if (override_bus.spu_ram().read16(80U) != 16U) return false;
+    if (override_bus.spu_ram().read16(80U) != 16U) return fail(__LINE__);
 
     // With DEV4 bit 29 cleared, normal write timing uses 1ST + 31*SEQ.
     // DEV4=000931E1 and COM_DELAY=1325 produce 257 timing clocks plus the
@@ -409,7 +411,7 @@ auto test_dma_controller() -> bool {
     constexpr std::uint32_t normal_source = 0x00006000U;
     for (std::uint32_t i = 0U; i < 32U; ++i) {
         if (normal_timing_bus.write32(normal_source + i * 4U, 0x6B000000U + i) !=
-            MemoryAccess::success) return false;
+            MemoryAccess::success) return fail(__LINE__);
     }
     if (normal_timing_bus.write32(dev4_delay, 0x000931E1U) != MemoryAccess::success ||
         normal_timing_bus.write32(com_delay, 0x00001325U) != MemoryAccess::success ||
@@ -420,20 +422,20 @@ auto test_dma_controller() -> bool {
         normal_timing_bus.write32(spu_dma_madr, normal_source) != MemoryAccess::success ||
         normal_timing_bus.write32(spu_dma_bcr, 0x00020010U) != MemoryAccess::success ||
         normal_timing_bus.write32(spu_dma_chcr, 0x01000201U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     normal_timing_bus.advance_cpu_cycles(220U);
-    if (normal_timing_bus.spu_ram().read16(80U) != 0U) return false;
+    if (normal_timing_bus.spu_ram().read16(80U) != 0U) return fail(__LINE__);
     normal_timing_bus.advance_cpu_cycles(1352U);
-    if (normal_timing_bus.spu_ram().read16(80U) != 0U) return false;
+    if (normal_timing_bus.spu_ram().read16(80U) != 0U) return fail(__LINE__);
     normal_timing_bus.advance_cpu_cycles(1U);
-    if (normal_timing_bus.spu_ram().read16(80U) != 16U) return false;
+    if (normal_timing_bus.spu_ram().read16(80U) != 16U) return fail(__LINE__);
 
     // Normal DEV4 read timing uses the read-delay nibble and COM0 recovery.
     // The documented 1ST/SEQ model gives 673 clocks for this 16-word block.
     constexpr std::uint32_t normal_read_destination = 0x00007000U;
     for (std::uint32_t i = 0U; i < 32U; ++i) {
         if (normal_timing_bus.write32(normal_read_destination + i * 4U, 0xDEADBEEFU) !=
-            MemoryAccess::success) return false;
+            MemoryAccess::success) return fail(__LINE__);
     }
     if (normal_timing_bus.write16(spu_tsa, 2U) != MemoryAccess::success ||
         normal_timing_bus.write16(spu_cnt, 0x0030U) != MemoryAccess::success ||
@@ -441,22 +443,22 @@ auto test_dma_controller() -> bool {
             MemoryAccess::success ||
         normal_timing_bus.write32(spu_dma_bcr, 0x00020010U) != MemoryAccess::success ||
         normal_timing_bus.write32(spu_dma_chcr, 0x01000200U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     normal_timing_bus.advance_cpu_cycles(220U);
     if (normal_timing_bus.read32(normal_read_destination + 64U, word) !=
-            MemoryAccess::success || word != 0xDEADBEEFU) return false;
+            MemoryAccess::success || word != 0xDEADBEEFU) return fail(__LINE__);
     normal_timing_bus.advance_cpu_cycles(1768U);
     if (normal_timing_bus.read32(normal_read_destination + 64U, word) !=
-            MemoryAccess::success || word != 0xDEADBEEFU) return false;
+            MemoryAccess::success || word != 0xDEADBEEFU) return fail(__LINE__);
     normal_timing_bus.advance_cpu_cycles(1U);
     for (std::uint32_t i = 0U; i < 32U; ++i) {
         if (normal_timing_bus.read32(normal_read_destination + i * 4U, word) !=
                 MemoryAccess::success ||
-            word != (0x6B000000U + i)) return false;
+            word != (0x6B000000U + i)) return fail(__LINE__);
     }
 
     bus.reset_devices();
     if (bus.read32(dpcr, word) != MemoryAccess::success ||
-        word != 0x07654321U) return false;
+        word != 0x07654321U) return fail(__LINE__);
     return bus.read32(dicr, word) == MemoryAccess::success && word == 0U;
 }
