@@ -431,8 +431,8 @@ auto test_mips_bus_execution() -> bool {
         std::uint32_t scheduled_sio0_status = 0U;
         std::uint32_t direct_sio1_status = 0U;
         std::uint32_t scheduled_sio1_status = 0U;
-        std::uint8_t direct_cd_status = 0U;
-        std::uint8_t scheduled_cd_status = 0U;
+        std::uint8_t mixed_direct_cd_status = 0U;
+        std::uint8_t mixed_scheduled_cd_status = 0U;
         if (direct_pad_rx != scheduled_pad_rx ||
             !direct_mixed->sio1().pop_transmitted(direct_serial_tx) ||
             !scheduled_mixed->sio1().pop_transmitted(scheduled_serial_tx) ||
@@ -443,12 +443,12 @@ auto test_mips_bus_execution() -> bool {
             direct_mixed->read32(sio1_status, direct_sio1_status) != MemoryAccess::success ||
             scheduled_mixed->read32(sio1_status, scheduled_sio1_status) !=
                 MemoryAccess::success ||
-            direct_mixed->read8(cd_base + 3U, direct_cd_status) != MemoryAccess::success ||
-            scheduled_mixed->read8(cd_base + 3U, scheduled_cd_status) !=
+            direct_mixed->read8(cd_base + 3U, mixed_direct_cd_status) != MemoryAccess::success ||
+            scheduled_mixed->read8(cd_base + 3U, mixed_scheduled_cd_status) !=
                 MemoryAccess::success ||
             direct_sio0_status != scheduled_sio0_status ||
             direct_sio1_status != scheduled_sio1_status ||
-            direct_cd_status != scheduled_cd_status ||
+            mixed_direct_cd_status != mixed_scheduled_cd_status ||
             direct_mixed->interrupts().status() != scheduled_mixed->interrupts().status() ||
             direct_mixed->interrupts().pending() != scheduled_mixed->interrupts().pending() ||
             mixed_scheduler.ledger().total_cycles != 10000U ||
