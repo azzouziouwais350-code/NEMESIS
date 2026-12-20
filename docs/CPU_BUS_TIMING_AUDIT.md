@@ -154,3 +154,15 @@ A source-level audit of `interpreter.cpp`, `cpu_state.hpp` and the instruction d
 The next implementation should introduce a CPU-owned pending-transfer state distinct from `pending_load_valid_`. It must define the sampled result, target register, transfer region/profile, remaining non-overlapped bus work, and the conditions that start, overlap, stall, or cancel the transfer. Before modifying timing behavior, add operation-aware register-access metadata (or an equally explicit audited classifier) and tests covering cached versus uncached fetch, independent ALU instructions, a dependent consumer, a second load, stores/MMIO, DMA ownership, and exception boundaries.
 
 **No load-shadow optimization is introduced by this audit.** The fixed-latency path remains the current provisional behavior. This is intentional: changing the timing before defining transaction sampling and bus serialization would risk making peripheral reads, back-to-back memory operations, and instruction fetch observably incorrect.
+
+
+### GPR dependency metadata foundation
+
+The interpreter now has operation-aware GPR dependency helpers in `instruction.hpp`:
+
+- `gpr_read_mask()` reports the architectural GPR source operands used by an operation.
+- `gpr_write_mask()` reports possible GPR destinations and excludes writes to `$zero`.
+- `reads_gpr()` and `writes_gpr()` provide register-index queries for hazard checks.
+- The classification distinguishes immediate operations from register-register operations, stores from loads, merge loads (`LWL/LWR`) that consume the old destination value, COP0 transfers, and link instructions.
+
+Decoder regressions cover representative ALU, shift, load, merge-load, store, COP0 and branch/jump-link dependencies. These helpers are metadata only: they do not alter instruction execution or cycle accounting, and they are not yet wired into a pending-transfer scheduler. In particular, branch-and-link writes are represented as *possible* destinations; whether the write occurs still depends on branch outcome at execution time.
