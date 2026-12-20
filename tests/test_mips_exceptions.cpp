@@ -217,5 +217,78 @@ auto test_mips_exceptions() -> bool {
         state.read_cop0(cop0_status) != 0x15U)
         return fail(__LINE__);
 
+
+    // A pre-sample data-bus fault can retire with its paired CPU load state.
+    state.reset();
+    state.set_pc(base + 88U);
+    state.set_next_pc(base + 92U);
+    state.write_cop0(cop0_status, 0x15U);
+    state.write_cop0(cop0_bad_vaddr, 0xDEADBEEFU);
+    CpuMemoryLoadRequest memory_request{};
+    memory_request.instruction_pc = base + 88U;
+    memory_request.instruction_word = 0x8D080000U;
+    memory_request.virtual_address = 0x3000U;
+    memory_request.destination_value_before = 0x11223344U;
+    memory_request.destination_register = 8U;
+    memory_request.transfer_bytes = 4U;
+    memory_request.next_pc = base + 92U;
+    CpuMemoryLoadState memory_load{};
+    CpuLoadTransactionRequest bus_request{};
+    bus_request.virtual_address = 0x3000U;
+    bus_request.physical_address = 0x3000U;
+    bus_request.destination_value_before = 0x11223344U;
+    bus_request.destination_register = 8U;
+    bus_request.transfer_width = ExternalBusTransferWidth::bits32;
+    CpuLoadTransactionState bus_load{};
+    if (!begin_cpu_memory_load(memory_request, memory_load) ||
+        !begin_cpu_load_transaction(bus_request, bus_load) ||
+        !fault_cpu_memory_load_pipeline(
+            CpuMemoryFault::bus_error, memory_load, bus_load))
+        return fail(__LINE__);
+
+    CpuInstructionContinuation bus_fault_continuation{};
+    CpuInstructionException bus_fault_exception{};
+    if (!capture_cpu_instruction_continuation(
+            decode(0x8D080000U), base + 88U, base + 92U, false,
+            0x3000U, 0x11223344U, bus_fault_continuation) ||
+        !stage_cpu_instruction_exception(
+            7U, false, 0x15U, 0U, 0U, false, bus_fault_continuation) ||
+        !take_cpu_instruction_exception(
+            bus_fault_exception, bus_fault_continuation) ||
+        !apply_cpu_instruction_exception(
+            bus_fault_exception, state, memory_load, bus_load) ||
+        memory_load.phase != CpuMemoryOperationPhase::idle ||
+        bus_load.phase != CpuLoadTransactionPhase::idle ||
+        state.pc() != normal_vector ||
+        state.read_cop0(cop0_bad_vaddr) != 0xDEADBEEFU)
+        return fail(__LINE__);
+
+    // An exception cannot discard an issued request that may still own the
+    // external bus. The caller must first resolve/fault the bus transaction.
+    state.reset();
+    state.set_pc(base + 96U);
+    state.set_next_pc(base + 100U);
+    if (!begin_cpu_memory_load(memory_request, memory_load) ||
+        !begin_cpu_load_transaction(bus_request, bus_load))
+        return fail(__LINE__);
+    CpuInstructionContinuation in_flight_continuation{};
+    CpuInstructionException in_flight_exception{};
+    if (!capture_cpu_instruction_continuation(
+            decode(0x8D080000U), base + 96U, base + 100U, false,
+            0x3000U, 0x11223344U, in_flight_continuation) ||
+        !stage_cpu_instruction_exception(
+            10U, false, 0U, 0U, 0U, false, in_flight_continuation) ||
+        !take_cpu_instruction_exception(
+            in_flight_exception, in_flight_continuation) ||
+        apply_cpu_instruction_exception(
+            in_flight_exception, state, memory_load, bus_load) ||
+        memory_load.phase != CpuMemoryOperationPhase::issued ||
+        bus_load.phase != CpuLoadTransactionPhase::issued ||
+        state.pc() != base + 96U)
+        return fail(__LINE__);
+    if (!fault_cpu_memory_load_pipeline(
+            CpuMemoryFault::bus_error, memory_load, bus_load))
+        return fail(__LINE__);
+
     return true;
 }
