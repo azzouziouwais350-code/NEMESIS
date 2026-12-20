@@ -34,6 +34,40 @@ struct DecodedInstruction final {
     }
 };
 
+// Explicit memory-operation classification for bus hazards and timing.
+[[nodiscard]] constexpr auto is_load_operation(Operation operation) noexcept -> bool {
+    switch (operation) {
+    case Operation::lb:
+    case Operation::lh:
+    case Operation::lwl:
+    case Operation::lw:
+    case Operation::lbu:
+    case Operation::lhu:
+    case Operation::lwr:
+        return true;
+    default:
+        return false;
+    }
+}
+
+[[nodiscard]] constexpr auto is_store_operation(Operation operation) noexcept -> bool {
+    switch (operation) {
+    case Operation::sb:
+    case Operation::sh:
+    case Operation::swl:
+    case Operation::sw:
+    case Operation::swr:
+        return true;
+    default:
+        return false;
+    }
+}
+
+[[nodiscard]] constexpr auto is_memory_access_operation(
+    Operation operation) noexcept -> bool {
+    return is_load_operation(operation) || is_store_operation(operation);
+}
+
 // Operation-aware GPR dependency metadata for pipeline and hazard modeling.
 // Read masks include $zero when the instruction names it as a source;
 // write masks omit $zero because writes to register zero have no effect.
