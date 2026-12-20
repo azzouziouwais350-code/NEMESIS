@@ -23,6 +23,37 @@ auto test_external_bus_transaction() -> bool {
         bios_profile.com_phase_enabled(ExternalBusComPhase::com0_recovery))
         return false;
 
+    // DEVn_DELAY bits 16-20 encode the address-line count. Enforce
+    // the documented maximum window size separately for each region.
+    std::uint32_t region_size = 0U;
+    if (!external_bus_region_size_bytes(
+            bios_profile, ExternalBusRegion::bios_rom, region_size) ||
+        region_size != 0x00080000U ||
+        !external_bus_region_size_bytes(
+            bios_profile, ExternalBusRegion::expansion_1, region_size) ||
+        region_size != 0x00080000U)
+        return false;
+    constexpr auto expansion_2_profile = decode_external_bus_timing_profile(
+        0x00070777U, 0x00001325U);
+    constexpr auto expansion_3_profile = decode_external_bus_timing_profile(
+        0x00003022U, 0x00001325U);
+    if (!external_bus_region_size_bytes(
+            expansion_2_profile, ExternalBusRegion::expansion_2, region_size) ||
+        region_size != 0x00000080U ||
+        !external_bus_region_size_bytes(
+            expansion_3_profile, ExternalBusRegion::expansion_3, region_size) ||
+        region_size != 1U)
+        return false;
+    auto oversized_bios_profile = bios_profile;
+    oversized_bios_profile.region_size_field = 0x17U;
+    region_size = 0x1234U;
+    if (external_bus_region_size_bytes(
+            oversized_bios_profile, ExternalBusRegion::bios_rom, region_size) ||
+        region_size != 0x1234U ||
+        external_bus_region_size_bytes(
+            expansion_2_profile, ExternalBusRegion::unknown, region_size))
+        return false;
+
     // Region decoding consumes caller-resolved physical windows. The
     // normal PS1 map covers DEV0, DEV8, DEV1 and the 512 KiB BIOS window.
     constexpr std::array<ExternalBusRegionWindow, 4U> normal_windows{{
