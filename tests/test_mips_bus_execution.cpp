@@ -392,6 +392,85 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+    // Differential DMA4 SPU-to-RAM clock regression. Seed SPU sound RAM,
+    // run the reverse transfer through direct and scheduled clocks, and
+    // compare ownership at each boundary plus destination RAM and DMA state.
+    {
+        constexpr std::uint32_t spu_dma_madr = DmaController::channel_base + 0x40U;
+        constexpr std::uint32_t spu_dma_bcr = DmaController::channel_base + 0x44U;
+        constexpr std::uint32_t spu_dma_chcr = DmaController::channel_base + 0x48U;
+        constexpr std::uint32_t destination = 0x00006000U;
+        auto direct_dma4 = std::make_unique<PsxBus>();
+        auto scheduled_dma4 = std::make_unique<PsxBus>();
+        CpuState scheduled_dma4_cpu{};
+        const auto configure_dma4 = [&](PsxBus& target) {
+            target.spu_ram().write16(16U, 0xC3D4U);
+            target.spu_ram().write16(18U, 0xA1B2U);
+            target.spu_ram().write16(20U, 0x7788U);
+            target.spu_ram().write16(22U, 0x5566U);
+            return target.write32(destination, 0xDEADBEEFU) == MemoryAccess::success &&
+                target.write32(destination + 4U, 0xDEADBEEFU) == MemoryAccess::success &&
+                target.write16(0x1F801DA6U, 2U) == MemoryAccess::success &&
+                target.write16(0x1F801DACU, 0x0004U) == MemoryAccess::success &&
+                target.write16(0x1F801DAAU, 0x0030U) == MemoryAccess::success &&
+                target.write32(DmaController::dpcr_address, 1U << 19U) ==
+                    MemoryAccess::success &&
+                target.write32(spu_dma_madr, destination) == MemoryAccess::success &&
+                target.write32(spu_dma_bcr, 0x00020001U) == MemoryAccess::success &&
+                target.write32(spu_dma_chcr, 0x01000200U) == MemoryAccess::success;
+        };
+        if (!configure_dma4(*direct_dma4) || !configure_dma4(*scheduled_dma4))
+            return fail(__LINE__);
+
+        CpuSharedClockScheduler dma4_scheduler{};
+        bool saw_dma_owned = false;
+        bool saw_dma_released = false;
+        for (std::uint32_t cycle = 0U; cycle < 512U; ++cycle) {
+            direct_dma4->advance_cpu_cycles(1U);
+            if (!dma4_scheduler.advance_cycles(
+                    *scheduled_dma4, scheduled_dma4_cpu, 1U, []() noexcept {}))
+                return fail(__LINE__);
+            if (direct_dma4->dma_bus_owned() != scheduled_dma4->dma_bus_owned() ||
+                direct_dma4->cpu_bus_available_for(destination, true) !=
+                    scheduled_dma4->cpu_bus_available_for(destination, true))
+                return fail(__LINE__);
+            if (direct_dma4->dma_bus_owned()) {
+                saw_dma_owned = true;
+                if (direct_dma4->cpu_bus_available_for(destination, true))
+                    return fail(__LINE__);
+            } else if (saw_dma_owned) {
+                saw_dma_released = true;
+            }
+        }
+
+        std::uint32_t direct_chcr = 0U;
+        std::uint32_t scheduled_chcr = 0U;
+        std::uint32_t direct_word0 = 0U;
+        std::uint32_t scheduled_word0 = 0U;
+        std::uint32_t direct_word1 = 0U;
+        std::uint32_t scheduled_word1 = 0U;
+        if (!saw_dma_owned || !saw_dma_released ||
+            direct_dma4->read32(spu_dma_chcr, direct_chcr) != MemoryAccess::success ||
+            scheduled_dma4->read32(spu_dma_chcr, scheduled_chcr) != MemoryAccess::success ||
+            direct_dma4->read32(destination, direct_word0) != MemoryAccess::success ||
+            scheduled_dma4->read32(destination, scheduled_word0) != MemoryAccess::success ||
+            direct_dma4->read32(destination + 4U, direct_word1) != MemoryAccess::success ||
+            scheduled_dma4->read32(destination + 4U, scheduled_word1) != MemoryAccess::success ||
+            direct_chcr != scheduled_chcr || (direct_chcr & (1U << 24U)) != 0U ||
+            direct_word0 != scheduled_word0 || direct_word1 != scheduled_word1 ||
+            direct_word0 != 0xA1B2C3D4U || direct_word1 != 0x55667788U ||
+            direct_dma4->interrupts().status() != scheduled_dma4->interrupts().status() ||
+            direct_dma4->interrupts().pending() != scheduled_dma4->interrupts().pending() ||
+            direct_dma4->spu_ram().read16(16U) != scheduled_dma4->spu_ram().read16(16U) ||
+            direct_dma4->spu_ram().read16(20U) != scheduled_dma4->spu_ram().read16(20U))
+            return fail(__LINE__);
+        if (dma4_scheduler.ledger().total_cycles != 512U ||
+            dma4_scheduler.ledger().bus_cycles != 512U ||
+            dma4_scheduler.ledger().hilo_cycles != 512U ||
+            dma4_scheduler.ledger().irq_sync_points != 512U)
+            return fail(__LINE__);
+    }
+
     PsxBus bus{};
     CpuState state{};
     // DEV2 controls the external BIOS ROM timing window. The register is
