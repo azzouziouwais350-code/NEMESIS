@@ -1,6 +1,6 @@
 # CPU Shared Clock Scheduler — Design and Integration Contract
 
-Status: Phases A–C are implemented on the feature branch and validated across GCC, Clang, MSVC, and AppleClang. Phase D is active; architectural differential coverage includes ordinary execution, load/branch delays, and AdEL exception state. A timer-device differential now checks direct bus advancement against the shared scheduler.
+Status: Phases A–C are implemented on the feature branch and validated across GCC, Clang, MSVC, and AppleClang. Phase D is active. Differential coverage now includes architectural RAM execution, load/branch delays, AdEL exception state, timer progression, SIO0 controller polling, SIO1 transmission, CD-ROM sector timing, and DMA6 OTC transfer/arbitration. The latest DMA6 regression passed all four compiler jobs in workflow run `50654225335`.
 
 ## Scope
 
@@ -110,9 +110,20 @@ HI/LO operation completion ordering must match the current synchronous interpret
 
 ### Phase D — differential and timing regression
 
-Status: existing bus-execution tests already exercise timer-cycle deltas, IRQ/Cause.IP2 transitions, DMA bus ownership, scratchpad access during DMA, and W-buffer visibility/FIFO behavior. The shared-clock regression also exercises cache-refill/start-MULT ordering, ordinary cached instruction cycles, and MFLO completion through the live `PsxBus` path. A new architectural differential regression now runs the same RAM-only instruction stream through the synchronous `GuestMemory` reference path and the live `PsxBus` shared-scheduler path, comparing GPRs, COP0 registers, HI/LO, PC/next-PC, branch-delay state, pending-load state, and final RAM contents after each instruction. The same regression now includes an unaligned LW fault and compares the published AdEL Cause, BadVAddr, Status, EPC, and exception vector state across both paths. A bus-level timer differential additionally compares direct `PsxBus` advancement with `CpuSharedClockScheduler::advance_cycles`, including timer counter, target IRQ status, interrupt-controller state, and all four scheduler ledger counters. This is still not a complete per-subsystem timing ledger or device-state differential.
+Status: Phase D remains active and is not an integration gate pass. The validated regression set currently contains:
 
-Run the existing interpreter/bus tests and add explicit accounting checks for:
+- Architectural oracle: identical RAM-only instruction streams run through synchronous `GuestMemory` and live `PsxBus` execution. Per-step comparisons cover GPRs, COP0, HI/LO, PC/next-PC, branch-delay state, pending-load state, and RAM. A second differential case compares unaligned-LW AdEL Cause, BadVAddr, Status, EPC, and exception-vector state.
+- Timer differential: direct bus advancement versus scheduler advancement compares timer counter/mode, target IRQ, interrupt-controller status/pending, and all four scheduler ledger counters.
+- SIO0 differential: controller polling compares all received bytes, status, interrupt state, and 10,000 scheduled cycles.
+- SIO1 differential: serial transmit compares the transmitted byte, status, interrupt state, and 7,880 scheduled cycles.
+- CD-ROM differential: a READ N command compares status and interrupt-controller state after one normal sector period.
+- DMA6 OTC differential: direct and scheduled clocks are advanced one cycle at a time for 64 cycles. Each boundary compares DMA bus ownership and CPU bus availability; final checks compare CHCR/BCR, interrupt state, scheduler ledger, and the generated OTC linked-list words. Workflow run `50654225335` passed GCC, Clang, MSVC, and AppleClang.
+
+Existing live-interpreter regressions additionally cover DMA-owned CPU waits, scratchpad access while DMA owns main RAM, W-buffer FIFO/byte-lane behavior, read-after-write drains, DMA ordering against buffered stores, cached/uncached access, and HI/LO interlocks. These are currently behavioral regressions, not all scheduler-vs-direct differential tests. In particular, there is no dedicated test yet that exposes a per-instruction scheduler ledger and proves the exact number of eager W-buffer retirement cycles against an independent oracle. The idle-execution test also records that unrelated cached instructions do not currently trigger autonomous W-buffer retirement; do not describe that behavior as hardware-accurate.
+
+The current set is materially broader, but it is still not a complete per-subsystem timing ledger or a proof of full device-state equivalence.
+
+Continue with explicit accounting and differential checks for:
 
 - DMA-owned bus wait followed by CPU access;
 - W-buffer full-queue retirement and read-after-write ordering;
