@@ -149,6 +149,14 @@ public:
         }
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
+        if (physical == InterruptController::status_address) {
+            value = interrupt_controller_.status();
+            return MemoryAccess::success;
+        }
+        if (physical == InterruptController::mask_address) {
+            value = interrupt_controller_.mask();
+            return MemoryAccess::success;
+        }
         if (physical == MdecController::data_address) {
             value = mdec_controller_.read_data();
             return MemoryAccess::success;
@@ -299,6 +307,14 @@ public:
         }
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
+        if (physical == InterruptController::status_address) {
+            interrupt_controller_.write_status(value);
+            return MemoryAccess::success;
+        }
+        if (physical == InterruptController::mask_address) {
+            interrupt_controller_.write_mask(value);
+            return MemoryAccess::success;
+        }
         if (physical == MdecController::data_address) {
             mdec_controller_.write_data(value);
             return MemoryAccess::success;
@@ -352,7 +368,6 @@ public:
             return dma_controller_.write32(
                 physical, value, memory_, interrupt_controller_, cdrom_controller_,
                 spu_register_file_.transfer());
-        // I_STAT and I_MASK are 16-bit registers; 32-bit accesses are invalid.
         if (is_io_physical(physical)) return MemoryAccess::unmapped;
         return memory_.write32(address, value);
     }
