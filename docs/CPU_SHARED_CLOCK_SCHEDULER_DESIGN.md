@@ -1,6 +1,6 @@
 # CPU Shared Clock Scheduler — Design and Integration Contract
 
-Status: Phases A–C are implemented on the feature branch and validated across GCC, Clang, MSVC, and AppleClang. Phase D is active. Differential coverage includes architectural RAM execution, load/branch delays, AdEL exception state, timer progression, SIO0 controller polling, SIO1 transmission, CD-ROM sector timing, DMA6 OTC transfer/arbitration, and DMA4 SPU transfer in both directions. The DMA4 direction tests compare MADR/BCR/CHCR at every cycle boundary and final transferred data; workflow run `50660926343` passed GCC, Clang, MSVC, and AppleClang.
+Status: Phases A–C are implemented on the feature branch and validated across GCC, Clang, MSVC, and AppleClang. Phase D is active. Differential coverage includes architectural RAM execution, load/branch delays, AdEL exception state including an exception in a branch delay slot, HI/LO arithmetic and interlock state, timer progression, SIO0 controller polling, SIO1 transmission, CD-ROM sector timing, DMA6 OTC transfer/arbitration, and DMA4 SPU transfer in both directions. The DMA4 direction tests compare MADR/BCR/CHCR at every cycle boundary and final transferred data; workflow run `50660926343` passed GCC, Clang, MSVC, and AppleClang.
 
 ## Scope
 
@@ -113,6 +113,8 @@ HI/LO operation completion ordering must match the current synchronous interpret
 Status: Phase D remains active and is not an integration gate pass. The validated regression set currently contains:
 
 - Architectural oracle: identical RAM-only instruction streams run through synchronous `GuestMemory` and live `PsxBus` execution. Per-step comparisons cover GPRs, COP0, HI/LO, PC/next-PC, branch-delay state, pending-load state, and RAM. A second differential case compares unaligned-LW AdEL Cause, BadVAddr, Status, EPC, and exception-vector state.
+- HI/LO architectural oracle extension: the reference and scheduled paths execute MULTU/MFLO/DIVU/MFLO and compare `hilo_busy_cycles()` at each instruction boundary, then verify the resulting GPR, HI, and LO values. Workflow run `50665006199` completed successfully on GCC, Clang, MSVC, and AppleClang.
+- Branch-delay exception oracle: an unaligned LW in a taken branch's delay slot compares the reference and scheduled CPU state after each instruction, including BadVAddr, Status, Cause, EPC, PC, and next-PC. Final checks require EPC to identify the branch, Cause.BD to be set, and the AdEL exception code and BadVAddr to match. Workflow run `50665119705` completed successfully on GCC, Clang, MSVC, and AppleClang.
 - Timer differential: direct bus advancement versus scheduler advancement compares timer counter/mode, target IRQ, interrupt-controller status/pending, and all four scheduler ledger counters. A strengthened case now compares every one-cycle boundary, including the first asserted target IRQ, and checks that the scheduled IRQ callback mirrors the level into COP0 Cause.IP2. Workflow run `50658825944` passed GCC, Clang, MSVC, and AppleClang.
 - SIO0 differential: controller polling compares all received bytes, status, interrupt state, and 10,000 scheduled cycles.
 - SIO1 differential: serial transmit compares the transmitted byte, status, interrupt state, and 7,880 scheduled cycles.
