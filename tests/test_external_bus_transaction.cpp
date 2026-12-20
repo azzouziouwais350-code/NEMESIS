@@ -424,6 +424,22 @@ auto test_external_bus_transaction() -> bool {
             return false;
     }
 
+    ExternalBusWaveformState sequential_waveform{};
+    if (!begin_external_bus_waveform(
+            plan, bios_read_timing, sequential_waveform))
+        return false;
+    std::uint32_t sequential_waveform_cycles = 0U;
+    while (sequential_waveform.active && sequential_waveform_cycles < 64U) {
+        if (!advance_external_bus_waveform_one_cycle(
+                plan, bios_read_timing, sequential_waveform))
+            return false;
+        ++sequential_waveform_cycles;
+    }
+    if (sequential_waveform.active ||
+        sequential_waveform.strobe_index != 3U ||
+        sequential_waveform.elapsed_cycles != 27U)
+        return false;
+
     auto write = bios_lw;
     write.intent = ExternalBusIntent::data_write;
     write.direction = ExternalBusDirection::write;
