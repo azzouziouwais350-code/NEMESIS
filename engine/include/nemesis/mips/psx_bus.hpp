@@ -478,6 +478,57 @@ public:
         return decode_external_bus_region(physical, windows, output);
     }
 
+    // Builds an immutable CPU transaction descriptor from one coherent
+    // memory-control snapshot. This is planning only: it does not acquire the
+    // bus, sample data, commit writes, or advance clocks.
+    [[nodiscard]] auto make_external_bus_transaction_plan_for_address(
+        std::uint32_t address,
+        ExternalBusIntent intent,
+        ExternalBusDirection direction,
+        ExternalBusTransferWidth transfer_width,
+        ExternalBusTransactionPlan& output,
+        bool continues_sequential_burst = false) const noexcept -> bool {
+        if (intent == ExternalBusIntent::dma_transfer) return false;
+
+        std::uint32_t physical = 0U;
+        if (!to_physical(address, physical)) return false;
+
+        std::array<ExternalBusRegionWindow, 4U> windows{};
+        if (!external_bus_region_windows(windows)) return false;
+        ExternalBusRegion region = ExternalBusRegion::unknown;
+        if (!decode_external_bus_region(physical, windows, region)) return false;
+
+        const auto dev0_profile =
+            decode_external_bus_timing_profile(dev0_delay_, com_delay_);
+        const auto dev1_profile =
+            decode_external_bus_timing_profile(dev1_delay_, com_delay_);
+        const auto bios_profile =
+            decode_external_bus_timing_profile(dev2_delay_, com_delay_);
+        const auto dev8_profile =
+            decode_external_bus_timing_profile(dev8_delay_, com_delay_);
+
+        const ExternalBusTimingProfile* profile = nullptr;
+        switch (region) {
+        case ExternalBusRegion::expansion_1: profile = &dev0_profile; break;
+        case ExternalBusRegion::expansion_2: profile = &dev8_profile; break;
+        case ExternalBusRegion::expansion_3: profile = &dev1_profile; break;
+        case ExternalBusRegion::bios_rom: profile = &bios_profile; break;
+        case ExternalBusRegion::unknown: return false;
+        }
+        if (profile == nullptr) return false;
+
+        const ExternalBusTransactionRequest request{
+            ExternalBusMaster::cpu, intent, direction, region, address, physical,
+            transfer_width, continues_sequential_burst
+        };
+        ExternalBusTransactionPlan plan{};
+        if (!nemesis::mips::make_external_bus_transaction_plan(
+                request, *profile, plan))
+            return false;
+        output = plan;
+        return true;
+    }
+
     [[nodiscard]] auto instruction_cache_enabled() const noexcept -> bool {
         return (bcc_ & (1U << 11U)) != 0U; // BCC.IS1
     }
