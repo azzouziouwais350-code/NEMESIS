@@ -56,7 +56,8 @@ No cycle-accuracy claim is made.
 - [x] I_STAT/I_MASK partial-store bus behavior: `SB` and `SH` writes are routed as shifted source data on the full 32-bit on-die register bus; I_STAT retains write-zero-to-clear semantics and I_MASK retains its valid-line mask. Bus-level regression passed all four CI environments in workflow `50616626500`.
 - [x] Timed CPU-interpreter `SB`/`SH` integration against I_MASK and I_STAT: verifies shifted byte/halfword lanes, the 11-bit I_MASK limit, and I_STAT write-zero-to-clear result (`0x700` after the upper-byte write). The regression passed Linux GCC, Linux Clang, macOS AppleClang and Windows MSVC in workflow `50617487974`.
 - [ ] Remaining device-specific stall behavior under simultaneous DMA contention.
-- [ ] CI validation of equal-priority arbitration rotation: the selector now excludes the previously served channel from the next equal-priority pick when a peer is requesting. Compile-time selector cases and a runtime DMA5/ DMA6 shared-destination regression have been added; the exclusion duration is still unknown and all four CI environments must pass before this item is closed.
+- [x] Equal-priority arbitration rotation: compile-time selector cases and a runtime DMA5/DMA6 shared-destination regression verify that DMA6 wins the initial tie and DMA5 receives the next equal-priority grant. All four CI environments passed in workflow `50618036172`.
+- [ ] Hardware exclusion duration: PSX-SPX documents that the just-served channel sits out the next pick, but the duration/scope of this exclusion remains unknown and is not modeled beyond the next arbitration boundary.
 - [ ] DMA arbitration against a live CPU write-buffer queue and exception/reset corner cases.
 - [ ] Independent hardware timing traces and long-transfer performance profiling.
 
