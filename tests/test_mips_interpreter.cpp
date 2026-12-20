@@ -1038,6 +1038,10 @@ auto test_mips_interpreter() -> bool {
                 10U, true, 0U, 0U, 0U, false, continuation) &&
             !nemesis::mips::stage_cpu_instruction_exception(
                 10U, false, 0U, 0U, 0x1234U, true, continuation) &&
+            !nemesis::mips::stage_cpu_instruction_exception(
+                0U, true, 0U, 0x00000400U, 0U, false, continuation) &&
+            !nemesis::mips::stage_cpu_instruction_exception(
+                0U, true, 1U, 0U, 0U, false, continuation) &&
             continuation.phase ==
                 nemesis::mips::CpuInstructionContinuationPhase::captured &&
             nemesis::mips::cancel_cpu_instruction_continuation(continuation),
@@ -1109,14 +1113,14 @@ auto test_mips_interpreter() -> bool {
                 decode(0x24080001U), 0x80043000U, 0x80043004U, false,
                 0U, 0U, continuation) &&
             nemesis::mips::stage_cpu_instruction_exception(
-                0U, true, 0x00400001U, 0x00008400U,
+                0U, true, 0x00400401U, 0x00000400U,
                 0U, false, continuation) &&
             nemesis::mips::take_cpu_instruction_exception(
                 staged_exception, continuation) &&
             staged_exception.interrupt && staged_exception.code == 0U &&
             staged_exception.epc == 0x80043000U &&
             !staged_exception.branch_delay &&
-            staged_exception.cause == 0x00008400U &&
+            staged_exception.cause == 0x00000400U &&
             staged_exception.vector_pc == 0xBFC00180U,
             "interrupt outcome is distinct and selects BEV vector"))
             return false;
