@@ -2,7 +2,7 @@
 
 ## Scope
 
-This note records the current CPU-side memory timing approximation and the evidence required before calling it hardware-accurate. The interpreter advances attached peripherals once per retired instruction using the estimated elapsed cycle count.
+This note records the current CPU-side memory timing approximation and the evidence required before calling it hardware-accurate. The timed interpreter advances attached peripherals from the elapsed instruction, fetch, memory-wait and HI/LO interlock cycle estimate.
 
 ## Current implementation
 
@@ -15,30 +15,66 @@ This note records the current CPU-side memory timing approximation and the evide
 | Main RAM mirrors | 7 cycles | Provisional conservative estimate |
 | Other regions | 1 cycle | Uncharacterized fallback |
 
-These values are used for load instructions. Store instructions currently retain the base instruction cost; there is no four-entry write-queue model, page-aware drain timing, KSEG1 queue flush, or CPU stall when the queue is full.
+These values are used for timed CPU load instructions. Instruction fetch costs, data-load costs and device-register read costs are not yet independently calibrated.
+
+### CPU write queue integration
+
+The timed interpreter now owns a persistent four-entry CPU W-buffer in `CpuState`. Ordinary main-RAM `SB`, `SH`, `SW`, `SWL` and `SWR` stores enqueue masked word entries. The current integration implements:
+
+- FIFO retirement, including oldest-first retirement when a fifth store arrives.
+- Read-after-write ordering: a read from a word with pending stores retires through the newest matching entry, including older entries.
+- Canonicalization of the 2 MiB RAM mirrors for pending-store matching.
+- Full queue drain before any KSEG1 access.
+- Full drain before timed CPU writes to DMA CHCR or DPCR, so a CPU-issued channel start or DPCR re-enable cannot overtake older buffered stores.
+- Bus-availability waits for explicit retirement; a blocked retirement can progress when DMA yields the bus.
+- No W-buffer enqueue for MMIO or scratchpad accesses. Those retain their normal device/memory routing.
+- Reset clears the queue; an exception preserves queued stores until a later explicit synchronization point.
+
+A queued store is not immediately visible in backing RAM. The current one-clock retirement step is only a provisional functional bus-visibility cost after an explicit synchronization path has requested retirement; it is not the measured hardware cost of committing a word.
+
+### Autonomous retirement remains unimplemented
+
+The current scheduler has no per-cycle callback into the CPU-local W-buffer. Consequently, unrelated cached instruction execution does not autonomously retire pending stores, and an otherwise idle W-buffer does not drain merely because a DMA interruption window becomes available. A blocked retirement can use such a window because it is already waiting for bus access; that is distinct from autonomous background retirement.
+
+A regression test queues an ordinary cached-RAM `SW`, executes eight unrelated cached NOPs across instruction-cache lines, and verifies that the queue entry remains pending and backing RAM remains unchanged. This test locks down the current implementation boundary; it is not a claim about real hardware behavior or an eight-cycle hardware threshold.
+
+DMA visibility/order relative to CPU stores still pending in the W-buffer is also unresolved. CPU-issued CHCR/DPCR ordering is covered, but DMA requests initiated outside timed CPU execution are not automatically coupled to `CpuState` queue ownership.
 
 ## Evidence and discrepancy
 
-The PSX CPU timing documentation describes a 4-entry, 32-bit write queue. A store can enqueue in one cycle, while draining to main RAM occurs later; same-page consecutive writes have different costs. KSEG1 accesses bypass the queue and wait for it to drain.
+Sony's *PlayStation Technical Note — Speed of D-cache* (1996-01-25, S. Okamoto) describes a four-entry W-buffer:
+- Enqueueing a store takes one CPU cycle.
+- Draining a word to main RAM takes one to four cycles.
+- In a consecutive sequence, the first store may take four cycles and following stores one cycle each.
+- Writing to a new 1 KiB RAM page takes four cycles.
+- Software cannot predict when a W-buffer flush begins or inspect its status.
+- Each store instruction occupies one W-buffer segment.
+
+These measurements constrain enqueue and retirement costs but do not define a deterministic autonomous-drain start condition or full bus-arbitration schedule. NEMESIS must not infer a fixed flush start after a chosen number of CPU cycles.
 
 The documented read path also describes an R-buffer: memory-to-buffer transfer plus a CPU read from that buffer. The psx.wiki CPU timing table reports four additional cycles for a one-word main-memory read, for five cycles including the issue cycle. That does not directly agree with the current seven-cycle main-RAM estimate.
 
 Sources:
 - https://psx.wiki/hardware/cpu/
 - https://psx-spx.consoledev.net/cpu/
+- https://psx-spx.consoledev.net/memorymap/
+- https://psx-spx.consoledev.net/dev/ps1/system/dmachannels/
 - https://psx.arthus.net/sdk/Psy-Q/DOCS/TECHNOTE/DCACHE.PDF
 
 ## Required validation
 
-- [ ] Reconcile the current 7-cycle main-RAM estimate with the R-buffer timing table and the PS1 CPU load tests.
+- [ ] Reconcile the current 7-cycle main-RAM estimate with the R-buffer timing table and independent PS1 CPU load tests.
 - [ ] Measure instruction fetch, data load and device-register read costs separately.
-- [ ] Model the 4-entry write queue, including enqueue, drain, same-page behavior and full-queue stalls.
-- [ ] Model KSEG1 queue-drain behavior before device-register accesses.
-- [ ] Add instruction-level timing tests that assert both CPU elapsed cycles and peripheral advancement.
+- [ ] Add a distinct W-buffer retirement state and timing policy, including per-store commit cost, sequential-store and 1 KiB page effects. Keep the flush-start condition explicit and provisional until hardware evidence exists.
+- [ ] Integrate the CPU-local W-buffer with shared bus arbitration without making DMA observe uncommitted stores prematurely; establish DMA visibility/order from reliable references or hardware traces.
+- [ ] Validate W-buffer progress during SyncMode 0 chopping, SyncMode 1 block transfers and SyncMode 2 linked-list interruption windows.
+- [ ] Add instruction-level timing tests that assert both CPU elapsed cycles and peripheral advancement for the calibrated cases.
 - [ ] Validate against an independent PS1 timing test suite or physical-console measurements.
 
 ## Status
 
-- [V] The current implementation has explicit load-cost classification and advances peripherals from the interpreter's elapsed-cycle count.
-- [V] The current 5/7-cycle estimates are now explicitly marked provisional in source.
-- [R] Do not describe CPU bus timing or DMA/CPU arbitration as cycle-accurate until the above discrepancies and write-queue behavior are resolved.
+- [V] The timed interpreter has explicit load-cost classification and advances peripherals from estimated elapsed cycles.
+- [V] The four-entry CPU W-buffer is integrated into timed CPU memory accesses with the ordering and synchronization behavior listed above.
+- [V] Targeted tests cover queue capacity/FIFO behavior, partial stores, mirrored RAM, KSEG1 drains, DMA CHCR/DPCR ordering, reset/exception behavior, and the current absence of autonomous retirement.
+- [V] Sony's primary-source note provides enqueue and per-word retirement cost bounds, but not a deterministic flush-start rule.
+- [R] Do not describe CPU bus timing, W-buffer retirement scheduling or DMA/CPU arbitration as cycle-accurate until the above discrepancies and open behaviors are resolved.
