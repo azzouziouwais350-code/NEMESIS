@@ -159,6 +159,8 @@ HI/LO latency and MFHI/MFLO interlock are already covered by the architectural t
 
 The same input program must produce identical architectural CPU state and device-visible state before and after the scheduler migration.
 
+An interrupt-entry timing regression now compares an instruction-cache miss against an uncached instruction fetch with the same pending hardware interrupt. It verifies the distinct fetch-clock costs reach Timer 0, the exception vector/EPC and stacked Status are correct, the instruction does not execute, and COP0 Cause.IP2 remains synchronized after exception entry. Workflow run `50671746638` passed Build and Test on GCC, Clang, AppleClang, and MSVC.
+
 ## Critical invariants
 
 1. **One cycle, one owner:** every CPU cycle reaches the live bus/peripheral clock once and HI/LO timing once.
