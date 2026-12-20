@@ -93,7 +93,8 @@ enum class ExceptionCode : std::uint8_t {
 
     auto next_memory = memory_load;
     auto next_bus = bus_load;
-    if (!cancel_cpu_memory_load_pipeline(next_memory, next_bus))
+    if (!both_idle &&
+        !cancel_cpu_memory_load_pipeline(next_memory, next_bus))
         return false;
     if (!apply_cpu_instruction_exception(exception, state))
         return false;
