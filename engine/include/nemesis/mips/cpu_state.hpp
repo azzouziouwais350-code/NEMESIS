@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nemesis/mips/instruction_cache.hpp>
+#include <nemesis/mips/write_queue.hpp>
 
 #include <array>
 #include <cstddef>
@@ -26,6 +27,7 @@ public:
         in_delay_slot_ = false;
         clear_pending_load();
         instruction_cache_.reset();
+        write_queue_.clear();
         instruction_cache_refill_words_ = 4U;
         cancel_hilo_operation();
     }
@@ -49,6 +51,16 @@ public:
         if (index < cop0_register_count) {
             cop0_[index] = value;
         }
+    }
+
+    // The W-buffer is CPU state and therefore persists across interpreter
+    // adapter instances and instruction boundaries.
+    [[nodiscard]] auto write_queue() noexcept -> CpuWriteQueue& {
+        return write_queue_;
+    }
+
+    [[nodiscard]] auto write_queue() const noexcept -> const CpuWriteQueue& {
+        return write_queue_;
     }
 
     [[nodiscard]] auto instruction_cache() noexcept -> InstructionCache& {
@@ -149,6 +161,7 @@ private:
     std::uint8_t pending_load_register_{};
     std::uint32_t pending_load_value_{};
     InstructionCache instruction_cache_{};
+    CpuWriteQueue write_queue_{};
     std::size_t instruction_cache_refill_words_{4U};
 };
 
