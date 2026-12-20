@@ -3,6 +3,7 @@
 #include <nemesis/mips/psx_bus.hpp>
 
 #include <cstdint>
+#include <cstdio>
 
 namespace {
 constexpr auto i_type(
@@ -13,6 +14,10 @@ constexpr auto i_type(
 }
 
 auto test_mips_bus_execution() -> bool {
+    const auto fail = [](int line) noexcept {
+        std::fprintf(stderr, "MIPS bus execution failure at line %d\\n", line);
+        return fail(__LINE__);
+    };
     using namespace nemesis::mips;
     constexpr std::uint32_t code = 0x80010000U;
     constexpr std::uint32_t i_stat = 0x1F801070U;
@@ -25,7 +30,7 @@ auto test_mips_bus_execution() -> bool {
         bus.cpu_load_cycles(0xA0000000U) != 7U ||
         bus.cpu_load_cycles(i_stat) != 5U ||
         bus.cpu_load_cycles(0x1F800000U) != 1U)
-        return false;
+        return fail(__LINE__);
     state.set_pc(code);
     state.set_next_pc(code + 4U);
     state.write_gpr(1U, i_stat);
@@ -33,11 +38,11 @@ auto test_mips_bus_execution() -> bool {
 
     // LH reads I_STAT through the CPU bus and obeys the R3000A load delay.
     if (bus.write32(code, i_type(0x21U, 1U, 2U, 0U)) != MemoryAccess::success ||
-        bus.write32(code + 4U, 0U) != MemoryAccess::success) return false;
+        bus.write32(code + 4U, 0U) != MemoryAccess::success) return fail(__LINE__);
     if (step_instruction(state, bus) != StepResult::executed ||
-        !state.has_pending_load() || state.read_gpr(2U) != 0U) return false;
+        !state.has_pending_load() || state.read_gpr(2U) != 0U) return fail(__LINE__);
     if (step_instruction(state, bus) != StepResult::executed ||
-        state.has_pending_load() || state.read_gpr(2U) != vblank) return false;
+        state.has_pending_load() || state.read_gpr(2U) != vblank) return fail(__LINE__);
 
     // SH writes I_MASK through the same bus abstraction.
     state.set_pc(code + 8U);
@@ -45,34 +50,34 @@ auto test_mips_bus_execution() -> bool {
     state.write_gpr(1U, i_mask);
     state.write_gpr(3U, static_cast<std::uint32_t>(vblank));
     if (bus.write32(code + 8U, i_type(0x29U, 1U, 3U, 0U)) !=
-        MemoryAccess::success) return false;
+        MemoryAccess::success) return fail(__LINE__);
     state.instruction_cache().invalidate(code + 8U);
     if (step_instruction(state, bus) != StepResult::executed ||
-        bus.interrupts().mask() != vblank) return false;
+        bus.interrupts().mask() != vblank) return fail(__LINE__);
 
     // A masked-in hardware IRQ is reflected into COP0 Cause.IP2 and taken
     // through the normal R3000A exception path at the next instruction boundary.
     state.set_pc(code + 12U);
     state.set_next_pc(code + 16U);
     state.write_cop0(cop0_status, 0x00000401U); // IEc + IM2
-    if (bus.write32(code + 12U, 0x24040001U) != MemoryAccess::success) return false;
+    if (bus.write32(code + 12U, 0x24040001U) != MemoryAccess::success) return fail(__LINE__);
     state.instruction_cache().invalidate(code + 12U);
     if (step_instruction(state, bus) != StepResult::exception_taken ||
         state.pc() != 0x80000080U ||
         (state.read_cop0(cop0_cause) & (1U << 10U)) == 0U ||
         (state.read_cop0(cop0_cause) & 0x7CU) != 0U ||
         state.read_cop0(cop0_epc) != code + 12U ||
-        state.read_gpr(4U) != 0U) return false;
+        state.read_gpr(4U) != 0U) return fail(__LINE__);
 
     // Clearing I_STAT deasserts the wired COP0 Cause.IP2 line on the
     // next CPU boundary; execution then continues at the exception vector.
     if (bus.write16(i_stat, 0U) != MemoryAccess::success ||
         bus.interrupts().pending() ||
         bus.write32(0x80000080U, i_type(0x09U, 0U, 5U, 9U)) !=
-            MemoryAccess::success) return false;
+            MemoryAccess::success) return fail(__LINE__);
     if (step_instruction(state, bus) != StepResult::executed ||
         (state.read_cop0(cop0_cause) & (1U << 10U)) != 0U ||
-        state.read_gpr(5U) != 9U) return false;
+        state.read_gpr(5U) != 9U) return fail(__LINE__);
 
     // Cached instruction fetches can continue during DMA ownership, while
     // the first external I/O load waits for the current DMA4 block to finish.
@@ -89,19 +94,19 @@ auto test_mips_bus_execution() -> bool {
     CpuState timed_cpu{};
     for (std::uint32_t i = 0U; i < 220U; ++i) {
         if (timed_bus.write32(instruction_stream_uncached + i * 4U, 0U) !=
-            MemoryAccess::success) return false;
+            MemoryAccess::success) return fail(__LINE__);
     }
     if (timed_bus.write32(dma_source, 0xA1B2C3D4U) != MemoryAccess::success ||
         timed_bus.write32(instruction_stream_uncached + 215U * 4U,
             i_type(0x23U, 1U, 2U, 0U)) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     timed_cpu.set_pc(instruction_stream);
     timed_cpu.set_next_pc(instruction_stream + 4U);
     timed_cpu.write_gpr(1U, spu_dma_madr);
     // Warm every instruction-cache line used by the NOP loop before DMA starts.
     for (std::uint32_t i = 0U; i < 215U; ++i) {
         if (step_instruction(timed_cpu, timed_bus) != StepResult::executed)
-            return false;
+            return fail(__LINE__);
     }
     timed_cpu.set_pc(instruction_stream);
     timed_cpu.set_next_pc(instruction_stream + 4U);
@@ -112,19 +117,19 @@ auto test_mips_bus_execution() -> bool {
         timed_bus.write32(spu_dma_madr, dma_source) != MemoryAccess::success ||
         timed_bus.write32(spu_dma_bcr, 0x00010001U) != MemoryAccess::success ||
         timed_bus.write32(spu_dma_chcr, 0x01000201U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     for (std::uint32_t i = 0U; i < 215U; ++i) {
         if (step_instruction(timed_cpu, timed_bus) != StepResult::executed)
-            return false;
+            return fail(__LINE__);
     }
     if (step_instruction(timed_cpu, timed_bus) != StepResult::executed)
-        return false;
+        return fail(__LINE__);
     if (timed_bus.spu_ram().read16(16U) != 0xC3D4U ||
         timed_bus.spu_ram().read16(18U) != 0xA1B2U)
-        return false;
+        return fail(__LINE__);
     std::uint32_t dma_status = 0U;
     if (timed_bus.read32(spu_dma_chcr, dma_status) != MemoryAccess::success ||
-        (dma_status & (1U << 24U)) != 0U) return false;
+        (dma_status & (1U << 24U)) != 0U) return fail(__LINE__);
 
     // DMA4 owns the external bus for its initial request/block interval.
     // A cached instruction can still access scratchpad, but a main-RAM load
@@ -148,7 +153,7 @@ auto test_mips_bus_execution() -> bool {
         stall_bus.write32(0x1F8010F0U, 1U << 19U) != MemoryAccess::success ||
         stall_bus.write32(spu_dma_madr, dma_source) != MemoryAccess::success ||
         stall_bus.write32(spu_dma_bcr, 0x00020001U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     stall_cpu.set_pc(stall_code);
     stall_cpu.set_next_pc(stall_code + 4U);
     stall_cpu.write_gpr(1U, scratchpad_data);
@@ -156,25 +161,25 @@ auto test_mips_bus_execution() -> bool {
     // Prime the instruction-cache line before DMA takes the external bus.
     if (step_instruction(stall_cpu, stall_bus) != StepResult::executed ||
         stall_bus.write32(spu_dma_chcr, 0x01000201U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     stall_bus.advance_cpu_cycles(1U);
-    if (!stall_bus.dma_bus_owned()) return false;
+    if (!stall_bus.dma_bus_owned()) return fail(__LINE__);
     // Scratchpad is CPU-private and does not wait for DMA ownership.
     if (step_instruction(stall_cpu, stall_bus) != StepResult::executed ||
         !stall_cpu.has_pending_load() || stall_cpu.read_gpr(2U) != 0U ||
         !stall_bus.dma_bus_owned())
-        return false;
+        return fail(__LINE__);
     // The following cached LW targets main RAM and stalls until DMA4's
     // current block completes; the previous delayed load commits meanwhile.
     if (step_instruction(stall_cpu, stall_bus) != StepResult::executed ||
         stall_cpu.read_gpr(2U) != 0xCAFEBABEU ||
         !stall_cpu.has_pending_load() || stall_bus.dma_bus_owned())
-        return false;
+        return fail(__LINE__);
     if (stall_bus.read32(spu_dma_chcr, dma_status) != MemoryAccess::success ||
         (dma_status & (1U << 24U)) == 0U ||
         stall_bus.read32(spu_dma_bcr, dma_status) != MemoryAccess::success ||
         dma_status != 0x00010001U)
-        return false;
+        return fail(__LINE__);
 
 
     // The four-entry CPU W-buffer delays ordinary RAM stores, preserves
@@ -201,7 +206,7 @@ auto test_mips_bus_execution() -> bool {
         wbuf_bus.write32(wbuf_code_uncached + 28U,
             i_type(0x2BU, 7U, 5U, 4U)) != MemoryAccess::success ||
         wbuf_bus.write32(wbuf_data + 4U, 0x55667788U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     wbuf_cpu.set_pc(wbuf_code);
     wbuf_cpu.set_next_pc(wbuf_code + 4U);
     wbuf_cpu.write_gpr(1U, wbuf_data);
@@ -213,26 +218,26 @@ auto test_mips_bus_execution() -> bool {
         wbuf_cpu.write_queue().size() != 1U ||
         step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
         wbuf_cpu.write_queue().size() != 2U)
-        return false;
+        return fail(__LINE__);
     if (wbuf_bus.read32(wbuf_data, dma_status) != MemoryAccess::success ||
-        dma_status != 0xAABBCCDDU) return false; // Stores are still buffered.
+        dma_status != 0xAABBCCDDU) return fail(__LINE__); // Stores are still buffered.
     if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
         !wbuf_cpu.write_queue().empty() || !wbuf_cpu.has_pending_load() ||
         wbuf_cpu.read_gpr(4U) != 0U)
-        return false;
+        return fail(__LINE__);
     if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
         wbuf_cpu.read_gpr(4U) != 0x223311DDU)
-        return false;
+        return fail(__LINE__);
     if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
         wbuf_cpu.write_queue().size() != 1U)
-        return false;
+        return fail(__LINE__);
     if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
         !wbuf_cpu.write_queue().empty() || !wbuf_cpu.has_pending_load() ||
         wbuf_cpu.read_gpr(6U) != 0U)
-        return false;
+        return fail(__LINE__);
     if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
         wbuf_cpu.read_gpr(6U) != 0xDEADBEEFU)
-        return false;
+        return fail(__LINE__);
     // The first store queues one word; the following KSEG1 store drains
     // it before performing its own uncached write.
     if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
@@ -242,7 +247,7 @@ auto test_mips_bus_execution() -> bool {
         !wbuf_cpu.write_queue().empty() ||
         wbuf_bus.read32(wbuf_data + 4U, dma_status) != MemoryAccess::success ||
         dma_status != 0xDEADBEEFU)
-        return false;
+        return fail(__LINE__);
 
 
     // A read through a different 2 MiB RAM mirror must recognize the same
@@ -257,7 +262,7 @@ auto test_mips_bus_execution() -> bool {
         mirror_bus.write32(mirror_code_uncached + 4U, i_type(0x23U, 4U, 3U, 0U)) !=
             MemoryAccess::success ||
         mirror_bus.write32(mirror_code_uncached + 8U, 0U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     mirror_cpu.set_pc(mirror_code);
     mirror_cpu.set_next_pc(mirror_code + 4U);
     mirror_cpu.write_gpr(1U, 0x00001000U);
@@ -269,7 +274,7 @@ auto test_mips_bus_execution() -> bool {
         !mirror_cpu.write_queue().empty() || !mirror_cpu.has_pending_load() ||
         step_instruction(mirror_cpu, mirror_bus) != StepResult::executed ||
         mirror_cpu.read_gpr(3U) != 0xCAFEBABEU)
-        return false;
+        return fail(__LINE__);
 
     // SWL/SWR use their individual byte-enable masks on the timed CPU bus.
     constexpr std::uint32_t partial_code = 0x80050000U;
@@ -278,51 +283,51 @@ auto test_mips_bus_execution() -> bool {
     PsxBus partial_bus{};
     CpuState partial_cpu{};
     if (partial_bus.write32(partial_data, 0x11223344U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     for (std::uint32_t offset = 0U; offset < 4U; ++offset) {
         if (partial_bus.write32(partial_code_uncached + offset * 4U,
                 i_type(0x2AU, 1U, 2U, static_cast<std::uint16_t>(offset))) !=
-            MemoryAccess::success) return false;
+            MemoryAccess::success) return fail(__LINE__);
     }
     if (partial_bus.write32(partial_code_uncached + 16U,
             i_type(0x23U, 1U, 3U, 0U)) != MemoryAccess::success ||
         partial_bus.write32(partial_code_uncached + 20U, 0U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     for (std::uint32_t offset = 0U; offset < 4U; ++offset) {
         if (partial_bus.write32(partial_code_uncached + 24U + offset * 4U,
                 i_type(0x2EU, 1U, 2U, static_cast<std::uint16_t>(offset))) !=
-            MemoryAccess::success) return false;
+            MemoryAccess::success) return fail(__LINE__);
     }
     if (partial_bus.write32(partial_code_uncached + 40U,
             i_type(0x23U, 1U, 4U, 0U)) != MemoryAccess::success ||
         partial_bus.write32(partial_code_uncached + 44U, 0U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     partial_cpu.set_pc(partial_code);
     partial_cpu.set_next_pc(partial_code + 4U);
     partial_cpu.write_gpr(1U, partial_data);
     partial_cpu.write_gpr(2U, 0xAABBCCDDU);
     for (std::uint32_t i = 0U; i < 4U; ++i) {
         if (step_instruction(partial_cpu, partial_bus) != StepResult::executed ||
-            partial_cpu.write_queue().size() != i + 1U) return false;
+            partial_cpu.write_queue().size() != i + 1U) return fail(__LINE__);
     }
     if (step_instruction(partial_cpu, partial_bus) != StepResult::executed ||
         !partial_cpu.write_queue().empty() || !partial_cpu.has_pending_load() ||
         step_instruction(partial_cpu, partial_bus) != StepResult::executed ||
         partial_cpu.read_gpr(3U) != 0xAABBCCDDU)
-        return false;
+        return fail(__LINE__);
     if (partial_bus.write32(partial_data, 0x11223344U) != MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     partial_cpu.set_pc(partial_code + 24U);
     partial_cpu.set_next_pc(partial_code + 28U);
     for (std::uint32_t i = 0U; i < 4U; ++i) {
         if (step_instruction(partial_cpu, partial_bus) != StepResult::executed ||
-            partial_cpu.write_queue().size() != i + 1U) return false;
+            partial_cpu.write_queue().size() != i + 1U) return fail(__LINE__);
     }
     if (step_instruction(partial_cpu, partial_bus) != StepResult::executed ||
         !partial_cpu.write_queue().empty() || !partial_cpu.has_pending_load() ||
         step_instruction(partial_cpu, partial_bus) != StepResult::executed ||
         partial_cpu.read_gpr(4U) != 0xDDDDDDDDU)
-        return false;
+        return fail(__LINE__);
 
 
     // A CPU-issued DMA6 CHCR write must retire older CPU stores before OTC
@@ -349,7 +354,7 @@ auto test_mips_bus_execution() -> bool {
             i_type(0x23U, 5U, 6U, 0U)) != MemoryAccess::success ||
         ordering_bus.write32(ordering_code_uncached + 12U, 0U) !=
             MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     ordering_cpu.set_pc(ordering_code);
     ordering_cpu.set_next_pc(ordering_code + 4U);
     ordering_cpu.write_gpr(1U, ordering_destination);
@@ -363,12 +368,12 @@ auto test_mips_bus_execution() -> bool {
         !ordering_cpu.write_queue().empty() ||
         ordering_bus.read32(ordering_destination, ordering_value) != MemoryAccess::success ||
         ordering_value != 0x00FFFFFFU)
-        return false;
+        return fail(__LINE__);
     if (step_instruction(ordering_cpu, ordering_bus) != StepResult::executed ||
         !ordering_cpu.has_pending_load() ||
         step_instruction(ordering_cpu, ordering_bus) != StepResult::executed ||
         ordering_cpu.read_gpr(6U) != 0x00FFFFFFU)
-        return false;
+        return fail(__LINE__);
 
 
     // The fifth buffered store retires the oldest entry without losing the
@@ -384,13 +389,13 @@ auto test_mips_bus_execution() -> bool {
             overflow_bus.write32(overflow_code_uncached + i * 4U,
                 i_type(0x2BU, 1U, static_cast<std::uint32_t>(i + 2U),
                     static_cast<std::uint16_t>(i * 4U))) != MemoryAccess::success)
-            return false;
+            return fail(__LINE__);
     }
     if (overflow_bus.write32(overflow_code_uncached + 20U,
             i_type(0x23U, 8U, 7U, 0U)) != MemoryAccess::success ||
         overflow_bus.write32(overflow_code_uncached + 24U, 0U) !=
             MemoryAccess::success)
-        return false;
+        return fail(__LINE__);
     overflow_cpu.set_pc(overflow_code);
     overflow_cpu.set_next_pc(overflow_code + 4U);
     overflow_cpu.write_gpr(1U, overflow_data);
@@ -401,7 +406,7 @@ auto test_mips_bus_execution() -> bool {
     for (std::uint32_t i = 0U; i < 4U; ++i) {
         if (step_instruction(overflow_cpu, overflow_bus) != StepResult::executed ||
             overflow_cpu.write_queue().size() != i + 1U)
-            return false;
+            return fail(__LINE__);
     }
     if (step_instruction(overflow_cpu, overflow_bus) != StepResult::executed ||
         overflow_cpu.write_queue().size() != 4U ||
@@ -409,14 +414,14 @@ auto test_mips_bus_execution() -> bool {
         ordering_value != 0x11110000U ||
         overflow_bus.read32(overflow_data + 4U, ordering_value) != MemoryAccess::success ||
         ordering_value != 0U)
-        return false;
+        return fail(__LINE__);
     if (step_instruction(overflow_cpu, overflow_bus) != StepResult::executed ||
         !overflow_cpu.write_queue().empty() || !overflow_cpu.has_pending_load() ||
         overflow_bus.read32(overflow_data + 4U, ordering_value) != MemoryAccess::success ||
         ordering_value != 0x11110001U ||
         step_instruction(overflow_cpu, overflow_bus) != StepResult::executed ||
         overflow_cpu.read_gpr(7U) != 0x11110001U)
-        return false;
+        return fail(__LINE__);
 
     return true;
 }
