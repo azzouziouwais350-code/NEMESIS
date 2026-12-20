@@ -24,6 +24,10 @@ public:
 
     auto reset() noexcept -> void {
         output_fifo_.fill(0U);
+        quantization_tables_.fill(0U);
+        scale_table_.fill(0);
+        parameter_kind_ = 0U;
+        parameter_words_received_ = 0U;
         output_read_ = 0U;
         output_size_ = 0U;
         data_in_enabled_ = false;
@@ -59,6 +63,8 @@ public:
 
         switch (opcode) {
         case 1U: // Decode macroblock(s).
+            parameter_kind_ = 1U;
+            parameter_words_received_ = 0U;
             parameter_words_remaining_ = value & 0xFFFFU;
             status_word_count_ = parameter_words_remaining_ == 0U
                 ? 0xFFFFU : parameter_words_remaining_ - 1U;
@@ -66,18 +72,24 @@ public:
             busy_ = parameter_words_remaining_ != 0U;
             break;
         case 2U: // Load luminance and optional chroma quantization tables.
+            parameter_kind_ = 2U;
+            parameter_words_received_ = 0U;
             parameter_words_remaining_ = (value & 1U) != 0U ? 32U : 16U;
             status_word_count_ = parameter_words_remaining_ - 1U;
             current_block_ = 4U;
             busy_ = true;
             break;
         case 3U: // Load 64 signed 16-bit scale coefficients.
+            parameter_kind_ = 3U;
+            parameter_words_received_ = 0U;
             parameter_words_remaining_ = 32U;
             status_word_count_ = 31U;
             current_block_ = 4U;
             busy_ = true;
             break;
         default: // No-op and reserved opcodes behave as no-op commands.
+            parameter_kind_ = 0U;
+            parameter_words_received_ = 0U;
             parameter_words_remaining_ = 0U;
             status_word_count_ = value & 0xFFFFU;
             current_block_ = 4U;
@@ -152,9 +164,31 @@ public:
         return output_size_;
     }
 
+    [[nodiscard]] auto quantization_tables() const noexcept
+        -> const std::array<std::uint8_t, 128U>& {
+        return quantization_tables_;
+    }
+
+    [[nodiscard]] auto scale_table() const noexcept
+        -> const std::array<std::int16_t, 64U>& {
+        return scale_table_;
+    }
+
 private:
-    auto accept_parameter(std::uint32_t) noexcept -> void {
+    auto accept_parameter(std::uint32_t word) noexcept -> void {
         if (parameter_words_remaining_ == 0U) return;
+        if (parameter_kind_ == 2U && parameter_words_received_ < 32U) {
+            const auto base = static_cast<std::size_t>(parameter_words_received_) * 4U;
+            for (std::size_t byte = 0U; byte < 4U; ++byte) {
+                quantization_tables_[base + byte] = static_cast<std::uint8_t>(
+                    (word >> (byte * 8U)) & 0xFFU);
+            }
+        } else if (parameter_kind_ == 3U && parameter_words_received_ < 32U) {
+            const auto base = static_cast<std::size_t>(parameter_words_received_) * 2U;
+            scale_table_[base] = static_cast<std::int16_t>(word & 0xFFFFU);
+            scale_table_[base + 1U] = static_cast<std::int16_t>(word >> 16U);
+        }
+        ++parameter_words_received_;
         --parameter_words_remaining_;
         status_word_count_ = parameter_words_remaining_ == 0U
             ? 0xFFFFU : parameter_words_remaining_ - 1U;
@@ -163,6 +197,10 @@ private:
     }
 
     std::array<std::uint32_t, output_fifo_capacity> output_fifo_{};
+    std::array<std::uint8_t, 128U> quantization_tables_{};
+    std::array<std::int16_t, 64U> scale_table_{};
+    std::uint32_t parameter_kind_{};
+    std::uint32_t parameter_words_received_{};
     std::size_t output_read_{};
     std::size_t output_size_{};
     bool data_in_enabled_{};
