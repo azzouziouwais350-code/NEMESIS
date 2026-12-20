@@ -624,5 +624,14 @@ auto test_external_bus_transaction() -> bool {
         !session.active)
         return false;
 
+    // The transfer shape and address identity are also immutable mid-waveform.
+    auto changed_plan = session_plan;
+    ++changed_plan.strobes[0].payload_bits;
+    if (advance_external_bus_transaction_session_one_cycle(
+            session_arbiter, changed_plan, session_timing, session) ||
+        session_arbiter.owner != ExternalBusOwner::cpu ||
+        !session.active)
+        return false;
+
     return true;
 }
