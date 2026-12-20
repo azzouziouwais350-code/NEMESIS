@@ -263,10 +263,13 @@ auto test_mips_bus_execution() -> bool {
         gpu_bus.advance_cpu_cycles(1U);
         if (!gpu_bus.dma_bus_owned()) return fail(__LINE__);
 
-        if (step_instruction(gpu_cpu, gpu_bus) != StepResult::executed ||
-            !gpu_cpu.has_pending_load() || gpu_cpu.read_gpr(2U) != 0U ||
-            sink.count != 1U || sink.words[0] != 0xA0000001U ||
-            gpu_bus.dma_bus_owned() || gpu_bus.cpu_bus_available())
+        if (step_instruction(gpu_cpu, gpu_bus) != StepResult::executed)
+            return fail(__LINE__);
+        if (!gpu_cpu.has_pending_load() || gpu_cpu.read_gpr(2U) != 0U)
+            return fail(__LINE__);
+        if (sink.count != 1U || sink.words[0] != 0xA0000001U)
+            return fail(__LINE__);
+        if (gpu_bus.dma_bus_owned() || gpu_bus.cpu_bus_available())
             return fail(__LINE__);
 
         // The second node must still be pending after the CPU consumed the
