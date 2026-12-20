@@ -46,6 +46,10 @@ public:
         gpu_device_ = nullptr;
     }
 
+    auto set_mdec_dma_endpoint(MdecDmaEndpoint* endpoint) noexcept -> void {
+        dma_controller_.set_mdec_dma_endpoint(endpoint);
+    }
+
     auto set_gpu_device(PsxGpu* gpu) noexcept -> void {
         dma_controller_.set_gpu_sink(gpu);
         gpu_sink_ = gpu;
