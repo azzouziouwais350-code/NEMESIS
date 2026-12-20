@@ -1951,16 +1951,18 @@ auto test_mips_bus_execution() -> bool {
             MemoryAccess::success || // SB [base+1], r2
         wbuf_bus.write32(wbuf_code_uncached + 4U, i_type(0x29U, 1U, 3U, 2U)) !=
             MemoryAccess::success || // SH [base+2], r3
-        wbuf_bus.write32(wbuf_code_uncached + 8U, i_type(0x23U, 1U, 4U, 0U)) !=
-            MemoryAccess::success || // LW r4, [base]
-        wbuf_bus.write32(wbuf_code_uncached + 12U, 0U) != MemoryAccess::success ||
-        wbuf_bus.write32(wbuf_code_uncached + 16U, i_type(0x2BU, 1U, 5U, 0U)) !=
+        wbuf_bus.write32(wbuf_code_uncached + 8U, i_type(0x28U, 1U, 8U, 3U)) !=
+            MemoryAccess::success || // SB [base+3], overlaps SH lane 3
+        wbuf_bus.write32(wbuf_code_uncached + 12U,
+            i_type(0x23U, 1U, 4U, 0U)) != MemoryAccess::success || // LW r4, [base]
+        wbuf_bus.write32(wbuf_code_uncached + 16U, 0U) != MemoryAccess::success ||
+        wbuf_bus.write32(wbuf_code_uncached + 20U, i_type(0x2BU, 1U, 5U, 0U)) !=
             MemoryAccess::success || // SW [base], r5
-        wbuf_bus.write32(wbuf_code_uncached + 20U,
-            i_type(0x23U, 7U, 6U, 0U)) != MemoryAccess::success ||
         wbuf_bus.write32(wbuf_code_uncached + 24U,
-            i_type(0x2BU, 1U, 2U, 4U)) != MemoryAccess::success ||
+            i_type(0x23U, 7U, 6U, 0U)) != MemoryAccess::success ||
         wbuf_bus.write32(wbuf_code_uncached + 28U,
+            i_type(0x2BU, 1U, 2U, 4U)) != MemoryAccess::success ||
+        wbuf_bus.write32(wbuf_code_uncached + 32U,
             i_type(0x2BU, 7U, 5U, 4U)) != MemoryAccess::success ||
         wbuf_bus.write32(wbuf_data + 4U, 0x55667788U) != MemoryAccess::success)
         return fail(__LINE__);
@@ -1970,26 +1972,32 @@ auto test_mips_bus_execution() -> bool {
     wbuf_cpu.write_gpr(2U, 0x11U);
     wbuf_cpu.write_gpr(3U, 0x2233U);
     wbuf_cpu.write_gpr(5U, 0xDEADBEEFU);
-    wbuf_cpu.write_gpr(7U, 0xA0001000U); // KSEG1 alias forces a full drain.
+    wbuf_cpu.write_gpr(7U, 0xA0001000U); // KSEG1 alias forces a full drain
+    wbuf_cpu.write_gpr(8U, 0x44U);.
     if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
         wbuf_cpu.write_queue().size() != 1U ||
         step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
-        wbuf_cpu.write_queue().size() != 2U)
+        wbuf_cpu.write_queue().size() != 3U)
         return fail(__LINE__);
 
-    // Verify the exact partial-store payload and lane masks before retirement.
+    // The final SB overlaps lane 3 from the preceding SH and must win by FIFO order.
     auto partial_store_queue = wbuf_cpu.write_queue();
     CpuWriteQueueEntry byte_store_entry{};
     CpuWriteQueueEntry halfword_store_entry{};
+    CpuWriteQueueEntry overlapping_byte_entry{};
     if (!partial_store_queue.pop(byte_store_entry) ||
         !partial_store_queue.pop(halfword_store_entry) ||
+        !partial_store_queue.pop(overlapping_byte_entry) ||
         !partial_store_queue.empty() ||
         byte_store_entry.address != wbuf_data ||
         byte_store_entry.value != 0x00001100U ||
         byte_store_entry.byte_enable != 0x02U ||
         halfword_store_entry.address != wbuf_data ||
         halfword_store_entry.value != 0x22330000U ||
-        halfword_store_entry.byte_enable != 0x0CU)
+        halfword_store_entry.byte_enable != 0x0CU ||
+        overlapping_byte_entry.address != wbuf_data ||
+        overlapping_byte_entry.value != 0x44000000U ||
+        overlapping_byte_entry.byte_enable != 0x08U)
         return fail(__LINE__);
 
     if (wbuf_bus.read32(wbuf_data, dma_status) != MemoryAccess::success ||
@@ -1999,7 +2007,7 @@ auto test_mips_bus_execution() -> bool {
         wbuf_cpu.read_gpr(4U) != 0U)
         return fail(__LINE__);
     if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
-        wbuf_cpu.read_gpr(4U) != 0x223311DDU)
+        wbuf_cpu.read_gpr(4U) != 0x443311DDU)
         return fail(__LINE__);
     if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
         wbuf_cpu.write_queue().size() != 1U)
