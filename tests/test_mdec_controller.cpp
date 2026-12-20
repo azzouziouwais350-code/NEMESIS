@@ -1,6 +1,7 @@
 #include <nemesis/mips/mdec_controller.hpp>
 #include <nemesis/mips/mdec_color_converter.hpp>
 #include <nemesis/mips/mdec_idct.hpp>
+#include <nemesis/mips/mdec_macroblock.hpp>
 #include <nemesis/mips/mdec_rle_decoder.hpp>
 #include <nemesis/mips/psx_bus.hpp>
 
@@ -74,6 +75,37 @@ auto test_mdec_controller() -> bool {
             MdecColorConverter::convert_monochrome(511, true) != 0xFFU ||
             MdecColorConverter::convert_monochrome(-129, true) != 0x80U)
             return fail(__LINE__);
+    }
+
+    // Six-block macroblock assembly, 2x2 chroma reuse and mono conversion.
+    {
+        MdecMacroblockAssembler::ColoredBlocks blocks{};
+        blocks.y1.fill(0);
+        blocks.y2.fill(10);
+        blocks.y3.fill(20);
+        blocks.y4.fill(30);
+        auto pixels = MdecMacroblockAssembler::assemble_colored(blocks, false);
+        if (pixels[0].red != 128U || pixels[15].red != 138U ||
+            pixels[15U * 16U].red != 148U || pixels[255].red != 158U)
+            return fail(__LINE__);
+
+        blocks.y1.fill(0);
+        blocks.cr.fill(0);
+        blocks.cb.fill(0);
+        blocks.cr[0] = 100;
+        pixels = MdecMacroblockAssembler::assemble_colored(blocks, true);
+        if (pixels[0].red != 127U || pixels[0].green != 0xB9U ||
+            pixels[1].red != pixels[0].red ||
+            pixels[16].green != pixels[0].green ||
+            pixels[2].red != 0U || pixels[2].green != 0U)
+            return fail(__LINE__);
+
+        MdecMacroblockAssembler::Block mono{};
+        mono.fill(511);
+        const auto mono_pixels =
+            MdecMacroblockAssembler::convert_monochrome(mono, true);
+        for (const auto sample : mono_pixels)
+            if (sample != 0xFFU) return fail(__LINE__);
     }
 
     // Programmable two-pass IDCT: deterministic DC-only and zero vectors.
