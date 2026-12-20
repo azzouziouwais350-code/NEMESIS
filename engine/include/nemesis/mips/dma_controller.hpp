@@ -64,23 +64,51 @@ public:
     }
 
     // Returns the next channel from a set of simultaneously requesting,
-    // enabled channels. Lower numeric priority wins; equal priorities are
-    // resolved by the higher DMA channel number (DMA6 > DMA0).
+    // enabled channels. Lower numeric priority wins. At equal priority the
+    // higher channel number wins, except that the channel served at the
+    // preceding arbitration boundary sits out this pick when an equal-priority
+    // peer is also requesting. The hardware exclusion duration is unknown.
     [[nodiscard]] static constexpr auto select_priority_winner(
-        std::uint32_t dpcr, std::uint8_t requesting_mask) noexcept -> int {
-        int winner = -1;
+        std::uint32_t dpcr, std::uint8_t requesting_mask,
+        int last_served_channel = -1) noexcept -> int {
         std::uint8_t best_priority = 0xFFU;
         for (std::size_t channel = 0U; channel < 7U; ++channel) {
             const auto bit = static_cast<std::uint8_t>(1U << channel);
             if ((requesting_mask & bit) == 0U ||
                 !channel_enabled(dpcr, channel)) continue;
             const auto priority = channel_priority(dpcr, channel);
-            if (priority < best_priority ||
-                (priority == best_priority &&
-                    (winner < 0 || channel > static_cast<std::size_t>(winner)))) {
-                best_priority = priority;
-                winner = static_cast<int>(channel);
+            if (priority < best_priority) best_priority = priority;
+        }
+        if (best_priority == 0xFFU) return -1;
+
+        bool last_served_has_equal_peer = false;
+        if (last_served_channel >= 0 && last_served_channel < 7 &&
+            channel_enabled(dpcr, static_cast<std::size_t>(last_served_channel)) &&
+            channel_priority(dpcr, static_cast<std::size_t>(last_served_channel)) ==
+                best_priority &&
+            (requesting_mask & (1U << static_cast<unsigned>(last_served_channel))) != 0U) {
+            for (std::size_t channel = 0U; channel < 7U; ++channel) {
+                if (static_cast<int>(channel) == last_served_channel) continue;
+                const auto bit = static_cast<std::uint8_t>(1U << channel);
+                if ((requesting_mask & bit) != 0U &&
+                    channel_enabled(dpcr, channel) &&
+                    channel_priority(dpcr, channel) == best_priority) {
+                    last_served_has_equal_peer = true;
+                    break;
+                }
             }
+        }
+
+        int winner = -1;
+        for (std::size_t channel = 0U; channel < 7U; ++channel) {
+            const auto bit = static_cast<std::uint8_t>(1U << channel);
+            if ((requesting_mask & bit) == 0U ||
+                !channel_enabled(dpcr, channel) ||
+                channel_priority(dpcr, channel) != best_priority ||
+                (last_served_has_equal_peer &&
+                    static_cast<int>(channel) == last_served_channel)) continue;
+            if (winner < 0 || channel > static_cast<std::size_t>(winner))
+                winner = static_cast<int>(channel);
         }
         return winner;
     }
@@ -396,7 +424,7 @@ public:
                 requesting_mask |= static_cast<std::uint8_t>(1U << 2U);
 
             if (dma_bus_owner_ < 0)
-                dma_bus_owner_ = select_priority_winner(dpcr_, requesting_mask);
+                dma_bus_owner_ = select_priority_winner(dpcr_, requesting_mask, last_served_channel_);
             const auto winner = dma_bus_owner_;
             if (winner == 5) {
                 advance_pio_dma_word(memory, interrupts);
@@ -479,6 +507,10 @@ public:
                     }
                 }
             }
+            // Every released grant marks the channel just served. The next
+            // arbitration pick can then give an equal-priority peer a turn.
+            if (winner >= 0 && dma_bus_owner_ != winner)
+                last_served_channel_ = winner;
         }
     }
 
@@ -512,6 +544,7 @@ public:
         gpu_dma_cpu_gap_cycles_remaining_ = 0U;
         gpu_dma_node_loaded_ = false;
         dma_bus_owner_ = -1;
+        last_served_channel_ = -1;
         cdrom_dma_address_ = 0U;
         cdrom_dma_words_remaining_ = 0U;
         cdrom_dma_cycles_until_word_ = 0U;
@@ -1061,6 +1094,7 @@ private:
     std::uint32_t dicr_flags_{};
     bool dicr_bus_error_{};
     int dma_bus_owner_{-1};
+    int last_served_channel_{-1};
     bool otc_dma_active_{};
     std::uint32_t otc_dma_address_{};
     std::uint32_t otc_dma_words_remaining_{};
