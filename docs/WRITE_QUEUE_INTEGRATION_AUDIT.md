@@ -25,7 +25,7 @@ The four-entry `CpuWriteQueue` primitive is now connected to timed CPU execution
 - CPU-issued CHCR and DPCR writes are ordered against older buffered stores for explicit channel starts and DPCR re-enables. DMA requests initiated outside timed CPU execution are not automatically coupled to `CpuState` queue ownership.
 - The W-buffer is CPU-local rather than a DMA request channel. DMA owns the external bus independently; CPU stores may queue during DMA but cannot retire until a CPU bus window. The model still needs hardware-trace validation of exact grant windows, queue-retirement latency, and interactions with every DMA mode/channel.
 - CPU exception/reset functional behavior now has targeted coverage: `CpuState::reset()` clears a pending entry, while a queued RAM store survives a SYSCALL exception and is committed when the handler performs a KSEG1 read. These tests establish queue preservation/drain ordering, not hardware-specific exception latency.
-- Regression tests now cover all four `SWL`/`SWR` offsets, mirrored RAM read-after-write forwarding, KSEG1 read/write draining, adapter-level fifth-store retirement and CPU-issued OTC CHCR ordering. Instruction-cache-isolated partial stores still need dedicated regression coverage.
+- Regression tests now cover all four `SWL`/`SWR` offsets, mirrored RAM read-after-write forwarding, KSEG1 read/write draining, adapter-level fifth-store retirement and CPU-issued OTC CHCR ordering. A cache-isolated integration regression now also proves that `SWL`/`SWR` update isolated cache data while an older RAM W-buffer entry remains queued and invisible, then drains normally after leaving isolated mode. The test is covered by the four-platform CI run for commit `30b58aca`.
 - The current `execute_instruction` non-timed APIs intentionally retain their direct memory semantics; the integrated queue is used by `step_instruction(CpuState&, PsxBus&)`.
 
 ## Required follow-up tests
@@ -40,7 +40,8 @@ The four-entry `CpuWriteQueue` primitive is now connected to timed CPU execution
 - [x] KSEG1 read drains queued stores and waits for bus availability after DMA yields.
 - [x] Reset clears pending queue entries.
 - [x] A pending store survives a SYSCALL exception and is drained by the handler's KSEG1 read.
-- [ ] Cache-isolated stores and instruction-cache coherence. The timed `SWL`/`SWR` implementation detects `Status.IsC` and routes partial-word operations to `InstructionCache::isolated_read/isolated_write` (including TAG mode) rather than the normal RAM W-buffer. Add integration tests proving these operations update code SRAM or TAG metadata as appropriate, leave unrelated queued RAM stores intact, and do not retire or forward those stores accidentally. Separately test that DMA writes to backing RAM do not silently invalidate cached instruction lines; the expected cache visibility/flush behavior must be grounded in the PS1 cache model rather than assumed.
+- [x] Cache-isolated `SWL`/`SWR` data-path regression: verifies isolated cache words are updated, a pre-existing RAM W-buffer entry remains queued and RAM-invisible, and the queued store drains after leaving isolated mode. Four-platform CI passed for commit `30b58aca`.
+- [ ] Cache TAG-mode integration and DMA-to-instruction-cache visibility: add targeted tests for TAG metadata updates and for DMA writes to backing RAM while a CPU instruction-cache line is valid. The expected stale-line/invalidation behavior must be confirmed against the PS1 cache model before encoding an assertion; do not assume DMA automatically snoops or invalidates the I-cache.
 - [ ] Timing calibration against reliable hardware measurements or established reference tests.
 
 ## Validation boundary
