@@ -48,8 +48,8 @@ No cycle-accuracy claim is made.
 - [x] Runtime DMA5-over-DMA0 priority selection and MDEC invalid-sync-mode cleanup with BUSY/FORCE_START clearing.
 - [x] CPU write-buffer ordering before CHCR-triggered DMA starts.
 - [x] CPU write-buffer ordering before DPCR enables an already-armed DMA channel.
-- [ ] Uncached KSEG1 instruction fetch waits for active DMA6 OTC ownership and resumes after the DMA bus grant sequence completes (CI verification pending).
-- [ ] Cached instruction execution with MMIO `LW` and `SW` data accesses waiting for active DMA6 OTC bus ownership to end (CI verification pending).
+- [x] Uncached KSEG1 instruction fetch waits for active DMA6 OTC ownership and resumes after the DMA bus grant sequence completes.
+- [x] Cached instruction execution with 32-bit MMIO `LW`/`SW` accesses (DMA6 CHCR/DICR) waiting for active OTC bus ownership to end.
 - [ ] Remaining MMIO access widths and device-specific stall behavior under simultaneous DMA contention.
 - [ ] DMA arbitration against a live CPU write-buffer queue and exception/reset corner cases.
 - [ ] Independent hardware timing traces and long-transfer performance profiling.
