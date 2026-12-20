@@ -244,6 +244,68 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+    // Differential DMA-clock regression: OTC DMA6 is advanced by the
+    // direct bus clock and by the shared scheduler one cycle at a time. The
+    // final transfer registers, bus ownership, RAM chain and IRQ state must
+    // agree at the same cycle boundary.
+    {
+        constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
+        constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
+        constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
+        constexpr std::uint32_t dpcr = DmaController::dpcr_address;
+        constexpr std::uint32_t destination = 0x00007000U;
+        PsxBus direct_dma{};
+        PsxBus scheduled_dma{};
+        CpuState dma_cpu{};
+        const auto configure_otc = [&](PsxBus& target) {
+            return target.write32(otc_madr, destination) == MemoryAccess::success &&
+                target.write32(otc_bcr, 3U) == MemoryAccess::success &&
+                target.write32(otc_chcr, 0x11000000U) == MemoryAccess::success &&
+                target.write32(dpcr, 0x08000000U) == MemoryAccess::success;
+        };
+        if (!configure_otc(direct_dma) || !configure_otc(scheduled_dma))
+            return fail(__LINE__);
+        CpuSharedClockScheduler dma_scheduler{};
+        for (std::uint32_t cycle = 0U; cycle < 64U; ++cycle) {
+            direct_dma.advance_cpu_cycles(1U);
+            if (!dma_scheduler.advance_cycles(
+                    scheduled_dma, dma_cpu, 1U, []() noexcept {}))
+                return fail(__LINE__);
+            if (direct_dma.dma_bus_owned() != scheduled_dma.dma_bus_owned() ||
+                direct_dma.cpu_bus_available() != scheduled_dma.cpu_bus_available())
+                return fail(__LINE__);
+        }
+        std::uint32_t direct_chcr = 0U;
+        std::uint32_t scheduled_chcr = 0U;
+        std::uint32_t direct_bcr = 0U;
+        std::uint32_t scheduled_bcr = 0U;
+        if (direct_dma.read32(otc_chcr, direct_chcr) != MemoryAccess::success ||
+            scheduled_dma.read32(otc_chcr, scheduled_chcr) != MemoryAccess::success ||
+            direct_dma.read32(otc_bcr, direct_bcr) != MemoryAccess::success ||
+            scheduled_dma.read32(otc_bcr, scheduled_bcr) != MemoryAccess::success ||
+            direct_chcr != scheduled_chcr || direct_bcr != scheduled_bcr ||
+            (direct_chcr & (1U << 24U)) != 0U ||
+            direct_dma.interrupts().status() != scheduled_dma.interrupts().status() ||
+            direct_dma.interrupts().pending() != scheduled_dma.interrupts().pending() ||
+            dma_scheduler.ledger().total_cycles != 64U ||
+            dma_scheduler.ledger().bus_cycles != 64U ||
+            dma_scheduler.ledger().hilo_cycles != 64U ||
+            dma_scheduler.ledger().irq_sync_points != 64U)
+            return fail(__LINE__);
+        constexpr std::array<std::uint32_t, 3U> expected_otc{{
+            destination - 4U, destination - 8U, 0x00FFFFFFU
+        }};
+        for (std::size_t i = 0U; i < expected_otc.size(); ++i) {
+            std::uint32_t direct_word = 0U;
+            std::uint32_t scheduled_word = 0U;
+            const auto address = destination - static_cast<std::uint32_t>(i * 4U);
+            if (direct_dma.read32(address, direct_word) != MemoryAccess::success ||
+                scheduled_dma.read32(address, scheduled_word) != MemoryAccess::success ||
+                direct_word != scheduled_word || direct_word != expected_otc[i])
+                return fail(__LINE__);
+        }
+    }
+
     PsxBus bus{};
     CpuState state{};
     // DEV2 controls the external BIOS ROM timing window. The register is
