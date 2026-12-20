@@ -315,4 +315,25 @@ struct CpuMemoryLoadPipelineResult final {
     return true;
 }
 
+
+// Exception/reset cleanup for the paired CPU-side lifecycle. This does not
+// undo a sampled MMIO read or release an unrelated arbiter/session owner;
+// callers must coordinate those resources separately.
+[[nodiscard]] constexpr auto cancel_cpu_memory_load_pipeline(
+    CpuMemoryLoadState& memory,
+    CpuLoadTransactionState& bus) noexcept -> bool {
+    if (memory.phase == CpuMemoryOperationPhase::idle &&
+        bus.phase == CpuLoadTransactionPhase::idle)
+        return false;
+    auto next_memory = memory;
+    auto next_bus = bus;
+    if (next_memory.phase != CpuMemoryOperationPhase::idle)
+        (void)cancel_cpu_memory_load(next_memory);
+    if (next_bus.phase != CpuLoadTransactionPhase::idle)
+        (void)cancel_cpu_load_transaction(next_bus);
+    memory = next_memory;
+    bus = next_bus;
+    return true;
+}
+
 } // namespace nemesis::mips
