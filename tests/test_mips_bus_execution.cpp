@@ -1123,5 +1123,44 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+
+    // SB/SH to I_STAT and I_MASK must use the same full-width device bus
+    // semantics when issued by the timed CPU interpreter, not only PsxBus.
+    {
+        constexpr std::uint32_t code = 0xA00D0000U;
+        constexpr std::uint32_t imask = InterruptController::mask_address;
+        constexpr std::uint32_t istat = InterruptController::status_address;
+        PsxBus partial_width_bus{};
+        CpuState partial_width_cpu{};
+        if (partial_width_bus.write32(code,
+                i_type(0x28U, 1U, 2U, 1U)) != MemoryAccess::success ||
+            partial_width_bus.write32(code + 4U,
+                i_type(0x29U, 3U, 4U, 2U)) != MemoryAccess::success ||
+            partial_width_bus.write32(code + 8U,
+                i_type(0x28U, 5U, 6U, 1U)) != MemoryAccess::success)
+            return fail(__LINE__);
+        partial_width_cpu.set_pc(code);
+        partial_width_cpu.set_next_pc(code + 4U);
+        partial_width_cpu.write_gpr(1U, imask);
+        partial_width_cpu.write_gpr(2U, 0xA5U);
+        partial_width_cpu.write_gpr(3U, imask);
+        partial_width_cpu.write_gpr(4U, 0xFFFFU);
+        partial_width_cpu.write_gpr(5U, istat);
+        partial_width_cpu.write_gpr(6U, 0xFFU);
+        if (step_instruction(partial_width_cpu, partial_width_bus) !=
+                StepResult::executed ||
+            partial_width_bus.interrupts().mask() != 0x500U)
+            return fail(__LINE__);
+        if (step_instruction(partial_width_cpu, partial_width_bus) !=
+                StepResult::executed ||
+            partial_width_bus.interrupts().mask() != 0U)
+            return fail(__LINE__);
+        partial_width_bus.interrupts().request(0x7FFU);
+        if (step_instruction(partial_width_cpu, partial_width_bus) !=
+                StepResult::executed ||
+            partial_width_bus.interrupts().status() != 0U)
+            return fail(__LINE__);
+    }
+
     return true;
 }
