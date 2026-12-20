@@ -610,11 +610,12 @@ auto test_mips_interpreter() -> bool {
     }
     if (!require(
             nemesis::mips::step_instruction(timed_bus_cpu, timed_bus) ==
-                StepResult::executed &&
-            timed_bus_cpu.hilo_busy_cycles() == 0U &&
-            timed_bus_cpu.read_gpr(11U) == 63U,
-            "shared clock HI/LO interlock completes before MFLO"))
-        return false;
+                StepResult::executed,
+            "shared clock MFLO instruction executes")) return false;
+    if (!require(timed_bus_cpu.hilo_busy_cycles() == 0U,
+            "shared clock HI/LO interlock reaches completion")) return false;
+    if (!require(timed_bus_cpu.read_gpr(11U) == 63U,
+            "shared clock MFLO observes completed multiply result")) return false;
 
     // LOCK and INV are cache-maintenance controls only while IsC is set.
     // With normal execution they must not disturb a resident I-cache line.
