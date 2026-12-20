@@ -101,6 +101,46 @@ auto test_external_bus_transaction() -> bool {
             pre_strobe_timing))
         return false;
 
+    // Published 1ST/SEQ estimate for the normal BIOS profile:
+    // 7 + 3*6 = 25 bus cycles. The reference leaves 0..4 uncached
+    // execution cycles as a separate variable; +2 reproduces its 27-cycle
+    // BIOS observation without hiding that environment-dependent overhead.
+    ExternalBusReadTimingEstimate bios_estimate{};
+    if (!make_external_bus_read_timing_estimate(
+            bios_profile, ExternalBusTransferWidth::bits32, 0U, bios_estimate) ||
+        bios_estimate.first_access_cycles != 7U ||
+        bios_estimate.sequential_access_cycles != 6U ||
+        bios_estimate.access_count != 4U ||
+        bios_estimate.total_cycles != 25U ||
+        !bios_estimate.uses_approximate_reference_formula)
+        return false;
+    if (!make_external_bus_read_timing_estimate(
+            bios_profile, ExternalBusTransferWidth::bits32, 2U, bios_estimate) ||
+        bios_estimate.total_cycles != 27U ||
+        bios_estimate.uncached_execution_overhead != 2U)
+        return false;
+
+    // After the BIOS CD-ROM path changes COM_DELAY to 0000132Ch,
+    // the same 8-bit BIOS word read is estimated at 9 + 3*8 = 33.
+    constexpr auto bios_slow_com = decode_external_bus_timing_profile(
+        0x0013243FU, 0x0000132CU);
+    if (!make_external_bus_read_timing_estimate(
+            bios_slow_com, ExternalBusTransferWidth::bits32, 0U, bios_estimate) ||
+        bios_estimate.first_access_cycles != 9U ||
+        bios_estimate.sequential_access_cycles != 8U ||
+        bios_estimate.total_cycles != 33U)
+        return false;
+
+    // A 16-bit device needs two accesses for a word, not four.
+    if (!make_external_bus_read_timing_estimate(
+            bios_16bit, ExternalBusTransferWidth::bits32, 0U, bios_estimate) ||
+        bios_estimate.access_count != 2U ||
+        bios_estimate.total_cycles != 13U)
+        return false;
+    if (make_external_bus_read_timing_estimate(
+            bios_profile, ExternalBusTransferWidth::bits32, 5U, bios_estimate))
+        return false;
+
     const ExternalBusTransactionRequest bios_lw{
         ExternalBusMaster::cpu,
         ExternalBusIntent::data_read,
