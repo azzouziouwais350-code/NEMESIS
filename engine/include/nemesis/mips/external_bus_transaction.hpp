@@ -620,4 +620,86 @@ struct ExternalBusRegionWindow final {
     return true;
 }
 
+enum class ExternalBusOwner : std::uint8_t { none, cpu, dma };
+
+struct ExternalBusArbiterRequest final {
+    bool cpu_pending{};
+    std::array<bool, 7U> dma_pending{};
+    std::array<std::uint8_t, 7U> dma_priority{};
+};
+
+struct ExternalBusArbiterState final {
+    ExternalBusArbiterRequest requests{};
+    ExternalBusOwner owner{ExternalBusOwner::none};
+    std::uint8_t dma_channel{0xFFU};
+};
+
+// Requests are latched until granted. DMA priority uses the PS1 DPCR
+// convention: lower numeric priority wins; equal priorities prefer the
+// higher channel number. CPU is considered only when no DMA request is ready.
+// This isolated arbiter does not know device readiness or timing.
+[[nodiscard]] constexpr auto request_external_bus_cpu(
+    ExternalBusArbiterState& state) noexcept -> bool {
+    if (state.requests.cpu_pending) return false;
+    state.requests.cpu_pending = true;
+    return true;
+}
+
+[[nodiscard]] constexpr auto request_external_bus_dma(
+    ExternalBusArbiterState& state,
+    std::uint8_t channel,
+    std::uint8_t priority) noexcept -> bool {
+    if (channel >= state.requests.dma_pending.size() || priority > 7U ||
+        state.requests.dma_pending[channel])
+        return false;
+    state.requests.dma_pending[channel] = true;
+    state.requests.dma_priority[channel] = priority;
+    return true;
+}
+
+// A grant is stable until the current owner explicitly releases at a
+// transaction boundary. No request can preempt an in-flight transaction.
+[[nodiscard]] constexpr auto grant_external_bus(
+    ExternalBusArbiterState& state) noexcept -> bool {
+    if (state.owner != ExternalBusOwner::none) return false;
+    std::uint8_t selected = 0xFFU;
+    for (std::uint8_t channel = 0U;
+         channel < state.requests.dma_pending.size(); ++channel) {
+        if (!state.requests.dma_pending[channel]) continue;
+        if (selected == 0xFFU ||
+            state.requests.dma_priority[channel] <
+                state.requests.dma_priority[selected] ||
+            (state.requests.dma_priority[channel] ==
+                 state.requests.dma_priority[selected] &&
+             channel > selected))
+            selected = channel;
+    }
+    if (selected != 0xFFU) {
+        state.requests.dma_pending[selected] = false;
+        state.owner = ExternalBusOwner::dma;
+        state.dma_channel = selected;
+        return true;
+    }
+    if (state.requests.cpu_pending) {
+        state.requests.cpu_pending = false;
+        state.owner = ExternalBusOwner::cpu;
+        state.dma_channel = 0xFFU;
+        return true;
+    }
+    return false;
+}
+
+[[nodiscard]] constexpr auto release_external_bus_at_boundary(
+    ExternalBusArbiterState& state,
+    ExternalBusOwner owner,
+    std::uint8_t dma_channel = 0xFFU) noexcept -> bool {
+    if (state.owner != owner || owner == ExternalBusOwner::none ||
+        (owner == ExternalBusOwner::dma && state.dma_channel != dma_channel) ||
+        (owner == ExternalBusOwner::cpu && dma_channel != 0xFFU))
+        return false;
+    state.owner = ExternalBusOwner::none;
+    state.dma_channel = 0xFFU;
+    return true;
+}
+
 } // namespace nemesis::mips
