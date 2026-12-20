@@ -1562,13 +1562,18 @@ auto test_dma_controller() -> bool {
                 (((live_dma0_chcr & (1U << 24U)) == 0U) ||
                  ((live_dma5_chcr & (1U << 24U)) == 0U)))
                 return fail(__LINE__);
-            if (cycle == 4U &&
-                ((live_dicr & dicr_expected) != dicr_expected ||
-                 (live_irq & (1U << 3U)) == 0U ||
-                 (live_dma0_chcr & (1U << 24U)) != 0U ||
-                 (live_dma5_chcr & (1U << 24U)) != 0U ||
-                 !live_bus.cpu_bus_available()))
-                return fail(__LINE__);
+            if (cycle == 4U) {
+                if ((live_dicr & dicr_expected) != dicr_expected)
+                    return fail(__LINE__);
+                if ((live_irq & (1U << 3U)) == 0U)
+                    return fail(__LINE__);
+                if ((live_dma0_chcr & (1U << 24U)) != 0U)
+                    return fail(__LINE__);
+                if ((live_dma5_chcr & (1U << 24U)) != 0U)
+                    return fail(__LINE__);
+                if (!live_bus.cpu_bus_available())
+                    return fail(__LINE__);
+            }
         }
     }
 
