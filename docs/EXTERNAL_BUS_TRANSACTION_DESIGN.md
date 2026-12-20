@@ -100,8 +100,8 @@ Use the operation-aware GPR masks already present in `instruction.hpp`; do not i
 
 ## Implementation sequence
 
-1. Add pure region/decode helpers and a transaction-plan type; no runtime behavior change.
-2. Add table-driven tests for DEV2 8/16-bit width, LB/LH/LW strobe counts, read/write direction, COM phase enables, region-size boundaries and first-versus-sequential access.
+1. Add pure region/decode helpers and a transaction-plan type; no runtime behavior change. (Shape and direction-specific COM selection implemented.)
+2. Add table-driven tests for DEV2 8/16-bit width, LB/LH/LW strobe counts, read/write direction, COM phase enables, region-size boundaries and first-versus-sequential access. (Shape/phase selection tests implemented; address-region decoding remains open.)
 3. Add a cycle-stepped executor using the existing shared arbiter, initially behind a test-only harness.
 4. Validate BIOS reference vectors and uncached-RAM variation without hard-coding the reference totals.
 5. Integrate CPU data accesses and instruction fetch/refill paths, preserving architectural load delay and MMIO exactly-once semantics.
@@ -125,17 +125,24 @@ The first non-runtime foundation now lives in
 - The complete raw timing-register values are copied into the plan so a later
   executor can use a stable transaction snapshot.
 
-The planner deliberately does **not** calculate cycle counts, infer COM phase
-durations, select byte lanes for transfers narrower than the device bus, decode
-addresses into regions, acquire the shared bus, sample data, commit writes or
-advance peripherals. Region selection and address translation remain caller
+The planner also exposes a direction-specific COM phase selection: COM0
+recovery and COM3 pre-strobe are retained for either direction, COM1 hold is
+selected only for writes, and COM2 floating release only for reads. The
+selected nibble values are retained individually. This follows the documented
+read/write asymmetry of the device strobes.
+
+The planner deliberately does **not** calculate aggregate cycle counts or
+infer the ordering/overlap of COM phases, select byte lanes for transfers
+narrower than the device bus, decode addresses into regions, acquire the shared
+bus, sample data, commit writes or advance peripherals. Region selection and address translation remain caller
 responsibilities. In particular, the BIOS 27/33-cycle observations are not
 used as constants or as a formula.
 
 `tests/test_external_bus_transaction.cpp` covers the BIOS-normal 8-bit DEV2
 profile, the 16-bit width setting, LB/LH/LW beat shapes, first versus sequential
-beats, COM enable extraction, direction/owner validation and invalid metadata.
-These tests validate only deterministic shape construction.
+beats, COM enable and nibble extraction, direction-specific COM1/COM2
+selection, direction/owner validation and invalid metadata. These tests
+validate only deterministic transaction and phase selection.
 
 ## Explicit non-goals
 
