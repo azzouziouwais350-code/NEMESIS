@@ -550,6 +550,79 @@ auto test_external_bus_transaction() -> bool {
         0xBFC00000U, 0x1FC00000U, ExternalBusTransferWidth::bits32, false};
     ExternalBusTransactionPlan session_plan{};
     ExternalBusStrobeTiming session_timing{};
+    if (!make_external_bus_transaction_plan(
+            session_request, bios_profile, session_plan) ||
+        !make_external_bus_strobe_timing(
+            bios_profile, ExternalBusDirection::read, session_timing))
+        return false;
+
+    ExternalBusArbiterState session_arbiter{};
+    ExternalBusTransactionSession session{};
+    if (!request_external_bus_cpu(session_arbiter) ||
+        !grant_external_bus(session_arbiter) ||
+        !begin_external_bus_transaction_session(
+            session_arbiter, session_plan, session_timing, session))
+        return false;
+    // A DMA request arriving during the CPU waveform cannot preempt it.
+    if (!request_external_bus_dma(session_arbiter, 2U, 0U) ||
+        session_arbiter.owner != ExternalBusOwner::cpu ||
+        !begin_external_bus_transaction_session(
+            ExternalBusArbiterState{}, session_plan, session_timing, session))
+        return false;
+
+    std::uint32_t session_clocks = 0U;
+    while (session.active && session_clocks < 64U) {
+        if (!advance_external_bus_transaction_session_one_cycle(
+                session_arbiter, session_plan, session_timing, session))
+            return false;
+        ++session_clocks;
+    }
+    if (session.active || session_clocks == 0U ||
+        session_arbiter.owner != ExternalBusOwner::none ||
+        !grant_external_bus(session_arbiter) ||
+        session_arbiter.owner != ExternalBusOwner::dma ||
+        session_arbiter.dma_channel != 2U)
+        return false;
+
+    auto dma_session_request = session_request;
+    dma_session_request.master = ExternalBusMaster::dma;
+    dma_session_request.intent = ExternalBusIntent::dma_transfer;
+    ExternalBusTransactionPlan dma_session_plan{};
+    ExternalBusStrobeTiming dma_session_timing{};
+    if (!make_external_bus_transaction_plan(
+            dma_session_request, bios_profile, dma_session_plan) ||
+        !make_external_bus_strobe_timing(
+            bios_profile, ExternalBusDirection::read, dma_session_timing))
+        return false;
+    ExternalBusTransactionSession dma_session{};
+    if (!begin_external_bus_transaction_session(
+            session_arbiter, dma_session_plan, dma_session_timing, dma_session))
+        return false;
+    std::uint32_t dma_session_clocks = 0U;
+    while (dma_session.active && dma_session_clocks < 64U) {
+        if (!advance_external_bus_transaction_session_one_cycle(
+                session_arbiter, dma_session_plan, dma_session_timing,
+                dma_session))
+            return false;
+        ++dma_session_clocks;
+    }
+    if (dma_session.active || dma_session_clocks == 0U ||
+        session_arbiter.owner != ExternalBusOwner::none)
+        return false;
+
+    // A mutated waveform is rejected without releasing its owner's grant.
+    if (!request_external_bus_cpu(session_arbiter) ||
+        !grant_external_bus(session_arbiter) ||
+        !begin_external_bus_transaction_session(
+            session_arbiter, session_plan, session_timing, session))
+        return false;
+    auto changed_timing = session_timing;
+    ++changed_timing.strobe_active_cycles;
+    if (advance_external_bus_transaction_session_one_cycle(
+            session_arbiter, session_plan, changed_timing, session) ||
+        session_arbiter.owner != ExternalBusOwner::cpu ||
+        !session.active)
+        return false;
 
     return true;
 }
