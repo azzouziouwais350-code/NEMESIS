@@ -43,6 +43,7 @@ No cycle-accuracy claim is made.
 - [x] DMA2 linked-list packet delivery and modeled inter-node CPU window.
 - [x] DMA0 input and DMA1 output endpoint transfers, request-mode backpressure/resume, completion and MADR updates.
 - [x] DMA5 manual-mode RAM-to-expansion and expansion-to-RAM transfers, DREQ backpressure and unsupported-mode rejection.
+- [x] Runtime DMA5-over-DMA0 priority selection and MDEC invalid-sync-mode cleanup with BUSY/FORCE_START clearing.
 - [x] CPU write-buffer ordering before CHCR-triggered DMA starts.
 - [x] CPU write-buffer ordering before DPCR enables an already-armed DMA channel.
 - [ ] Uncached instruction-fetch and all MMIO stall classes under simultaneous DMA contention.
