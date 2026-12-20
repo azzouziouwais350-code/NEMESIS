@@ -1,4 +1,5 @@
 #include <nemesis/mips/external_bus_transaction.hpp>
+#include <nemesis/mips/cpu_load_transaction.hpp>
 
 #include <array>
 #include <cstdint>
@@ -633,5 +634,75 @@ auto test_external_bus_transaction() -> bool {
         !session.active)
         return false;
 
+
+    // CPU bus-result lifecycle is separate from the architectural load delay.
+    // No read may be sampled before grant or more than once.
+    CpuLoadTransactionState load_transaction{};
+    const CpuLoadTransactionRequest load_request{
+        0x80001203U, 0x00001203U, 0xAABBCCDDU, 9U,
+        ExternalBusTransferWidth::bits32, true};
+    CpuLoadTransactionResult load_result{31U, 0xDEADBEEFU, 0x12345678U, false};
+    const auto preserved_load_result = load_result;
+    if (sample_cpu_load_transaction(0x11223344U, load_transaction) ||
+        complete_cpu_load_transaction(load_transaction) ||
+        !begin_cpu_load_transaction(load_request, load_transaction) ||
+        load_transaction.phase != CpuLoadTransactionPhase::issued ||
+        load_transaction.request.destination_value_before != 0xAABBCCDDU ||
+        load_transaction.request.virtual_address != 0x80001203U ||
+        grant_cpu_load_transaction(load_transaction) == false ||
+        !sample_cpu_load_transaction(0x11223344U, load_transaction) ||
+        load_transaction.phase != CpuLoadTransactionPhase::sampled ||
+        !load_transaction.sample_valid ||
+        load_transaction.sampled_value != 0x11223344U)
+        return false;
+    const auto sampled_snapshot = load_transaction;
+    if (sample_cpu_load_transaction(0x55667788U, load_transaction) ||
+        load_transaction.phase != sampled_snapshot.phase ||
+        load_transaction.sampled_value != sampled_snapshot.sampled_value ||
+        !complete_cpu_load_transaction(load_transaction) ||
+        load_transaction.phase != CpuLoadTransactionPhase::completed ||
+        !consume_cpu_load_transaction(load_transaction, load_result) ||
+        load_result.destination_register != 9U ||
+        load_result.value != 0x11223344U ||
+        load_result.destination_value_before != 0xAABBCCDDU ||
+        !load_result.merges_destination ||
+        load_transaction.phase != CpuLoadTransactionPhase::idle ||
+        load_transaction.sample_valid ||
+        consume_cpu_load_transaction(load_transaction, load_result))
+        return false;
+
+    // Invalid requests and out-of-order transitions fail without changing
+    // either the lifecycle state or the caller's previous result.
+    auto invalid_load_request = load_request;
+    invalid_load_request.destination_register = 0U;
+    if (begin_cpu_load_transaction(invalid_load_request, load_transaction) ||
+        load_transaction.phase != CpuLoadTransactionPhase::idle)
+        return false;
+    invalid_load_request = load_request;
+    invalid_load_request.destination_register = 32U;
+    if (begin_cpu_load_transaction(invalid_load_request, load_transaction))
+        return false;
+    invalid_load_request = load_request;
+    invalid_load_request.transfer_width = static_cast<ExternalBusTransferWidth>(24U);
+    if (begin_cpu_load_transaction(invalid_load_request, load_transaction))
+        return false;
+    if (!begin_cpu_load_transaction(load_request, load_transaction) ||
+        begin_cpu_load_transaction(load_request, load_transaction) ||
+        sample_cpu_load_transaction(0xCAFEBABEU, load_transaction) ||
+        complete_cpu_load_transaction(load_transaction) ||
+        consume_cpu_load_transaction(load_transaction, load_result) ||
+        load_result.destination_register != preserved_load_result.destination_register ||
+        load_result.value != preserved_load_result.value ||
+        load_result.destination_value_before != preserved_load_result.destination_value_before ||
+        load_result.merges_destination != preserved_load_result.merges_destination)
+        return false;
+    if (!grant_cpu_load_transaction(load_transaction) ||
+        !sample_cpu_load_transaction(0xCAFEBABEU, load_transaction) ||
+        !complete_cpu_load_transaction(load_transaction) ||
+        !consume_cpu_load_transaction(load_transaction, load_result) ||
+        load_result.destination_register != 9U ||
+        load_result.value != 0xCAFEBABEU ||
+        !load_result.merges_destination)
+        return false;
     return true;
 }
