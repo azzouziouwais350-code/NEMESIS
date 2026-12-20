@@ -919,6 +919,27 @@ auto test_mips_interpreter() -> bool {
             "non-memory MTC0 stages COP0 effect"))
             return false;
 
+        const auto rfe = decode(0x42000010U);
+        constexpr std::uint32_t rfe_status_before = 0x0000002DU;
+        constexpr std::uint32_t rfe_status_after =
+            (rfe_status_before & ~0x0FU) | ((rfe_status_before >> 2U) & 0x0FU);
+        if (!require(nemesis::mips::capture_cpu_instruction_continuation(
+                rfe, 0x80041F80U, 0x80041F84U, false,
+                0U, 0U, transformed) &&
+            nemesis::mips::prepare_cpu_non_memory_instruction_resume(
+                rfe_status_after, transformed) &&
+            nemesis::mips::stage_cpu_instruction_cop0_write(
+                12U, rfe_status_after, transformed) &&
+            nemesis::mips::stage_cpu_instruction_pc_update(
+                0x80041F84U, 0x80041F88U, false, transformed) &&
+            nemesis::mips::take_cpu_instruction_continuation_effects(
+                committed_effects, transformed) &&
+            committed_effects.cop0_write_valid &&
+            committed_effects.cop0_destination == 12U &&
+            committed_effects.cop0_value == rfe_status_after,
+            "non-memory RFE stages COP0 status-stack restoration"))
+            return false;
+
         const auto addiu = decode(0x24080001U);
         if (!require(nemesis::mips::capture_cpu_instruction_continuation(
                 addiu, 0x80042000U, 0x80042004U, false,
