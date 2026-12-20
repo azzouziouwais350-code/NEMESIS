@@ -45,7 +45,7 @@ public:
 
     // Eight 4-bit grayscale pixels are packed low-nibble first into one word.
     // The sample's high nibble is retained, matching the documented 4bpp
-    // luminance reduction; nibble order is cross-checked against emulator code.
+    // luminance reduction. Ordering is emulator-cross-checked, not hardware-verified.
     [[nodiscard]] static constexpr auto pack_monochrome4(
         const std::array<std::uint8_t, 8U>& samples) noexcept -> std::uint32_t {
         std::uint32_t packed = 0U;
