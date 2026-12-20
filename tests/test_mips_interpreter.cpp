@@ -1597,5 +1597,51 @@ auto test_mips_interpreter() -> bool {
             return false;
     }
 
+
+    // An uncached KSEG1 fetch reads current backing RAM without replacing or
+    // invalidating a resident cached KSEG0 line.
+    {
+        nemesis::mips::InstructionCache cache{};
+        constexpr std::uint32_t base = 0x0001C000U;
+        std::array<std::uint32_t, 4U> backing_words{{
+            0x24080001U, 0x24090002U, 0x240A0003U, 0x240B0004U
+        }};
+        std::uint32_t reader_calls = 0U;
+        const auto reader = [&](std::uint32_t address,
+                                std::uint32_t& value) noexcept {
+            if (address < base || address >= base + 16U ||
+                ((address - base) & 3U) != 0U) return false;
+            ++reader_calls;
+            value = backing_words[(address - base) / 4U];
+            return true;
+        };
+        std::uint32_t instruction = 0U;
+        std::uint32_t elapsed_cycles = 0U;
+        if (!require(cache.fetch(0x8001C000U, reader, instruction,
+                    elapsed_cycles) && instruction == 0x24080001U &&
+                elapsed_cycles == nemesis::mips::InstructionCache::miss_cycles &&
+                reader_calls == 4U,
+                "I-cache KSEG0 primes resident line before uncached bypass"))
+            return false;
+        backing_words[0] = 0x24080007U;
+        if (!require(cache.fetch(0xA001C000U, reader, instruction,
+                    elapsed_cycles) && instruction == 0x24080007U &&
+                elapsed_cycles == 1U && reader_calls == 5U,
+                "KSEG1 bypass observes latest backing memory value"))
+            return false;
+        if (!require(cache.fetch(0x8001C000U, reader, instruction,
+                    elapsed_cycles) && instruction == 0x24080001U &&
+                elapsed_cycles == 1U && reader_calls == 5U,
+                "KSEG1 bypass neither updates nor invalidates cached KSEG0 line"))
+            return false;
+        cache.invalidate(0x0001C000U);
+        if (!require(cache.fetch(0x8001C000U, reader, instruction,
+                    elapsed_cycles) && instruction == 0x24080007U &&
+                elapsed_cycles == nemesis::mips::InstructionCache::miss_cycles &&
+                reader_calls == 9U,
+                "explicit invalidation exposes latest backing memory to KSEG0"))
+            return false;
+    }
+
     return true;
 }
