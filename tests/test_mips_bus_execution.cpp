@@ -1129,7 +1129,6 @@ auto test_mips_bus_execution() -> bool {
     {
         constexpr std::uint32_t partial_width_code = 0xA00D0000U;
         constexpr std::uint32_t imask = InterruptController::mask_address;
-        constexpr std::uint32_t istat = InterruptController::status_address;
         PsxBus partial_width_bus{};
         CpuState partial_width_cpu{};
         if (partial_width_bus.write32(partial_width_code,
