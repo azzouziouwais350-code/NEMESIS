@@ -640,14 +640,21 @@ auto test_mdec_controller() -> bool {
         rgb15_bus.advance_cpu_cycles(160U);
         std::uint32_t first_rgb15_word = 0U;
         std::uint32_t dma_status = 0U;
-        if (rgb15_bus.read32(destination, first_rgb15_word) !=
-                MemoryAccess::success ||
+        const auto first_read = rgb15_bus.read32(destination, first_rgb15_word);
+        const auto status_read = rgb15_bus.read32(
+            DmaController::channel_base + 0x18U, dma_status);
+        if (first_read != MemoryAccess::success ||
             first_rgb15_word != 0x42104210U ||
             rgb15_bus.mdec().output_fifo_size() != 0U ||
-            rgb15_bus.read32(DmaController::channel_base + 0x18U,
-                dma_status) != MemoryAccess::success ||
-            (dma_status & (1U << 24U)) != 0U)
+            status_read != MemoryAccess::success ||
+            (dma_status & (1U << 24U)) != 0U) {
+            std::fprintf(stderr,
+                "RGB15 DMA mismatch: read=%u word=%08X fifo=%zu status_read=%u status=%08X\\n",
+                static_cast<unsigned>(first_read), first_rgb15_word,
+                rgb15_bus.mdec().output_fifo_size(),
+                static_cast<unsigned>(status_read), dma_status);
             return fail(__LINE__);
+        }
     }
 
     return true;
