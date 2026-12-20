@@ -1149,6 +1149,9 @@ auto test_mips_bus_execution() -> bool {
         stall_bus.write32(stall_code_uncached + 12U,
             i_type(0x23U, 4U, 5U, 0U)) != MemoryAccess::success ||
         stall_bus.write32(stall_code_uncached + 16U, 0U) != MemoryAccess::success ||
+        stall_bus.write32(stall_code_uncached + 20U,
+            i_type(0x23U, 4U, 6U, 0U)) != MemoryAccess::success ||
+        stall_bus.write32(stall_code_uncached + 24U, 0U) != MemoryAccess::success ||
         stall_bus.write32(scratchpad_data, 0xCAFEBABEU) != MemoryAccess::success ||
         stall_bus.write32(main_ram_data, 0x12345678U) != MemoryAccess::success ||
         stall_bus.write16(spu_tsa, 2U) != MemoryAccess::success ||
@@ -1211,24 +1214,24 @@ auto test_mips_bus_execution() -> bool {
     // Continue through the remaining DMA block, then prove a subsequent
     // cached CPU RAM load executes after DMA relinquishes the bus. The load
     // delay is retired by the following instruction, so compare only then.
-    const auto remaining_dma_load = step_instruction(stall_cpu, stall_bus);
-    const auto post_dma_retire = step_instruction(stall_cpu, stall_bus);
-    const auto post_dma_chcr_access = stall_bus.read32(spu_dma_chcr, dma_status);
-    if (remaining_dma_load != StepResult::executed ||
+    if (step_instruction(stall_cpu, stall_bus) != StepResult::executed ||
         !stall_cpu.has_pending_load() || stall_cpu.read_gpr(5U) != 0U ||
-        post_dma_retire != StepResult::executed ||
-        stall_cpu.has_pending_load() || stall_cpu.read_gpr(5U) != 0x12345678U ||
-        stall_bus.dma_bus_owned() || post_dma_chcr_access != MemoryAccess::success ||
-        (dma_status & (1U << 24U)) != 0U) {
-        std::fprintf(stderr,
-            "DMA4 post-completion state: load=%u retire=%u pending=%u r5=%08X owned=%u chcr_access=%u chcr=%08X\\n",
-            static_cast<unsigned>(remaining_dma_load),
-            static_cast<unsigned>(post_dma_retire),
-            stall_cpu.has_pending_load() ? 1U : 0U,
-            stall_cpu.read_gpr(5U), stall_bus.dma_bus_owned() ? 1U : 0U,
-            static_cast<unsigned>(post_dma_chcr_access), dma_status);
+        step_instruction(stall_cpu, stall_bus) != StepResult::executed ||
+        stall_cpu.has_pending_load() || stall_cpu.read_gpr(5U) != 0x12345678U)
         return fail(__LINE__);
-    }
+
+    // SPU DMA has a FIFO-drain interval between blocks: the CPU can run in
+    // that gap even though CHCR remains busy. Advance through the measured
+    // second-block service window before checking final channel completion.
+    stall_bus.advance_cpu_cycles(1200U);
+    if (stall_bus.dma_bus_owned() ||
+        stall_bus.read32(spu_dma_chcr, dma_status) != MemoryAccess::success ||
+        (dma_status & (1U << 24U)) != 0U ||
+        step_instruction(stall_cpu, stall_bus) != StepResult::executed ||
+        !stall_cpu.has_pending_load() || stall_cpu.read_gpr(6U) != 0U ||
+        step_instruction(stall_cpu, stall_bus) != StepResult::executed ||
+        stall_cpu.has_pending_load() || stall_cpu.read_gpr(6U) != 0x12345678U)
+        return fail(__LINE__);
 
 
     // A cached CPU load must wait for GPU DMA2's active linked-list node,
