@@ -116,7 +116,7 @@ public:
             return enqueue_store(address, value, 0x0FU);
         // DMA may begin reading/writing RAM as soon as CHCR is written.
         // Commit all older CPU stores first so the DMA sees program order.
-        if (is_dma_channel_control(address)) {
+        if (is_dma_start_register(address)) {
             const auto result = drain_all();
             if (result != MemoryAccess::success) return result;
         }
@@ -182,11 +182,14 @@ private:
             ? physical & 0x001FFFFFU : physical;
     }
 
-    [[nodiscard]] static auto is_dma_channel_control(std::uint32_t address) noexcept
+    [[nodiscard]] static auto is_dma_start_register(std::uint32_t address) noexcept
         -> bool {
         const auto physical = physical_address(address);
-        return physical >= 0x1F801088U && physical <= 0x1F8010E8U &&
-            ((physical - 0x1F801088U) & 0x0FU) == 0U;
+        // CHCR starts an enabled channel immediately; DPCR can also start a
+        // previously armed channel by setting its master-enable bit.
+        return physical == 0x1F8010F0U ||
+            (physical >= 0x1F801088U && physical <= 0x1F8010E8U &&
+             ((physical - 0x1F801088U) & 0x0FU) == 0U);
     }
 
     [[nodiscard]] auto queueable_store(std::uint32_t address) const noexcept -> bool {
