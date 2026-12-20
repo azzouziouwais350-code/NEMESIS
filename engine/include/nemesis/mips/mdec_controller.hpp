@@ -35,6 +35,7 @@ public:
         output_bit15_ = false;
         current_block_ = 4U;
         parameter_words_remaining_ = 0U;
+        status_word_count_ = 0U;
         last_output_word_ = 0U;
     }
 
@@ -59,21 +60,26 @@ public:
         switch (opcode) {
         case 1U: // Decode macroblock(s).
             parameter_words_remaining_ = value & 0xFFFFU;
+            status_word_count_ = parameter_words_remaining_ == 0U
+                ? 0xFFFFU : parameter_words_remaining_ - 1U;
             current_block_ = 0U;
             busy_ = parameter_words_remaining_ != 0U;
             break;
         case 2U: // Load luminance and optional chroma quantization tables.
             parameter_words_remaining_ = (value & 1U) != 0U ? 32U : 16U;
+            status_word_count_ = parameter_words_remaining_ - 1U;
             current_block_ = 4U;
             busy_ = true;
             break;
         case 3U: // Load 64 signed 16-bit scale coefficients.
             parameter_words_remaining_ = 32U;
+            status_word_count_ = 31U;
             current_block_ = 4U;
             busy_ = true;
             break;
         default: // No-op and reserved opcodes behave as no-op commands.
             parameter_words_remaining_ = 0U;
+            status_word_count_ = value & 0xFFFFU;
             current_block_ = 4U;
             busy_ = false;
             break;
@@ -92,9 +98,7 @@ public:
         if (output_signed_) status |= 1U << 24U;
         if (output_bit15_) status |= 1U << 23U;
         status |= static_cast<std::uint32_t>(current_block_ & 0x7U) << 16U;
-        const auto remaining = parameter_words_remaining_ == 0U
-            ? 0xFFFFU : parameter_words_remaining_ - 1U;
-        status |= remaining & 0xFFFFU;
+        status |= status_word_count_ & 0xFFFFU;
         return status;
     }
 
@@ -152,6 +156,8 @@ private:
     auto accept_parameter(std::uint32_t) noexcept -> void {
         if (parameter_words_remaining_ == 0U) return;
         --parameter_words_remaining_;
+        status_word_count_ = parameter_words_remaining_ == 0U
+            ? 0xFFFFU : parameter_words_remaining_ - 1U;
         last_input_word_ = parameter_words_remaining_ == 0U;
         if (last_input_word_) busy_ = false;
     }
@@ -168,6 +174,7 @@ private:
     bool output_bit15_{};
     std::uint8_t current_block_{4U};
     std::uint32_t parameter_words_remaining_{};
+    std::uint32_t status_word_count_{};
     std::uint32_t last_output_word_{};
 };
 
