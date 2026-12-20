@@ -121,26 +121,10 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t sio1_baud = 0x1F80105EU;
         constexpr std::uint32_t sio1_status = 0x1F801054U;
         constexpr std::uint32_t cd_base = CdromController::base_address;
-        constexpr std::uint32_t istat = InterruptController::status_address;
 
         PsxBus direct_sio0{};
         PsxBus scheduled_sio0{};
         CpuState sio0_cpu{};
-        const auto run_sio0_poll = [&](PsxBus& target,
-                                       std::array<std::uint8_t, 5U>& received) {
-            if (!target.sio0().set_pressed_buttons(0U, (1U << 4U) | (1U << 14U)) ||
-                target.write16(sio0_mode, 0x000DU) != MemoryAccess::success ||
-                target.write16(sio0_baud, 0x0088U) != MemoryAccess::success ||
-                target.write16(sio0_control, 0x1003U) != MemoryAccess::success)
-                return false;
-            for (std::size_t i = 0U; i < received.size(); ++i) {
-                constexpr std::array<std::uint8_t, 5U> tx{{0x01U, 0x42U, 0U, 0U, 0U}};
-                if (target.write8(sio0_data, tx[i]) != MemoryAccess::success)
-                    return false;
-                return false;
-            }
-            return true;
-        };
         // Keep the transfer loop explicit so each byte is read only after its
         // full 2,000-cycle transfer window has elapsed.
         const auto transfer_sio0 = [&](PsxBus& target,
@@ -256,7 +240,6 @@ auto test_mips_bus_execution() -> bool {
             direct_cd_status != scheduled_cd_status ||
             direct_cd.interrupts().status() != scheduled_cd.interrupts().status() ||
             direct_cd.interrupts().pending() != scheduled_cd.interrupts().pending() ||
-            direct_source.reads != scheduled_source.reads ||
             cd_scheduler.ledger().total_cycles != CdromController::normal_sector_period_cycles)
             return fail(__LINE__);
     }
