@@ -388,7 +388,9 @@ struct CpuInstructionContinuation final {
 
 [[nodiscard]] constexpr auto cancel_cpu_instruction_continuation(
     CpuInstructionContinuation& state) noexcept -> bool {
-    if (state.phase == CpuInstructionContinuationPhase::idle) return false;
+    if (state.phase == CpuInstructionContinuationPhase::idle ||
+        state.phase == CpuInstructionContinuationPhase::exception_pending)
+        return false;
     state = {};
     return true;
 }
