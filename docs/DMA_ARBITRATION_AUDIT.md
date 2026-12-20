@@ -56,6 +56,7 @@ No cycle-accuracy claim is made.
 - [x] I_STAT/I_MASK partial-store bus behavior: `SB` and `SH` writes are routed as shifted source data on the full 32-bit on-die register bus; I_STAT retains write-zero-to-clear semantics and I_MASK retains its valid-line mask. Bus-level regression passed all four CI environments in workflow `50616626500`.
 - [x] Timed CPU-interpreter `SB`/`SH` integration against I_MASK and I_STAT: verifies shifted byte/halfword lanes, the 11-bit I_MASK limit, and I_STAT write-zero-to-clear result (`0x700` after the upper-byte write). The regression passed Linux GCC, Linux Clang, macOS AppleClang and Windows MSVC in workflow `50617487974`.
 - [ ] Remaining device-specific stall behavior under simultaneous DMA contention.
+- [ ] Equal-priority arbitration fidelity: the current selector always resolves ties toward the higher channel number. PSX-SPX reports that the channel just served sits out the next arbitration pick; the duration/scope of that exclusion is not fully specified. Add a stateful regression before claiming hardware-faithful tie handling.
 - [ ] DMA arbitration against a live CPU write-buffer queue and exception/reset corner cases.
 - [ ] Independent hardware timing traces and long-transfer performance profiling.
 
