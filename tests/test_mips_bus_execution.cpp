@@ -72,6 +72,16 @@ auto test_mips_bus_execution() -> bool {
     if (reset_bus.read32(0x1F801010U, dev2_delay) != MemoryAccess::success ||
         dev2_delay != 0x0013243FU)
         return fail(__LINE__);
+
+    // COM_DELAY is a separate shared phase register. Verify its live value
+    // and KSEG1 write path without claiming a calibrated BIOS wait-state model.
+    std::uint32_t com_delay = 0U;
+    if (reset_bus.read32(0x1F801020U, com_delay) != MemoryAccess::success ||
+        com_delay != 0x00001325U ||
+        reset_bus.write32(0xBF801020U, 0x00031125U) != MemoryAccess::success ||
+        reset_bus.read32(0x1F801020U, com_delay) != MemoryAccess::success ||
+        com_delay != 0x00031125U)
+        return fail(__LINE__);
     // Load timing address decoding must agree across KUSEG, KSEG0 and
     // KSEG1 aliases. These are current model baselines, not load-shadow
     // overlap targets or a claim of full hardware timing calibration.
