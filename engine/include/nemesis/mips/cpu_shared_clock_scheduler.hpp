@@ -26,6 +26,13 @@ public:
     [[nodiscard]] auto advance_cycles(
         Bus& bus, Cpu& cpu, std::uint32_t cycles,
         InterruptSync&& synchronize_interrupts) noexcept -> bool {
+        // This operation is noexcept: endpoint and IRQ callbacks must be too.
+        static_assert(noexcept(bus.advance_cpu_cycles(1U)),
+            "bus clock advancement must be noexcept");
+        static_assert(noexcept(cpu.advance_hilo_cycles(1U)),
+            "HI/LO clock advancement must be noexcept");
+        static_assert(noexcept(synchronize_interrupts()),
+            "interrupt synchronization must be noexcept");
         if (cycles == 0U) return true;
         constexpr auto max = std::numeric_limits<std::uint64_t>::max();
         const auto count = static_cast<std::uint64_t>(cycles);
