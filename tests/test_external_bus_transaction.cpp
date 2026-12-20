@@ -22,6 +22,68 @@ auto test_external_bus_transaction() -> bool {
         bios_profile.com_phase_enabled(ExternalBusComPhase::com0_recovery))
         return false;
 
+    // Region decoding consumes caller-resolved physical windows. The
+    // normal PS1 map covers DEV0, DEV8, DEV1 and the 512 KiB BIOS window.
+    constexpr std::array<ExternalBusRegionWindow, 4U> normal_windows{{
+        {ExternalBusRegion::expansion_1, 0x1F000000U, 0x00080000U, true},
+        {ExternalBusRegion::expansion_2, 0x1F802000U, 0x00002000U, true},
+        {ExternalBusRegion::expansion_3, 0x1FA00000U, 0x00200000U, true},
+        {ExternalBusRegion::bios_rom, 0x1FC00000U, 0x00080000U, true}
+    }};
+    ExternalBusRegion decoded_region = ExternalBusRegion::unknown;
+    if (!decode_external_bus_region(
+            0x1F000000U, normal_windows, decoded_region) ||
+        decoded_region != ExternalBusRegion::expansion_1 ||
+        !decode_external_bus_region(
+            0x1F07FFFFU, normal_windows, decoded_region) ||
+        decoded_region != ExternalBusRegion::expansion_1 ||
+        !decode_external_bus_region(
+            0x1F802000U, normal_windows, decoded_region) ||
+        decoded_region != ExternalBusRegion::expansion_2 ||
+        !decode_external_bus_region(
+            0x1FA00000U, normal_windows, decoded_region) ||
+        decoded_region != ExternalBusRegion::expansion_3 ||
+        !decode_external_bus_region(
+            0x1FC7FFFFU, normal_windows, decoded_region) ||
+        decoded_region != ExternalBusRegion::bios_rom)
+        return false;
+
+    // The upper boundary is exclusive. A miss and an ambiguous overlap
+    // both fail closed without modifying the caller's previous result.
+    decoded_region = ExternalBusRegion::expansion_3;
+    if (decode_external_bus_region(
+            0x1FC80000U, normal_windows, decoded_region) ||
+        decoded_region != ExternalBusRegion::expansion_3)
+        return false;
+    auto overlapping_windows = normal_windows;
+    overlapping_windows[0].base_address = 0x1FC00000U;
+    if (decode_external_bus_region(
+            0x1FC00000U, overlapping_windows, decoded_region) ||
+        decoded_region != ExternalBusRegion::expansion_3)
+        return false;
+
+    auto invalid_windows = normal_windows;
+    invalid_windows[0].base_address = 0x1F000001U;
+    if (decode_external_bus_region(
+            0x1F000000U, invalid_windows, decoded_region))
+        return false;
+    invalid_windows = normal_windows;
+    invalid_windows[0].size_bytes = 0x00070000U;
+    if (decode_external_bus_region(
+            0x1F000000U, invalid_windows, decoded_region))
+        return false;
+
+    // Expansion 1 can be remapped by the memory-control base register;
+    // the decoder must not bake in the default 1F000000h address.
+    auto remapped_windows = normal_windows;
+    remapped_windows[0].base_address = 0x1F400000U;
+    if (!decode_external_bus_region(
+            0x1F400000U, remapped_windows, decoded_region) ||
+        decoded_region != ExternalBusRegion::expansion_1 ||
+        decode_external_bus_region(
+            0x1F000000U, remapped_windows, decoded_region))
+        return false;
+
     // COM1 is selected for writes; COM2 is selected for reads.
     // COM0 and COM3 remain direction-independent when enabled.
     constexpr auto all_phases = decode_external_bus_timing_profile(
