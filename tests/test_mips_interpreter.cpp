@@ -940,7 +940,7 @@ auto test_mips_interpreter() -> bool {
             "non-memory RFE stages COP0 status-stack restoration"))
             return false;
 
-        const auto swl = decode(0xA1280002U); // SWL t0, 2(t1)
+        const auto swl = decode(0xA9280002U); // SWL t0, 2(t1)
         if (!require(nemesis::mips::capture_cpu_instruction_continuation(
                 swl, 0x80041C40U, 0x80041C44U, false,
                 0x2000U, 0xAABBCCDDU, transformed) &&
