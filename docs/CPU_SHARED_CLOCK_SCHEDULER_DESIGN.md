@@ -95,7 +95,7 @@ A failed W-buffer write must not consume a retirement cycle. Scheduler overflow 
 
 The scheduler now provides `advance_bus_cycles` for the cycle budget consumed by a newly-started MULT/DIV operation. Its unit test proves that peripherals and IRQ synchronization advance while the HI/LO ledger remains unchanged. This API is additive and is not yet used by the live interpreter.
 
-`step_instruction_impl` now reports a `CpuInstructionTiming` result for the bus-backed path rather than independently advancing HI/LO. The `GuestMemory` reference path retains its existing synchronous timing behavior. The bus-backed wrapper applies deferred cycles through `advance_cycles` or `advance_bus_cycles` according to whether the decoded instruction starts a new HI/LO operation. Keep the existing distinction between:
+`step_instruction_impl` now reports a `CpuInstructionTiming` result for the bus-backed path rather than independently advancing HI/LO. The `GuestMemory` reference path retains its existing synchronous timing behavior. The bus-backed wrapper applies deferred cycles through `advance_cycles` or `advance_bus_cycles` according to whether the decoded instruction starts a new HI/LO operation. An MFHI/MFLO interlock is advanced through the shared scheduler before the instruction executes, so the HI/LO result is ready when the register is read; those stall cycles are excluded from the post-execution remainder. Keep the existing distinction between:
 
 - base instruction cycle;
 - instruction-cache refill cycles;
