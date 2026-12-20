@@ -1,6 +1,7 @@
 #include <nemesis/mips/exception.hpp>
 #include <nemesis/mips/interpreter.hpp>
 #include <nemesis/mips/psx_bus.hpp>
+#include <nemesis/mips/cpu_shared_clock_scheduler.hpp>
 
 #include <algorithm>
 #include <array>
@@ -56,6 +57,53 @@ auto test_mips_bus_execution() -> bool {
     constexpr std::uint32_t i_stat = 0x1F801070U;
     constexpr std::uint32_t i_mask = 0x1F801074U;
     constexpr std::uint32_t vblank = 1U;
+
+    // Differential scheduler/device clock oracle: identical timer setup
+    // must produce the same counter, target IRQ and interrupt-controller state
+    // whether cycles are advanced directly or through the shared scheduler.
+    {
+        constexpr std::uint32_t timer0 = TimerController::base_address;
+        PsxBus direct_bus{};
+        PsxBus scheduled_bus{};
+        CpuState scheduled_cpu{};
+        constexpr std::uint16_t timer_mode =
+            TimerController::mode_irq_target | TimerController::mode_irq_repeat;
+        if (direct_bus.write16(timer0 + 4U, timer_mode) != MemoryAccess::success ||
+            scheduled_bus.write16(timer0 + 4U, timer_mode) != MemoryAccess::success ||
+            direct_bus.write16(timer0 + 8U, 5U) != MemoryAccess::success ||
+            scheduled_bus.write16(timer0 + 8U, 5U) != MemoryAccess::success)
+            return fail(__LINE__);
+
+        direct_bus.advance_cpu_cycles(7U);
+        CpuSharedClockScheduler scheduler{};
+        std::uint32_t irq_sync_points = 0U;
+        if (!scheduler.advance_cycles(
+                scheduled_bus, scheduled_cpu, 7U, [&]() noexcept {
+                    ++irq_sync_points;
+                }))
+            return fail(__LINE__);
+
+        std::uint16_t direct_counter = 0U;
+        std::uint16_t scheduled_counter = 0U;
+        std::uint16_t direct_mode = 0U;
+        std::uint16_t scheduled_mode = 0U;
+        if (direct_bus.read16(timer0, direct_counter) != MemoryAccess::success ||
+            scheduled_bus.read16(timer0, scheduled_counter) != MemoryAccess::success ||
+            direct_bus.read16(timer0 + 4U, direct_mode) != MemoryAccess::success ||
+            scheduled_bus.read16(timer0 + 4U, scheduled_mode) != MemoryAccess::success ||
+            direct_counter != scheduled_counter ||
+            direct_mode != scheduled_mode ||
+            direct_bus.interrupts().status() != scheduled_bus.interrupts().status() ||
+            direct_bus.interrupts().pending() != scheduled_bus.interrupts().pending() ||
+            direct_counter != 2U ||
+            (direct_bus.interrupts().status() & TimerController::irq_line_base) == 0U ||
+            irq_sync_points != 7U ||
+            scheduler.ledger().total_cycles != 7U ||
+            scheduler.ledger().bus_cycles != 7U ||
+            scheduler.ledger().hilo_cycles != 7U ||
+            scheduler.ledger().irq_sync_points != 7U)
+            return fail(__LINE__);
+    }
 
     PsxBus bus{};
     CpuState state{};
