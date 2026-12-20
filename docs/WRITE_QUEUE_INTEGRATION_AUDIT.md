@@ -22,7 +22,7 @@ The four-entry `CpuWriteQueue` primitive is now connected to timed CPU execution
 ## Validation boundary and remaining work
 
 - The one-clock retirement cost is a provisional functional timing model, not a hardware-calibrated R3000A W-buffer timing result.
-- PSX-SPX documents that ordinary stores do not update/invalidate the I-cache and that code loaded by CD-ROM DMA requires an explicit `FlushCache`; the cache controller apparently does not observe DMA writes to RAM. This grounds the expected stale-instruction behavior, but a NEMESIS DMA-to-I-cache integration regression is still outstanding (reference: https://psx-spx.consoledev.net/ps1/kernelbios/file-execute-and-flush-cache/ and https://psx-spx.consoledev.net/memorymap/).
+- PSX-SPX documents that ordinary stores do not update/invalidate the I-cache and that code loaded by CD-ROM DMA requires an explicit `FlushCache`; the cache controller apparently does not observe DMA writes to RAM. A NEMESIS CD-ROM DMA3 regression now verifies stale cached instruction execution after the RAM sector transfer, followed by execution of the new instruction after explicit line invalidation. The test passed Linux GCC, Linux Clang, macOS AppleClang and Windows MSVC in workflow 50615355916. References: https://psx-spx.consoledev.net/ps1/kernelbios/file-execute-and-flush-cache/ and https://psx-spx.consoledev.net/memorymap/.
 - CPU-issued CHCR and DPCR writes are ordered against older buffered stores for explicit channel starts and DPCR re-enables. DMA requests initiated outside timed CPU execution are not automatically coupled to `CpuState` queue ownership.
 - The W-buffer is CPU-local rather than a DMA request channel. DMA owns the external bus independently; CPU stores may queue during DMA but cannot retire until a CPU bus window. The model still needs hardware-trace validation of exact grant windows, queue-retirement latency, and interactions with every DMA mode/channel.
 - CPU exception/reset functional behavior now has targeted coverage: `CpuState::reset()` clears a pending entry, while a queued RAM store survives a SYSCALL exception and is committed when the handler performs a KSEG1 read. These tests establish queue preservation/drain ordering, not hardware-specific exception latency.
@@ -42,7 +42,8 @@ The four-entry `CpuWriteQueue` primitive is now connected to timed CPU execution
 - [x] Reset clears pending queue entries.
 - [x] A pending store survives a SYSCALL exception and is drained by the handler's KSEG1 read.
 - [x] Cache-isolated `SWL`/`SWR` data-path regression: verifies isolated cache words are updated, a pre-existing RAM W-buffer entry remains queued and RAM-invisible, and the queued store drains after leaving isolated mode. Four-platform CI passed for commit `30b58aca`.
-- [ ] Cache TAG-mode integration and DMA-to-instruction-cache visibility: add targeted tests for TAG metadata updates and for DMA writes to backing RAM while a CPU instruction-cache line is valid. The expected stale-line/invalidation behavior must be confirmed against the PS1 cache model before encoding an assertion; do not assume DMA automatically snoops or invalidates the I-cache.
+- [x] CD-ROM DMA3-to-I-cache visibility: a sector transfer overwrites a previously cached instruction; the CPU continues to execute the stale cached instruction until explicit line invalidation. Four-platform CI passed in workflow 50615355916.
+- [ ] Cache TAG-mode integration with a pending W-buffer store: a new regression now exercises an isolated `SW` in TAG mode while an ordinary RAM store is queued. It must pass all four CI environments before being marked validated.
 - [ ] Timing calibration against reliable hardware measurements or established reference tests.
 
 ## Validation boundary
