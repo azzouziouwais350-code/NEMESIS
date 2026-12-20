@@ -119,5 +119,53 @@ auto test_mips_bus_execution() -> bool {
     if (timed_bus.read32(spu_dma_chcr, dma_status) != MemoryAccess::success ||
         (dma_status & (1U << 24U)) != 0U) return false;
 
+    // DMA4 owns the external bus for its initial request/block interval.
+    // A cached instruction can still access scratchpad, but a main-RAM load
+    // must wait until the DMA block releases the shared bus.
+    constexpr std::uint32_t stall_code = 0x80010000U;
+    constexpr std::uint32_t stall_code_uncached = 0xA0010000U;
+    constexpr std::uint32_t scratchpad_data = 0x1F800100U;
+    constexpr std::uint32_t main_ram_data = 0x00006000U;
+    PsxBus stall_bus{};
+    CpuState stall_cpu{};
+    if (stall_bus.write32(stall_code_uncached, 0U) != MemoryAccess::success ||
+        stall_bus.write32(stall_code_uncached + 4U,
+            i_type(0x23U, 1U, 2U, 0U)) != MemoryAccess::success ||
+        stall_bus.write32(stall_code_uncached + 8U,
+            i_type(0x23U, 4U, 3U, 0U)) != MemoryAccess::success ||
+        stall_bus.write32(scratchpad_data, 0xCAFEBABEU) != MemoryAccess::success ||
+        stall_bus.write32(main_ram_data, 0x12345678U) != MemoryAccess::success ||
+        stall_bus.write16(spu_tsa, 2U) != MemoryAccess::success ||
+        stall_bus.write16(spu_ramctl, 0x0004U) != MemoryAccess::success ||
+        stall_bus.write16(spu_cnt, 0x0020U) != MemoryAccess::success ||
+        stall_bus.write32(0x1F8010F0U, 1U << 19U) != MemoryAccess::success ||
+        stall_bus.write32(spu_dma_madr, dma_source) != MemoryAccess::success ||
+        stall_bus.write32(spu_dma_bcr, 0x00010001U) != MemoryAccess::success ||
+        stall_bus.write32(spu_dma_chcr, 0x01000201U) != MemoryAccess::success)
+        return false;
+    stall_cpu.set_pc(stall_code);
+    stall_cpu.set_next_pc(stall_code + 4U);
+    stall_cpu.write_gpr(1U, scratchpad_data);
+    stall_cpu.write_gpr(4U, main_ram_data);
+    // Prime the instruction-cache line before DMA takes the external bus.
+    if (step_instruction(stall_cpu, stall_bus) != StepResult::executed)
+        return false;
+    stall_bus.advance_cpu_cycles(1U);
+    if (!stall_bus.dma_bus_owned()) return false;
+    // Scratchpad is CPU-private and does not wait for DMA ownership.
+    if (step_instruction(stall_cpu, stall_bus) != StepResult::executed ||
+        !stall_cpu.has_pending_load() || stall_cpu.read_gpr(2U) != 0U ||
+        !stall_bus.dma_bus_owned())
+        return false;
+    // The following cached LW targets main RAM and stalls until DMA4's
+    // current block completes; the previous delayed load commits meanwhile.
+    if (step_instruction(stall_cpu, stall_bus) != StepResult::executed ||
+        stall_cpu.read_gpr(2U) != 0xCAFEBABEU ||
+        !stall_cpu.has_pending_load() || stall_bus.dma_bus_owned())
+        return false;
+    if (stall_bus.read32(spu_dma_chcr, dma_status) != MemoryAccess::success ||
+        (dma_status & (1U << 24U)) != 0U)
+        return false;
+
     return true;
 }
