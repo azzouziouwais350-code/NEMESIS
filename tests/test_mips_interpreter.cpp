@@ -841,8 +841,11 @@ auto test_mips_interpreter() -> bool {
             !nemesis::mips::sample_cpu_instruction_continuation(
                 0x87654321U, continuation) &&
             continuation.sample_valid &&
+            continuation.sampled_value == 0x12345678U &&
+            !nemesis::mips::cancel_cpu_instruction_continuation(continuation) &&
+            continuation.sample_valid &&
             continuation.sampled_value == 0x12345678U,
-            "continuation accepts exactly one sampled load value"))
+            "sampled continuation cannot be cancelled or retried"))
             return false;
         nemesis::mips::CpuInstructionContinuationEffects committed_effects{};
         if (!require(nemesis::mips::prepare_cpu_instruction_resume(
