@@ -5,6 +5,7 @@
 #include <nemesis/mips/guest_memory.hpp>
 #include <nemesis/mips/interrupt_controller.hpp>
 #include <nemesis/mips/mdec_dma_endpoint.hpp>
+#include <nemesis/mips/pio_dma_endpoint.hpp>
 #include <nemesis/mips/spu_memory_transfer.hpp>
 
 #include <cstddef>
@@ -13,8 +14,8 @@
 namespace nemesis::mips {
 
 // Register model for the seven PS1 DMA channels, DPCR and DICR.
-// Executable transfers cover MDEC channels 0/1, GPU linked-list channel 2,
-// CD-ROM channel 3, SPU channel 4 and OTC channel 6. PIO channel 5 remains pending.
+// Executable transfers cover MDEC channels 0/1, GPU channel 2, CD-ROM 3,
+// SPU 4, expansion PIO 5 and OTC 6 through injected device endpoints.
 class DmaController final {
 public:
     static constexpr std::uint32_t channel_base = 0x1F801080U;
@@ -42,6 +43,7 @@ public:
     static constexpr std::uint32_t max_gpu_linked_list_words = 1U << 20U;
     static constexpr std::uint32_t max_cdrom_dma_words = 1U << 20U;
     static constexpr std::uint32_t max_mdec_dma_words = 1U << 20U;
+    static constexpr std::uint32_t max_pio_dma_words = 1U << 20U;
 
     explicit DmaController(GpuDmaSink* gpu_sink = nullptr) noexcept
         : gpu_sink_(gpu_sink) { reset(); }
@@ -89,6 +91,10 @@ public:
         mdec_dma_endpoint_ = endpoint;
     }
 
+    auto set_pio_dma_endpoint(PioDmaEndpoint* endpoint) noexcept -> void {
+        pio_dma_endpoint_ = endpoint;
+    }
+
     [[nodiscard]] auto bus_owned() const noexcept -> bool {
         return dma_bus_owner_ >= 0;
     }
@@ -112,8 +118,10 @@ public:
             gpu_dma_cpu_gap_cycles_remaining_ == 0U;
         const bool mdec_request_ready = mdec_dma_request_ready(0U) ||
             mdec_dma_request_ready(1U);
+        const bool pio_request_ready = pio_dma_request_ready();
         return !cdrom_request_ready && !spu_request_ready &&
-            !otc_request_ready && !gpu_request_ready && !mdec_request_ready;
+            !otc_request_ready && !gpu_request_ready && !mdec_request_ready &&
+            !pio_request_ready;
     }
 
     auto set_spu_dev4_delay(std::uint32_t value) noexcept -> void {
@@ -206,6 +214,11 @@ public:
                         if (dma_bus_owner_ == 4) dma_bus_owner_ = -1;
                     }
                     channels_[channel].chcr = value & 0x7FFFFFFFU;
+                    if (channel == 5U) {
+                        pio_dma_active_ = false;
+                        if (dma_bus_owner_ == 5) dma_bus_owner_ = -1;
+                        start_pio_dma_if_ready(interrupts);
+                    }
                     if (channel < 2U) {
                         mdec_dma_active_[channel] = false;
                         if (dma_bus_owner_ == static_cast<int>(channel)) dma_bus_owner_ = -1;
@@ -231,6 +244,7 @@ public:
             start_otc_dma_if_ready(interrupts);
             start_mdec_dma_if_ready(0U, interrupts);
             start_mdec_dma_if_ready(1U, interrupts);
+            start_pio_dma_if_ready(interrupts);
             start_gpu_dma_if_ready(interrupts);
             service_cdrom_dma(memory, interrupts, cdrom);
             run_spu_dma_if_ready(memory, interrupts, spu);
@@ -275,7 +289,8 @@ public:
         start_gpu_dma_if_ready(interrupts);
         start_mdec_dma_if_ready(0U, interrupts);
         start_mdec_dma_if_ready(1U, interrupts);
-        if (!mdec_dma_active_[0] && !mdec_dma_active_[1] &&
+        start_pio_dma_if_ready(interrupts);
+        if (!mdec_dma_active_[0] && !mdec_dma_active_[1] && !pio_dma_active_ &&
             !cdrom_dma_active_ && !spu_dma_active_ && !otc_dma_active_ &&
             !gpu_dma_active_) return;
 
@@ -293,8 +308,10 @@ public:
         const bool gpu_request_ready = gpu_request_possible &&
             gpu_dma_cpu_gap_cycles_remaining_ == 0U;
         const bool mdec_request_possible = mdec_dma_active_[0] || mdec_dma_active_[1];
+        const bool pio_request_possible = pio_dma_active_;
         if (!cdrom_request_ready && !spu_request_possible &&
-            !otc_request_ready && !gpu_request_ready && !mdec_request_possible) {
+            !otc_request_ready && !gpu_request_ready && !mdec_request_possible &&
+            !pio_request_possible) {
             // Device waits and the GPU's between-node CPU window advance
             // independently when no DMA channel currently requests the bus.
             auto skipped = cycles;
@@ -334,7 +351,9 @@ public:
 
             // A granted DMA unit owns the bus until its word/block boundary.
             // Re-arbitration occurs only after that hardware-visible unit ends.
-            if ((dma_bus_owner_ == 0 || dma_bus_owner_ == 1) &&
+            if (dma_bus_owner_ == 5 && !pio_dma_request_ready()) {
+                dma_bus_owner_ = -1;
+            } else if ((dma_bus_owner_ == 0 || dma_bus_owner_ == 1) &&
                 !mdec_dma_request_ready(static_cast<std::size_t>(dma_bus_owner_))) {
                 dma_bus_owner_ = -1;
             } else if (dma_bus_owner_ == 3 &&
@@ -359,6 +378,8 @@ public:
                 if (mdec_dma_request_ready(channel))
                     requesting_mask |= static_cast<std::uint8_t>(1U << channel);
             }
+            if (pio_dma_request_ready())
+                requesting_mask |= static_cast<std::uint8_t>(1U << 5U);
             if (cdrom_dma_active_ && (dpcr_ & (1U << 15U)) != 0U &&
                 cdrom.dma_data_available() >= sizeof(std::uint32_t)) {
                 requesting_mask |= static_cast<std::uint8_t>(1U << 3U);
@@ -377,7 +398,9 @@ public:
             if (dma_bus_owner_ < 0)
                 dma_bus_owner_ = select_priority_winner(dpcr_, requesting_mask);
             const auto winner = dma_bus_owner_;
-            if (winner == 0 || winner == 1) {
+            if (winner == 5) {
+                advance_pio_dma_word(memory, interrupts);
+            } else if (winner == 0 || winner == 1) {
                 advance_mdec_dma_word(static_cast<std::size_t>(winner), memory, interrupts);
             } else if (winner == 2) {
                 advance_gpu_dma_unit(memory, interrupts);
@@ -468,6 +491,9 @@ public:
         cdrom_dma_active_ = false;
         mdec_dma_active_[0] = false;
         mdec_dma_active_[1] = false;
+        pio_dma_active_ = false;
+        pio_dma_address_ = 0U;
+        pio_dma_words_remaining_ = 0U;
         mdec_dma_address_[0] = 0U;
         mdec_dma_address_[1] = 0U;
         mdec_dma_words_remaining_[0] = 0U;
@@ -602,6 +628,71 @@ private:
         const auto old_master = master_irq();
         dicr_bus_error_ = true;
         update_irq(old_master, interrupts);
+    }
+
+    [[nodiscard]] auto pio_dma_request_ready() const noexcept -> bool {
+        if (!pio_dma_active_ || pio_dma_endpoint_ == nullptr ||
+            !channel_enabled(dpcr_, 5U)) return false;
+        return (channels_[5].chcr & 1U) != 0U
+            ? pio_dma_endpoint_->can_accept_input()
+            : pio_dma_endpoint_->has_output();
+    }
+
+    auto start_pio_dma_if_ready(InterruptController& interrupts) noexcept -> void {
+        if (pio_dma_active_ || pio_dma_endpoint_ == nullptr) return;
+        auto& state = channels_[5];
+        constexpr std::uint32_t busy = 1U << 24U;
+        constexpr std::uint32_t force_start = 1U << 28U;
+        constexpr std::uint32_t sync_mask = 3U << 9U;
+        if ((state.chcr & busy) == 0U || !channel_enabled(dpcr_, 5U) ||
+            (state.chcr & force_start) == 0U) return;
+        if ((state.chcr & sync_mask) != 0U) {
+            fail_transfer(interrupts);
+            state.chcr &= ~(busy | force_start);
+            return;
+        }
+        const auto count = state.bcr & 0xFFFFU;
+        const auto words = count == 0U ? 0x10000U : count;
+        if (words > max_pio_dma_words) {
+            fail_transfer(interrupts);
+            state.chcr &= ~(busy | force_start);
+            return;
+        }
+        state.chcr &= ~force_start;
+        pio_dma_address_ = state.madr & 0x00FFFFFFU;
+        pio_dma_words_remaining_ = words;
+        pio_dma_active_ = true;
+    }
+
+    auto advance_pio_dma_word(
+        GuestMemory& memory, InterruptController& interrupts) noexcept -> void {
+        if (pio_dma_endpoint_ == nullptr) return;
+        auto& state = channels_[5];
+        std::uint32_t word = 0U;
+        const bool ram_to_pio = (state.chcr & 1U) != 0U;
+        const bool success = ram_to_pio
+            ? (memory.read32(pio_dma_address_, word) == MemoryAccess::success &&
+               pio_dma_endpoint_->write_input(word))
+            : (pio_dma_endpoint_->read_output(word) &&
+               memory.write32(pio_dma_address_, word) == MemoryAccess::success);
+        if (!success) {
+            fail_transfer(interrupts);
+            state.chcr &= ~(1U << 24U);
+            pio_dma_active_ = false;
+            dma_bus_owner_ = -1;
+            return;
+        }
+        pio_dma_address_ = (state.chcr & (1U << 1U)) != 0U
+            ? ((pio_dma_address_ - 4U) & 0x00FFFFFFU)
+            : ((pio_dma_address_ + 4U) & 0x00FFFFFFU);
+        state.madr = pio_dma_address_;
+        --pio_dma_words_remaining_;
+        dma_bus_owner_ = -1;
+        if (pio_dma_words_remaining_ == 0U) {
+            state.chcr &= ~((1U << 24U) | (1U << 28U));
+            pio_dma_active_ = false;
+            complete_channel(5U, interrupts);
+        }
     }
 
     [[nodiscard]] auto mdec_dma_request_ready(std::size_t channel) const noexcept -> bool {
@@ -960,6 +1051,9 @@ private:
 
     Channel channels_[7]{};
     bool mdec_dma_active_[2]{};
+    bool pio_dma_active_{};
+    std::uint32_t pio_dma_address_{};
+    std::uint32_t pio_dma_words_remaining_{};
     std::uint32_t mdec_dma_address_[2]{};
     std::uint32_t mdec_dma_words_remaining_[2]{};
     std::uint32_t dpcr_{0x07654321U};
@@ -997,6 +1091,7 @@ private:
     std::uint32_t spu_com_delay_{0x00001325U};
     GpuDmaSink* gpu_sink_{};
     MdecDmaEndpoint* mdec_dma_endpoint_{};
+    PioDmaEndpoint* pio_dma_endpoint_{};
 };
 
 } // namespace nemesis::mips
