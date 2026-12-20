@@ -1364,5 +1364,60 @@ auto test_mips_interpreter() -> bool {
             return false;
     }
 
+    // Differential delay-slot exception oracle: AdEL raised by the LW in
+    // a taken branch delay slot must preserve EPC and Cause.BD identically.
+    {
+        GuestMemory reference_memory{};
+        PsxBus scheduled_bus{};
+        CpuState reference_cpu{};
+        CpuState scheduled_cpu{};
+        constexpr std::uint32_t code = 0x00023000U;
+        constexpr std::array<std::uint32_t, 3U> program{{
+            0x24080101U, // ADDIU r8, r0, 0x101
+            0x10000001U, // BEQ r0, r0, +1
+            0x8D090000U  // delay-slot LW r9, 0(r8) -> AdEL
+        }};
+        for (std::size_t index = 0U; index < program.size(); ++index) {
+            const auto address = code +
+                static_cast<std::uint32_t>(index * 4U);
+            if (reference_memory.write32(address, program[index]) !=
+                    nemesis::mips::MemoryAccess::success ||
+                scheduled_bus.memory().write32(address, program[index]) !=
+                    nemesis::mips::MemoryAccess::success)
+                return false;
+        }
+        constexpr std::uint32_t virtual_code = 0x80023000U;
+        reference_cpu.set_pc(virtual_code);
+        reference_cpu.set_next_pc(virtual_code + 4U);
+        scheduled_cpu.set_pc(virtual_code);
+        scheduled_cpu.set_next_pc(virtual_code + 4U);
+
+        for (std::uint32_t instruction = 0U; instruction < 3U; ++instruction) {
+            const auto reference_result = nemesis::mips::step_instruction(
+                reference_cpu, reference_memory);
+            const auto scheduled_result = nemesis::mips::step_instruction(
+                scheduled_cpu, scheduled_bus);
+            const auto expected = instruction == 2U
+                ? StepResult::exception_taken : StepResult::executed;
+            if (!require(reference_result == expected &&
+                    scheduled_result == reference_result &&
+                    reference_cpu.pc() == scheduled_cpu.pc() &&
+                    reference_cpu.next_pc() == scheduled_cpu.next_pc() &&
+                    reference_cpu.read_cop0(8U) == scheduled_cpu.read_cop0(8U) &&
+                    reference_cpu.read_cop0(12U) == scheduled_cpu.read_cop0(12U) &&
+                    reference_cpu.read_cop0(13U) == scheduled_cpu.read_cop0(13U) &&
+                    reference_cpu.read_cop0(14U) == scheduled_cpu.read_cop0(14U),
+                    "differential branch-delay exception state"))
+                return false;
+        }
+        if (!require(reference_cpu.read_cop0(14U) == virtual_code + 4U &&
+                (reference_cpu.read_cop0(13U) &
+                    nemesis::mips::cop0_cause_branch_delay) != 0U &&
+                ((reference_cpu.read_cop0(13U) >> 2U) & 0x1FU) == 4U &&
+                reference_cpu.read_cop0(8U) == 0x00000101U,
+                "AdEL in branch delay slot records branch EPC and Cause.BD"))
+            return false;
+    }
+
     return true;
 }
