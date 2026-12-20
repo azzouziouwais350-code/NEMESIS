@@ -18,9 +18,9 @@
 
 namespace nemesis::mips {
 
-// CPU-visible PS1 bus foundation. Implemented devices are RAM, scratchpad,
-// interrupt registers, DMA registers, OTC and GPU linked-list DMA. Unimplemented regions
-// deliberately return MemoryAccess::unmapped instead of fabricated values.
+// CPU-visible partial PS1 bus. Mapped devices include RAM/scratchpad, interrupt
+// control, timers, SIO0/SIO1, CD-ROM, DMA, GPU, and partial SPU interfaces.
+// Unsupported register ranges return MemoryAccess::unmapped rather than fabricated values.
 class PsxBus final {
 public:
     explicit PsxBus(GpuDmaSink* gpu_sink = nullptr)
