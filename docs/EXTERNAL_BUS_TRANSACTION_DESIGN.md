@@ -77,6 +77,22 @@ A read must sample its data and trigger any MMIO read side effect exactly once. 
 
 Sampling time is access-class-specific and remains uncalibrated. Do not assume every read samples at issue or only at final completion.
 
+### Isolated external-bus arbitration foundation
+
+A pure `ExternalBusArbiterState` has been added alongside the waveform
+sequencer. It latches one CPU request and up to seven DMA-channel requests,
+selects the ready DMA request with the lowest numeric priority (higher channel
+number breaks equal-priority ties), and grants the CPU only when no DMA request
+is pending. The selected owner remains exclusive until an explicit
+transaction-boundary release. A newly arriving higher-priority DMA request
+cannot preempt an owner already holding the bus.
+
+This helper is deliberately separate from the live DMA scheduler: it does not
+determine device DREQ/readiness, transfer progress, chopping windows, DMA
+channel register state, waveform timing, memory effects, or peripheral clocks.
+It is an arbitration policy primitive for isolated tests, not yet the single
+runtime arbiter for the emulator.
+
 ## CPU pipeline integration
 
 The architectural R3000A load delay remains distinct from bus-transfer occupancy:
