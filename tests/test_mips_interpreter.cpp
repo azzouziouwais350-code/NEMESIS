@@ -1478,8 +1478,8 @@ auto test_mips_interpreter() -> bool {
         if (!require(cache.fetch(0x80010000U, reader, instruction,
                     elapsed_cycles, 4U, true) &&
                 instruction == source_words[0] && elapsed_cycles == 4U &&
-                reader_calls == 4U,
-                "I-cache earlier-word miss fills missing prefix only"))
+                reader_calls == 6U,
+                "I-cache word-zero miss refills configured full line"))
             return false;
     }
 
