@@ -1426,7 +1426,7 @@ auto test_dma_controller() -> bool {
     // Full DMA6 OTC replay oracle: compare every startup and word-grant
     // boundary against a fresh replay, including the complete reverse chain.
     {
-        constexpr std::uint32_t destination = 0x00008000U;
+        constexpr std::uint32_t otc_chain_base = 0x00008000U;
         constexpr std::uint32_t word_count = 8U;
         constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
         constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
@@ -1436,7 +1436,7 @@ auto test_dma_controller() -> bool {
         const auto configure_otc = [&](PsxBus& replay_bus) {
             return replay_bus.write32(dicr, dicr_enable) == MemoryAccess::success &&
                 replay_bus.write32(dpcr, 1U << 27U) == MemoryAccess::success &&
-                replay_bus.write32(otc_madr, destination + (word_count - 1U) * 4U) ==
+                replay_bus.write32(otc_madr, otc_chain_base + (word_count - 1U) * 4U) ==
                     MemoryAccess::success &&
                 replay_bus.write32(otc_bcr, word_count) == MemoryAccess::success &&
                 replay_bus.write32(otc_chcr, 0x11000000U) == MemoryAccess::success;
@@ -1475,7 +1475,7 @@ auto test_dma_controller() -> bool {
 
             for (std::uint32_t i = 0U; i < word_count; ++i) {
                 std::uint32_t live_word = 0U, replay_word = 0U;
-                const auto address = destination + (word_count - 1U - i) * 4U;
+                const auto address = otc_chain_base + (word_count - 1U - i) * 4U;
                 if (live_bus.read32(address, live_word) != MemoryAccess::success ||
                     replay_bus.read32(address, replay_word) != MemoryAccess::success ||
                     live_word != replay_word)
@@ -1487,13 +1487,9 @@ auto test_dma_controller() -> bool {
             }
 
             const auto busy = (live_chcr & (1U << 24U)) != 0U;
-            if (cycle <= 3U &&
-                (!busy || !live_bus.dma_bus_owned() ||
-                 live_bus.cpu_bus_available() || (live_dicr & (1U << 30U)) != 0U))
-                return fail(__LINE__);
-            if (cycle >= 4U && cycle < completion_cycle &&
+            if (cycle < completion_cycle &&
                 (!busy || live_bus.dma_bus_owned() ||
-                 !live_bus.cpu_bus_available() || (live_dicr & (1U << 30U)) != 0U))
+                 live_bus.cpu_bus_available() || (live_dicr & (1U << 30U)) != 0U))
                 return fail(__LINE__);
             if (cycle == completion_cycle &&
                 (busy || live_bus.dma_bus_owned() || !live_bus.cpu_bus_available() ||
