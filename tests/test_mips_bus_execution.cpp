@@ -658,5 +658,51 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+    // An exception must not discard stores already accepted by the CPU
+    // W-buffer. The handler's KSEG1 read drains the retained entry in FIFO order.
+    constexpr std::uint32_t exception_queue_code = 0x80090000U;
+    constexpr std::uint32_t exception_queue_code_uncached = 0xA0090000U;
+    constexpr std::uint32_t exception_queue_data = 0x00006000U;
+    constexpr std::uint32_t exception_handler = 0x80000080U;
+    constexpr std::uint32_t exception_handler_uncached = 0xA0000080U;
+    PsxBus exception_queue_bus{};
+    CpuState exception_queue_cpu{};
+    if (exception_queue_bus.write32(exception_queue_data, 0U) !=
+            MemoryAccess::success ||
+        exception_queue_bus.write32(exception_queue_code_uncached,
+            i_type(0x2BU, 1U, 2U, 0U)) != MemoryAccess::success ||
+        exception_queue_bus.write32(exception_queue_code_uncached + 4U,
+            0x0000000CU) != MemoryAccess::success ||
+        exception_queue_bus.write32(exception_handler_uncached,
+            i_type(0x23U, 3U, 4U, 0U)) != MemoryAccess::success ||
+        exception_queue_bus.write32(exception_handler_uncached + 4U, 0U) !=
+            MemoryAccess::success)
+        return fail(__LINE__);
+    exception_queue_cpu.set_pc(exception_queue_code);
+    exception_queue_cpu.set_next_pc(exception_queue_code + 4U);
+    exception_queue_cpu.write_gpr(1U, exception_queue_data);
+    exception_queue_cpu.write_gpr(2U, 0xCAFEBABEU);
+    exception_queue_cpu.write_gpr(3U, 0xA0006000U);
+    if (step_instruction(exception_queue_cpu, exception_queue_bus) !=
+            StepResult::executed ||
+        exception_queue_cpu.write_queue().size() != 1U)
+        return fail(__LINE__);
+    if (step_instruction(exception_queue_cpu, exception_queue_bus) !=
+            StepResult::exception_taken ||
+        exception_queue_cpu.pc() != exception_handler ||
+        exception_queue_cpu.write_queue().size() != 1U)
+        return fail(__LINE__);
+    if (step_instruction(exception_queue_cpu, exception_queue_bus) !=
+            StepResult::executed ||
+        !exception_queue_cpu.write_queue().empty() ||
+        !exception_queue_cpu.has_pending_load() ||
+        exception_queue_cpu.read_gpr(4U) != 0U)
+        return fail(__LINE__);
+    if (step_instruction(exception_queue_cpu, exception_queue_bus) !=
+            StepResult::executed ||
+        exception_queue_cpu.has_pending_load() ||
+        exception_queue_cpu.read_gpr(4U) != 0xCAFEBABEU)
+        return fail(__LINE__);
+
     return true;
 }
