@@ -2522,6 +2522,101 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+    // Read-after-write ordering: a cached load drains the W-buffer through
+    // the newest queued write to its canonical RAM address. Compare a read of
+    // the first queued word (one retirement) with a read of the last word
+    // (three FIFO retirements), including the exact Timer 0 clock delta.
+    {
+        constexpr std::uint32_t ordering_code = 0x800E0000U;
+        constexpr std::uint32_t ordering_code_uncached = 0xA00E0000U;
+        constexpr std::uint32_t ordering_data = 0x0000D000U;
+        constexpr std::uint32_t timer0 = TimerController::base_address;
+        auto first_bus = std::make_unique<PsxBus>();
+        auto last_bus = std::make_unique<PsxBus>();
+        CpuState first_cpu{};
+        CpuState last_cpu{};
+        const auto configure = [&](PsxBus& target, bool read_last) {
+            for (std::uint32_t i = 0U; i < 3U; ++i) {
+                if (target.write32(ordering_data + i * 4U, 0U) !=
+                        MemoryAccess::success)
+                    return false;
+            }
+            const std::array<std::uint32_t, 5U> program{{
+                i_type(0x2BU, 1U, 2U, 0U),
+                i_type(0x2BU, 1U, 3U, 4U),
+                i_type(0x2BU, 1U, 4U, 8U),
+                i_type(0x23U, 1U, 5U, read_last ? 8U : 0U),
+                0U
+            }};
+            for (std::size_t i = 0U; i < program.size(); ++i) {
+                if (target.write32(ordering_code_uncached +
+                        static_cast<std::uint32_t>(i) * 4U, program[i]) !=
+                        MemoryAccess::success)
+                    return false;
+            }
+            return target.timers().write16(timer0 + 4U, 0U) ==
+                MemoryAccess::success;
+        };
+        if (!configure(*first_bus, false) || !configure(*last_bus, true))
+            return fail(__LINE__);
+        for (auto* cpu : {&first_cpu, &last_cpu}) {
+            cpu->set_pc(ordering_code);
+            cpu->set_next_pc(ordering_code + 4U);
+            cpu->write_gpr(1U, ordering_data);
+            cpu->write_gpr(2U, 0x11112222U);
+            cpu->write_gpr(3U, 0x33334444U);
+            cpu->write_gpr(4U, 0x55556666U);
+        }
+        for (std::uint32_t i = 0U; i < 4U; ++i) {
+            if (step_instruction(first_cpu, *first_bus) != StepResult::executed ||
+                step_instruction(last_cpu, *last_bus) != StepResult::executed)
+                return fail(__LINE__);
+        }
+        if (first_cpu.write_queue().size() != 2U ||
+            last_cpu.write_queue().size() != 0U ||
+            !first_cpu.has_pending_load() || !last_cpu.has_pending_load() ||
+            first_cpu.read_gpr(5U) != 0U || last_cpu.read_gpr(5U) != 0U)
+            return fail(__LINE__);
+        std::uint32_t first_value = 0U;
+        std::uint32_t last_value = 0U;
+        if (first_bus->read32(ordering_data, first_value) != MemoryAccess::success ||
+            first_value != 0x11112222U ||
+            first_bus->read32(ordering_data + 4U, first_value) != MemoryAccess::success ||
+            first_value != 0U ||
+            first_bus->read32(ordering_data + 8U, first_value) != MemoryAccess::success ||
+            first_value != 0U ||
+            last_bus->read32(ordering_data, last_value) != MemoryAccess::success ||
+            last_value != 0x11112222U ||
+            last_bus->read32(ordering_data + 4U, last_value) != MemoryAccess::success ||
+            last_value != 0x33334444U ||
+            last_bus->read32(ordering_data + 8U, last_value) != MemoryAccess::success ||
+            last_value != 0x55556666U)
+            return fail(__LINE__);
+        CpuWriteQueueEntry first_pending{};
+        CpuWriteQueueEntry second_pending{};
+        if (!first_cpu.write_queue().pop(first_pending) ||
+            !first_cpu.write_queue().pop(second_pending) ||
+            !first_cpu.write_queue().empty() ||
+            first_pending.address != ordering_data + 4U ||
+            first_pending.value != 0x33334444U ||
+            first_pending.byte_enable != 0x0FU ||
+            second_pending.address != ordering_data + 8U ||
+            second_pending.value != 0x55556666U ||
+            second_pending.byte_enable != 0x0FU)
+            return fail(__LINE__);
+        if (step_instruction(first_cpu, *first_bus) != StepResult::executed ||
+            step_instruction(last_cpu, *last_bus) != StepResult::executed ||
+            first_cpu.read_gpr(5U) != 0x11112222U ||
+            last_cpu.read_gpr(5U) != 0x55556666U)
+            return fail(__LINE__);
+        std::uint16_t first_cycles = 0U;
+        std::uint16_t last_cycles = 0U;
+        if (first_bus->timers().read16(timer0, first_cycles) != MemoryAccess::success ||
+            last_bus->timers().read16(timer0, last_cycles) != MemoryAccess::success ||
+            static_cast<std::uint16_t>(last_cycles - first_cycles) != 2U)
+            return fail(__LINE__);
+    }
+
     // An exception must not discard stores already accepted by the CPU
     // W-buffer. The handler's KSEG1 read drains the retained entry in FIFO order.
     constexpr std::uint32_t exception_queue_code = 0x80090000U;
