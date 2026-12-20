@@ -101,7 +101,7 @@ Use the operation-aware GPR masks already present in `instruction.hpp`; do not i
 ## Implementation sequence
 
 1. Add pure region/decode helpers and a transaction-plan type; no runtime behavior change. (Transfer shape, phase selection and per-strobe signal fragments implemented.)
-2. Add table-driven tests for DEV2 8/16-bit width, LB/LH/LW strobe counts, read/write direction, COM phase enables, region-size boundaries and first-versus-sequential access. (Shape, phase, waveform-fragment tests and region-size validation and explicit-window decoding implemented; live register-to-window derivation remains open.)
+2. Add table-driven tests for DEV2 8/16-bit width, LB/LH/LW strobe counts, read/write direction, COM phase enables, region-size boundaries and first-versus-sequential access. (Shape, phase, waveform-fragment tests, region-size validation, explicit-window decoding and pure memory-control snapshot derivation implemented; PsxBus register integration remains open.)
 3. Add a cycle-stepped executor using the existing shared arbiter, initially behind a test-only harness.
 4. Validate BIOS reference vectors and uncached-RAM variation without hard-coding the reference totals.
 5. Integrate CPU data accesses and instruction fetch/refill paths, preserving architectural load delay and MMIO exactly-once semantics.
@@ -149,20 +149,27 @@ A separate pure helper, `decode_external_bus_region()`, classifies a
 physical address against four caller-supplied active windows. It requires
 power-of-two sizes, naturally aligned bases, and exactly one matching window;
 misses, invalid windows and overlaps fail closed without modifying the output.
-The caller remains responsible for KUSEG/KSEG0/KSEG1 translation and for
-constructing the windows from the live DEV0/DEV8/DEV1/BIOS memory-control state.
+The caller remains responsible for KUSEG/KSEG0/KSEG1 translation. The pure
+`make_external_bus_region_windows()` helper now derives a four-window snapshot
+from DEV0_BASE, DEV8_BASE and the DEV0/DEV1/BIOS/DEV8 timing profiles. It
+size-aligns DEV0_BASE, keeps DEV8 at its observed fixed 1F802000h decode (any
+other programmed low-24-bit value disables that window), and uses the fixed
+1FA00000h DEV1 and 1FC00000h BIOS bases. Invalid region-size profiles fail
+without modifying the caller's previous snapshot. This helper is not yet wired
+to `PsxBus` register reads/writes or address translation.
 
 The planner deliberately does **not** infer CPU issue/retirement overhead,
 uncached-code overhead, refresh stalls, DMA override timing, or the full
 ordering/overlap of all bus events. It also does not select byte lanes for
-transfers narrower than the device bus, derive active windows from the live
-memory-control registers, translate virtual addresses, acquire the shared bus,
+transfers narrower than the device bus, translate virtual addresses, acquire the shared bus,
 sample data, commit writes or advance peripherals. The pure region decoder
 accepts caller-supplied physical windows; virtual-to-physical translation and
 window construction remain caller responsibilities. In particular, the BIOS 27/33-cycle observations are not
 used as constants or as a formula.
 
-`tests/test_external_bus_transaction.cpp` covers the BIOS-normal 8-bit DEV2
+`tests/test_external_bus_transaction.cpp` also covers default DEV0/DEV8/DEV1/BIOS
+window derivation, DEV0 size-aligned remapping, the fixed DEV8 decode/disable
+behavior, and failure atomicity for invalid profiles. It covers the BIOS-normal 8-bit DEV2
 profile, the 16-bit width setting, LB/LH/LW beat shapes, first versus sequential
 beats, COM enable and nibble extraction, direction-specific COM1/COM2
 selection, strobe pulse width, pre-strobe minimum, read release, write hold,
@@ -180,7 +187,7 @@ signal-fragment construction, not a complete cycle-accurate bus.
 ## Current implementation status
 
 - DEV2, DEV4, DEV5 and COM_DELAY register state is exposed in `PsxBus`.
-- The pure transaction-shape planner, register-profile decoder, direction-specific COM phase selection, per-strobe waveform-fragment builder and DEVn_DELAY region-size validation and the explicit-window physical region decoder are implemented and covered by the dedicated test target; they do not alter runtime bus behavior.
+- The pure transaction-shape planner, register-profile decoder, direction-specific COM phase selection, per-strobe waveform-fragment builder and DEVn_DELAY region-size validation and the explicit-window physical region decoder and pure DEV0/DEV8/DEV1/BIOS window snapshot derivation are implemented and covered by the dedicated test target; they do not alter runtime bus behavior.
 - COM_DELAY retains bits 0–17 based on direct hardware readback evidence.
 - `cpu_load_cycles()` still uses provisional fixed classes for scratchpad, on-die I/O and main RAM; BIOS timing remains a one-cycle fallback.
 - The interpreter performs synchronous memory reads and advances bus/peripherals after instruction execution. This is not yet a safe transaction executor.
