@@ -93,6 +93,7 @@ int main() {
     if (!psx_bus_ok) std::cerr << "[FAIL] PS1 bus test\n"; else std::cout << "[PASS] PS1 bus test\n";
     if (!mips_bus_execution_ok) std::cerr << "[FAIL] MIPS bus execution test\n"; else std::cout << "[PASS] MIPS bus execution test\n";
     if (!dma_controller_ok) std::cerr << "[FAIL] PS1 DMA controller test\n"; else std::cout << "[PASS] PS1 DMA controller test\n";
+    if (!mdec_controller_ok) std::cerr << "[FAIL] PS1 MDEC controller test\n"; else std::cout << "[PASS] PS1 MDEC controller test\n";
     if (!psx_gpu_ok) std::cerr << "[FAIL] PS1 GPU test\n"; else std::cout << "[PASS] PS1 GPU test\n";
     if (!timer_controller_ok) std::cerr << "[FAIL] PS1 timer controller test\n"; else std::cout << "[PASS] PS1 timer controller test\n";
     if (!cue_sheet_ok) std::cerr << "[FAIL] CUE sheet parser test\n"; else std::cout << "[PASS] CUE sheet parser test\n";
