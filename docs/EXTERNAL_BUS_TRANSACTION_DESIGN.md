@@ -476,3 +476,10 @@ The paired lifecycle also exposes `cancel_cpu_memory_load_pipeline()` for except
 
 
 A pre-sample failure path is now explicit through `fault_cpu_memory_load_pipeline()`. It requires matching issued/pending CPU and issued/granted bus states, rejects a fault after a sample has been captured, moves the architectural continuation to `faulted`, and discards the bus-side request atomically. The fault is consumed separately for exception dispatch. This helper does not decide the architectural exception vector or COP0 updates; it only prevents a failed transfer from producing a fabricated load value. Tests cover a granted but not-yet-sampled request and verify the fault survives while the bus state returns to idle.
+
+
+### Persistent CPU load dispatcher seam
+
+`engine/include/nemesis/mips/cpu_load_dispatcher.hpp` now composes the architectural continuation, bus-side load state, and external-bus waveform session into one `CpuLoadDispatcherState`. Its issue operation publishes both load states atomically. Session start requires an already-granted CPU arbiter owner and moves both halves to pending/granted together. The dispatcher can capture one assembled read value only while the final active read strobe is in progress; the caller still supplies the hardware-qualified edge and value. The waveform continues after sampling and releases ownership only at its legal completion boundary. The architectural transform and paired result consumption are permitted only after the waveform has completed and the sample is valid.
+
+The dispatcher is intentionally not connected to `step_instruction_impl()` or `CpuBusMemory`. It performs no memory/MMIO read, no CPU register/PC mutation, no instruction decode, no peripheral advancement, and no timing-profile calibration. It also refuses to cancel an active waveform: active ownership must reach a legal bus boundary first. Tests cover issue, CPU grant, session start, final-strobe sample exactly once, waveform completion, ownership release, separate transformed/raw results, paired consume, and pre-grant cancellation. This is the first composed dispatcher seam, not yet a runtime interpreter replacement.
