@@ -240,14 +240,16 @@ auto test_mips_bus_execution() -> bool {
         return fail(__LINE__);
     // The first store queues one word; the following KSEG1 store drains
     // it before performing its own uncached write.
-    if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
-        wbuf_cpu.write_queue().size() != 1U ||
-        wbuf_cpu.read_gpr(6U) != 0xDEADBEEFU ||
-        step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
-        !wbuf_cpu.write_queue().empty() ||
-        wbuf_bus.read32(wbuf_data + 4U, dma_status) != MemoryAccess::success ||
-        dma_status != 0xDEADBEEFU)
+    if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed)
         return fail(__LINE__);
+    if (wbuf_cpu.write_queue().size() != 1U) return fail(__LINE__);
+    if (wbuf_cpu.read_gpr(6U) != 0xDEADBEEFU) return fail(__LINE__);
+    if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed)
+        return fail(__LINE__);
+    if (!wbuf_cpu.write_queue().empty()) return fail(__LINE__);
+    if (wbuf_bus.read32(wbuf_data + 4U, dma_status) != MemoryAccess::success)
+        return fail(__LINE__);
+    if (dma_status != 0xDEADBEEFU) return fail(__LINE__);
 
 
     // A read through a different 2 MiB RAM mirror must recognize the same
