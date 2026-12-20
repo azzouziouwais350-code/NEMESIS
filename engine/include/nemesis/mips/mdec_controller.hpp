@@ -10,12 +10,13 @@
 
 namespace nemesis::mips {
 
-// CPU-visible MDEC register, DMA-handshake and input RLE foundation.
+// CPU-visible MDEC registers, DMA handshakes, and block decode foundations.
 //
 // This models command/parameter accounting, request enables, status bits,
-// quantization/scale table loading, bounded input/output FIFOs, and one-block
-// RLE expansion/dequantization. IDCT, YUV-to-pixel conversion, macroblock
-// scheduling and hardware-accurate FIFO timing are not implemented yet.
+// quantization/scale table loading, bounded FIFOs, RLE/dequantization and a
+// provisional IDCT stage. Color/monochrome sample conversion is implemented
+// as a separate helper; macroblock assembly, output packing and hardware-
+// accurate FIFO timing remain incomplete.
 class MdecController final : public MdecDmaEndpoint {
 public:
     static constexpr std::uint32_t data_address = 0x1F801820U;
@@ -205,7 +206,7 @@ public:
     }
 
     // Consume one complete RLE block from the MDEC(1) bitstream. This performs
-    // RLE expansion/dequantization only; IDCT and pixel conversion are separate.
+    // RLE expansion/dequantization; IDCT is exposed by the method above.
     auto decode_next_block(
         std::array<std::int16_t, 64U>& coefficients) noexcept -> bool {
         if (input_size_ == 0U) return false;
