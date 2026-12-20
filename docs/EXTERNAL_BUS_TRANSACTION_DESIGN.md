@@ -473,3 +473,6 @@ The paired API performs no memory access, waveform stepping, bus arbitration, tr
 
 
 The paired lifecycle also exposes `cancel_cpu_memory_load_pipeline()` for exception/reset cleanup. It clears both CPU-side halves together and refuses an already-idle pair. It explicitly does not roll back a read-side MMIO effect after sampling and does not release an external arbiter/session owner; those remain the responsibility of the future dispatcher. A regression cancels after a sample and verifies both states return to idle without implying the peripheral read was undone.
+
+
+A pre-sample failure path is now explicit through `fault_cpu_memory_load_pipeline()`. It requires matching issued/pending CPU and issued/granted bus states, rejects a fault after a sample has been captured, moves the architectural continuation to `faulted`, and discards the bus-side request atomically. The fault is consumed separately for exception dispatch. This helper does not decide the architectural exception vector or COP0 updates; it only prevents a failed transfer from producing a fabricated load value. Tests cover a granted but not-yet-sampled request and verify the fault survives while the bus state returns to idle.
