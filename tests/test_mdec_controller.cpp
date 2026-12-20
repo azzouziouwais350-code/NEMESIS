@@ -1,4 +1,5 @@
 #include <nemesis/mips/mdec_controller.hpp>
+#include <nemesis/mips/mdec_color_converter.hpp>
 #include <nemesis/mips/mdec_idct.hpp>
 #include <nemesis/mips/mdec_rle_decoder.hpp>
 #include <nemesis/mips/psx_bus.hpp>
@@ -50,6 +51,29 @@ auto test_mdec_controller() -> bool {
             saturated, quantization, coefficients);
         if (saturated_result.status != MdecRleDecodeStatus::input_exhausted ||
             coefficients[0] != 1023) return fail(__LINE__);
+    }
+
+    // YUV/RGB and monochrome conversion: clipping and signedness boundaries.
+    {
+        const auto neutral_signed = MdecColorConverter::convert_yuv(0, 0, 0, true);
+        const auto neutral_unsigned = MdecColorConverter::convert_yuv(0, 0, 0, false);
+        if (neutral_signed.red != 0U || neutral_signed.green != 0U ||
+            neutral_signed.blue != 0U || neutral_unsigned.red != 128U ||
+            neutral_unsigned.green != 128U || neutral_unsigned.blue != 128U)
+            return fail(__LINE__);
+
+        const auto red_clipped = MdecColorConverter::convert_yuv(0, 100, 0, true);
+        const auto blue_clipped = MdecColorConverter::convert_yuv(0, 0, 100, true);
+        if (red_clipped.red != 127U || red_clipped.green != 0xB9U ||
+            red_clipped.blue != 0U || blue_clipped.red != 0U ||
+            blue_clipped.green != 0xDEU || blue_clipped.blue != 127U)
+            return fail(__LINE__);
+
+        if (MdecColorConverter::convert_monochrome(127, false) != 255U ||
+            MdecColorConverter::convert_monochrome(256, false) != 0U ||
+            MdecColorConverter::convert_monochrome(255, true) != 0xFFU ||
+            MdecColorConverter::convert_monochrome(-129, true) != 0x7FU)
+            return fail(__LINE__);
     }
 
     // Programmable two-pass IDCT: deterministic DC-only and zero vectors.
