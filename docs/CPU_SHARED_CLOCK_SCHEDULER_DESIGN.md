@@ -142,6 +142,8 @@ A concurrent serial/CD-ROM differential now advances SIO0 controller polling, SI
 
 The full W-buffer queue IRQ boundary now has a focused live-device regression. Four stores fill the queue; Timer 0 is then armed with its target IRQ, and a fifth store forces the oldest queued write to retire. The test verifies that the retired write is visible, the next entry remains buffered, Timer 0 asserts its interrupt, the interrupt controller reports it pending, and COP0 Cause.IP2 is synchronized during that retirement boundary. Workflow run `50668542390` passed Build and Test on GCC, Clang, AppleClang, and MSVC.
 
+A DMA4 SPU inter-block scheduling regression now separates CPU execution during the FIFO-drain interval from CPU execution after the transfer has actually completed. With a two-block transfer, the test verifies that a RAM load can complete during the inter-block gap while CHCR remains BUSY, then advances through the second block, checks that DMA bus ownership and CHCR BUSY are cleared, and verifies a subsequent CPU RAM load. Workflow run `50670823101` passed Build and Test on GCC, Clang, AppleClang, and MSVC. This is live interpreter boundary coverage, not yet a two-instance DMA4 CPU differential; the corresponding device-state differential gate remains open.
+
 The current set is materially broader, but it is still not a complete per-subsystem timing ledger or a proof of full device-state equivalence.
 
 The following remain explicit differential or integration checks, rather than claims that the current regression set is complete:
