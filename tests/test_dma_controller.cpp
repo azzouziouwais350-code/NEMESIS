@@ -396,6 +396,13 @@ auto test_dma_controller() -> bool {
     // first ten clocks are node setup, followed by two GP0 payload grants.
     for (std::uint32_t cycle = 1U; cycle <= 12U; ++cycle) {
         gpu_bus.advance_cpu_cycles(1U);
+        std::uint32_t current_chcr = 0U;
+        std::uint32_t current_dicr = 0U;
+        if (gpu_bus.read32(gpu_chcr, current_chcr) != MemoryAccess::success ||
+            gpu_bus.read32(dicr, current_dicr) != MemoryAccess::success ||
+            (current_chcr & (1U << 24U)) == 0U ||
+            (current_dicr & (1U << 26U)) != 0U)
+            return fail(__LINE__);
         if (cycle <= 10U) {
             if (!sink.words.empty() || !gpu_bus.dma_bus_owned() ||
                 gpu_bus.cpu_bus_available())
@@ -419,11 +426,20 @@ auto test_dma_controller() -> bool {
     // The second node has ten setup clocks and one payload grant.
     for (std::uint32_t cycle = 1U; cycle <= 11U; ++cycle) {
         gpu_bus.advance_cpu_cycles(1U);
+        std::uint32_t current_chcr = 0U;
+        std::uint32_t current_dicr = 0U;
+        if (gpu_bus.read32(gpu_chcr, current_chcr) != MemoryAccess::success ||
+            gpu_bus.read32(dicr, current_dicr) != MemoryAccess::success)
+            return fail(__LINE__);
         if (cycle <= 10U) {
-            if (sink.words.size() != 2U || !gpu_bus.dma_bus_owned() ||
+            if ((current_chcr & (1U << 24U)) == 0U ||
+                (current_dicr & (1U << 26U)) != 0U ||
+                sink.words.size() != 2U || !gpu_bus.dma_bus_owned() ||
                 gpu_bus.cpu_bus_available())
                 return fail(__LINE__);
-        } else if (sink.words.size() != 3U ||
+        } else if ((current_chcr & (1U << 24U)) != 0U ||
+                   (current_dicr & (1U << 26U)) == 0U ||
+                   sink.words.size() != 3U ||
                    sink.words[2] != 0xC0000003U ||
                    gpu_bus.dma_bus_owned() || !gpu_bus.cpu_bus_available()) {
             return fail(__LINE__);
