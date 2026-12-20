@@ -1227,13 +1227,15 @@ auto test_mips_interpreter() -> bool {
             0x11AD0001U, // BEQ r13, r13, +1
             0x00000000U  // branch delay-slot NOP
         }};
-        if (!reference_memory.write32(0x100U, 0x11223344U) ||
+        if (reference_memory.write32(0x100U, 0x11223344U) !=
+                nemesis::mips::MemoryAccess::success ||
             scheduled_bus.write32(0x100U, 0x11223344U) !=
                 nemesis::mips::MemoryAccess::success)
             return false;
         for (std::size_t index = 0U; index < program.size(); ++index) {
-            if (!reference_memory.write32(reference_code +
-                    static_cast<std::uint32_t>(index * 4U), program[index]) ||
+            if (reference_memory.write32(reference_code +
+                    static_cast<std::uint32_t>(index * 4U), program[index]) !=
+                    nemesis::mips::MemoryAccess::success ||
                 scheduled_bus.write32(scheduled_code +
                     static_cast<std::uint32_t>(index * 4U), program[index]) !=
                     nemesis::mips::MemoryAccess::success)
@@ -1280,7 +1282,8 @@ auto test_mips_interpreter() -> bool {
         }
         std::uint32_t reference_data = 0U;
         std::uint32_t scheduled_data = 0U;
-        if (!require(reference_memory.read32(0x100U, reference_data) &&
+        if (!require(reference_memory.read32(0x100U, reference_data) ==
+                nemesis::mips::MemoryAccess::success &&
                 scheduled_bus.read32(0x100U, scheduled_data) ==
                     nemesis::mips::MemoryAccess::success &&
                 reference_data == scheduled_data &&
