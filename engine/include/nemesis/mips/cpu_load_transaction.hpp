@@ -316,6 +316,35 @@ struct CpuMemoryLoadPipelineResult final {
 }
 
 
+// A pre-sample bus fault terminates the paired request without inventing
+// a sampled value. The architectural fault remains available for exception
+// dispatch; the bus-side request is discarded atomically.
+[[nodiscard]] constexpr auto fault_cpu_memory_load_pipeline(
+    CpuMemoryFault fault,
+    CpuMemoryLoadState& memory,
+    CpuLoadTransactionState& bus) noexcept -> bool {
+    if (fault == CpuMemoryFault::none ||
+        (memory.phase != CpuMemoryOperationPhase::issued &&
+         memory.phase != CpuMemoryOperationPhase::pending) ||
+        (bus.phase != CpuLoadTransactionPhase::issued &&
+         bus.phase != CpuLoadTransactionPhase::granted) ||
+        bus.sample_valid ||
+        memory.request.virtual_address != bus.request.virtual_address ||
+        memory.request.destination_register != bus.request.destination_register ||
+        memory.request.destination_value_before != bus.request.destination_value_before ||
+        memory.request.merges_destination != bus.request.merges_destination)
+        return false;
+
+    auto next_memory = memory;
+    auto next_bus = bus;
+    if (!fault_cpu_memory_load(fault, next_memory) ||
+        !cancel_cpu_load_transaction(next_bus))
+        return false;
+    memory = next_memory;
+    bus = next_bus;
+    return true;
+}
+
 // Exception/reset cleanup for the paired CPU-side lifecycle. This does not
 // undo a sampled MMIO read or release an unrelated arbiter/session owner;
 // callers must coordinate those resources separately.
