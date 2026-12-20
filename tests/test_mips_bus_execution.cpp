@@ -925,8 +925,13 @@ auto test_mips_bus_execution() -> bool {
     if (step_instruction(ordering_cpu, ordering_bus) != StepResult::executed ||
         ordering_cpu.write_queue().size() != 1U ||
         step_instruction(ordering_cpu, ordering_bus) != StepResult::executed ||
-        !ordering_cpu.write_queue().empty() ||
-        ordering_bus.read32(ordering_destination, ordering_value) != MemoryAccess::success ||
+        !ordering_cpu.write_queue().empty())
+        return fail(__LINE__);
+    // The CPU-issued CHCR store starts DMA6, whose first bus grant follows
+    // the documented three-clock startup window.
+    ordering_bus.advance_cpu_cycles(3U);
+    if (ordering_bus.read32(ordering_destination, ordering_value) !=
+            MemoryAccess::success ||
         ordering_value != 0x00FFFFFFU)
         return fail(__LINE__);
     if (step_instruction(ordering_cpu, ordering_bus) != StepResult::executed ||
@@ -966,8 +971,11 @@ auto test_mips_bus_execution() -> bool {
     if (step_instruction(dpcr_order_cpu, dpcr_order_bus) != StepResult::executed ||
         dpcr_order_cpu.write_queue().size() != 1U ||
         step_instruction(dpcr_order_cpu, dpcr_order_bus) != StepResult::executed ||
-        !dpcr_order_cpu.write_queue().empty() ||
-        dpcr_order_bus.read32(dpcr_order_destination, dpcr_order_value) !=
+        !dpcr_order_cpu.write_queue().empty())
+        return fail(__LINE__);
+    // Enabling the armed channel starts the same DMA6 startup countdown.
+    dpcr_order_bus.advance_cpu_cycles(3U);
+    if (dpcr_order_bus.read32(dpcr_order_destination, dpcr_order_value) !=
             MemoryAccess::success ||
         dpcr_order_value != 0x00FFFFFFU)
         return fail(__LINE__);
