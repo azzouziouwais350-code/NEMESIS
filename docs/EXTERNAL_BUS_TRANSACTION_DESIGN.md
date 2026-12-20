@@ -150,6 +150,12 @@ physical address against four caller-supplied active windows. It requires
 power-of-two sizes, naturally aligned bases, and exactly one matching window;
 misses, invalid windows and overlaps fail closed without modifying the output.
 The caller remains responsible for KUSEG/KSEG0/KSEG1 translation. `PsxBus`
+now exposes `external_bus_region_for_address()`, which translates a CPU-visible
+KUSEG/KSEG0/KSEG1 address, takes a fresh window snapshot, and classifies the
+physical address through the pure decoder. It is a classification helper only:
+it does not grant bus ownership, calculate wait states, sample data, or alter
+live memory access behavior. Tests cover region boundaries, KSEG aliases,
+unmapped addresses, and addresses outside the supported CPU segments. `PsxBus`
 now exposes DEV0_BASE, DEV8_BASE, DEV0_DELAY, DEV1_DELAY, DEV2_DELAY and
 DEV8_DELAY registers with BIOS defaults and reset behavior. Its
 `external_bus_region_windows()` method takes the current register values and
@@ -196,7 +202,7 @@ signal-fragment construction, not a complete cycle-accurate bus.
 ## Current implementation status
 
 - DEV2, DEV4, DEV5 and COM_DELAY register state is exposed in `PsxBus`.
-- The pure transaction-shape planner, register-profile decoder, direction-specific COM phase selection, per-strobe waveform-fragment builder and DEVn_DELAY region-size validation and the explicit-window physical region decoder, pure DEV0/DEV8/DEV1/BIOS window snapshot derivation, and PsxBus memory-control register exposure are implemented and covered by tests; they do not alter runtime bus behavior.
+- The pure transaction-shape planner, register-profile decoder, direction-specific COM phase selection, per-strobe waveform-fragment builder, DEVn_DELAY region-size validation, explicit-window physical region decoder, pure DEV0/DEV8/DEV1/BIOS window snapshot derivation, PsxBus memory-control register exposure, and translated CPU-address-to-region classification are implemented and covered by tests; they do not alter runtime bus behavior.
 - COM_DELAY retains bits 0–17 based on direct hardware readback evidence.
 - `cpu_load_cycles()` still uses provisional fixed classes for scratchpad, on-die I/O and main RAM; BIOS timing remains a one-cycle fallback.
 - The interpreter performs synchronous memory reads and advances bus/peripherals after instruction execution. This is not yet a safe transaction executor.
