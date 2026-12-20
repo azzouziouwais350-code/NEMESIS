@@ -90,3 +90,6 @@ Regression tests exercise a MULT HI/LO result and an MTC0 Status-register write.
 ## Deferred store intent
 
 Store continuations now stage the memory transaction separately from register effects: effective virtual address, lane-positioned bus value, and four-bit byte-enable mask. The one-shot take operation rejects a store unless this write intent has been staged. This avoids treating a store as a completed instruction merely because it has no GPR result. The helper does not perform the write; the eventual executor must apply it exactly once under bus arbitration, including the existing MMIO-specific write semantics for SWL/SWR.
+
+
+RFE is represented as an explicit COP0 Status-register effect (register 12), using the already calculated restored status value. This captures the architectural write intent but does not itself enforce privileged-mode checks or execute exception-return sequencing.
