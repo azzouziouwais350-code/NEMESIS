@@ -23,7 +23,7 @@ Status: **RLE block expansion/dequantization and a provisional two-pass matrix I
 - Macroblock tests cover Y1..Y4 quadrant placement, 2×2 chroma reuse and monochrome sample conversion.
 - Output-packing tests cover 15-bit R/G/B lanes, optional bit 15, RGB555 rounding/clamping, RGB24 byte order, monochrome 8-bit passthrough and 4-bit high-nibble/low-first word packing.
 - Full bus integration test programs MDEC(2)/(3), transfers twelve compressed blocks through DMA0, and verifies two 192-word RGB24 macroblocks are streamed through the 32-word output FIFO and DMA1 into guest RAM, including the second macroblock boundary, DMA1 completion and FIFO empty state.
-- End-to-end controller tests load quantization and scale tables, feed six RLE blocks, validate the first RGB24 output word, drain all 192 words through the bounded FIFO and verify BUSY completion; a separate monochrome test drains all 16 words from one 8×8 block.
+- End-to-end controller tests load quantization and scale tables, feed six RLE blocks, validate RGB24 output and drain all 192 words through the bounded FIFO. Bus-level DMA0→MDEC→DMA1 tests cover RGB24 across two macroblocks, RGB15 across 128 words, and monochrome 4-bit/8-bit output, checking RAM contents, FIFO empty state and DMA completion.
 - Regression tests cover decoder edge cases, the controller-to-decoder FIFO path, colored block order, IDCT smoke vectors and color conversion boundaries.
 
 ## Explicitly incomplete
@@ -31,7 +31,7 @@ Status: **RLE block expansion/dequantization and a provisional two-pass matrix I
 1. **IDCT fidelity:** the provisional two-pass matrix transform is present, but the reference explicitly describes its rounding as approximate. Independent vectors are still needed for negative coefficients, impulses, mixed frequencies, overflow/saturation and comparison against hardware or a trusted emulator. Do not claim pixel-exact output.
 2. **Macroblock sequencing:** the command pipeline now decodes and assembles six blocks in Cr/Cb/Y1..Y4 order. The pipeline is still a functional block-level model, not a cycle-accurate MDEC state machine.
 3. **Macroblock color reconstruction:** six-block assembly, 2×2 chroma reuse, 16×16 pixel rasterization and monochrome conversion are integrated into MDEC(1) output generation. Exact color precision remains provisional and requires hardware/reference vectors.
-- **Output production:** the command pipeline streams packed 4-bit/8-bit monochrome, 15-bit RGB and 24-bit RGB words through a staging buffer into the output FIFO. RGB24 has a two-macroblock DMA1-to-RAM integration test; 4-bit and 8-bit monochrome have direct DMA1 end-to-end coverage. RGB15 still needs a direct DMA1 integration test. Four-bit nibble order and byte/word order are emulator-cross-checked, not hardware-verified.
+4. **Output production:** the command pipeline streams packed 4-bit/8-bit monochrome, 15-bit RGB and 24-bit RGB words through a staging buffer into the output FIFO. RGB24 has a two-macroblock DMA1-to-RAM integration test; RGB15 and 4-bit/8-bit monochrome have direct DMA1 end-to-end coverage. Four-bit nibble order and byte/word order are emulator-cross-checked, not hardware-verified.
 5. **Command/FIFO timing:** command busy/count behavior is simplified. In particular, accepted input words and buffered-but-not-yet-decoded halfwords are not yet modeled as a hardware-accurate processing pipeline.
 6. **Backpressure and IRQ behavior:** exact input/output FIFO thresholds, DREQ transitions, completion timing and any MDEC interrupt behavior need independent validation.
 
