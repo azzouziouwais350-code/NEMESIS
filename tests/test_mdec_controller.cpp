@@ -355,7 +355,7 @@ auto test_mdec_controller() -> bool {
                 MemoryAccess::success)
             return fail(__LINE__);
 
-        dma0_backpressure.advance_cpu_cycles(64U);
+        dma0_backpressure.advance_cpu_cycles(256U);
         std::uint32_t dma0_status = 0U;
         if (dma0_backpressure.mdec().input_fifo_size() !=
                 MdecController::input_fifo_halfword_capacity ||
