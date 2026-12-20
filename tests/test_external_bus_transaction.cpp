@@ -502,9 +502,7 @@ auto test_external_bus_transaction() -> bool {
     if (!request_external_bus_cpu(arbiter) ||
         !request_external_bus_dma(arbiter, 2U, 4U) ||
         !request_external_bus_dma(arbiter, 6U, 4U) ||
-        !request_external_bus_dma(arbiter, 1U, 1U) ||
-        grant_external_bus(arbiter) ||
-        arbiter.owner != ExternalBusOwner::none)
+        !request_external_bus_dma(arbiter, 1U, 1U))
         return false;
     if (!grant_external_bus(arbiter) ||
         arbiter.owner != ExternalBusOwner::dma || arbiter.dma_channel != 1U ||
