@@ -113,7 +113,7 @@ HI/LO operation completion ordering must match the current synchronous interpret
 Status: Phase D remains active and is not an integration gate pass. The validated regression set currently contains:
 
 - Architectural oracle: identical RAM-only instruction streams run through synchronous `GuestMemory` and live `PsxBus` execution. Per-step comparisons cover GPRs, COP0, HI/LO, PC/next-PC, branch-delay state, pending-load state, and RAM. A second differential case compares unaligned-LW AdEL Cause, BadVAddr, Status, EPC, and exception-vector state.
-- Timer differential: direct bus advancement versus scheduler advancement compares timer counter/mode, target IRQ, interrupt-controller status/pending, and all four scheduler ledger counters. A strengthened case now compares every one-cycle boundary, including the first asserted target IRQ, and checks that the scheduled IRQ callback mirrors the level into COP0 Cause.IP2. Workflow run `50658825944` is pending.
+- Timer differential: direct bus advancement versus scheduler advancement compares timer counter/mode, target IRQ, interrupt-controller status/pending, and all four scheduler ledger counters. A strengthened case now compares every one-cycle boundary, including the first asserted target IRQ, and checks that the scheduled IRQ callback mirrors the level into COP0 Cause.IP2. Workflow run `50658825944` passed GCC, Clang, MSVC, and AppleClang.
 - SIO0 differential: controller polling compares all received bytes, status, interrupt state, and 10,000 scheduled cycles.
 - SIO1 differential: serial transmit compares the transmitted byte, status, interrupt state, and 7,880 scheduled cycles.
 - CD-ROM differential: a READ N command compares status and interrupt-controller state after one normal sector period.
