@@ -47,7 +47,8 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [ ] Complete MMIO map, BIOS services and device timing integration.
 - [x] Add a central DMA3/DMA4/OTC bus arbiter using DPCR priority, DMA3/OTC word and DMA4 block grant boundaries, and separate SPU inter-block request wait; see `docs/DMA_ARBITRATION_AUDIT.md`.
 - [x] Add basic CPU external-bus waits while DMA3/DMA4/OTC owns or continuously requests the bus; instruction-cache hits and scratchpad accesses bypass the wait.
-- [ ] Model the R3000A write queue/KSEG1 drain behavior; extend shared bus grants to GPU DMA2 and MDEC/PIO channels.
+- [x] Extend shared bus grants to GPU linked-list DMA2 with node-boundary arbitration and a CPU yield slot.
+- [ ] Model the R3000A write queue/KSEG1 drain behavior; extend shared bus grants to MDEC input/output DMA0/1 and PIO DMA5.
 
 ## Gate 4 — Game boot and compatibility
 - [x] Initial CD-ROM byte-register, parameter/response FIFO, command and IRQ2 foundation.
