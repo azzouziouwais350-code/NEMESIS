@@ -60,7 +60,7 @@ auto test_mdec_controller() -> bool {
     for (std::uint32_t i = 0U; i < 32U; ++i)
         if (!mdec.write_input(i == 0U ? 0xFFFE0001U : i)) return fail(__LINE__);
     if (mdec.scale_table()[0] != 1 || mdec.scale_table()[1] != -2 ||
-        mdec.scale_table()[2] != 1 || mdec.scale_table()[63] != 31)
+        mdec.scale_table()[2] != 1 || mdec.scale_table()[63] != 0)
         return fail(__LINE__);
 
     // Output FIFO backpressure, DMA enable and FIFO pop order.
