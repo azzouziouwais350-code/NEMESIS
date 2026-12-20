@@ -93,3 +93,6 @@ Store continuations now stage the memory transaction separately from register ef
 
 
 RFE is represented as an explicit COP0 Status-register effect (register 12), using the already calculated restored status value. This captures the architectural write intent but does not itself enforce privileged-mode checks or execute exception-return sequencing.
+
+
+Store staging also validates the operation-specific alignment, aligned bus address where required, and exact lane mask for SB, SH, SW, SWL and SWR. The effect record retains the decoded store operation so the future bus executor can preserve width- and MMIO-specific behavior. Regression coverage includes rejection of an incorrect SWL mask and acceptance of its correct partial-word mask.
