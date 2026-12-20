@@ -12,9 +12,11 @@
 #include <nemesis/mips/spu_register_file.hpp>
 #include <nemesis/mips/psx_audio_pipeline.hpp>
 #include <nemesis/mips/spu_reverb_resampler.hpp>
+#include <nemesis/mips/external_bus_transaction.hpp>
 #include <nemesis/mips/sio0_controller.hpp>
 #include <nemesis/mips/sio1_controller.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -194,8 +196,28 @@ public:
             return result.status == SpuRegisterStatus::success
                 ? MemoryAccess::success : MemoryAccess::unmapped;
         }
+        if (physical == dev0_base_address) {
+            value = 0x1F000000U | dev0_base_;
+            return MemoryAccess::success;
+        }
+        if (physical == dev8_base_address) {
+            value = 0x1F000000U | dev8_base_;
+            return MemoryAccess::success;
+        }
+        if (physical == dev0_delay_address) {
+            value = dev0_delay_;
+            return MemoryAccess::success;
+        }
+        if (physical == dev1_delay_address) {
+            value = dev1_delay_;
+            return MemoryAccess::success;
+        }
         if (physical == dev2_delay_address) {
             value = dev2_delay_;
+            return MemoryAccess::success;
+        }
+        if (physical == dev8_delay_address) {
+            value = dev8_delay_;
             return MemoryAccess::success;
         }
         if (physical == dev4_delay_address) {
@@ -347,8 +369,28 @@ public:
                 spu_register_file_.transfer());
             return MemoryAccess::success;
         }
+        if (physical == dev0_base_address) {
+            dev0_base_ = value & 0x00FFFFFFU;
+            return MemoryAccess::success;
+        }
+        if (physical == dev8_base_address) {
+            dev8_base_ = value & 0x00FFFFFFU;
+            return MemoryAccess::success;
+        }
+        if (physical == dev0_delay_address) {
+            dev0_delay_ = value;
+            return MemoryAccess::success;
+        }
+        if (physical == dev1_delay_address) {
+            dev1_delay_ = value;
+            return MemoryAccess::success;
+        }
         if (physical == dev2_delay_address) {
             dev2_delay_ = value;
+            return MemoryAccess::success;
+        }
+        if (physical == dev8_delay_address) {
+            dev8_delay_ = value;
             return MemoryAccess::success;
         }
         if (physical == dev4_delay_address) {
@@ -404,6 +446,24 @@ public:
         -> MemoryAccess {
         return memory_.write_masked_word(
             entry.address, entry.value, entry.byte_enable);
+    }
+
+    // Returns a stable copy of the active external-device windows. A bus
+    // transaction must keep this snapshot rather than re-querying the live
+    // registers after a later software reconfiguration.
+    [[nodiscard]] auto external_bus_region_windows(
+        std::array<ExternalBusRegionWindow, 4U>& output) const noexcept -> bool {
+        const auto dev0_profile =
+            decode_external_bus_timing_profile(dev0_delay_, com_delay_);
+        const auto dev1_profile =
+            decode_external_bus_timing_profile(dev1_delay_, com_delay_);
+        const auto bios_profile =
+            decode_external_bus_timing_profile(dev2_delay_, com_delay_);
+        const auto dev8_profile =
+            decode_external_bus_timing_profile(dev8_delay_, com_delay_);
+        return make_external_bus_region_windows(
+            0x1F000000U | dev0_base_, 0x1F000000U | dev8_base_,
+            dev0_profile, dev1_profile, bios_profile, dev8_profile, output);
     }
 
     [[nodiscard]] auto instruction_cache_enabled() const noexcept -> bool {
@@ -558,7 +618,12 @@ public:
         sio1_controller_.reset();
         dma_controller_.reset();
         mdec_controller_.reset();
+        dev0_base_ = 0x00000000U;
+        dev8_base_ = 0x00802000U;
+        dev0_delay_ = 0x0013243FU;
+        dev1_delay_ = 0x00003022U;
         dev2_delay_ = 0x0013243FU;
+        dev8_delay_ = 0x00070777U;
         dev4_delay_ = 0x200931E1U;
         dev5_delay_ = DmaController::cdrom_dev5_bios;
         com_delay_ = 0x00001325U;
@@ -577,7 +642,12 @@ private:
     // RAM | DS | IBLKSZ=1 (four words) | IS1 | RDPRI | NOPAD | BGNT | LDSCH.
     static constexpr std::uint32_t bcc_address = 0xFFFE0130U;
     static constexpr std::uint32_t bcc_bios_normal = 0x0001E988U;
+    static constexpr std::uint32_t dev0_base_address = 0x1F801000U;
+    static constexpr std::uint32_t dev8_base_address = 0x1F801004U;
+    static constexpr std::uint32_t dev0_delay_address = 0x1F801008U;
+    static constexpr std::uint32_t dev1_delay_address = 0x1F80100CU;
     static constexpr std::uint32_t dev2_delay_address = 0x1F801010U;
+    static constexpr std::uint32_t dev8_delay_address = 0x1F80101CU;
     static constexpr std::uint32_t dev4_delay_address = 0x1F801014U;
     static constexpr std::uint32_t dev5_delay_address = 0x1F801018U;
     static constexpr std::uint32_t com_delay_address = 0x1F801020U;
@@ -603,7 +673,12 @@ private:
     GuestMemory memory_{};
     InterruptController interrupt_controller_{};
     std::uint32_t bcc_{bcc_bios_normal};
+    std::uint32_t dev0_base_{0x00000000U};
+    std::uint32_t dev8_base_{0x00802000U};
+    std::uint32_t dev0_delay_{0x0013243FU};
+    std::uint32_t dev1_delay_{0x00003022U};
     std::uint32_t dev2_delay_{0x0013243FU};
+    std::uint32_t dev8_delay_{0x00070777U};
     std::uint32_t dev4_delay_{0x200931E1U};
     std::uint32_t dev5_delay_{DmaController::cdrom_dev5_bios};
     std::uint32_t com_delay_{0x00001325U};
