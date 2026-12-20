@@ -569,6 +569,14 @@ auto test_mips_interpreter() -> bool {
     // the newly-started operation; subsequent cached instructions do.
     nemesis::mips::PsxBus timed_bus{};
     CpuState timed_bus_cpu{};
+    std::uint32_t timed_bus_bcc = 0U;
+    if (!require(
+            timed_bus.read32(0xFFFE0130U, timed_bus_bcc) ==
+                nemesis::mips::MemoryAccess::success &&
+            timed_bus.write32(0xFFFE0130U,
+                (timed_bus_bcc | (1U << 11U) | (1U << 8U)) & ~(1U << 9U)) ==
+                nemesis::mips::MemoryAccess::success,
+            "shared-clock test configures four-word I-cache line")) return false;
     constexpr std::uint32_t timed_bus_code = 0x00030000U;
     if (!require(
             timed_bus.memory().write32(timed_bus_code, 0x01090018U) ==
