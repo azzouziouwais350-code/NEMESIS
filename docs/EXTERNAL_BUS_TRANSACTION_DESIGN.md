@@ -437,3 +437,8 @@ The next interpreter integration is constrained to the following split-phase pro
 The interpreter now uses `cpu_memory_load_transform.hpp` to separate the pure MIPS load-result transformation from the memory read itself. The helper accepts an operation, original effective address, already-sampled value, and pre-issue destination value. It handles LB/LBU sign/zero extension, LH/LHU alignment and extension, LW alignment, and LWL/LWR merge masks. It performs no memory access, CPU mutation, bus arbitration, or cycle advancement.
 
 The synchronous interpreter remains the only execution path: it performs the existing read once, then calls the pure transform helper and schedules the architectural delayed load as before. Regression vectors cover all seven load forms, four merge offsets, sign extension, alignment rejection, and rejection of non-load opcodes. This is a safe factoring seam for a future resumed path, not yet a live suspension implementation.
+
+
+### Load destination `$zero` semantics
+
+A CPU load whose destination is GPR `$zero` still performs its memory transaction and any read-side device effect. The transaction lifecycle therefore accepts destination register 0 and returns the sampled value tagged with destination 0; architectural retirement discards the GPR write. Rejecting register 0 at issue would incorrectly suppress MMIO reads and other bus-visible effects. Regression coverage now verifies issue, grant, sample, completion, and consumption for a `$zero` destination.
