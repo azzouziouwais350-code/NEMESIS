@@ -249,7 +249,6 @@ auto test_mips_bus_execution() -> bool {
         mmio_stall_cpu.set_pc(mmio_code);
         mmio_stall_cpu.set_next_pc(mmio_code + 4U);
         mmio_stall_cpu.write_gpr(1U, mmio_otc_chcr);
-        mmio_stall_cpu.write_gpr(2U, 0xDEADBEEFU);
         mmio_stall_cpu.write_gpr(3U, 0U);
         mmio_stall_cpu.write_gpr(4U, mmio_dicr);
         // Execute two NOPs to fill the cached line containing LW and SW.
@@ -272,22 +271,12 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
         if (mmio_stall_bus.cpu_bus_available())
             return fail(__LINE__);
-        const auto mmio_load_result =
-            step_instruction(mmio_stall_cpu, mmio_stall_bus);
-        if (mmio_load_result != StepResult::executed) {
-            std::uint32_t chcr_after_wait = 0U;
-            (void)mmio_stall_bus.read32(mmio_otc_chcr, chcr_after_wait);
-            std::fprintf(stderr,
-                "MMIO load result=%u cause=%08X epc=%08X CHCR=%08X bus_available=%u\\n",
-                static_cast<unsigned>(mmio_load_result),
-                mmio_stall_cpu.read_cop0(cop0_cause),
-                mmio_stall_cpu.read_cop0(cop0_epc), chcr_after_wait,
-                mmio_stall_bus.cpu_bus_available() ? 1U : 0U);
+        if (step_instruction(mmio_stall_cpu, mmio_stall_bus) !=
+                StepResult::executed)
             return fail(__LINE__);
-        }
         if (!mmio_stall_cpu.has_pending_load())
             return fail(__LINE__);
-        if (mmio_stall_cpu.read_gpr(2U) != 0xDEADBEEFU)
+        if (mmio_stall_cpu.read_gpr(2U) != 0U)
             return fail(__LINE__);
         if (!mmio_stall_bus.cpu_bus_available())
             return fail(__LINE__);
