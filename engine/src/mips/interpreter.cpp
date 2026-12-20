@@ -74,34 +74,47 @@ public:
 
     [[nodiscard]] auto read8(std::uint32_t address, std::uint8_t& value) const noexcept
         -> MemoryAccess {
-        wait_for_bus(address);
+        prepare_read(address);
         return bus_.read8(address, value);
     }
 
     [[nodiscard]] auto read16(std::uint32_t address, std::uint16_t& value) const noexcept
         -> MemoryAccess {
-        wait_for_bus(address);
+        prepare_read(address);
         return bus_.read16(address, value);
     }
 
     [[nodiscard]] auto read32(std::uint32_t address, std::uint32_t& value) const noexcept
         -> MemoryAccess {
-        wait_for_bus(address);
+        prepare_read(address);
         return bus_.read32(address, value);
     }
 
     auto write8(std::uint32_t address, std::uint8_t value) noexcept -> MemoryAccess {
-        wait_for_bus(address);
+        if (queueable_store(address)) {
+            const auto lane = address & 3U;
+            return enqueue_store(address, static_cast<std::uint32_t>(value) << (lane * 8U),
+                static_cast<std::uint8_t>(1U << lane));
+        }
+        prepare_write(address);
         return bus_.write8(address, value);
     }
 
     auto write16(std::uint32_t address, std::uint16_t value) noexcept -> MemoryAccess {
-        wait_for_bus(address);
+        if (queueable_store(address)) {
+            const auto lane = address & 2U;
+            return enqueue_store(address,
+                static_cast<std::uint32_t>(value) << (lane * 8U),
+                static_cast<std::uint8_t>(3U << lane));
+        }
+        prepare_write(address);
         return bus_.write16(address, value);
     }
 
     auto write32(std::uint32_t address, std::uint32_t value) noexcept -> MemoryAccess {
-        wait_for_bus(address);
+        if (queueable_store(address))
+            return enqueue_store(address, value, 0x0FU);
+        prepare_write(address);
         return bus_.write32(address, value);
     }
 
@@ -123,6 +136,29 @@ public:
     }
 
 private:
+    [[nodiscard]] static auto is_kseg1_address(std::uint32_t address) noexcept -> bool {
+        return address >= 0xA0000000U && address <= 0xBFFFFFFFU;
+    }
+
+    [[nodiscard]] static auto physical_address(std::uint32_t address) noexcept
+        -> std::uint32_t {
+        return address >= 0x80000000U && address <= 0xBFFFFFFFU
+            ? address & 0x1FFFFFFFU : address;
+    }
+
+    [[nodiscard]] auto queueable_store(std::uint32_t address) const noexcept -> bool {
+        // KSEG1 is uncached and bypasses the W-buffer. MMIO and scratchpad
+        // are excluded by PsxBus::can_queue_cpu_write().
+        return !is_kseg1_address(address) && bus_.can_queue_cpu_write(address);
+    }
+
+    auto synchronize_interrupt_line() const noexcept -> void {
+        auto cause = state_.read_cop0(cop0_cause);
+        if (bus_.interrupts().pending()) cause |= (1U << 10U);
+        else cause &= ~(1U << 10U);
+        state_.write_cop0(cop0_cause, cause);
+    }
+
     auto wait_for_bus(std::uint32_t address) const noexcept -> void {
         // Scratchpad is private to the CPU and remains accessible while DMA
         // owns the external bus. Instruction-cache hits never call this path;
@@ -131,14 +167,64 @@ private:
         while (!bus_.cpu_bus_available()) {
             bus_.advance_cpu_cycles(1U);
             state_.advance_hilo_cycles(1U);
-            auto cause = state_.read_cop0(cop0_cause);
-            if (bus_.interrupts().pending()) {
-                cause |= (1U << 10U);
-            } else {
-                cause &= ~(1U << 10U);
-            }
-            state_.write_cop0(cop0_cause, cause);
+            synchronize_interrupt_line();
         }
+    }
+
+    auto retire_one() const noexcept -> MemoryAccess {
+        const auto* pending = state_.write_queue().front();
+        if (pending == nullptr) return MemoryAccess::success;
+        wait_for_bus(pending->address);
+        const auto result = bus_.retire_cpu_write(*pending);
+        if (result != MemoryAccess::success) return result;
+        CpuWriteQueueEntry retired{};
+        (void)state_.write_queue().pop(retired);
+        // A retired W-buffer word consumes one external-bus clock. Peripheral
+        // and DMA time advance only after the RAM write has become visible.
+        bus_.advance_cpu_cycles(1U);
+        state_.advance_hilo_cycles(1U);
+        synchronize_interrupt_line();
+        return MemoryAccess::success;
+    }
+
+    auto drain_all() const noexcept -> MemoryAccess {
+        while (!state_.write_queue().empty()) {
+            const auto result = retire_one();
+            if (result != MemoryAccess::success) return result;
+        }
+        return MemoryAccess::success;
+    }
+
+    auto drain_through(std::uint32_t address) const noexcept -> MemoryAccess {
+        const auto count = state_.write_queue().entries_through(physical_address(address));
+        for (std::size_t i = 0U; i < count; ++i) {
+            const auto result = retire_one();
+            if (result != MemoryAccess::success) return result;
+        }
+        return MemoryAccess::success;
+    }
+
+    auto prepare_read(std::uint32_t address) const noexcept -> void {
+        if (is_kseg1_address(address)) (void)drain_all();
+        else (void)drain_through(address);
+        wait_for_bus(address);
+    }
+
+    auto prepare_write(std::uint32_t address) const noexcept -> void {
+        if (is_kseg1_address(address)) (void)drain_all();
+        wait_for_bus(address);
+    }
+
+    auto enqueue_store(
+        std::uint32_t address, std::uint32_t value, std::uint8_t byte_enable) noexcept
+        -> MemoryAccess {
+        auto& queue = state_.write_queue();
+        while (queue.full()) {
+            const auto result = retire_one();
+            if (result != MemoryAccess::success) return result;
+        }
+        return queue.enqueue(physical_address(address), value, byte_enable)
+            ? MemoryAccess::success : MemoryAccess::unmapped;
     }
 
     PsxBus& bus_;
@@ -217,8 +303,7 @@ static auto execute_instruction_impl(
         break;
     case Operation::srav:
         write_register = true;
-        destination = instruction.rd;
-        result_value = std::bit_cast<std::uint32_t>(
+        destination = instruction.rd;        result_value = std::bit_cast<std::uint32_t>(
             signed_rt >> (rs_value & 0x1FU));
         break;
     case Operation::mfhi:
@@ -437,8 +522,7 @@ static auto execute_instruction_impl(
         break;
     }
     case Operation::lb:
-    case Operation::lbu:
-    case Operation::lh:
+    case Operation::lbu:    case Operation::lh:
     case Operation::lhu:
     case Operation::lw:
     case Operation::lwl:
@@ -590,7 +674,7 @@ static auto execute_instruction_impl(
             else if (offset == 1U) word_value = (word_value & 0x000000FFU) | (rt_value << 8U);
             else if (offset == 2U) word_value = (word_value & 0x0000FFFFU) | (rt_value << 16U);
             else word_value = (word_value & 0x00FFFFFFU) | (rt_value << 24U);
-            access = memory->write32(aligned_address, word_value);
+            access = write_word(aligned_address, word_value);
             break;
         default:
             break;
@@ -657,8 +741,7 @@ static auto execute_instruction_impl(
             result_value = instruction_pc + 8U;
         }
         break;
-    default:
-        return StepResult::unsupported_instruction;
+    default:        return StepResult::unsupported_instruction;
     }
 
     state.set_pc(sequential_pc);
