@@ -151,7 +151,12 @@ struct CpuMemoryLoadResult final {
 // that has already occurred. The caller must not retry a sampled operation.
 [[nodiscard]] constexpr auto cancel_cpu_memory_load(
     CpuMemoryLoadState& state) noexcept -> bool {
-    if (state.phase == CpuMemoryOperationPhase::idle) return false;
+    // A completed load has already captured its bus value. Retain it until
+    // architectural consumption or an explicit CPU reset; cancellation must
+    // not make the caller believe that repeating the read is safe.
+    if (state.phase == CpuMemoryOperationPhase::idle ||
+        state.phase == CpuMemoryOperationPhase::completed)
+        return false;
     state = {};
     return true;
 }
