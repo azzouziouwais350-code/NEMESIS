@@ -867,6 +867,7 @@ auto test_psx_gpu() -> bool {
         bus.write32(dpcr, 1U << 11U) != MemoryAccess::success ||
         bus.write32(dma_chcr, 0x01000401U) != MemoryAccess::success)
         return fail(__LINE__);
+    bus.advance_cpu_cycles(13U); // One node: 10 setup clocks plus three GP0 words.
     return dma_gpu.vram().read_pixel(16U, 2U) == 31U &&
         dma_gpu.vram().read_pixel(31U, 3U) == 31U &&
         dma_gpu.vram().read_pixel(48U, 2U) == 0U;
