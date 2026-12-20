@@ -940,6 +940,27 @@ auto test_mips_interpreter() -> bool {
             "non-memory RFE stages COP0 status-stack restoration"))
             return false;
 
+        const auto swl = decode(0xA1280002U); // SWL t0, 2(t1)
+        if (!require(nemesis::mips::capture_cpu_instruction_continuation(
+                swl, 0x80041C40U, 0x80041C44U, false,
+                0x2000U, 0xAABBCCDDU, transformed) &&
+            nemesis::mips::suspend_cpu_instruction_continuation(
+                transformed, 0x2002U) &&
+            nemesis::mips::prepare_cpu_instruction_resume(0U, transformed) &&
+            !nemesis::mips::stage_cpu_instruction_memory_write(
+                0x2000U, 0x00AABBCCU, 0x03U, transformed) &&
+            nemesis::mips::stage_cpu_instruction_memory_write(
+                0x2000U, 0x00AABBCCU, 0x07U, transformed) &&
+            nemesis::mips::stage_cpu_instruction_pc_update(
+                0x80041C44U, 0x80041C48U, false, transformed) &&
+            nemesis::mips::take_cpu_instruction_continuation_effects(
+                committed_effects, transformed) &&
+            committed_effects.memory_write_operation ==
+                nemesis::mips::Operation::swl &&
+            committed_effects.memory_write_byte_enable == 0x07U,
+            "SWL continuation validates aligned address and lane mask"))
+            return false;
+
         const auto addiu = decode(0x24080001U);
         if (!require(nemesis::mips::capture_cpu_instruction_continuation(
                 addiu, 0x80042000U, 0x80042004U, false,
