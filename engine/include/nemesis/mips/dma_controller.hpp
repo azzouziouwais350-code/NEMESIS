@@ -78,6 +78,10 @@ public:
 
     auto set_gpu_sink(GpuDmaSink* sink) noexcept -> void { gpu_sink_ = sink; }
 
+    [[nodiscard]] auto bus_owned() const noexcept -> bool {
+        return dma_bus_owner_ >= 0;
+    }
+
     auto set_spu_dev4_delay(std::uint32_t value) noexcept -> void {
         spu_dev4_delay_ = value;
     }
