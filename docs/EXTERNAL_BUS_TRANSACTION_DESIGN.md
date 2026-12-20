@@ -392,7 +392,7 @@ This audit identifies a concrete integration blocker: the existing memory interf
 
 ### Resumable CPU memory-load operation contract
 
-A pure continuation-state contract now exists in `engine/include/nemesis/mips/cpu_memory_operation.hpp`. It captures the issuing instruction PC and word, effective virtual address, destination GPR, old destination value, access width, and merge-load flag. Its explicit phases are `idle → issued → pending → completed`, with a separate `faulted` terminal path.
+A pure continuation-state contract now exists in `engine/include/nemesis/mips/cpu_memory_operation.hpp`. It captures the issuing instruction PC and word, effective virtual address, destination GPR, old destination value, access width, merge-load flag, sequential PC, branch-delay-slot state, and any prior architectural pending-load latch (valid bit, destination, and value). Its explicit phases are `idle → issued → pending → completed`, with a separate `faulted` terminal path.
 
 The interface separates:
 - issue-time capture of instruction identity and merge context;
@@ -410,3 +410,6 @@ Tests cover pending/resume, duplicate transitions, exactly-once result delivery,
 The resumable `CpuMemoryLoadState` is now owned by `CpuState`, alongside (but separate from) `CpuLoadTransactionState`, the architectural pending-load latch, the instruction cache, and the W-buffer. It survives adapter lifetimes and is cleared by CPU reset. Accessors expose the state and explicit cancellation without coupling it to `PsxBus`.
 
 A CPU-state regression starts a load continuation, moves it to `pending`, verifies it remains pending while the separate external bus transaction is granted, and verifies reset clears both state machines. This establishes ownership/lifetime only. It does not yet suspend `step_instruction_impl()`, preserve an in-flight decoded instruction in the dispatcher, or make the live interpreter return a pending result.
+
+
+The continuation contract now carries the dispatcher context needed to resume the same instruction: `next_pc`, `in_delay_slot`, and the prior architectural pending-load latch. Its regression verifies these fields survive issue → pending → sampled completion → consume. This is still a data contract; the interpreter does not yet expose a `pending` step result or retain a decoded instruction in a live dispatcher.
