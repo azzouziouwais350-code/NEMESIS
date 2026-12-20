@@ -374,3 +374,18 @@ shortened by the same amount (minimum one cycle); COM1 holds writes; COM2
 extends reads; COM0 contributes to inter-unit recovery; and COM3 contributes
 the documented extra inter-unit setup cycle. The builder intentionally exposes
 these components instead of presenting their sum as a universal CPU latency.
+
+
+## Live interpreter integration audit
+
+The current `CpuBusMemory` adapter in `engine/src/mips/interpreter.cpp` was inspected before enabling the transaction lifecycle in the interpreter. The audit confirms the following live behavior:
+
+- `read8`, `read16` and `read32` synchronously call `prepare_read()` and then `PsxBus::read*()`. The memory/MMIO value and any read-side effect therefore occur during instruction execution, not at a later waveform sample edge.
+- `step_instruction(PsxBus&)` advances peripheral/bus clocks after `step_instruction_impl()` has executed the instruction. A fixed `cpu_load_cycles()` estimate is currently used to account for load latency; it is not driven by `ExternalBusTransactionSession`.
+- Instruction fetches may be satisfied by the instruction cache. Cache misses/refills and KSEG1 fetches use the memory adapter, so a future pending data transfer must distinguish internal cache hits from external instruction-bus requests.
+- The architectural one-instruction load delay is committed separately at the end of instruction execution. Any transaction executor must preserve that ordering and must not schedule a second read when the retained bus result becomes architecturally available.
+- `LWL`/`LWR` need the old destination GPR for merge semantics; a deferred result must retain that old value from issue through completion.
+
+This audit identifies a concrete integration blocker: the existing memory interface returns the loaded value synchronously, while the proposed external-bus session is clock-stepped and has no sampling callback. Calling the current `PsxBus::read*()` at issue and later replaying it at sample would duplicate side effects; calling it only after the waveform would require restructuring instruction execution so the load can suspend and resume without losing the decoded instruction, exception context, or pending architectural load state.
+
+**Gate:** do not connect `CpuLoadTransactionState` to live `CpuBusMemory::read*()` yet. First introduce a resumable CPU memory-operation result (success / pending / fault), define how the instruction remains suspended across cycles, and qualify a single read-sampling callback per access class. Then test MMIO side effects exactly once, instruction-fetch/cache interactions, load-delay consumers, LWL/LWR merge, DMA ownership, W-buffer ordering, interrupts and exceptions. Until that gate is satisfied, the existing synchronous path remains authoritative and load shadow remains disabled.
