@@ -203,3 +203,9 @@ Until this matrix can be validated, keep the current fixed-latency path. The cur
 The bus-execution test now checks the current provisional load-cost classification through KUSEG, KSEG0 and KSEG1 aliases for main RAM, on-die I/O and scratchpad. It includes a main-RAM mirror address to ensure virtual-segment translation does not change the selected baseline. These are regression checks for the current address decoder only; they do not validate the hardware load-shadow curve.
 
 **Known limitation:** `PsxBus::cpu_load_cycles()` currently returns the base one-cycle cost for regions outside the explicitly modeled scratchpad, on-die I/O and main-RAM ranges. BIOS therefore remains on that fallback despite separate BIOS timing evidence in the hardware references. Do not treat this fallback as a BIOS timing implementation. BIOS wait-state selection and width-specific load timing remain open calibration work.
+
+### DEV2 BIOS memory-control register foundation
+
+The bus now exposes the 32-bit DEV2 delay/size register at 1F801010h, with the documented BIOS-normal reset value 0013243Fh. Reads, writes through the KSEG1 alias, and reset restoration are covered by the bus-execution regression. This is register-state plumbing only: `cpu_load_cycles()` still does not derive BIOS access time from DEV2/COM_DELAY, and no 27/33-cycle BIOS timing claim is made by the implementation.
+
+PSX-SPX documents BIOS ROM reads as 27 cycles with DEV2=0013243Fh and COM_DELAY=00031125h, and 33 cycles after the BIOS CD-ROM path changes COM_DELAY to 0000132Ch. The register model must therefore retain both DEV2 and COM_DELAY before a width-aware timing calculation can be implemented. See https://psx-spx.consoledev.net/dev/ps1/system/memorycontrol/ and https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/.
