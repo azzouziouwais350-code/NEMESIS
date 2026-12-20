@@ -3,6 +3,7 @@
 #include <nemesis/mips/mdec_color_converter.hpp>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace nemesis::mips {
