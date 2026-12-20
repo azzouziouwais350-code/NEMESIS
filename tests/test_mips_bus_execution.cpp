@@ -382,6 +382,48 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+
+    // Byte-width MMIO reads must wait for DMA ownership just like wider reads.
+    {
+        constexpr std::uint32_t code = 0x800B1000U;
+        constexpr std::uint32_t uncached_code = 0xA00B1000U;
+        constexpr std::uint32_t cdrom_status = CdromController::base_address;
+        constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
+        constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
+        constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
+        PsxBus byte_bus{};
+        CpuState byte_cpu{};
+        std::uint8_t expected_status = 0U;
+        if (byte_bus.read8(cdrom_status, expected_status) != MemoryAccess::success ||
+            byte_bus.write32(uncached_code, 0U) != MemoryAccess::success ||
+            byte_bus.write32(uncached_code + 4U, 0U) != MemoryAccess::success ||
+            byte_bus.write32(uncached_code + 8U,
+                i_type(0x24U, 1U, 2U, 0U)) != MemoryAccess::success ||
+            byte_bus.write32(uncached_code + 12U, 0U) != MemoryAccess::success)
+            return fail(__LINE__);
+        byte_cpu.set_pc(code);
+        byte_cpu.set_next_pc(code + 4U);
+        byte_cpu.write_gpr(1U, cdrom_status);
+        if (step_instruction(byte_cpu, byte_bus) != StepResult::executed ||
+            step_instruction(byte_cpu, byte_bus) != StepResult::executed)
+            return fail(__LINE__);
+        if (byte_bus.write32(DmaController::dpcr_address, 0U) != MemoryAccess::success ||
+            byte_bus.write32(otc_madr, 0x00007400U) != MemoryAccess::success ||
+            byte_bus.write32(otc_bcr, 2U) != MemoryAccess::success ||
+            byte_bus.write32(otc_chcr, 0x11000000U) != MemoryAccess::success ||
+            byte_bus.write32(DmaController::dpcr_address, 0x08000000U) !=
+                MemoryAccess::success || byte_bus.cpu_bus_available())
+            return fail(__LINE__);
+        byte_cpu.set_pc(code + 8U);
+        byte_cpu.set_next_pc(code + 12U);
+        if (step_instruction(byte_cpu, byte_bus) != StepResult::executed ||
+            !byte_bus.cpu_bus_available() || !byte_cpu.has_pending_load())
+            return fail(__LINE__);
+        if (step_instruction(byte_cpu, byte_bus) != StepResult::executed ||
+            byte_cpu.read_gpr(2U) != expected_status)
+            return fail(__LINE__);
+    }
+
     // The four-entry CPU W-buffer delays ordinary RAM stores, preserves
     // byte lanes in FIFO order, and drains dependent reads before forwarding.
     constexpr std::uint32_t wbuf_code = 0x80030000U;
