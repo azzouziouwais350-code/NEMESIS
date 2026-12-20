@@ -144,11 +144,13 @@ The full W-buffer queue IRQ boundary now has a focused live-device regression. F
 
 A DMA4 SPU inter-block scheduling regression now separates CPU execution during the FIFO-drain interval from CPU execution after the transfer has actually completed. With a two-block transfer, the test verifies that a RAM load can complete during the inter-block gap while CHCR remains BUSY, then advances through the second block, checks that DMA bus ownership and CHCR BUSY are cleared, and verifies a subsequent CPU RAM load. Workflow run `50670823101` passed Build and Test on GCC, Clang, AppleClang, and MSVC. This is live interpreter boundary coverage, not yet a two-instance DMA4 CPU differential; the corresponding device-state differential gate remains open.
 
+An independent DMA4 CPU-wait differential now compares the live scheduled interpreter against the synchronous `execute_instruction` reference on separate `PsxBus` instances. The reference advances bus clocks directly through the DMA-owned wait and applies the documented load-cycle baseline; the scheduled path uses the normal interpreter adapter. The test checks CPU architectural state (including GPRs, COP0, PC/next-PC, delay slot, HI/LO, and pending-load state), DMA MADR/BCR/CHCR, Timer 0, RAM, bus ownership and CPU eligibility, interrupt status/pending state, and transferred SPU RAM words. It also verifies scratchpad access while DMA owns main RAM, then compares the blocked main-RAM load and its retirement. The two large Timer 0 differential bus fixtures were moved to heap allocation to keep the Windows test stack within limits. Workflow run `50672666096` passed Build and Test on GCC, Clang, AppleClang, and MSVC.
+
 The current set is materially broader, but it is still not a complete per-subsystem timing ledger or a proof of full device-state equivalence.
 
 The following remain explicit differential or integration checks, rather than claims that the current regression set is complete:
 
-- DMA-owned bus wait followed by CPU access, comparing all relevant DMA registers, CPU-visible results, and peripheral state at each boundary;
+- Broader DMA-owned bus-wait differential coverage across additional DMA modes and grant boundaries, including complete device-visible state beyond the currently compared DMA4/SPU, Timer 0, RAM, interrupt, and bus-eligibility fields;
 - W-buffer full-queue retirement and read-after-write ordering under scheduler timing, including IRQ visibility at the retirement boundary;
 - scratchpad accesses while DMA owns main RAM, compared against the reference execution path;
 - IRQ assertion and Cause.IP2 synchronization at every distinct wait, MMIO, and retirement boundary;
