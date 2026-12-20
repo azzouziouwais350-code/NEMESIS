@@ -1664,7 +1664,8 @@ auto test_mips_interpreter() -> bool {
         std::uint32_t reader_calls = 0U;
         const auto reader = [&](std::uint32_t address,
                                 std::uint32_t& value) noexcept {
-            if (address != base) return false;
+            if (address < base || address >= base + 16U ||
+                ((address - base) & 3U) != 0U) return false;
             ++reader_calls;
             value = backing_word;
             return true;
