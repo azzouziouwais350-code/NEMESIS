@@ -1490,6 +1490,22 @@ auto test_mips_bus_execution() -> bool {
         step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
         wbuf_cpu.write_queue().size() != 2U)
         return fail(__LINE__);
+
+    // Verify the exact partial-store payload and lane masks before retirement.
+    auto partial_store_queue = wbuf_cpu.write_queue();
+    CpuWriteQueueEntry byte_store_entry{};
+    CpuWriteQueueEntry halfword_store_entry{};
+    if (!partial_store_queue.pop(byte_store_entry) ||
+        !partial_store_queue.pop(halfword_store_entry) ||
+        !partial_store_queue.empty() ||
+        byte_store_entry.address != wbuf_data ||
+        byte_store_entry.value != 0x00001100U ||
+        byte_store_entry.byte_enable != 0x02U ||
+        halfword_store_entry.address != wbuf_data ||
+        halfword_store_entry.value != 0x22330000U ||
+        halfword_store_entry.byte_enable != 0x0CU)
+        return fail(__LINE__);
+
     if (wbuf_bus.read32(wbuf_data, dma_status) != MemoryAccess::success ||
         dma_status != 0xAABBCCDDU) return fail(__LINE__); // Stores are still buffered.
     if (step_instruction(wbuf_cpu, wbuf_bus) != StepResult::executed ||
