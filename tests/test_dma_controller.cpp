@@ -720,6 +720,48 @@ auto test_dma_controller() -> bool {
             (word & (1U << 24U)) != 0U) return fail(__LINE__);
     }
 
+
+    // PIO DREQ backpressure leaves the channel pending and resumes cleanly.
+    {
+        PsxBus pio_wait_bus{};
+        TestPioDmaEndpoint pio;
+        pio.accept_input = false;
+        pio_wait_bus.set_pio_dma_endpoint(&pio);
+        constexpr std::uint32_t pio_madr = DmaController::channel_base + 0x50U;
+        constexpr std::uint32_t pio_bcr = DmaController::channel_base + 0x54U;
+        constexpr std::uint32_t pio_chcr = DmaController::channel_base + 0x58U;
+        constexpr std::uint32_t pio_ram = 0x00007C00U;
+        if (pio_wait_bus.write32(pio_ram, 0xAABBCCDDU) != MemoryAccess::success ||
+            pio_wait_bus.write32(dpcr, 0x00800000U) != MemoryAccess::success ||
+            pio_wait_bus.write32(pio_madr, pio_ram) != MemoryAccess::success ||
+            pio_wait_bus.write32(pio_bcr, 1U) != MemoryAccess::success ||
+            pio_wait_bus.write32(pio_chcr, 0x11000001U) != MemoryAccess::success)
+            return fail(__LINE__);
+        pio_wait_bus.advance_cpu_cycles(4U);
+        if (!pio.input_words.empty() || !pio_wait_bus.cpu_bus_available())
+            return fail(__LINE__);
+        pio.accept_input = true;
+        pio_wait_bus.advance_cpu_cycles(1U);
+        if (pio.input_words.size() != 1U ||
+            pio.input_words[0] != 0xAABBCCDDU ||
+            pio_wait_bus.read32(pio_chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) != 0U) return fail(__LINE__);
+    }
+
+    // PIO sync modes other than manual are rejected rather than left busy.
+    {
+        PsxBus invalid_pio_bus{};
+        TestPioDmaEndpoint pio;
+        invalid_pio_bus.set_pio_dma_endpoint(&pio);
+        constexpr std::uint32_t pio_chcr = DmaController::channel_base + 0x58U;
+        if (invalid_pio_bus.write32(dpcr, 0x00800000U) != MemoryAccess::success ||
+            invalid_pio_bus.write32(pio_chcr, 0x11000200U) != MemoryAccess::success ||
+            invalid_pio_bus.read32(pio_chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) != 0U ||
+            invalid_pio_bus.read32(dicr, word) != MemoryAccess::success ||
+            (word & (1U << 15U)) == 0U) return fail(__LINE__);
+    }
+
     bus.reset_devices();
     if (bus.read32(dpcr, word) != MemoryAccess::success ||
         word != 0x07654321U) return fail(__LINE__);
