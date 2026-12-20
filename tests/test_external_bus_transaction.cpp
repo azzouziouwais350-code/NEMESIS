@@ -18,9 +18,10 @@ struct CpuClockBusProbe final {
     std::uint32_t* event_count{};
     auto advance_cpu_cycles(std::uint32_t count) noexcept -> void {
         cycles += count;
-        if (events != nullptr && event_count != nullptr)
+        if (events != nullptr && event_count != nullptr) {
             if (*event_count < events->size()) (*events)[*event_count] = 1U;
             ++(*event_count);
+        }
     }
 };
 
@@ -30,9 +31,10 @@ struct CpuClockCpuProbe final {
     std::uint32_t* event_count{};
     auto advance_hilo_cycles(std::uint32_t count) noexcept -> void {
         cycles += count;
-        if (events != nullptr && event_count != nullptr)
+        if (events != nullptr && event_count != nullptr) {
             if (*event_count < events->size()) (*events)[*event_count] = 2U;
             ++(*event_count);
+        }
     }
 };
 
@@ -1441,7 +1443,7 @@ auto test_external_bus_transaction() -> bool {
     // IRQ state but must not consume the operation's newly-created HI/LO latency.
     CpuSharedClockScheduler start_clock_scheduler{};
     CpuClockBusProbe start_clock_bus{};
-    std::array<std::uint8_t, 6U> start_clock_events{};
+    std::array<std::uint8_t, 9U> start_clock_events{};
     std::uint32_t start_clock_event_count = 0U;
     start_clock_bus.events = &start_clock_events;
     start_clock_bus.event_count = &start_clock_event_count;
@@ -1454,9 +1456,9 @@ auto test_external_bus_transaction() -> bool {
                 ++start_clock_event_count;
             }) ||
         start_clock_bus.cycles != 3U || start_irq_syncs != 3U ||
-        start_clock_event_count != start_clock_events.size() ||
-        start_clock_events != std::array<std::uint8_t, 6U>{
-            1U, 3U, 1U, 3U, 1U, 3U} ||
+        start_clock_event_count != 6U ||
+        start_clock_events != std::array<std::uint8_t, 9U>{
+            1U, 3U, 1U, 3U, 1U, 3U, 0U, 0U, 0U} ||
         start_clock_scheduler.ledger().total_cycles != 3U ||
         start_clock_scheduler.ledger().bus_cycles != 3U ||
         start_clock_scheduler.ledger().hilo_cycles != 0U ||
