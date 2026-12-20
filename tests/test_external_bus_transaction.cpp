@@ -642,14 +642,14 @@ auto test_external_bus_transaction() -> bool {
         0x80001203U, 0x00001203U, 0xAABBCCDDU, 9U,
         ExternalBusTransferWidth::bits32, true};
     CpuLoadTransactionResult load_result{31U, 0xDEADBEEFU, 0x12345678U, false};
-    const auto preserved_load_result = load_result;
+    
     if (sample_cpu_load_transaction(0x11223344U, load_transaction) ||
         complete_cpu_load_transaction(load_transaction) ||
         !begin_cpu_load_transaction(load_request, load_transaction) ||
         load_transaction.phase != CpuLoadTransactionPhase::issued ||
         load_transaction.request.destination_value_before != 0xAABBCCDDU ||
         load_transaction.request.virtual_address != 0x80001203U ||
-        grant_cpu_load_transaction(load_transaction) == false ||
+        !grant_cpu_load_transaction(load_transaction) ||
         !sample_cpu_load_transaction(0x11223344U, load_transaction) ||
         load_transaction.phase != CpuLoadTransactionPhase::sampled ||
         !load_transaction.sample_valid ||
@@ -670,6 +670,7 @@ auto test_external_bus_transaction() -> bool {
         load_transaction.sample_valid ||
         consume_cpu_load_transaction(load_transaction, load_result))
         return false;
+    const auto result_before_invalid_transitions = load_result;
 
     // Invalid requests and out-of-order transitions fail without changing
     // either the lifecycle state or the caller's previous result.
@@ -691,10 +692,10 @@ auto test_external_bus_transaction() -> bool {
         sample_cpu_load_transaction(0xCAFEBABEU, load_transaction) ||
         complete_cpu_load_transaction(load_transaction) ||
         consume_cpu_load_transaction(load_transaction, load_result) ||
-        load_result.destination_register != preserved_load_result.destination_register ||
-        load_result.value != preserved_load_result.value ||
-        load_result.destination_value_before != preserved_load_result.destination_value_before ||
-        load_result.merges_destination != preserved_load_result.merges_destination)
+        load_result.destination_register != result_before_invalid_transitions.destination_register ||
+        load_result.value != result_before_invalid_transitions.value ||
+        load_result.destination_value_before != result_before_invalid_transitions.destination_value_before ||
+        load_result.merges_destination != result_before_invalid_transitions.merges_destination)
         return false;
     if (!grant_cpu_load_transaction(load_transaction) ||
         !sample_cpu_load_transaction(0xCAFEBABEU, load_transaction) ||
