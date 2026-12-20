@@ -107,3 +107,29 @@ The legacy `consume_cpu_instruction_continuation()` path no longer resets any re
 ## Exception-entry regression boundary
 
 The existing R3000A exception-entry helper is now covered by direct regressions for a load address error in a branch delay slot and a BEV-selected boot exception vector. Tests verify EPC/BD, exception code, preservation of pending interrupt bits in Cause, Status mode-stack shifting, BadVAddr update rules, pending-load cancellation, and PC/next-PC vector setup. These tests validate the current synchronous exception helper; they do not yet stage exceptions inside the resumable continuation or prove precise restart after a suspended bus transaction.
+
+
+## Exclusive staged exception outcomes
+
+The continuation now has an `exception_pending` terminal phase and a separate
+`CpuInstructionException` record. An exception can supersede a captured,
+suspended, or ready instruction. Staging it clears all normal staged effects,
+so a store write intent or GPR/HI/LO/COP0 result cannot be published afterward.
+The exception outcome is taken once and retires the continuation.
+
+The staged record contains the exception code and interrupt identity, EPC,
+branch-delay indication, optional BadVAddr update, preserved Cause interrupt
+pending bits, stacked Status value, and BEV-selected vector PC/next-PC. EPC is
+derived from the captured instruction PC; a delay-slot exception records the
+preceding branch address and sets BD. Only address-error codes 4 and 5 may
+request a BadVAddr update. Interrupt identity must correspond to exception
+code 0; unsupported code values and mismatched interrupt metadata are rejected.
+
+Regressions cover a store interrupted by a delay-slot address exception,
+one-shot exception publication, suppression of the normal store effect,
+invalid exception metadata, and an asynchronous interrupt selecting the BEV
+boot vector. The record is still data-only: no COP0 registers or PC are changed
+until a future executor applies it. Precise asynchronous interrupt sampling,
+instruction-boundary selection, bus transaction rollback, and integration with
+the live interpreter remain unimplemented and are explicit prerequisites for
+enabling runtime suspension.
