@@ -336,6 +336,10 @@ public:
         return 1U; // Other regions remain at the base cost until characterized.
     }
 
+    [[nodiscard]] auto dma_bus_owned() const noexcept -> bool {
+        return dma_controller_.bus_owned();
+    }
+
     [[nodiscard]] auto interrupts() noexcept -> InterruptController& {
         return interrupt_controller_;
     }
