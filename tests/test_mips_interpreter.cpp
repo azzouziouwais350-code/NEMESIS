@@ -1026,6 +1026,23 @@ auto test_mips_interpreter() -> bool {
             "legacy consume cannot bypass required store effects"))
             return false;
 
+        if (!require(nemesis::mips::capture_cpu_instruction_continuation(
+                addiu, 0x80041FF0U, 0x80041FF4U, false,
+                0U, 0U, continuation) &&
+            !nemesis::mips::stage_cpu_instruction_exception(
+                0U, false, 0U, 0U, 0U, false, continuation) &&
+            !nemesis::mips::stage_cpu_instruction_exception(
+                3U, false, 0U, 0U, 0U, false, continuation) &&
+            !nemesis::mips::stage_cpu_instruction_exception(
+                10U, true, 0U, 0U, 0U, false, continuation) &&
+            !nemesis::mips::stage_cpu_instruction_exception(
+                10U, false, 0U, 0U, 0x1234U, true, continuation) &&
+            continuation.phase ==
+                nemesis::mips::CpuInstructionContinuationPhase::captured &&
+            nemesis::mips::cancel_cpu_instruction_continuation(continuation),
+            "exception staging rejects invalid code, type and BadVAddr updates"))
+            return false;
+
         const auto interrupted_store = decode(0xAD280010U);
         if (!require(nemesis::mips::capture_cpu_instruction_continuation(
                 interrupted_store, 0x80042004U, 0x80042008U, true,
