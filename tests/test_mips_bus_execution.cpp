@@ -230,5 +230,85 @@ auto test_mips_bus_execution() -> bool {
         wbuf_cpu.read_gpr(6U) != 0xDEADBEEFU)
         return false;
 
+
+    // A read through a different 2 MiB RAM mirror must recognize the same
+    // pending word and retire it before returning data.
+    constexpr std::uint32_t mirror_code = 0x80040000U;
+    constexpr std::uint32_t mirror_code_uncached = 0xA0040000U;
+    PsxBus mirror_bus{};
+    CpuState mirror_cpu{};
+    if (mirror_bus.write32(0x00001000U, 0x11111111U) != MemoryAccess::success ||
+        mirror_bus.write32(mirror_code_uncached, i_type(0x2BU, 1U, 2U, 0U)) !=
+            MemoryAccess::success ||
+        mirror_bus.write32(mirror_code_uncached + 4U, i_type(0x23U, 4U, 3U, 0U)) !=
+            MemoryAccess::success ||
+        mirror_bus.write32(mirror_code_uncached + 8U, 0U) != MemoryAccess::success)
+        return false;
+    mirror_cpu.set_pc(mirror_code);
+    mirror_cpu.set_next_pc(mirror_code + 4U);
+    mirror_cpu.write_gpr(1U, 0x00001000U);
+    mirror_cpu.write_gpr(2U, 0xCAFEBABEU);
+    mirror_cpu.write_gpr(4U, 0x00401000U);
+    if (step_instruction(mirror_cpu, mirror_bus) != StepResult::executed ||
+        mirror_cpu.write_queue().size() != 1U ||
+        step_instruction(mirror_cpu, mirror_bus) != StepResult::executed ||
+        !mirror_cpu.write_queue().empty() || !mirror_cpu.has_pending_load() ||
+        step_instruction(mirror_cpu, mirror_bus) != StepResult::executed ||
+        mirror_cpu.read_gpr(3U) != 0xCAFEBABEU)
+        return false;
+
+    // SWL/SWR use their individual byte-enable masks on the timed CPU bus.
+    constexpr std::uint32_t partial_code = 0x80050000U;
+    constexpr std::uint32_t partial_code_uncached = 0xA0050000U;
+    constexpr std::uint32_t partial_data = 0x00002000U;
+    PsxBus partial_bus{};
+    CpuState partial_cpu{};
+    if (partial_bus.write32(partial_data, 0x11223344U) != MemoryAccess::success)
+        return false;
+    for (std::uint32_t offset = 0U; offset < 4U; ++offset) {
+        if (partial_bus.write32(partial_code_uncached + offset * 4U,
+                i_type(0x2AU, 1U, 2U, static_cast<std::uint16_t>(offset))) !=
+            MemoryAccess::success) return false;
+    }
+    if (partial_bus.write32(partial_code_uncached + 16U,
+            i_type(0x23U, 1U, 3U, 0U)) != MemoryAccess::success ||
+        partial_bus.write32(partial_code_uncached + 20U, 0U) != MemoryAccess::success)
+        return false;
+    for (std::uint32_t offset = 0U; offset < 4U; ++offset) {
+        if (partial_bus.write32(partial_code_uncached + 24U + offset * 4U,
+                i_type(0x2EU, 1U, 2U, static_cast<std::uint16_t>(offset))) !=
+            MemoryAccess::success) return false;
+    }
+    if (partial_bus.write32(partial_code_uncached + 40U,
+            i_type(0x23U, 1U, 4U, 0U)) != MemoryAccess::success ||
+        partial_bus.write32(partial_code_uncached + 44U, 0U) != MemoryAccess::success)
+        return false;
+    partial_cpu.set_pc(partial_code);
+    partial_cpu.set_next_pc(partial_code + 4U);
+    partial_cpu.write_gpr(1U, partial_data);
+    partial_cpu.write_gpr(2U, 0xAABBCCDDU);
+    for (std::uint32_t i = 0U; i < 4U; ++i) {
+        if (step_instruction(partial_cpu, partial_bus) != StepResult::executed ||
+            partial_cpu.write_queue().size() != i + 1U) return false;
+    }
+    if (step_instruction(partial_cpu, partial_bus) != StepResult::executed ||
+        !partial_cpu.write_queue().empty() || !partial_cpu.has_pending_load() ||
+        step_instruction(partial_cpu, partial_bus) != StepResult::executed ||
+        partial_cpu.read_gpr(3U) != 0xAABBCCDDU)
+        return false;
+    if (partial_bus.write32(partial_data, 0x11223344U) != MemoryAccess::success)
+        return false;
+    partial_cpu.set_pc(partial_code + 24U);
+    partial_cpu.set_next_pc(partial_code + 28U);
+    for (std::uint32_t i = 0U; i < 4U; ++i) {
+        if (step_instruction(partial_cpu, partial_bus) != StepResult::executed ||
+            partial_cpu.write_queue().size() != i + 1U) return false;
+    }
+    if (step_instruction(partial_cpu, partial_bus) != StepResult::executed ||
+        !partial_cpu.write_queue().empty() || !partial_cpu.has_pending_load() ||
+        step_instruction(partial_cpu, partial_bus) != StepResult::executed ||
+        partial_cpu.read_gpr(4U) != 0xDDDDDDDDU)
+        return false;
+
     return true;
 }
