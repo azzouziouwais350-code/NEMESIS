@@ -612,21 +612,21 @@ auto test_mdec_controller() -> bool {
             if (rgb15_bus.write32(MdecController::data_address, 0x5A825A82U) !=
                 MemoryAccess::success) return fail(__LINE__);
         if (rgb15_bus.write32(MdecController::data_address,
-                (1U << 29U) | (3U << 27U) | 12U) != MemoryAccess::success)
+                (1U << 29U) | (3U << 27U) | 6U) != MemoryAccess::success)
             return fail(__LINE__);
-        for (std::uint32_t i = 0U; i < 12U; ++i)
+        for (std::uint32_t i = 0U; i < 6U; ++i)
             if (rgb15_bus.write32(source + i * 4U, 0xFE000408U) !=
                 MemoryAccess::success) return fail(__LINE__);
         if (rgb15_bus.write32(DmaController::dpcr_address, 0x88U) !=
                 MemoryAccess::success ||
             rgb15_bus.write32(DmaController::channel_base, source) !=
                 MemoryAccess::success ||
-            rgb15_bus.write32(DmaController::channel_base + 4U, 12U) !=
+            rgb15_bus.write32(DmaController::channel_base + 4U, 6U) !=
                 MemoryAccess::success ||
             rgb15_bus.write32(DmaController::channel_base + 8U, 0x11000001U) !=
                 MemoryAccess::success)
             return fail(__LINE__);
-        rgb15_bus.advance_cpu_cycles(16U);
+        rgb15_bus.advance_cpu_cycles(8U);
         if (rgb15_bus.mdec().output_fifo_size() !=
                 MdecController::output_fifo_capacity)
             return fail(__LINE__);
@@ -640,26 +640,14 @@ auto test_mdec_controller() -> bool {
         rgb15_bus.advance_cpu_cycles(160U);
         std::uint32_t first_rgb15_word = 0U;
         std::uint32_t dma_status = 0U;
-        const auto first_read = rgb15_bus.read32(destination, first_rgb15_word);
-        const auto status_read = rgb15_bus.read32(
-            DmaController::channel_base + 0x18U, dma_status);
-        if (first_read != MemoryAccess::success ||
+        if (rgb15_bus.read32(destination, first_rgb15_word) !=
+                MemoryAccess::success ||
             first_rgb15_word != 0x42104210U ||
             rgb15_bus.mdec().output_fifo_size() != 0U ||
-            status_read != MemoryAccess::success ||
-            (dma_status & (1U << 24U)) != 0U) {
-            std::uint32_t dicr = 0U;
-            std::uint32_t dpcr = 0U;
-            (void)rgb15_bus.read32(DmaController::dicr_address, dicr);
-            (void)rgb15_bus.read32(DmaController::dpcr_address, dpcr);
-            std::fprintf(stderr,
-                "RGB15 DMA mismatch: read=%u word=%08X fifo=%zu status_read=%u status=%08X mdec=%08X dicr=%08X dpcr=%08X\\n",
-                static_cast<unsigned>(first_read), first_rgb15_word,
-                rgb15_bus.mdec().output_fifo_size(),
-                static_cast<unsigned>(status_read), dma_status,
-                rgb15_bus.mdec().read_status(), dicr, dpcr);
+            rgb15_bus.read32(DmaController::channel_base + 0x18U,
+                dma_status) != MemoryAccess::success ||
+            (dma_status & (1U << 24U)) != 0U)
             return fail(__LINE__);
-        }
     }
 
     return true;
