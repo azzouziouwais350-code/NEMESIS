@@ -128,19 +128,34 @@ auto test_dma_controller() -> bool {
     if (bus.read32(destination, word) != MemoryAccess::success ||
         word != 0xDEADBEEFU) return false;
 
-    // Enabling DMA6 starts the pending OTC transfer.
-    if (bus.write32(dpcr, 0x08000000U) != MemoryAccess::success)
+    // Enabling DMA6 creates a bus request; OTC then writes one word per
+    // granted system clock and keeps MADR/BCR at their programmed values.
+    if (bus.write32(dpcr, 0x08000000U) != MemoryAccess::success ||
+        bus.cpu_bus_available())
         return false;
     if (bus.read32(chcr, word) != MemoryAccess::success ||
-        (word & ((1U << 24U) | (1U << 28U))) != 0U ||
+        (word & (1U << 24U)) == 0U ||
+        (word & (1U << 28U)) == 0U ||
         (word & (1U << 1U)) == 0U) return false;
-
+    bus.advance_cpu_cycles(1U);
+    if (bus.read32(destination, word) != MemoryAccess::success ||
+        word != destination - 4U ||
+        bus.cpu_bus_available()) return false;
+    bus.advance_cpu_cycles(2U);
+    if (bus.read32(chcr, word) != MemoryAccess::success ||
+        (word & ((1U << 24U) | (1U << 28U))) != 0U ||
+        (word & (1U << 1U)) == 0U ||
+        !bus.cpu_bus_available()) return false;
     if (bus.read32(destination, word) != MemoryAccess::success ||
         word != destination - 4U) return false;
     if (bus.read32(destination - 4U, word) != MemoryAccess::success ||
         word != destination - 8U) return false;
     if (bus.read32(destination - 8U, word) != MemoryAccess::success ||
         word != 0x00FFFFFFU) return false;
+    if (bus.read32(madr, word) != MemoryAccess::success ||
+        word != destination ||
+        bus.read32(bcr, word) != MemoryAccess::success || word != 3U)
+        return false;
 
     // Channel flag 30 is latched by its channel mask even with master IRQ disabled.
     if (bus.read32(dicr, word) != MemoryAccess::success ||
