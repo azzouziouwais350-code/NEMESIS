@@ -798,6 +798,54 @@ auto test_cdrom_controller() -> bool {
             MemoryAccess::success || dma_word != arbitration_source_ram + 64U)
         return false;
 
+    // Clearing DPCR while DMA3 owns a partial word releases the bus;
+    // re-enabling it resumes the same word without restarting its transfer.
+    PsxBus pause_bus{};
+    TestCdromSectorSource pause_source{};
+    pause_bus.set_cdrom_sector_source(&pause_source);
+    const auto pause_cd_write = [&pause_bus](
+        std::uint32_t offset, std::uint8_t data) {
+        return pause_bus.write8(CdromController::base_address + offset, data) ==
+            MemoryAccess::success;
+    };
+    constexpr std::uint32_t pause_destination = 0x0000C000U;
+    if (!pause_cd_write(0U, 0U) || !pause_cd_write(2U, 0x00U) ||
+        !pause_cd_write(2U, 0x02U) || !pause_cd_write(2U, 0x00U) ||
+        !pause_cd_write(1U, CdromController::command_setloc) ||
+        !pause_cd_write(1U, CdromController::command_read_n))
+        return false;
+    pause_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
+    if (!pause_cd_write(0U, 0U) || !pause_cd_write(3U, 0x80U) ||
+        pause_bus.write32(dma_dpcr, 1U << 15U) != MemoryAccess::success ||
+        pause_bus.write32(arbitration_dma3_madr, pause_destination) !=
+            MemoryAccess::success ||
+        pause_bus.write32(arbitration_dma3_bcr, 1U) != MemoryAccess::success ||
+        pause_bus.write32(arbitration_dma3_chcr, 0x11000000U) !=
+            MemoryAccess::success)
+        return false;
+    pause_bus.advance_cpu_cycles(12U);
+    if (pause_bus.read32(pause_destination, dma_word) != MemoryAccess::success ||
+        dma_word != 0U)
+        return false;
+    if (pause_bus.write32(dma_dpcr, 0U) != MemoryAccess::success)
+        return false;
+    pause_bus.advance_cpu_cycles(100U);
+    if (pause_bus.read32(pause_destination, dma_word) != MemoryAccess::success ||
+        dma_word != 0U ||
+        pause_bus.read32(arbitration_dma3_chcr, dma_word) != MemoryAccess::success ||
+        (dma_word & (1U << 24U)) == 0U)
+        return false;
+    if (pause_bus.write32(dma_dpcr, 1U << 15U) != MemoryAccess::success)
+        return false;
+    pause_bus.advance_cpu_cycles(11U);
+    if (pause_bus.read32(pause_destination, dma_word) != MemoryAccess::success ||
+        dma_word != 0U)
+        return false;
+    pause_bus.advance_cpu_cycles(1U);
+    if (pause_bus.read32(pause_destination, dma_word) != MemoryAccess::success ||
+        dma_word != 0x96969696U)
+        return false;
+
     bus.reset_devices();
     return bus.read8(base + 2U, value) == MemoryAccess::success && value == 0U;
 }
