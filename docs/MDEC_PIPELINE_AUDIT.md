@@ -38,7 +38,7 @@ Status: **RLE block expansion/dequantization and a provisional two-pass matrix I
 ## Acceptance criteria for the next MDEC milestone
 
 - Validate the provisional integer IDCT against independent coefficient-to-sample vectors, including DC-only, impulse, negative coefficient, mixed-frequency and saturation cases; refine rounding only when supported by evidence.
-- Add direct DMA1 end-to-end tests for staged RGB24 output and FIFO backpressure/resume.
+- Keep the two-macroblock RGB24 DMA1 test and the new 4-bit/8-bit monochrome DMA1-to-RAM tests green; add a direct RGB15 DMA1 integration test and explicit FIFO backpressure/resume coverage.
 - Validate 4-bit monochrome nibble order and byte/word order for all output depths against hardware or trusted reference traces; current emulator cross-checks are not hardware proof.
 - Feed the output FIFO from the completed pixel pipeline and verify DMA1 drains the expected words under backpressure.
 - Keep command BUSY, word count and DREQ state coherent while data is buffered, decoded and emitted.
