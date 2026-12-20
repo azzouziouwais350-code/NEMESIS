@@ -289,11 +289,11 @@ auto test_mips_bus_execution() -> bool {
             mmio_stall_bus.write32(DmaController::dpcr_address,
                 0x08000000U) != MemoryAccess::success)
             return fail(__LINE__);
-        if (!mmio_stall_bus.dma_bus_owned())
+        if (mmio_stall_bus.cpu_bus_available())
             return fail(__LINE__);
         if (step_instruction(mmio_stall_cpu, mmio_stall_bus) !=
                 StepResult::executed ||
-            mmio_stall_bus.dma_bus_owned() ||
+            !mmio_stall_bus.cpu_bus_available() ||
             mmio_stall_bus.interrupts().mask() != 0x5U)
             return fail(__LINE__);
     }
