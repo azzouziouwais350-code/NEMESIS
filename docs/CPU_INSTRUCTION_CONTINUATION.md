@@ -51,3 +51,23 @@ The interpreter still executes the decoded instruction to completion in one
 call. Runtime suspension must remain disabled until a separate execution
 continuation can preserve all pending side effects and exception semantics,
 and until the bus executor guarantees exactly-once memory/MMIO access.
+
+
+## Staged architectural effects
+
+The continuation now also contains a small, explicit effect record. Once the
+instruction result is ready, the caller may stage at most one GPR write and
+one PC/next-PC/delay-slot update. A GPR destination must be a nonzero register
+that the decoded instruction is permitted to write. Duplicate staging is
+rejected.
+
+The effect record can be taken exactly once. Taking it requires the PC update
+to be present and, when the instruction's decoded write mask is nonzero, a
+GPR write to have been staged. The continuation is then retired and the
+effect record is returned to the caller.
+
+This is a hand-off boundary, not a live architectural commit: the helper does
+not mutate CpuState registers or PC. The caller must apply the returned record
+as one controlled commit point and must not retry after taking it. Exception
+rollback, branch target calculation, load-delay scheduling, and interaction
+with existing interpreter retirement remain outside this helper.
