@@ -39,6 +39,43 @@ public:
     explicit DmaController(GpuDmaSink* gpu_sink = nullptr) noexcept
         : gpu_sink_(gpu_sink) { reset(); }
 
+    // DPCR stores one priority nibble per channel: bits 0..2 are the
+    // priority (0 highest, 7 lowest), bit 3 is the channel master-enable.
+    [[nodiscard]] static constexpr auto channel_priority(
+        std::uint32_t dpcr, std::size_t channel) noexcept -> std::uint8_t {
+        return channel < 7U
+            ? static_cast<std::uint8_t>((dpcr >> (channel * 4U)) & 0x7U)
+            : 0xFFU;
+    }
+
+    [[nodiscard]] static constexpr auto channel_enabled(
+        std::uint32_t dpcr, std::size_t channel) noexcept -> bool {
+        return channel < 7U &&
+            (dpcr & (1U << (channel * 4U + 3U))) != 0U;
+    }
+
+    // Returns the next channel from a set of simultaneously requesting,
+    // enabled channels. Lower numeric priority wins; equal priorities are
+    // resolved by the higher DMA channel number (DMA6 > DMA0).
+    [[nodiscard]] static constexpr auto select_priority_winner(
+        std::uint32_t dpcr, std::uint8_t requesting_mask) noexcept -> int {
+        int winner = -1;
+        std::uint8_t best_priority = 0xFFU;
+        for (std::size_t channel = 0U; channel < 7U; ++channel) {
+            const auto bit = static_cast<std::uint8_t>(1U << channel);
+            if ((requesting_mask & bit) == 0U ||
+                !channel_enabled(dpcr, channel)) continue;
+            const auto priority = channel_priority(dpcr, channel);
+            if (priority < best_priority ||
+                (priority == best_priority &&
+                    (winner < 0 || channel > static_cast<std::size_t>(winner)))) {
+                best_priority = priority;
+                winner = static_cast<int>(channel);
+            }
+        }
+        return winner;
+    }
+
     auto set_gpu_sink(GpuDmaSink* sink) noexcept -> void { gpu_sink_ = sink; }
 
     auto set_spu_dev4_delay(std::uint32_t value) noexcept -> void {
