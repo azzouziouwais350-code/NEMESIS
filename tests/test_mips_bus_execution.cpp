@@ -2032,6 +2032,59 @@ auto test_mips_bus_execution() -> bool {
         return fail(__LINE__);
 
 
+    // Interrupt entry after instruction fetch must preserve the shared-clock
+    // cost of that fetch and keep COP0 Cause.IP2 synchronized. Compare a
+    // cached miss against an uncached fetch with the same pending IRQ.
+    {
+        constexpr std::uint32_t timer0 = TimerController::base_address;
+        constexpr std::uint32_t cached_pc = 0x8000D000U;
+        constexpr std::uint32_t uncached_pc = 0xA000D000U;
+        constexpr std::uint32_t physical_code = 0xA000D000U;
+        constexpr std::uint32_t instruction = 0x2408002AU; // ADDIU r8, r0, 42
+        constexpr std::uint32_t irq_line = 1U;
+        auto cached_bus = std::make_unique<PsxBus>();
+        auto uncached_bus = std::make_unique<PsxBus>();
+        CpuState cached_cpu{};
+        CpuState uncached_cpu{};
+        const auto configure = [&](PsxBus& bus, CpuState& cpu,
+                                   std::uint32_t pc) {
+            bus.interrupts().request(irq_line);
+            bus.interrupts().write_mask(irq_line);
+            cpu.write_cop0(cop0_status, 0x00000401U); // IEc + IM2
+            cpu.set_pc(pc);
+            cpu.set_next_pc(pc + 4U);
+            return bus.write32(physical_code, instruction) == MemoryAccess::success;
+        };
+        if (!configure(*cached_bus, cached_cpu, cached_pc) ||
+            !configure(*uncached_bus, uncached_cpu, uncached_pc) ||
+            step_instruction(cached_cpu, *cached_bus) != StepResult::exception_taken ||
+            step_instruction(uncached_cpu, *uncached_bus) != StepResult::exception_taken)
+            return fail(__LINE__);
+
+        std::uint16_t cached_timer = 0U;
+        std::uint16_t uncached_timer = 0U;
+        constexpr auto stacked_status = 0x00000404U;
+        const auto exception_state_matches = [&](const CpuState& cpu,
+                                                 std::uint32_t epc) {
+            return cpu.pc() == 0x80000080U &&
+                cpu.next_pc() == 0x80000084U &&
+                cpu.read_cop0(cop0_epc) == epc &&
+                (cpu.read_cop0(cop0_cause) & 0x7CU) == 0U &&
+                (cpu.read_cop0(cop0_cause) & (1U << 10U)) != 0U &&
+                cpu.read_cop0(cop0_status) == stacked_status &&
+                cpu.read_gpr(8U) == 0U;
+        };
+        if (cached_bus->timers().read16(timer0, cached_timer) != MemoryAccess::success ||
+            uncached_bus->timers().read16(timer0, uncached_timer) != MemoryAccess::success ||
+            cached_timer != InstructionCache::miss_cycles ||
+            uncached_timer != 1U ||
+            !cached_bus->interrupts().pending() ||
+            !uncached_bus->interrupts().pending() ||
+            !exception_state_matches(cached_cpu, cached_pc) ||
+            !exception_state_matches(uncached_cpu, uncached_pc))
+            return fail(__LINE__);
+    }
+
     // Cached instruction-refill latency must reach the shared peripheral
     // clock exactly once. An otherwise-identical KSEG1 fetch is the one-cycle
     // control; the following cached hit must also cost exactly one cycle.
