@@ -224,4 +224,95 @@ struct CpuLoadTransactionResult final {
     return true;
 }
 
+
+struct CpuMemoryLoadPipelineResult final {
+    CpuMemoryLoadResult memory{};
+    CpuLoadTransactionResult bus{};
+};
+
+// Move the architectural continuation to pending only after the bus request
+// has actually been granted. Both states are validated before publication.
+[[nodiscard]] constexpr auto mark_cpu_memory_load_pipeline_pending(
+    CpuMemoryLoadState& memory,
+    const CpuLoadTransactionState& bus) noexcept -> bool {
+    if (memory.phase != CpuMemoryOperationPhase::issued ||
+        bus.phase != CpuLoadTransactionPhase::granted ||
+        memory.request.virtual_address != bus.request.virtual_address ||
+        memory.request.destination_register != bus.request.destination_register ||
+        memory.request.destination_value_before != bus.request.destination_value_before ||
+        memory.request.merges_destination != bus.request.merges_destination)
+        return false;
+    auto next = memory;
+    if (!mark_cpu_memory_load_pending(next)) return false;
+    memory = next;
+    return true;
+}
+
+// Capture the single value sampled by the bus executor. No memory read is
+// performed here; duplicate samples and mismatched continuations are rejected.
+[[nodiscard]] constexpr auto sample_cpu_memory_load_pipeline(
+    std::uint32_t sampled_value,
+    const CpuMemoryLoadState& memory,
+    CpuLoadTransactionState& bus) noexcept -> bool {
+    if (memory.phase != CpuMemoryOperationPhase::pending ||
+        bus.phase != CpuLoadTransactionPhase::granted ||
+        memory.request.virtual_address != bus.request.virtual_address ||
+        memory.request.destination_register != bus.request.destination_register ||
+        memory.request.destination_value_before != bus.request.destination_value_before ||
+        memory.request.merges_destination != bus.request.merges_destination)
+        return false;
+    auto next = bus;
+    if (!sample_cpu_load_transaction(sampled_value, next)) return false;
+    bus = next;
+    return true;
+}
+
+// Called after the bus waveform has finished and the bus transaction has
+// entered completed. transformed_value is produced from the one captured
+// sample by the operation-specific pure load transform.
+[[nodiscard]] constexpr auto complete_cpu_memory_load_pipeline(
+    std::uint32_t transformed_value,
+    CpuMemoryLoadState& memory,
+    const CpuLoadTransactionState& bus) noexcept -> bool {
+    if (memory.phase != CpuMemoryOperationPhase::pending ||
+        bus.phase != CpuLoadTransactionPhase::completed ||
+        !bus.sample_valid ||
+        memory.request.virtual_address != bus.request.virtual_address ||
+        memory.request.destination_register != bus.request.destination_register ||
+        memory.request.destination_value_before != bus.request.destination_value_before ||
+        memory.request.merges_destination != bus.request.merges_destination)
+        return false;
+    auto next = memory;
+    if (!complete_cpu_memory_load(transformed_value, next)) return false;
+    memory = next;
+    return true;
+}
+
+// Consume both correlated results atomically. The architectural result carries
+// the transformed value; the bus result preserves the exact raw sampled value.
+[[nodiscard]] constexpr auto consume_cpu_memory_load_pipeline(
+    CpuMemoryLoadState& memory,
+    CpuLoadTransactionState& bus,
+    CpuMemoryLoadPipelineResult& output) noexcept -> bool {
+    if (memory.phase != CpuMemoryOperationPhase::completed ||
+        bus.phase != CpuLoadTransactionPhase::completed ||
+        !bus.sample_valid ||
+        memory.request.virtual_address != bus.request.virtual_address ||
+        memory.request.destination_register != bus.request.destination_register ||
+        memory.request.destination_value_before != bus.request.destination_value_before ||
+        memory.request.merges_destination != bus.request.merges_destination)
+        return false;
+
+    auto next_memory = memory;
+    auto next_bus = bus;
+    CpuMemoryLoadPipelineResult result{};
+    if (!consume_cpu_memory_load(next_memory, result.memory) ||
+        !consume_cpu_load_transaction(next_bus, result.bus))
+        return false;
+    output = result;
+    memory = next_memory;
+    bus = next_bus;
+    return true;
+}
+
 } // namespace nemesis::mips
