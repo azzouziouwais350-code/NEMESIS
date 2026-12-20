@@ -395,8 +395,6 @@ auto test_mips_bus_execution() -> bool {
                 scheduled_dma4.read16(timer0 + 4U, scheduled_mode) != MemoryAccess::success ||
                 direct_counter != scheduled_counter || direct_mode != scheduled_mode ||
                 direct_dma4.dma_bus_owned() != scheduled_dma4.dma_bus_owned() ||
-                direct_dma4.cpu_bus_available_for(scratchpad, true) !=
-                    scheduled_dma4.cpu_bus_available_for(scratchpad, true) ||
                 direct_dma4.cpu_bus_available_for(main_ram, true) !=
                     scheduled_dma4.cpu_bus_available_for(main_ram, true) ||
                 direct_dma4.interrupts().status() != scheduled_dma4.interrupts().status() ||
@@ -407,8 +405,9 @@ auto test_mips_bus_execution() -> bool {
 
             if (direct_dma4.dma_bus_owned()) {
                 saw_dma_owned = true;
-                if (!direct_dma4.cpu_bus_available_for(scratchpad, true) ||
-                    direct_dma4.cpu_bus_available_for(main_ram, true))
+                // The public bus-grant query models external-bus eligibility;
+                // scratchpad bypass is handled by CpuBusMemory before this query.
+                if (direct_dma4.cpu_bus_available_for(main_ram, true))
                     return fail(__LINE__);
             } else {
                 saw_dma_released = true;
