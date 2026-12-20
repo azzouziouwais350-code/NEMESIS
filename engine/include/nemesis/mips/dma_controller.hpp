@@ -94,7 +94,9 @@ public:
             spu_dma_request_wait_cycles_ == 0U &&
             ((spu_dma_ram_to_spu_ && spu.dma_write_enabled()) ||
              (!spu_dma_ram_to_spu_ && spu.dma_read_enabled()));
-        return !cdrom_request_ready && !spu_request_ready;
+        const bool otc_request_ready = otc_dma_active_ &&
+            (dpcr_ & (1U << 27U)) != 0U;
+        return !cdrom_request_ready && !spu_request_ready && !otc_request_ready;
     }
 
     auto set_spu_dev4_delay(std::uint32_t value) noexcept -> void {
@@ -174,7 +176,7 @@ public:
                 if (channel == 6U) {
                     channels_[channel].chcr = value & otc_writable_bits;
                     channels_[channel].chcr |= 1U << 1U;
-                    run_otc_if_ready(memory, interrupts);
+                    start_otc_dma_if_ready(interrupts);
                 } else {
                     if (channel == 3U) {
                         cdrom_dma_active_ = false;
@@ -198,7 +200,7 @@ public:
         }
         if (address == dpcr_address) {
             dpcr_ = value;
-            run_otc_if_ready(memory, interrupts);
+            start_otc_dma_if_ready(interrupts);
             run_gpu_linked_list_if_ready(memory, interrupts);
             service_cdrom_dma(memory, interrupts, cdrom);
             run_spu_dma_if_ready(memory, interrupts, spu);
@@ -240,7 +242,7 @@ public:
         std::uint32_t cycles) noexcept -> void {
         service_cdrom_dma(memory, interrupts, cdrom);
         service_spu_dma(memory, interrupts, spu);
-        if (!cdrom_dma_active_ && !spu_dma_active_) return;
+        if (!cdrom_dma_active_ && !spu_dma_active_ && !otc_dma_active_) return;
 
         const bool cdrom_request_ready = cdrom_dma_active_ &&
             (dpcr_ & (1U << 15U)) != 0U &&
@@ -249,11 +251,13 @@ public:
             (dpcr_ & (1U << 19U)) != 0U &&
             ((spu_dma_ram_to_spu_ && spu.dma_write_enabled()) ||
              (!spu_dma_ram_to_spu_ && spu.dma_read_enabled()));
-        if (!cdrom_request_ready && !spu_request_possible) return;
+        const bool otc_request_ready = otc_dma_active_ &&
+            (dpcr_ & (1U << 27U)) != 0U;
+        if (!cdrom_request_ready && !spu_request_possible && !otc_request_ready) return;
 
         // If only the SPU device-side request timer is active, fast-forward
         // that wait in bulk. It does not own the bus and cannot be pre-empted.
-        if (!cdrom_request_ready && spu_request_possible &&
+        if (!cdrom_request_ready && !otc_request_ready && spu_request_possible &&
             spu_dma_bus_cycles_remaining_ == 0U &&
             spu_dma_request_wait_cycles_ != 0U) {
             const auto skipped = cycles < spu_dma_request_wait_cycles_
@@ -269,6 +273,8 @@ public:
             // on the following tick, preserving the full programmed wait.
             const bool spu_request_ready_at_tick_start =
                 spu_dma_active_ && spu_dma_request_wait_cycles_ == 0U;
+            const bool otc_request_ready_at_tick_start = otc_dma_active_ &&
+                (dpcr_ & (1U << 27U)) != 0U;
             if (spu_dma_active_ && spu_dma_bus_cycles_remaining_ == 0U &&
                 spu_dma_request_wait_cycles_ != 0U) {
                 --spu_dma_request_wait_cycles_;
@@ -285,6 +291,9 @@ public:
                  (spu_dma_ram_to_spu_ && !spu.dma_write_enabled()) ||
                  (!spu_dma_ram_to_spu_ && !spu.dma_read_enabled()))) {
                 dma_bus_owner_ = -1;
+            } else if (dma_bus_owner_ == 6 &&
+                (!otc_dma_active_ || (dpcr_ & (1U << 27U)) == 0U)) {
+                dma_bus_owner_ = -1;
             }
 
             std::uint8_t requesting_mask = 0U;
@@ -298,6 +307,8 @@ public:
                  (!spu_dma_ram_to_spu_ && spu.dma_read_enabled()))) {
                 requesting_mask |= static_cast<std::uint8_t>(1U << 4U);
             }
+            if (otc_request_ready_at_tick_start)
+                requesting_mask |= static_cast<std::uint8_t>(1U << 6U);
 
             if (dma_bus_owner_ < 0)
                 dma_bus_owner_ = select_priority_winner(dpcr_, requesting_mask);
@@ -329,6 +340,28 @@ public:
                             cdrom_dma_cycles_until_word_ = cdrom_dma_word_cycles();
                             dma_bus_owner_ = -1;
                         }
+                    }
+                }
+            } else if (winner == 6) {
+                auto& channel = channels_[6];
+                const auto next = otc_dma_words_remaining_ == 1U
+                    ? 0x00FFFFFFU
+                    : ((otc_dma_address_ - 4U) & 0x00FFFFFFU);
+                if (memory.write32(otc_dma_address_, next) != MemoryAccess::success) {
+                    fail_transfer(interrupts);
+                    channel.chcr &= ~((1U << 24U) | (1U << 28U));
+                    otc_dma_active_ = false;
+                    dma_bus_owner_ = -1;
+                } else {
+                    otc_dma_address_ = (otc_dma_address_ - 4U) & 0x00FFFFFFU;
+                    --otc_dma_words_remaining_;
+                    // OTC transfers one word per granted clock; re-arbitrate
+                    // at each word boundary so higher-priority requests win.
+                    dma_bus_owner_ = -1;
+                    if (otc_dma_words_remaining_ == 0U) {
+                        channel.chcr &= ~((1U << 24U) | (1U << 28U));
+                        otc_dma_active_ = false;
+                        complete_channel(6U, interrupts);
                     }
                 }
             } else if (winner == 4) {
@@ -365,6 +398,9 @@ public:
         dicr_flags_ = 0U;
         dicr_bus_error_ = false;
         cdrom_dma_active_ = false;
+        otc_dma_active_ = false;
+        otc_dma_address_ = 0U;
+        otc_dma_words_remaining_ = 0U;
         dma_bus_owner_ = -1;
         cdrom_dma_address_ = 0U;
         cdrom_dma_words_remaining_ = 0U;
@@ -484,32 +520,19 @@ private:
         update_irq(old_master, interrupts);
     }
 
-    auto run_otc_if_ready(
-        GuestMemory& memory, InterruptController& interrupts) noexcept -> void {
+    auto start_otc_dma_if_ready(InterruptController&) noexcept -> void {
         auto& otc = channels_[6];
         constexpr std::uint32_t busy = 1U << 24U;
         constexpr std::uint32_t force_start = 1U << 28U;
         constexpr std::uint32_t otc_enable = 1U << 27U;
-        if ((otc.chcr & (busy | force_start)) != (busy | force_start) ||
+        if (otc_dma_active_ ||
+            (otc.chcr & (busy | force_start)) != (busy | force_start) ||
             (dpcr_ & otc_enable) == 0U) return;
 
         const auto count_field = otc.bcr & 0xFFFFU;
-        const std::uint32_t count = count_field == 0U ? 0x10000U : count_field;
-        auto address = otc.madr & 0x00FFFFFFU;
-        for (std::uint32_t i = 0U; i < count; ++i) {
-            const auto next = i + 1U == count
-                ? 0x00FFFFFFU
-                : ((address - 4U) & 0x00FFFFFFU);
-            if (memory.write32(address, next) != MemoryAccess::success) {
-                fail_transfer(interrupts);
-                otc.chcr &= ~(busy | force_start);
-                return;
-            }
-            address = (address - 4U) & 0x00FFFFFFU;
-        }
-
-        otc.chcr &= ~(busy | force_start);
-        complete_channel(6U, interrupts);
+        otc_dma_words_remaining_ = count_field == 0U ? 0x10000U : count_field;
+        otc_dma_address_ = otc.madr & 0x00FFFFFFU;
+        otc_dma_active_ = true;
     }
 
     auto start_cdrom_dma_if_ready(
@@ -725,6 +748,9 @@ private:
     std::uint32_t dicr_flags_{};
     bool dicr_bus_error_{};
     int dma_bus_owner_{-1};
+    bool otc_dma_active_{};
+    std::uint32_t otc_dma_address_{};
+    std::uint32_t otc_dma_words_remaining_{};
     bool cdrom_dma_active_{};
     std::uint32_t cdrom_dma_address_{};
     std::uint32_t cdrom_dma_words_remaining_{};
