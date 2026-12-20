@@ -409,5 +409,64 @@ auto test_mdec_controller() -> bool {
         bus.mdec().output_fifo_size() != 0U ||
         bus.read32(dma1_chcr, status) != MemoryAccess::success ||
         (status & (1U << 24U)) != 0U) return fail(__LINE__);
+    // Full MDEC DMA0 -> decode -> staged RGB24 FIFO -> DMA1 -> RAM path.
+    {
+        PsxBus render_bus{};
+        constexpr std::uint32_t render_source = 0x00005000U;
+        constexpr std::uint32_t render_destination = 0x00006000U;
+        constexpr std::uint32_t render_dpcr = 0x00000088U;
+        if (render_bus.write32(MdecController::control_status_address,
+                (1U << 30U) | (1U << 29U)) != MemoryAccess::success ||
+            render_bus.write32(MdecController::data_address,
+                2U << 29U) != MemoryAccess::success)
+            return fail(__LINE__);
+        for (std::uint32_t i = 0U; i < 16U; ++i)
+            if (render_bus.write32(MdecController::data_address, 0x01010101U) !=
+                MemoryAccess::success) return fail(__LINE__);
+        if (render_bus.write32(MdecController::data_address,
+                3U << 29U) != MemoryAccess::success)
+            return fail(__LINE__);
+        for (std::uint32_t i = 0U; i < 32U; ++i)
+            if (render_bus.write32(MdecController::data_address, 0x5A825A82U) !=
+                MemoryAccess::success) return fail(__LINE__);
+        if (render_bus.write32(MdecController::data_address,
+                (1U << 29U) | (2U << 27U) | 6U) != MemoryAccess::success)
+            return fail(__LINE__);
+        for (std::uint32_t i = 0U; i < 6U; ++i)
+            if (render_bus.write32(render_source + i * 4U, 0xFE000408U) !=
+                MemoryAccess::success) return fail(__LINE__);
+
+        if (render_bus.write32(DmaController::dpcr_address, render_dpcr) !=
+                MemoryAccess::success ||
+            render_bus.write32(DmaController::channel_base, render_source) !=
+                MemoryAccess::success ||
+            render_bus.write32(DmaController::channel_base + 4U, 6U) !=
+                MemoryAccess::success ||
+            render_bus.write32(DmaController::channel_base + 8U,
+                0x11000001U) != MemoryAccess::success)
+            return fail(__LINE__);
+        render_bus.advance_cpu_cycles(6U);
+        if (render_bus.mdec().input_fifo_size() != 0U ||
+            render_bus.mdec().output_fifo_size() !=
+                MdecController::output_fifo_capacity)
+            return fail(__LINE__);
+
+        if (render_bus.write32(DmaController::channel_base + 0x10U,
+                render_destination) != MemoryAccess::success ||
+            render_bus.write32(DmaController::channel_base + 0x14U,
+                192U) != MemoryAccess::success ||
+            render_bus.write32(DmaController::channel_base + 0x18U,
+                0x11000000U) != MemoryAccess::success)
+            return fail(__LINE__);
+        render_bus.advance_cpu_cycles(220U);
+        std::uint32_t rendered_word = 0U;
+        if (render_bus.read32(render_destination, rendered_word) !=
+                MemoryAccess::success || rendered_word != 0x82838082U ||
+            render_bus.mdec().output_fifo_size() != 0U ||
+            render_bus.read32(DmaController::channel_base + 0x18U, status) !=
+                MemoryAccess::success || (status & (1U << 24U)) != 0U)
+            return fail(__LINE__);
+    }
+
     return true;
 }
