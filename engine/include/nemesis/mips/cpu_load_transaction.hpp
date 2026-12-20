@@ -90,6 +90,17 @@ struct CpuLoadTransactionResult final {
 
 // Consuming the completed bus result is distinct from CpuState's architectural
 // pending-load commit. The caller still applies the R3000A load-delay rule.
+// Exception/reset handling may abandon an in-flight CPU load. This only
+// discards the CPU-side result; it cannot roll back a read-side MMIO effect
+// that has already occurred at the sampling edge.
+[[nodiscard]] constexpr auto cancel_cpu_load_transaction(
+    CpuLoadTransactionState& state) noexcept -> bool {
+    if (state.phase == CpuLoadTransactionPhase::idle)
+        return false;
+    state = {};
+    return true;
+}
+
 [[nodiscard]] constexpr auto consume_cpu_load_transaction(
     CpuLoadTransactionState& state,
     CpuLoadTransactionResult& output) noexcept -> bool {
