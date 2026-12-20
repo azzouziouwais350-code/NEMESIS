@@ -85,3 +85,8 @@ without a read sample or a GPR write.
 The same staged-retirement record also supports non-memory instructions. `prepare_cpu_non_memory_instruction_resume()` moves a captured non-memory instruction directly to the ready phase without inventing an effective address or bus sample. Dedicated staging functions cover HI/LO writes for MTHI, MTLO, MULT, MULTU, DIV and DIVU, plus MTC0 writes to the decoded COP0 register. The one-shot take operation verifies that the effects required by those decoded operations are present before retiring the context.
 
 Regression tests exercise a MULT HI/LO result and an MTC0 Status-register write. This remains a data/hand-off model: it does not yet calculate multiply or divide results, wait for HI/LO interlocks, apply COP0 side effects such as interrupt masking, or execute RFE.
+
+
+## Deferred store intent
+
+Store continuations now stage the memory transaction separately from register effects: effective virtual address, lane-positioned bus value, and four-bit byte-enable mask. The one-shot take operation rejects a store unless this write intent has been staged. This avoids treating a store as a completed instruction merely because it has no GPR result. The helper does not perform the write; the eventual executor must apply it exactly once under bus arbitration, including the existing MMIO-specific write semantics for SWL/SWR.
