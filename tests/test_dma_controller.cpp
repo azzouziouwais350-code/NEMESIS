@@ -201,7 +201,8 @@ auto test_dma_controller() -> bool {
         (word & (1U << 24U)) == 0U ||
         (word & (1U << 28U)) == 0U ||
         (word & (1U << 1U)) == 0U) return fail(__LINE__);
-    bus.advance_cpu_cycles(1U);
+    // Three startup clocks elapse before the first OTC word is granted.
+    bus.advance_cpu_cycles(4U);
     if (bus.read32(destination, word) != MemoryAccess::success ||
         word != destination - 4U ||
         bus.cpu_bus_available()) return fail(__LINE__);
