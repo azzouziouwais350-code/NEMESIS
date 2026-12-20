@@ -149,9 +149,13 @@ A separate pure helper, `decode_external_bus_region()`, classifies a
 physical address against four caller-supplied active windows. It requires
 power-of-two sizes, naturally aligned bases, and exactly one matching window;
 misses, invalid windows and overlaps fail closed without modifying the output.
-The caller remains responsible for KUSEG/KSEG0/KSEG1 translation. The pure
-`make_external_bus_region_windows()` helper now derives a four-window snapshot
-from DEV0_BASE, DEV8_BASE and the DEV0/DEV1/BIOS/DEV8 timing profiles. It
+The caller remains responsible for KUSEG/KSEG0/KSEG1 translation. `PsxBus`
+now exposes DEV0_BASE, DEV8_BASE, DEV0_DELAY, DEV1_DELAY, DEV2_DELAY and
+DEV8_DELAY registers with BIOS defaults and reset behavior. Its
+`external_bus_region_windows()` method takes the current register values and
+COM_DELAY, then calls the pure `make_external_bus_region_windows()` helper to
+derive a four-window snapshot from DEV0_BASE, DEV8_BASE and the
+DEV0/DEV1/BIOS/DEV8 timing profiles. It
 size-aligns DEV0_BASE, keeps DEV8 at its observed fixed 1F802000h decode (any
 other programmed low-24-bit value disables that window), and uses the fixed
 1FA00000h DEV1 and 1FC00000h BIOS bases. Invalid region-size profiles fail
@@ -169,7 +173,12 @@ used as constants or as a formula.
 
 `tests/test_external_bus_transaction.cpp` also covers default DEV0/DEV8/DEV1/BIOS
 window derivation, DEV0 size-aligned remapping, the fixed DEV8 decode/disable
-behavior, and failure atomicity for invalid profiles. It covers the BIOS-normal 8-bit DEV2
+behavior, and failure atomicity for invalid profiles. `PsxBus` now exposes
+DEV0_BASE, DEV8_BASE, DEV0_DELAY, DEV1_DELAY and DEV8_DELAY alongside the
+existing DEV2_DELAY register; the four windows are derived from a copied live
+register snapshot through `external_bus_region_windows()`. Tests cover KUSEG/
+KSEG1 register aliases, fixed high-byte readback, reset values, remapping,
+invalid BIOS size rejection, and preservation of an earlier window snapshot. It covers the BIOS-normal 8-bit DEV2
 profile, the 16-bit width setting, LB/LH/LW beat shapes, first versus sequential
 beats, COM enable and nibble extraction, direction-specific COM1/COM2
 selection, strobe pulse width, pre-strobe minimum, read release, write hold,
@@ -187,7 +196,7 @@ signal-fragment construction, not a complete cycle-accurate bus.
 ## Current implementation status
 
 - DEV2, DEV4, DEV5 and COM_DELAY register state is exposed in `PsxBus`.
-- The pure transaction-shape planner, register-profile decoder, direction-specific COM phase selection, per-strobe waveform-fragment builder and DEVn_DELAY region-size validation and the explicit-window physical region decoder and pure DEV0/DEV8/DEV1/BIOS window snapshot derivation are implemented and covered by the dedicated test target; they do not alter runtime bus behavior.
+- The pure transaction-shape planner, register-profile decoder, direction-specific COM phase selection, per-strobe waveform-fragment builder and DEVn_DELAY region-size validation and the explicit-window physical region decoder, pure DEV0/DEV8/DEV1/BIOS window snapshot derivation, and PsxBus memory-control register exposure are implemented and covered by tests; they do not alter runtime bus behavior.
 - COM_DELAY retains bits 0–17 based on direct hardware readback evidence.
 - `cpu_load_cycles()` still uses provisional fixed classes for scratchpad, on-die I/O and main RAM; BIOS timing remains a one-cycle fallback.
 - The interpreter performs synchronous memory reads and advances bus/peripherals after instruction execution. This is not yet a safe transaction executor.
