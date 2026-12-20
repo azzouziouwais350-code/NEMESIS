@@ -102,7 +102,7 @@ Use the operation-aware GPR masks already present in `instruction.hpp`; do not i
 
 1. Add pure region/decode helpers and a transaction-plan type; no runtime behavior change. (Transfer shape, phase selection and per-strobe signal fragments implemented.)
 2. Add table-driven tests for DEV2 8/16-bit width, LB/LH/LW strobe counts, read/write direction, COM phase enables, region-size boundaries and first-versus-sequential access. (Shape, phase, waveform-fragment tests, region-size validation, explicit-window decoding, memory-control register integration, CPU address translation and CPU transaction-plan resolution are implemented; cycle-stepped execution remains open.)
-3. Add a cycle-stepped executor using the existing shared arbiter, initially behind a test-only harness.
+3. Add a cycle-stepped waveform sequencer behind a test-only harness. (Implemented for the already-derived strobe fragment; it is not yet a shared-bus executor and has no memory/peripheral side effects.)
 4. Validate BIOS reference vectors and uncached-RAM variation without hard-coding the reference totals.
 5. Integrate CPU data accesses and instruction fetch/refill paths, preserving architectural load delay and MMIO exactly-once semantics.
 6. Add DMA, write-queue, exception and peripheral-clock interaction tests.
@@ -142,6 +142,24 @@ own inter-unit setup cycle. This preserves the distinct BIOS-read and SPU-read
 reference cases rather than treating all COM fields as interchangeable.
 
 This remains a signal-fragment model, not an aggregate CPU access latency.
+
+A separate `ExternalBusWaveformState` clock-stepper now consumes that
+fragment one clock at a time. `begin_external_bus_waveform()` validates the
+plan/timing direction and strobe sequence, then initializes a private progress
+state. `advance_external_bus_waveform_one_cycle()` consumes exactly one clock
+per successful call, skips zero-length optional phases without consuming a
+clock, advances across the planned device-width strobes, and marks completion
+only after the final read release or write recovery phase. Tests cover a
+four-byte BIOS read, a four-byte BIOS write, sequential-burst continuation,
+invalid direction, and the one-clock-per-call invariant.
+
+This is deliberately a **waveform sequencer**, not the shared-bus executor:
+it does not arbitrate CPU/DMA ownership, read or write memory, sample data,
+trigger MMIO side effects, advance peripherals, model refresh, or account for
+CPU issue/retirement. Its cycle count is only the sum of the supplied waveform
+fragment fields and must not be interpreted as measured PS1 access latency.
+The live interpreter and `PsxBus` access paths remain unchanged.
+
 The companion `external_bus_region_size_bytes()` helper converts the
 DEVn_DELAY address-line field to a byte size and rejects values beyond the
 hardware-documented maxima: DEV0 17h, DEV8 0Dh, DEV1 15h and BIOS 16h.
@@ -210,7 +228,7 @@ signal-fragment construction, not a complete cycle-accurate bus.
 ## Current implementation status
 
 - DEV2, DEV4, DEV5 and COM_DELAY register state is exposed in `PsxBus`.
-- The pure transaction-shape planner, register-profile decoder, direction-specific COM phase selection, per-strobe waveform-fragment builder, DEVn_DELAY region-size validation, explicit-window physical region decoder, pure DEV0/DEV8/DEV1/BIOS window snapshot derivation, PsxBus memory-control register exposure, translated CPU-address-to-region classification, and CPU address-to-transaction-plan resolver are implemented and covered by tests; they do not alter runtime bus behavior.
+- The pure transaction-shape planner, register-profile decoder, direction-specific COM phase selection, per-strobe waveform-fragment builder, isolated one-clock waveform sequencer, DEVn_DELAY region-size validation, explicit-window physical region decoder, pure DEV0/DEV8/DEV1/BIOS window snapshot derivation, PsxBus memory-control register exposure, translated CPU-address-to-region classification, and CPU address-to-transaction-plan resolver are implemented and covered by tests; they do not alter runtime bus behavior.
 - COM_DELAY retains bits 0–17 based on direct hardware readback evidence.
 - `cpu_load_cycles()` still uses provisional fixed classes for scratchpad, on-die I/O and main RAM; BIOS timing remains a one-cycle fallback.
 - The interpreter performs synchronous memory reads and advances bus/peripherals after instruction execution. This is not yet a safe transaction executor.
