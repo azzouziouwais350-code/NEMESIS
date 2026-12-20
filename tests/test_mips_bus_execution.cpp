@@ -198,16 +198,14 @@ auto test_mips_bus_execution() -> bool {
                 i_type(0x09U, 0U, 1U, 0x0055U)) != MemoryAccess::success ||
             uncached_fetch_bus.write32(uncached_code + 4U, 0U) !=
                 MemoryAccess::success ||
-            uncached_fetch_bus.write32(dpcr, 0x08000000U) !=
-                MemoryAccess::success ||
             uncached_fetch_bus.write32(otc_madr, otc_destination) !=
                 MemoryAccess::success ||
             uncached_fetch_bus.write32(otc_bcr, 3U) != MemoryAccess::success ||
             uncached_fetch_bus.write32(otc_chcr, 0x11000000U) !=
+                MemoryAccess::success ||
+            uncached_fetch_bus.write32(dpcr, 0x08000000U) !=
                 MemoryAccess::success)
             return fail(__LINE__);
-        // Advance the scheduler once so DMA6 receives its first grant.
-        uncached_fetch_bus.advance_cpu_cycles(1U);
         if (!uncached_fetch_bus.dma_bus_owned())
             return fail(__LINE__);
         uncached_fetch_cpu.set_pc(uncached_code);
@@ -262,15 +260,16 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
         mmio_stall_cpu.set_pc(mmio_code + 8U);
         mmio_stall_cpu.set_next_pc(mmio_code + 12U);
-        if (mmio_stall_bus.write32(DmaController::dpcr_address,
-                0x08000000U) != MemoryAccess::success ||
+        if (mmio_stall_bus.write32(DmaController::dpcr_address, 0U) !=
+                MemoryAccess::success ||
             mmio_stall_bus.write32(mmio_otc_madr, 0x00007100U) !=
                 MemoryAccess::success ||
             mmio_stall_bus.write32(mmio_otc_bcr, 3U) != MemoryAccess::success ||
             mmio_stall_bus.write32(mmio_otc_chcr, 0x11000000U) !=
-                MemoryAccess::success)
+                MemoryAccess::success ||
+            mmio_stall_bus.write32(DmaController::dpcr_address,
+                0x08000000U) != MemoryAccess::success)
             return fail(__LINE__);
-        mmio_stall_bus.advance_cpu_cycles(1U);
         if (!mmio_stall_bus.dma_bus_owned())
             return fail(__LINE__);
         if (step_instruction(mmio_stall_cpu, mmio_stall_bus) !=
@@ -280,13 +279,16 @@ auto test_mips_bus_execution() -> bool {
             mmio_stall_bus.dma_bus_owned())
             return fail(__LINE__);
 
-        if (mmio_stall_bus.write32(mmio_otc_madr, 0x00007200U) !=
+        if (mmio_stall_bus.write32(DmaController::dpcr_address, 0U) !=
+                MemoryAccess::success ||
+            mmio_stall_bus.write32(mmio_otc_madr, 0x00007200U) !=
                 MemoryAccess::success ||
             mmio_stall_bus.write32(mmio_otc_bcr, 3U) != MemoryAccess::success ||
             mmio_stall_bus.write32(mmio_otc_chcr, 0x11000000U) !=
-                MemoryAccess::success)
+                MemoryAccess::success ||
+            mmio_stall_bus.write32(DmaController::dpcr_address,
+                0x08000000U) != MemoryAccess::success)
             return fail(__LINE__);
-        mmio_stall_bus.advance_cpu_cycles(1U);
         if (!mmio_stall_bus.dma_bus_owned())
             return fail(__LINE__);
         if (step_instruction(mmio_stall_cpu, mmio_stall_bus) !=
