@@ -389,3 +389,18 @@ The current `CpuBusMemory` adapter in `engine/src/mips/interpreter.cpp` was insp
 This audit identifies a concrete integration blocker: the existing memory interface returns the loaded value synchronously, while the proposed external-bus session is clock-stepped and has no sampling callback. Calling the current `PsxBus::read*()` at issue and later replaying it at sample would duplicate side effects; calling it only after the waveform would require restructuring instruction execution so the load can suspend and resume without losing the decoded instruction, exception context, or pending architectural load state.
 
 **Gate:** do not connect `CpuLoadTransactionState` to live `CpuBusMemory::read*()` yet. First introduce a resumable CPU memory-operation result (success / pending / fault), define how the instruction remains suspended across cycles, and qualify a single read-sampling callback per access class. Then test MMIO side effects exactly once, instruction-fetch/cache interactions, load-delay consumers, LWL/LWR merge, DMA ownership, W-buffer ordering, interrupts and exceptions. Until that gate is satisfied, the existing synchronous path remains authoritative and load shadow remains disabled.
+
+### Resumable CPU memory-load operation contract
+
+A pure continuation-state contract now exists in `engine/include/nemesis/mips/cpu_memory_operation.hpp`. It captures the issuing instruction PC and word, effective virtual address, destination GPR, old destination value, access width, and merge-load flag. Its explicit phases are `idle → issued → pending → completed`, with a separate `faulted` terminal path.
+
+The interface separates:
+- issue-time capture of instruction identity and merge context;
+- transition to a pending memory service;
+- exactly-once delivery of a sampled value by the future executor;
+- separate completion-result and fault consumption;
+- cancellation of CPU-side continuation state.
+
+Loads targeting `$zero` remain valid requests because the memory access itself can have observable behavior. Width validation accepts byte, halfword, or word operations. The helper is deliberately independent of `CpuLoadTransactionState`: the latter models the external bus grant/sample lifecycle, while this new state preserves the suspended instruction's architectural continuation. Neither helper currently drives the live interpreter or calls `PsxBus`.
+
+Tests cover pending/resume, duplicate transitions, exactly-once result delivery, preservation of LWL/LWR merge context, separate bus-fault consumption, invalid widths, duplicate issue, and cancellation. This is a state-contract milestone, not proof of resumable interpreter execution. The next integration still requires a dispatcher that can suspend before architectural retirement, retain exception/branch-delay context, and resume without decoding or issuing the memory side effect twice.
