@@ -681,6 +681,65 @@ auto test_cdrom_controller() -> bool {
             MemoryAccess::success || (dma_word & (1U << 24U)) != 0U)
         return false;
 
+    // Reverse priority order: DMA3 outranks DMA4 and receives its word grant first.
+    PsxBus reverse_bus{};
+    TestCdromSectorSource reverse_source{};
+    reverse_bus.set_cdrom_sector_source(&reverse_source);
+    const auto reverse_cd_write = [&reverse_bus](
+        std::uint32_t offset, std::uint8_t data) {
+        return reverse_bus.write8(CdromController::base_address + offset, data) ==
+            MemoryAccess::success;
+    };
+    if (!reverse_cd_write(0U, 0U) || !reverse_cd_write(2U, 0x00U) ||
+        !reverse_cd_write(2U, 0x02U) || !reverse_cd_write(2U, 0x00U) ||
+        !reverse_cd_write(1U, CdromController::command_setloc) ||
+        !reverse_cd_write(1U, CdromController::command_read_n))
+        return false;
+    reverse_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
+    if (!reverse_cd_write(0U, 0U) || !reverse_cd_write(3U, 0x80U))
+        return false;
+    for (std::uint32_t i = 0U; i < 32U; ++i) {
+        if (reverse_bus.write32(arbitration_source_ram + i * 4U,
+                0x6B000000U + i) != MemoryAccess::success)
+            return false;
+    }
+    if (reverse_bus.write16(0x1F801DA6U, 2U) != MemoryAccess::success ||
+        reverse_bus.write16(0x1F801DACU, 0x0004U) != MemoryAccess::success ||
+        reverse_bus.write16(0x1F801DAAU, 0x0020U) != MemoryAccess::success ||
+        // DMA3: priority 0, enabled. DMA4: priority 7, enabled.
+        reverse_bus.write32(dma_dpcr, 0x000F8000U) != MemoryAccess::success ||
+        reverse_bus.write32(arbitration_dma3_madr, arbitration_destination) !=
+            MemoryAccess::success ||
+        reverse_bus.write32(arbitration_dma3_bcr, 1U) != MemoryAccess::success ||
+        reverse_bus.write32(arbitration_dma3_chcr, 0x11000000U) !=
+            MemoryAccess::success ||
+        reverse_bus.write32(arbitration_dma4_madr, arbitration_source_ram) !=
+            MemoryAccess::success ||
+        reverse_bus.write32(arbitration_dma4_bcr, 0x00020010U) !=
+            MemoryAccess::success ||
+        reverse_bus.write32(arbitration_dma4_chcr, 0x01000201U) !=
+            MemoryAccess::success)
+        return false;
+    reverse_bus.advance_cpu_cycles(
+        nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
+    if (reverse_bus.read32(arbitration_destination, dma_word) !=
+            MemoryAccess::success || dma_word != 0x96969696U ||
+        reverse_bus.read32(arbitration_dma3_chcr, dma_word) !=
+            MemoryAccess::success || (dma_word & (1U << 24U)) != 0U ||
+        reverse_bus.read32(arbitration_dma4_madr, dma_word) !=
+            MemoryAccess::success || dma_word != arbitration_source_ram)
+        return false;
+    reverse_bus.advance_cpu_cycles(196U);
+    if (reverse_bus.read32(arbitration_dma4_madr, dma_word) !=
+            MemoryAccess::success || dma_word != arbitration_source_ram)
+        return false;
+    reverse_bus.advance_cpu_cycles(24U);
+    if (reverse_bus.read32(arbitration_dma4_madr, dma_word) !=
+            MemoryAccess::success || dma_word != arbitration_source_ram + 64U ||
+        reverse_bus.read32(arbitration_dma4_bcr, dma_word) !=
+            MemoryAccess::success || dma_word != 0x00010010U)
+        return false;
+
     bus.reset_devices();
     return bus.read8(base + 2U, value) == MemoryAccess::success && value == 0U;
 }
