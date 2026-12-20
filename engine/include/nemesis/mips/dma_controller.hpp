@@ -513,7 +513,7 @@ private:
     }
 
     auto run_spu_dma_if_ready(
-        GuestMemory& memory, InterruptController& interrupts,
+        GuestMemory&, InterruptController& interrupts,
         SpuMemoryTransfer& spu) noexcept -> void {
         if (spu_dma_active_) return;
         auto& channel = channels_[4];
