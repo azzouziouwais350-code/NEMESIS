@@ -424,6 +424,58 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+
+    // Byte-width MMIO stores must wait for DMA ownership before reaching SIO1.
+    {
+        constexpr std::uint32_t code = 0x800B2000U;
+        constexpr std::uint32_t uncached_code = 0xA00B2000U;
+        constexpr std::uint32_t sio1_data = Sio1Controller::base_address;
+        constexpr std::uint32_t sio1_status =
+            Sio1Controller::base_address + Sio1Controller::status_offset;
+        constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
+        constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
+        constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
+        PsxBus byte_store_bus{};
+        CpuState byte_store_cpu{};
+        if (byte_store_bus.write16(
+                Sio1Controller::base_address + Sio1Controller::control_offset,
+                1U) != MemoryAccess::success)
+            return fail(__LINE__);
+        byte_store_bus.sio1().set_cts(true, byte_store_bus.interrupts());
+        std::uint32_t status = 0U;
+        if (byte_store_bus.read32(sio1_status, status) != MemoryAccess::success ||
+            (status & 0x5U) != 0x5U ||
+            byte_store_bus.write32(uncached_code, 0U) != MemoryAccess::success ||
+            byte_store_bus.write32(uncached_code + 4U, 0U) != MemoryAccess::success ||
+            byte_store_bus.write32(uncached_code + 8U,
+                i_type(0x28U, 1U, 2U, 0U)) != MemoryAccess::success ||
+            byte_store_bus.write32(uncached_code + 12U, 0U) != MemoryAccess::success)
+            return fail(__LINE__);
+        byte_store_cpu.set_pc(code);
+        byte_store_cpu.set_next_pc(code + 4U);
+        byte_store_cpu.write_gpr(1U, sio1_data);
+        byte_store_cpu.write_gpr(2U, 0x5AU);
+        if (step_instruction(byte_store_cpu, byte_store_bus) != StepResult::executed ||
+            step_instruction(byte_store_cpu, byte_store_bus) != StepResult::executed)
+            return fail(__LINE__);
+        if (byte_store_bus.write32(DmaController::dpcr_address, 0U) !=
+                MemoryAccess::success ||
+            byte_store_bus.write32(otc_madr, 0x00007500U) != MemoryAccess::success ||
+            byte_store_bus.write32(otc_bcr, 2U) != MemoryAccess::success ||
+            byte_store_bus.write32(otc_chcr, 0x11000000U) != MemoryAccess::success ||
+            byte_store_bus.write32(DmaController::dpcr_address, 0x08000000U) !=
+                MemoryAccess::success || byte_store_bus.cpu_bus_available())
+            return fail(__LINE__);
+        byte_store_cpu.set_pc(code + 8U);
+        byte_store_cpu.set_next_pc(code + 12U);
+        if (step_instruction(byte_store_cpu, byte_store_bus) != StepResult::executed ||
+            !byte_store_bus.cpu_bus_available())
+            return fail(__LINE__);
+        if (byte_store_bus.read32(sio1_status, status) != MemoryAccess::success ||
+            (status & 0x5U) != 0U)
+            return fail(__LINE__);
+    }
+
     // The four-entry CPU W-buffer delays ordinary RAM stores, preserves
     // byte lanes in FIFO order, and drains dependent reads before forwarding.
     constexpr std::uint32_t wbuf_code = 0x80030000U;
