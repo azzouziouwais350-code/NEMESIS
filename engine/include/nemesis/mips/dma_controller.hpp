@@ -277,9 +277,9 @@ public:
         run_spu_dma_if_ready(memory, interrupts, spu);
     }
 
-    // One shared DMA bus scheduler for the implemented CD-ROM (DMA3) and
-    // SPU (DMA4) channels. Peripheral request latency advances independently;
-    // only the selected channel consumes bus-active cycles.
+    // One shared arbiter covers MDEC (DMA0/1), GPU (DMA2), CD-ROM (DMA3),
+    // SPU (DMA4), expansion PIO (DMA5) and OTC (DMA6). Device readiness is
+    // independent of bus ownership; only the selected channel consumes a grant.
     auto advance_dma_bus(
         GuestMemory& memory, InterruptController& interrupts,
         CdromController& cdrom, SpuMemoryTransfer& spu,
