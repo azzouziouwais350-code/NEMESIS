@@ -37,8 +37,9 @@ public:
                     for (std::size_t z = 0U; z < 8U; ++z) {
                         const auto source_index = y + z * 8U;
                         const auto scale_index = x + z * 8U;
+                        // The hardware/reference matrix uses the upper 13 bits.
                         const auto scale = static_cast<std::int32_t>(
-                            scale_table[scale_index]) / 8;
+                            scale_table[scale_index]) >> 3U;
                         sum += static_cast<std::int64_t>(source[source_index]) *
                             scale;
                     }
