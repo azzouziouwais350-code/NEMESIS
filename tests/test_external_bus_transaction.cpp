@@ -1437,6 +1437,32 @@ auto test_external_bus_transaction() -> bool {
             clock_bus, clock_cpu, 0U, [&]() noexcept { ++irq_syncs; }) ||
         irq_syncs != 3U)
         return false;
+    // Cycles belonging to a newly-started MULT/DIV advance peripherals and
+    // IRQ state but must not consume the operation's newly-created HI/LO latency.
+    CpuSharedClockScheduler start_clock_scheduler{};
+    CpuClockBusProbe start_clock_bus{};
+    std::array<std::uint8_t, 6U> start_clock_events{};
+    std::uint32_t start_clock_event_count = 0U;
+    start_clock_bus.events = &start_clock_events;
+    start_clock_bus.event_count = &start_clock_event_count;
+    std::uint32_t start_irq_syncs = 0U;
+    if (!start_clock_scheduler.advance_bus_cycles(
+            start_clock_bus, 3U, [&]() noexcept {
+                ++start_irq_syncs;
+                if (start_clock_event_count < start_clock_events.size())
+                    start_clock_events[start_clock_event_count] = 3U;
+                ++start_clock_event_count;
+            }) ||
+        start_clock_bus.cycles != 3U || start_irq_syncs != 3U ||
+        start_clock_event_count != start_clock_events.size() ||
+        start_clock_events != std::array<std::uint8_t, 6U>{
+            1U, 3U, 1U, 3U, 1U, 3U} ||
+        start_clock_scheduler.ledger().total_cycles != 3U ||
+        start_clock_scheduler.ledger().bus_cycles != 3U ||
+        start_clock_scheduler.ledger().hilo_cycles != 0U ||
+        start_clock_scheduler.ledger().irq_sync_points != 3U)
+        return false;
+
     clock_scheduler.reset_ledger();
     if (clock_scheduler.ledger().total_cycles != 0U ||
         clock_scheduler.ledger().bus_cycles != 0U ||
