@@ -2,8 +2,10 @@
 #include <nemesis/mips/interpreter.hpp>
 #include <nemesis/mips/psx_bus.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <span>
 
 namespace {
 constexpr auto i_type(
@@ -11,6 +13,23 @@ constexpr auto i_type(
     std::uint16_t immediate) noexcept -> std::uint32_t {
     return (opcode << 26U) | (rs << 21U) | (rt << 16U) | immediate;
 }
+
+class CacheFlushSectorSource final : public nemesis::mips::CdromSectorSource {
+public:
+    [[nodiscard]] auto read_user_data_sector(
+        std::uint32_t lba, std::span<std::uint8_t> destination) noexcept
+        -> bool override {
+        if (lba != 150U || destination.size() != 2048U) return false;
+        std::fill(destination.begin(), destination.end(), 0U);
+        // ADDIU r1, r0, 2: DMA replaces the previously cached instruction.
+        destination[0] = 0x02U;
+        destination[1] = 0x00U;
+        destination[2] = 0x01U;
+        destination[3] = 0x24U;
+        return true;
+    }
+};
+
 }
 
 auto test_mips_bus_execution() -> bool {
@@ -773,6 +792,87 @@ auto test_mips_bus_execution() -> bool {
         isolated_cpu.has_pending_load() ||
         isolated_cpu.read_gpr(7U) != 0xCAFEBABEU)
         return fail(__LINE__);
+
+
+    // CD-ROM DMA3 replaces code in main RAM but does not snoop/invalidate
+    // the CPU instruction cache. The old instruction remains executable
+    // until software explicitly invalidates the cached line.
+    {
+        constexpr std::uint32_t cached_code = 0x80010000U;
+        constexpr std::uint32_t uncached_code = 0xA0010000U;
+        constexpr std::uint32_t dma_madr = DmaController::channel_base + 0x30U;
+        constexpr std::uint32_t dma_bcr = DmaController::channel_base + 0x34U;
+        constexpr std::uint32_t dma_chcr = DmaController::channel_base + 0x38U;
+        CacheFlushSectorSource sector_source{};
+        PsxBus cache_dma_bus{};
+        CpuState cache_dma_cpu{};
+        cache_dma_bus.set_cdrom_sector_source(&sector_source);
+        if (cache_dma_bus.write32(uncached_code, 0x24010001U) !=
+                MemoryAccess::success ||
+            cache_dma_bus.write32(uncached_code + 4U, 0U) !=
+                MemoryAccess::success ||
+            cache_dma_bus.write32(uncached_code + 8U, 0U) !=
+                MemoryAccess::success ||
+            cache_dma_bus.write32(uncached_code + 12U, 0U) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+
+        cache_dma_cpu.set_pc(cached_code);
+        cache_dma_cpu.set_next_pc(cached_code + 4U);
+        if (step_instruction(cache_dma_cpu, cache_dma_bus) != StepResult::executed ||
+            cache_dma_cpu.read_gpr(1U) != 1U)
+            return fail(__LINE__);
+        cache_dma_cpu.write_gpr(1U, 0U);
+
+        const auto cd_write = [&cache_dma_bus](std::uint32_t offset,
+                                                std::uint8_t value) {
+            return cache_dma_bus.write8(CdromController::base_address + offset,
+                value) == MemoryAccess::success;
+        };
+        std::uint8_t response = 0U;
+        if (!cd_write(0U, 0U) || !cd_write(2U, 0x00U) ||
+            !cd_write(2U, 0x02U) || !cd_write(2U, 0x00U) ||
+            !cd_write(1U, CdromController::command_setloc) ||
+            cache_dma_bus.read8(CdromController::base_address + 1U, response) !=
+                MemoryAccess::success ||
+            !cd_write(1U, CdromController::command_read_n))
+            return fail(__LINE__);
+        cache_dma_bus.advance_cpu_cycles(
+            CdromController::normal_sector_period_cycles);
+        if (!cd_write(0U, 0U) || !cd_write(3U, 0x80U) ||
+            cache_dma_bus.write32(DmaController::dpcr_address, 1U << 15U) !=
+                MemoryAccess::success ||
+            cache_dma_bus.write32(dma_madr, 0x00010000U) !=
+                MemoryAccess::success ||
+            cache_dma_bus.write32(dma_bcr, 512U) != MemoryAccess::success ||
+            cache_dma_bus.write32(dma_chcr, 0x11000000U) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+        cache_dma_bus.advance_cpu_cycles(
+            512U * DmaController::cdrom_dma_cycles_per_word);
+        std::uint32_t dma_status = 0U;
+        std::uint32_t replaced_instruction = 0U;
+        if (cache_dma_bus.read32(dma_chcr, dma_status) != MemoryAccess::success ||
+            (dma_status & (1U << 24U)) != 0U ||
+            cache_dma_bus.read32(0x00010000U, replaced_instruction) !=
+                MemoryAccess::success ||
+            replaced_instruction != 0x24010002U)
+            return fail(__LINE__);
+
+        cache_dma_cpu.set_pc(cached_code);
+        cache_dma_cpu.set_next_pc(cached_code + 4U);
+        if (step_instruction(cache_dma_cpu, cache_dma_bus) != StepResult::executed ||
+            cache_dma_cpu.read_gpr(1U) != 1U)
+            return fail(__LINE__);
+
+        cache_dma_cpu.instruction_cache().invalidate(cached_code);
+        cache_dma_cpu.write_gpr(1U, 0U);
+        cache_dma_cpu.set_pc(cached_code);
+        cache_dma_cpu.set_next_pc(cached_code + 4U);
+        if (step_instruction(cache_dma_cpu, cache_dma_bus) != StepResult::executed ||
+            cache_dma_cpu.read_gpr(1U) != 2U)
+            return fail(__LINE__);
+    }
 
     return true;
 }
