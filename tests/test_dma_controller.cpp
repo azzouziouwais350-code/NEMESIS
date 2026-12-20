@@ -159,6 +159,51 @@ auto test_dma_controller() -> bool {
         bus.read32(bcr, word) != MemoryAccess::success || word != 3U)
         return fail(__LINE__);
 
+    // Runtime arbitration: a priority-0 OTC request must win over a
+    // simultaneously requesting priority-7 SPU block. After OTC's word,
+    // the still-requesting SPU channel keeps the CPU off the external bus.
+    {
+        PsxBus priority_bus{};
+        constexpr std::uint32_t priority_spu_madr = DmaController::channel_base + 0x40U;
+        constexpr std::uint32_t priority_spu_bcr = DmaController::channel_base + 0x44U;
+        constexpr std::uint32_t priority_spu_chcr = DmaController::channel_base + 0x48U;
+        constexpr std::uint32_t priority_otc_destination = 0x00003000U;
+        constexpr std::uint32_t priority_spu_source = 0x00005000U;
+        if (priority_bus.write32(priority_spu_source, 0xA1B2C3D4U) !=
+                MemoryAccess::success ||
+            priority_bus.write16(0x1F801DA6U, 2U) != MemoryAccess::success ||
+            priority_bus.write16(0x1F801DACU, 0x0004U) != MemoryAccess::success ||
+            priority_bus.write16(0x1F801DAAU, 0x0020U) != MemoryAccess::success ||
+            // DMA4 priority 7 + enable; DMA6 priority 0 + enable.
+            priority_bus.write32(dpcr, 0x080F0000U) != MemoryAccess::success ||
+            priority_bus.write32(priority_spu_madr, priority_spu_source) !=
+                MemoryAccess::success ||
+            priority_bus.write32(priority_spu_bcr, 0x00010001U) !=
+                MemoryAccess::success ||
+            priority_bus.write32(priority_spu_chcr, 0x01000201U) !=
+                MemoryAccess::success ||
+            priority_bus.write32(madr, priority_otc_destination) !=
+                MemoryAccess::success ||
+            priority_bus.write32(bcr, 1U) != MemoryAccess::success ||
+            priority_bus.write32(chcr, 0x11000000U) != MemoryAccess::success)
+            return fail(__LINE__);
+        priority_bus.advance_cpu_cycles(1U);
+        if (priority_bus.read32(priority_otc_destination, word) !=
+                MemoryAccess::success || word != 0x00FFFFFFU ||
+            priority_bus.read32(priority_spu_chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) == 0U ||
+            priority_bus.spu_ram().read16(16U) != 0U ||
+            priority_bus.cpu_bus_available())
+            return fail(__LINE__);
+        priority_bus.advance_cpu_cycles(220U);
+        if (priority_bus.read32(priority_spu_chcr, word) !=
+                MemoryAccess::success || (word & (1U << 24U)) != 0U ||
+            priority_bus.spu_ram().read16(16U) != 0xC3D4U ||
+            priority_bus.spu_ram().read16(18U) != 0xA1B2U ||
+            !priority_bus.cpu_bus_available())
+            return fail(__LINE__);
+    }
+
     // Channel flag 30 is latched by its channel mask even with master IRQ disabled.
     if (bus.read32(dicr, word) != MemoryAccess::success ||
         (word & (1U << 30U)) == 0U || (word & (1U << 31U)) != 0U)
