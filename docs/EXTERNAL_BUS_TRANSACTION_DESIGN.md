@@ -104,6 +104,15 @@ while that exact owner still holds the bus, and releases ownership automatically
 after the final waveform phase. A request arriving mid-transaction remains
 pending and is considered only after the release boundary.
 
+The waveform state also snapshots the complete transaction request identity
+(master, intent, direction, region, virtual/physical addresses, width and burst
+continuation) plus all four strobe descriptors (byte offset, payload width and
+strobe kind), in addition to the complete timing-fragment snapshot. Every
+clock-step validates these snapshots before advancing. Mutating any request,
+strobe or timing field mid-session is rejected atomically: no clock is consumed,
+no waveform progress is changed, and the current owner is retained. The test
+suite includes a mid-session strobe-payload mutation regression.
+
 This closes the isolated grant → waveform → release loop for deterministic
 tests. It still does not select device readiness, perform memory sampling or
 write commits, advance peripherals, model CPU issue/retirement, or replace the
