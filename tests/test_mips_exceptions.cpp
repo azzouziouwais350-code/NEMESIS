@@ -359,8 +359,20 @@ auto test_mips_exceptions() -> bool {
         !stage_cpu_instruction_exception(
             8U, false, 0U, 0U, 0U, false, dma_exception_continuation) ||
         !take_cpu_instruction_exception(
-            dma_exception, dma_exception_continuation) ||
-        !apply_cpu_instruction_exception(
+            dma_exception, dma_exception_continuation))
+        return fail(__LINE__);
+
+    auto mismatched_dma_arbiter = dma_arbiter;
+    mismatched_dma_arbiter.dma_channel = 3U;
+    if (apply_cpu_instruction_exception(
+            dma_exception, state, memory_load, bus_load,
+            mismatched_dma_arbiter, dma_session) ||
+        state.pc() != base + 112U ||
+        mismatched_dma_arbiter.owner != ExternalBusOwner::dma ||
+        !dma_session.active)
+        return fail(__LINE__);
+
+    if (!apply_cpu_instruction_exception(
             dma_exception, state, memory_load, bus_load,
             dma_arbiter, dma_session) ||
         state.pc() != normal_vector ||
