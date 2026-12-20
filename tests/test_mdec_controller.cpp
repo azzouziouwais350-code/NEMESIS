@@ -2,8 +2,13 @@
 #include <nemesis/mips/psx_bus.hpp>
 
 #include <cstdint>
+#include <cstdio>
 
 auto test_mdec_controller() -> bool {
+    const auto fail = [](int line) noexcept {
+        std::fprintf(stderr, "MDEC controller failure at line %d\\n", line);
+        return fail(__LINE__);
+    };
     using namespace nemesis::mips;
     MdecController mdec{};
     if (mdec.read_status() != 0x80040000U) return false;
