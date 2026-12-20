@@ -1316,9 +1316,9 @@ auto test_dma_controller() -> bool {
 
 
     // Per-cycle differential replay of simultaneous DMA0/MDEC and
-    // DMA5/PIO requests. Both channels are ready immediately; verify the
-    // actual grant order and complete device-visible state in both priority
-    // arrangements.
+    // DMA5/PIO requests across two-word transfers. Both channels are ready
+    // immediately; verify sustained priority, per-word state, and completion
+    // in both priority arrangements.
     {
         constexpr std::uint32_t dma0_madr = DmaController::channel_base;
         constexpr std::uint32_t dma0_bcr = DmaController::channel_base + 4U;
@@ -1327,10 +1327,14 @@ auto test_dma_controller() -> bool {
         constexpr std::uint32_t dma5_bcr = DmaController::channel_base + 0x54U;
         constexpr std::uint32_t dma5_chcr = DmaController::channel_base + 0x58U;
         constexpr std::uint32_t dma0_source = 0x00007D40U;
-        constexpr std::uint32_t dma5_source = 0x00007D44U;
-        constexpr std::uint32_t dma0_value = 0x13572468U;
-        constexpr std::uint32_t dma5_value = 0x89ABCDEFU;
+        constexpr std::uint32_t dma5_source = 0x00007D48U;
+        constexpr std::uint32_t dma0_value0 = 0x13572468U;
+        constexpr std::uint32_t dma0_value1 = 0x24681357U;
+        constexpr std::uint32_t dma5_value0 = 0x89ABCDEFU;
+        constexpr std::uint32_t dma5_value1 = 0x76543210U;
         constexpr std::uint32_t interrupt_status = 0x1F801070U;
+        constexpr std::uint32_t dicr_expected =
+            (1U << 31U) | (1U << 29U) | (1U << 24U);
 
         const auto configure = [&](PsxBus& replay_bus,
                                    TestMdecDmaEndpoint& replay_mdec,
@@ -1338,13 +1342,16 @@ auto test_dma_controller() -> bool {
                                    const bool dma0_first) {
             replay_bus.set_mdec_dma_endpoint(&replay_mdec);
             replay_bus.set_pio_dma_endpoint(&replay_pio);
-            return replay_bus.write32(dma0_source, dma0_value) == MemoryAccess::success &&
-                replay_bus.write32(dma5_source, dma5_value) == MemoryAccess::success &&
+            return replay_bus.write32(dma0_source, dma0_value0) == MemoryAccess::success &&
+                replay_bus.write32(dma0_source + 4U, dma0_value1) == MemoryAccess::success &&
+                replay_bus.write32(dma5_source, dma5_value0) == MemoryAccess::success &&
+                replay_bus.write32(dma5_source + 4U, dma5_value1) == MemoryAccess::success &&
+                replay_bus.write32(dicr, 0x00810000U) == MemoryAccess::success &&
                 replay_bus.write32(dma0_madr, dma0_source) == MemoryAccess::success &&
-                replay_bus.write32(dma0_bcr, 1U) == MemoryAccess::success &&
+                replay_bus.write32(dma0_bcr, 2U) == MemoryAccess::success &&
                 replay_bus.write32(dma0_chcr, 0x11000001U) == MemoryAccess::success &&
                 replay_bus.write32(dma5_madr, dma5_source) == MemoryAccess::success &&
-                replay_bus.write32(dma5_bcr, 1U) == MemoryAccess::success &&
+                replay_bus.write32(dma5_bcr, 2U) == MemoryAccess::success &&
                 replay_bus.write32(dma5_chcr, 0x11000001U) == MemoryAccess::success &&
                 replay_bus.write32(dpcr, dma0_first ? 0x00F00008U : 0x0080000FU) ==
                     MemoryAccess::success;
@@ -1357,7 +1364,7 @@ auto test_dma_controller() -> bool {
             if (!configure(live_bus, live_mdec, live_pio, dma0_first))
                 return fail(__LINE__);
 
-            for (std::uint32_t cycle = 1U; cycle <= 2U; ++cycle) {
+            for (std::uint32_t cycle = 1U; cycle <= 4U; ++cycle) {
                 live_bus.advance_cpu_cycles(1U);
 
                 PsxBus replay_bus{};
@@ -1408,14 +1415,32 @@ auto test_dma_controller() -> bool {
                                                         live_pio.input_words;
                 const auto& second_words = dma0_first ? live_pio.input_words :
                                                          live_mdec.input_words;
-                if (first_words.size() != 1U || second_words.size() !=
-                        (cycle == 1U ? 0U : 1U))
+                const auto first_count = cycle < 2U ? cycle : 2U;
+                const auto second_count = cycle > 2U ? cycle - 2U : 0U;
+                if (first_words.size() != first_count ||
+                    second_words.size() != second_count)
                     return fail(__LINE__);
-                if (cycle == 1U &&
-                    first_words[0] != (dma0_first ? dma0_value : dma5_value))
-                    return fail(__LINE__);
-                if (cycle == 2U &&
-                    second_words[0] != (dma0_first ? dma5_value : dma0_value))
+
+                if (cycle <= 2U) {
+                    const auto expected = dma0_first
+                        ? (cycle == 1U ? dma0_value0 : dma0_value1)
+                        : (cycle == 1U ? dma5_value0 : dma5_value1);
+                    if (first_words[cycle - 1U] != expected)
+                        return fail(__LINE__);
+                } else {
+                    const auto expected = dma0_first
+                        ? (cycle == 3U ? dma5_value0 : dma5_value1)
+                        : (cycle == 3U ? dma0_value0 : dma0_value1);
+                    if (second_words[cycle - 3U] != expected)
+                        return fail(__LINE__);
+                }
+
+                if (cycle == 4U &&
+                    ((live_dicr & dicr_expected) != dicr_expected ||
+                     (live_irq & (1U << 3U)) == 0U ||
+                     (live_dma0_chcr & (1U << 24U)) != 0U ||
+                     (live_dma5_chcr & (1U << 24U)) != 0U ||
+                     !live_bus.cpu_bus_available()))
                     return fail(__LINE__);
             }
         }
