@@ -80,7 +80,7 @@ Do not yet replace the interpreter's existing advancement sites.
 
 ### Phase B — route eager adapter cycles through scheduler
 
-Status: initial integration implemented; differential CI validation required.
+Status: initial integration implemented and validated by the four-platform CI run `50650804442` (GCC, Clang, MSVC, AppleClang all successful).
 
 `CpuBusMemory` now receives a per-instruction `CpuSharedClockScheduler` and routes eager wait/W-buffer retirement cycles through it instead of directly advancing bus and HI/LO. The scheduler remains scoped to the current instruction. Deferred instruction cycles still use the existing outer wrapper and are intentionally not migrated in this phase.
 
@@ -92,6 +92,8 @@ Preserve exact ordering:
 A failed W-buffer write must not consume a retirement cycle. Scheduler overflow is propagated as an unmapped memory result rather than allowing a stalled wait loop to continue without advancing time.
 
 ### Phase C — route instruction cycles through scheduler
+
+The scheduler now provides `advance_bus_cycles` for the cycle budget consumed by a newly-started MULT/DIV operation. Its unit test proves that peripherals and IRQ synchronization advance while the HI/LO ledger remains unchanged. This API is additive and is not yet used by the live interpreter.
 
 Refactor `step_instruction_impl` to report cycle categories rather than independently advancing HI/LO. Keep the existing distinction between:
 
