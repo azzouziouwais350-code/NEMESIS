@@ -191,8 +191,10 @@ session snapshots. It rejects a still-active CPU-owned waveform and any
 untracked or inconsistent arbiter owner. A matching active DMA-owned session
 is allowed to continue while the CPU exception is applied: the helper does not
 advance, release, or mutate the DMA session, its arbiter grant, or queued DMA
-requests. Tests verify both rejection of a CPU-owned active waveform and
-preservation of an independent DMA-owned waveform and pending request.
+requests. A completed DMA waveform is also accepted once its arbiter grant has
+been released. Tests verify rejection of a CPU-owned active waveform,
+preservation of an independent active DMA session and pending request, and
+exception entry at a completed DMA waveform boundary.
 
 This is still not live interpreter integration. The caller must provide
 coherent arbiter/session state; DMA device readiness and scheduling remain
