@@ -8,6 +8,23 @@
 #include <array>
 #include <cstdint>
 
+namespace {
+
+struct CpuLoadDispatcherReadProbe final {
+    std::uint32_t value{};
+    std::uint32_t calls{};
+};
+
+auto read_cpu_load_dispatch_probe(
+    void* context, std::uint32_t& value) noexcept -> bool {
+    auto& probe = *static_cast<CpuLoadDispatcherReadProbe*>(context);
+    ++probe.calls;
+    value = probe.value;
+    return true;
+}
+
+} // namespace
+
 auto test_external_bus_transaction() -> bool {
     using namespace nemesis::mips;
 
@@ -874,14 +891,30 @@ auto test_external_bus_transaction() -> bool {
 
     bool dispatcher_sampled = false;
     std::uint32_t dispatcher_clocks = 0U;
+    CpuLoadDispatcherReadProbe dispatcher_reader{0x89ABCDEFU, 0U};
     while (dispatcher.session.active && dispatcher_clocks < 64U) {
         if (!dispatcher_sampled &&
             dispatcher.session.waveform.phase ==
                 ExternalBusWaveformPhase::active_strobe &&
             dispatcher.session.waveform.strobe_index + 1U ==
                 dispatcher.session.waveform.strobe_count_snapshot) {
-            if (!sample_cpu_load_dispatch(0x89ABCDEFU, dispatcher) ||
-                sample_cpu_load_dispatch(0x11111111U, dispatcher))
+            auto stale_dispatch_plan = bridge_plan;
+            ++stale_dispatch_plan.request.virtual_address;
+            if (read_cpu_load_dispatch_at_active_strobe(
+                    &dispatcher_reader, read_cpu_load_dispatch_probe,
+                    dispatcher_arbiter, stale_dispatch_plan,
+                    session_timing, dispatcher) ||
+                dispatcher_reader.calls != 0U ||
+                !read_cpu_load_dispatch_at_active_strobe(
+                    &dispatcher_reader, read_cpu_load_dispatch_probe,
+                    dispatcher_arbiter, bridge_plan,
+                    session_timing, dispatcher) ||
+                read_cpu_load_dispatch_at_active_strobe(
+                    &dispatcher_reader, read_cpu_load_dispatch_probe,
+                    dispatcher_arbiter, bridge_plan,
+                    session_timing, dispatcher) ||
+                dispatcher_reader.calls != 1U ||
+                dispatcher.bus.sampled_value != 0x89ABCDEFU)
                 return false;
             dispatcher_sampled = true;
         }
