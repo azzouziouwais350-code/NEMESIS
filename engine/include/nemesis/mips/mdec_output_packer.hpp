@@ -15,13 +15,21 @@ class MdecOutputPacker final {
 public:
     using Rgb24Bytes = std::array<std::uint8_t, 3U>;
 
+private:
+    [[nodiscard]] static constexpr auto to_five_bits(
+        std::uint8_t component) noexcept -> std::uint16_t {
+        const auto rounded = (static_cast<std::uint16_t>(component) + 4U) >> 3U;
+        return static_cast<std::uint16_t>(rounded > 31U ? 31U : rounded);
+    }
+
+public:
     [[nodiscard]] static constexpr auto pack_rgb15(
         MdecColorConverter::RgbPixel pixel,
         bool bit15) noexcept -> std::uint16_t {
         return static_cast<std::uint16_t>(
-            (static_cast<std::uint16_t>(pixel.red >> 3U) & 0x1FU) |
-            ((static_cast<std::uint16_t>(pixel.green >> 3U) & 0x1FU) << 5U) |
-            ((static_cast<std::uint16_t>(pixel.blue >> 3U) & 0x1FU) << 10U) |
+            to_five_bits(pixel.red) |
+            (static_cast<std::uint16_t>(to_five_bits(pixel.green)) << 5U) |
+            (static_cast<std::uint16_t>(to_five_bits(pixel.blue)) << 10U) |
             (bit15 ? 0x8000U : 0U));
     }
 
