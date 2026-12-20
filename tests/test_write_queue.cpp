@@ -17,8 +17,8 @@ auto test_write_queue() -> bool {
         !queue.full() || queue.size() != CpuWriteQueue::capacity) return false;
 
     if (queue.enqueue(0x00001408U, 0xFFFFFFFFU) ||
-        queue.entries_through(0x00001009U) != 1U ||
-        queue.entries_through(0x0000100BU) != 2U ||
+        queue.entries_through(0x00001001U) != 1U ||
+        queue.entries_through(0x00001009U) != 2U ||
         queue.entries_through(0x00002000U) != 0U) return false;
 
     CpuWriteQueueEntry entry{};
