@@ -864,10 +864,18 @@ auto test_mips_interpreter() -> bool {
                 transformed, 0x2004U) &&
             nemesis::mips::prepare_cpu_instruction_resume(
                 0U, transformed) &&
+            !nemesis::mips::take_cpu_instruction_continuation_effects(
+                committed_effects, transformed) &&
+            nemesis::mips::stage_cpu_instruction_memory_write(
+                0x2004U, 0xCAFEBABEU, 0x0FU, transformed) &&
             nemesis::mips::stage_cpu_instruction_pc_update(
                 0x80041C04U, 0x80041C08U, false, transformed) &&
             nemesis::mips::take_cpu_instruction_continuation_effects(
                 committed_effects, transformed) &&
+            committed_effects.memory_write_valid &&
+            committed_effects.memory_write_address == 0x2004U &&
+            committed_effects.memory_write_value == 0xCAFEBABEU &&
+            committed_effects.memory_write_byte_enable == 0x0FU &&
             !committed_effects.gpr_write_valid,
             "store continuation retires without read sample or GPR write"))
             return false;
