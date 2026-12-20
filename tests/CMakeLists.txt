@@ -3,6 +3,7 @@ add_executable(nemesis_tests
     test_version.cpp
     test_psx_exe.cpp
     test_cpu_state.cpp
+    test_write_queue.cpp
     test_instruction_cache.cpp
     test_mips_decoder.cpp
     test_mips_control_flow.cpp
