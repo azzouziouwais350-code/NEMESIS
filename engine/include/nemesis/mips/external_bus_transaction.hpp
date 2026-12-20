@@ -189,6 +189,79 @@ struct ExternalBusStrobeTiming final {
     return true;
 }
 
+// Read-side estimate from the published 1ST/SEQ approximation. The
+// reference explicitly warns that the COM0 contribution to 1ST is imperfect
+// and that uncached execution can add 0..4 cycles. Keep that overhead explicit
+// rather than silently folding a guessed value into the bus schedule.
+struct ExternalBusReadTimingEstimate final {
+    std::uint8_t first_access_cycles{};
+    std::uint8_t sequential_access_cycles{};
+    std::uint8_t access_count{};
+    std::uint8_t uncached_execution_overhead{};
+    std::uint16_t total_cycles{};
+    bool uses_approximate_reference_formula{true};
+};
+
+[[nodiscard]] constexpr auto make_external_bus_read_timing_estimate(
+    const ExternalBusTimingProfile& profile,
+    ExternalBusTransferWidth transfer_width,
+    std::uint8_t uncached_execution_overhead,
+    ExternalBusReadTimingEstimate& output) noexcept -> bool {
+    const auto transfer_bits = static_cast<std::uint8_t>(transfer_width);
+    const auto device_bits = static_cast<std::uint8_t>(profile.device_width);
+    if ((transfer_bits != 8U && transfer_bits != 16U && transfer_bits != 32U) ||
+        (device_bits != 8U && device_bits != 16U) ||
+        uncached_execution_overhead > 4U)
+        return false;
+
+    // The published equation is an approximation. Signed intermediates are
+    // required because an enabled COM0 with a zero nibble contributes -1.
+    std::int32_t first = 0;
+    std::int32_t sequential = 0;
+    std::int32_t minimum = 0;
+    const auto phases = select_external_bus_phases(
+        profile, ExternalBusDirection::read);
+    if (phases.enabled(ExternalBusComPhase::com0_recovery)) {
+        const auto recovery = static_cast<std::int32_t>(
+            phases.cycles(ExternalBusComPhase::com0_recovery));
+        first += recovery - 1;
+        sequential += recovery - 1;
+    }
+    if (phases.enabled(ExternalBusComPhase::com2_floating_release)) {
+        const auto floating = static_cast<std::int32_t>(
+            phases.cycles(ExternalBusComPhase::com2_floating_release));
+        first += floating;
+        sequential += floating;
+    }
+    if (phases.enabled(ExternalBusComPhase::com3_pre_strobe))
+        minimum = phases.cycles(ExternalBusComPhase::com3_pre_strobe);
+
+    if (first < 6) ++first;
+    const auto access_time = static_cast<std::int32_t>(profile.read_delay_field);
+    first += access_time + 2;
+    sequential += access_time + 2;
+    first = first < minimum + 6 ? minimum + 6 : first;
+    sequential = sequential < minimum + 2 ? minimum + 2 : sequential;
+
+    const auto access_count = static_cast<std::uint8_t>(
+        (transfer_bits + device_bits - 1U) / device_bits);
+    const auto total = first + sequential * (access_count - 1) +
+        static_cast<std::int32_t>(uncached_execution_overhead);
+    if (first < 0 || sequential < 0 || total < 0 ||
+        first > 255 || sequential > 255 || total > 65535)
+        return false;
+
+    output = ExternalBusReadTimingEstimate{
+        static_cast<std::uint8_t>(first),
+        static_cast<std::uint8_t>(sequential),
+        access_count,
+        uncached_execution_overhead,
+        static_cast<std::uint16_t>(total),
+        true
+    };
+    return true;
+}
+
 struct ExternalBusTransactionRequest final {
     ExternalBusMaster master{ExternalBusMaster::cpu};
     ExternalBusIntent intent{ExternalBusIntent::data_read};
