@@ -51,7 +51,10 @@ auto test_external_bus_transaction() -> bool {
             oversized_bios_profile, ExternalBusRegion::bios_rom, region_size) ||
         region_size != 0x1234U ||
         external_bus_region_size_bytes(
-            expansion_2_profile, ExternalBusRegion::unknown, region_size))
+            expansion_2_profile, ExternalBusRegion::unknown, region_size) ||
+        external_bus_region_size_bytes(
+            expansion_3_profile, static_cast<ExternalBusRegion>(0xFFU),
+            region_size))
         return false;
 
     // Region decoding consumes caller-resolved physical windows. The
