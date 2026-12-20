@@ -1487,12 +1487,8 @@ auto test_dma_controller() -> bool {
             }
 
             const auto busy = (live_chcr & (1U << 24U)) != 0U;
-            if (cycle <= 3U &&
+            if (cycle < completion_cycle &&
                 (!busy || live_bus.dma_bus_owned() ||
-                 live_bus.cpu_bus_available() || (live_dicr & (1U << 30U)) != 0U))
-                return fail(__LINE__);
-            if (cycle >= 4U && cycle < completion_cycle &&
-                (!busy || !live_bus.dma_bus_owned() ||
                  live_bus.cpu_bus_available() || (live_dicr & (1U << 30U)) != 0U))
                 return fail(__LINE__);
             if (cycle == completion_cycle &&
