@@ -1,0 +1,125 @@
+# External Bus Transaction Design
+
+Status: design contract only; no external-bus timing implementation is enabled by this document.
+
+## Purpose
+
+Define the transaction boundary needed before CPU accesses to BIOS ROM and other external devices can consume DEVn_DELAY and COM_DELAY. The existing `PsxBus::cpu_load_cycles()` values remain provisional fixed baselines. This document does not claim cycle accuracy and does not change runtime behavior.
+
+## Verified hardware constraints
+
+- DEVn_DELAY registers describe write/read access delays, optional COM0–COM3 phases, bus width, auto-increment and region size. DEV2 at the BIOS-normal value `0x0013243F` selects a 512 KiB, 8-bit region.
+- On an 8-bit region, an LW is four byte strobes under one chip-select transaction; a 16-bit region uses two halfword strobes. The strobe count is therefore a function of access width and configured device width, not a constant per instruction.
+- COM0 is recovery, COM1 hold, COM2 floating release and COM3 pre-strobe. Their effects are not interchangeable: hold applies to writes, floating release to reads, and pre-strobe changes strobe placement.
+- The published 1ST/SEQ expression is explicitly approximate. Its first-access COM0 term is qualified as imperfect, and uncached-RAM execution can add 0–4 cycles. Do not treat the expression as a complete universal timing oracle.
+- BIOS LW reference points include 27 cycles with DEV2 `0x0013243F` and COM_DELAY `0x00031125`, and 33 cycles with COM_DELAY `0x0000132C`. These are calibration vectors, not constants to hard-code for every BIOS access or width.
+- Direct hardware write/readback measurements show `0xFFFF1125` written to COM_DELAY reads as `0x00031125`. The current model therefore preserves bits 0–17 and reads bits 18–31 as zero. Some reference summary tables describe the upper bits as unused; the measured readback is the stronger evidence for bits 16–17.
+- The BIOS changes memory timing during startup. The faster profile is not guaranteed to affect the immediately following fetch; profile activation needs an explicit pipeline/bus boundary rather than an instantaneous mutation of an in-flight transaction.
+
+References:
+- https://psx-spx.consoledev.net/dev/ps1/system/memorycontrol/
+- https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/
+- https://psx.wiki/hardware/memory-control/
+- https://psx.wiki/tests/memctl/
+
+## Transaction contract
+
+The implementation should introduce a bus transaction abstraction shared by CPU data accesses, uncached instruction fetches and cache refills. It must not be a CPU-local delay counter.
+
+### Request
+
+A request must carry, at minimum:
+
+- Bus master (CPU or DMA channel).
+- Access intent (instruction fetch, data read, data write, cache refill, or DMA transfer).
+- Virtual address and resolved physical address.
+- Transfer width (8, 16 or 32 bits) and direction.
+- Access region and the relevant DEVn_DELAY/COM_DELAY/DRAM_CTRL profile snapshot.
+- Whether the request is a first access or a sequential part of an already granted burst.
+
+Address translation and region selection must happen before timing is calculated. Invalid windows must preserve the correct bus-error/exception behavior; they must not silently fall back to a one-cycle access.
+
+### Grant and ownership
+
+1. A request is issued by the CPU/device.
+2. The shared arbiter grants the external bus.
+3. The transaction holds or releases ownership according to the device protocol and burst boundary.
+4. DMA priority and documented CPU yield windows remain authoritative. A CPU transaction cannot progress while another master owns the bus.
+5. Scratchpad and instruction-cache hits are internal paths and must not consume an external-bus grant.
+
+A grant must identify the transaction owner so that CPU writes, DMA, cache refills and device transactions cannot overlap as independent owners.
+
+### Device timing plan
+
+For external devices, derive a sequence of bus strobes from the configured device width:
+
+- 8-bit device: byte strobes.
+- 16-bit device: halfword strobes.
+- 32-bit wide-DMA mode is a separate DMA configuration and must not be inferred from CPU data width.
+
+Keep first-strobe and sequential-strobe timing separate. Apply only the enabled COM phases and honor their direction-specific effects. The transaction planner should expose its calculated phases for deterministic unit tests; the executor should consume that plan one clock at a time under arbiter ownership.
+
+DEVn_DELAY must be snapshotted for the transaction. A register write during an in-flight access must not retroactively alter already scheduled strobes. The activation boundary for a newly written timing profile must be established from the BIOS timing observation and dedicated tests.
+
+### Sampling and side effects
+
+Separate the following events:
+
+- Request issue.
+- Bus grant.
+- Chip-select assertion.
+- Each read/write strobe.
+- Read data sampling or write commit.
+- Bus release.
+- Transaction completion and CPU result availability.
+
+A read must sample its data and trigger any MMIO read side effect exactly once. A write must become visible at its documented commit point. The result may be retained while the CPU overlaps eligible instructions, but the model must not repeat the underlying bus read when the CPU later retires the pending load.
+
+Sampling time is access-class-specific and remains uncalibrated. Do not assume every read samples at issue or only at final completion.
+
+## CPU pipeline integration
+
+The architectural R3000A load delay remains distinct from bus-transfer occupancy:
+
+- The instruction immediately following a load must observe the old destination GPR.
+- The loaded value becomes architecturally available according to the existing pending-load rule.
+- Independent cached instructions may overlap a slow transfer only when their actual source dependencies permit it and no new external-bus access is required.
+- A dependent consumer, another load/store, an uncached fetch or an instruction-cache refill must interlock according to the transaction's remaining bus requirements.
+- LWL/LWR read the previous destination value as part of the merge and must retain that dependency.
+
+Use the operation-aware GPR masks already present in `instruction.hpp`; do not infer dependencies from opcode fields alone.
+
+## Interaction with existing subsystems
+
+- **DMA:** one arbiter and one owner at a time. Test DMA already active, becoming eligible mid-transaction, and yielding at supported boundaries.
+- **CPU write queue:** queued stores are not yet visible to DMA or CPU reads until their defined retirement point. A same-address read must preserve FIFO ordering. KSEG1 accesses continue to drain the queue as currently modeled.
+- **Instruction cache:** cache hits are internal; misses/refills issue external transactions. KSEG1 instruction fetches always require external-bus service.
+- **MMIO:** preserve width-specific device semantics and exactly-once read/write side effects.
+- **Interrupts/exceptions:** define whether an in-flight transaction completes, is held, or is canceled for each exception boundary. Never resample a side-effecting MMIO register or leave the arbiter locked.
+- **Peripherals:** advance clocks from transaction/arbitration time, not by adding an unrelated delay after the instruction. Tests must compare CPU elapsed cycles and peripheral time separately.
+
+## Implementation sequence
+
+1. Add pure region/decode helpers and a transaction-plan type; no runtime behavior change.
+2. Add table-driven tests for DEV2 8/16-bit width, LB/LH/LW strobe counts, read/write direction, COM phase enables, region-size boundaries and first-versus-sequential access.
+3. Add a cycle-stepped executor using the existing shared arbiter, initially behind a test-only harness.
+4. Validate BIOS reference vectors and uncached-RAM variation without hard-coding the reference totals.
+5. Integrate CPU data accesses and instruction fetch/refill paths, preserving architectural load delay and MMIO exactly-once semantics.
+6. Add DMA, write-queue, exception and peripheral-clock interaction tests.
+7. Enable the path only after the acceptance matrix passes on GCC, Clang, AppleClang and MSVC.
+
+## Explicit non-goals
+
+- No claim that all DEV0/DEV1/DEV2/DEV4/DEV5/DEV8 devices are fully modeled.
+- No universal COM_DELAY formula for every region.
+- No hard-coded 27/33-cycle BIOS loads.
+- No load-shadow implementation in this design-only change.
+- No full PS1 bus-cycle accuracy claim.
+
+## Current implementation status
+
+- DEV2, DEV4, DEV5 and COM_DELAY register state is exposed in `PsxBus`.
+- COM_DELAY retains bits 0–17 based on direct hardware readback evidence.
+- `cpu_load_cycles()` still uses provisional fixed classes for scratchpad, on-die I/O and main RAM; BIOS timing remains a one-cycle fallback.
+- The interpreter performs synchronous memory reads and advances bus/peripherals after instruction execution. This is not yet a safe transaction executor.
+- Load-shadow remains gated by `docs/CPU_BUS_TIMING_AUDIT.md`.
