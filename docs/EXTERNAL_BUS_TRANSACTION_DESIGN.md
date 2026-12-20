@@ -175,6 +175,31 @@ signal-fragment construction, not a complete cycle-accurate bus.
 - Load-shadow remains gated by `docs/CPU_BUS_TIMING_AUDIT.md`.
 
 
+## Published 1ST/SEQ read estimator (approximation only)
+
+The pure helper `make_external_bus_read_timing_estimate()` evaluates the
+published PSX-SPX first-access and sequential-access approximation for reads.
+It calculates the number of device-width accesses, exposes 1ST and SEQ
+separately, and accepts uncached-execution overhead only as an explicit
+0..4-cycle input. It does not silently choose that overhead.
+
+Regression vectors:
+- DEV2 `0013243Fh`, COM_DELAY `00031125h`, 8-bit BIOS LW: 1ST=7,
+  SEQ=6, base bus estimate=25; an explicitly supplied +2 execution overhead
+  yields 27.
+- Same DEV2 with COM_DELAY `0000132Ch`: 1ST=9, SEQ=8, total=33.
+- 16-bit device word access: two device accesses, not four.
+
+The reference calls its equation approximate and specifically warns that the
+COM0 contribution to 1ST does not hold as written in all measured cases.
+Therefore this helper is a **read-side estimate**, not a cycle-accurate bus
+executor. COM1 write timing, sampling/commit edges, refresh, DMA overrides,
+profile activation delay, and arbitration are deliberately excluded. It does
+not modify the live interpreter or `PsxBus::cpu_load_cycles()`.
+
+Source: https://psx-spx.consoledev.net/dev/ps1/system/memorycontrol/
+and https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/.
+
 ### Timing-fragment evidence
 
 The waveform fragment follows the signal descriptions and measured examples in
