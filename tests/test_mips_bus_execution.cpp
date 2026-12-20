@@ -733,6 +733,7 @@ auto test_mips_bus_execution() -> bool {
     // Arm a short Timer 0 target only after DMA has acquired the bus. The
     // interrupt therefore becomes pending inside the blocked CPU access,
     // not at the step boundary before the wait begins.
+    stall_bus.interrupts().write_mask(TimerController::irq_line_base);
     if (stall_bus.write16(timer0 + 4U, timer_irq_mode) != MemoryAccess::success ||
         stall_bus.write16(timer0 + 8U, 5U) != MemoryAccess::success ||
         stall_bus.timers().read16(timer0, timer_before_dma_wait) !=
@@ -744,6 +745,7 @@ auto test_mips_bus_execution() -> bool {
             MemoryAccess::success ||
         timer_after_dma_wait <= timer_before_dma_wait ||
         (stall_bus.interrupts().status() & TimerController::irq_line_base) == 0U ||
+        !stall_bus.interrupts().pending() ||
         (stall_cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U)
         return fail(__LINE__);
     if (stall_bus.read32(spu_dma_chcr, dma_status) != MemoryAccess::success ||
