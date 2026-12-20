@@ -136,17 +136,24 @@ auto test_mips_bus_execution() -> bool {
             active_windows[0].size_bytes != 0x00800000U ||
             active_windows[1].enabled)
             return fail(__LINE__);
+        constexpr std::array<ExternalBusRegionWindow, 4U> expected_captured{{
+            {ExternalBusRegion::expansion_1, 0x1F480000U, 0x00080000U, true},
+            {ExternalBusRegion::expansion_2, 0x1F802000U, 0x00000080U, true},
+            {ExternalBusRegion::expansion_3, 0x1FA00000U, 1U, true},
+            {ExternalBusRegion::bios_rom, 0x1FC00000U, 0x00080000U, true}
+        }};
         for (std::size_t index = 0U; index < captured_windows.size(); ++index) {
-            if (captured_windows[index].region != active_windows[index].region &&
-                index == 0U)
-                return fail(__LINE__);
-            if (captured_windows[index].base_address !=
-                    (index == 0U ? 0x1F480000U : captured_windows[index].base_address) ||
-                captured_windows[index].size_bytes !=
-                    (index == 0U ? 0x00080000U : captured_windows[index].size_bytes) ||
-                !captured_windows[index].enabled)
+            if (captured_windows[index].region != expected_captured[index].region ||
+                captured_windows[index].base_address != expected_captured[index].base_address ||
+                captured_windows[index].size_bytes != expected_captured[index].size_bytes ||
+                captured_windows[index].enabled != expected_captured[index].enabled)
                 return fail(__LINE__);
         }
+        if (active_windows[2].base_address != expected_captured[2].base_address ||
+            active_windows[2].size_bytes != expected_captured[2].size_bytes ||
+            active_windows[3].base_address != expected_captured[3].base_address ||
+            active_windows[3].size_bytes != expected_captured[3].size_bytes)
+            return fail(__LINE__);
 
         // Invalid BIOS window sizes fail closed and preserve the caller's
         // previous snapshot. Device reset restores all memory-control values.
