@@ -91,6 +91,30 @@ struct CpuLoadTransactionResult final {
     return begin_cpu_load_transaction(request, state);
 }
 
+// Atomically issue the architectural continuation and its matching bus
+// transaction. Temporary states ensure a rejected plan cannot leave only one
+// half of the operation active.
+[[nodiscard]] constexpr auto begin_cpu_memory_load_pipeline(
+    const CpuMemoryLoadRequest& memory_request,
+    const ExternalBusTransactionPlan& plan,
+    CpuMemoryLoadState& memory_state,
+    CpuLoadTransactionState& bus_state) noexcept -> bool {
+    if (memory_state.phase != CpuMemoryOperationPhase::idle ||
+        bus_state.phase != CpuLoadTransactionPhase::idle)
+        return false;
+
+    CpuMemoryLoadState next_memory_state{};
+    CpuLoadTransactionState next_bus_state{};
+    if (!begin_cpu_memory_load(memory_request, next_memory_state) ||
+        !begin_cpu_load_transaction_from_memory_request(
+            memory_request, plan, next_bus_state))
+        return false;
+
+    memory_state = next_memory_state;
+    bus_state = next_bus_state;
+    return true;
+}
+
 [[nodiscard]] constexpr auto grant_cpu_load_transaction(
     CpuLoadTransactionState& state) noexcept -> bool {
     if (state.phase != CpuLoadTransactionPhase::issued)
