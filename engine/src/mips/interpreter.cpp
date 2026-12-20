@@ -133,6 +133,15 @@ public:
             const auto result = drain_all();
             if (result != MemoryAccess::success) return result;
         }
+        if constexpr (requires(const PsxBus& candidate, std::uint32_t target) {
+            candidate.mmio_ignores_byte_enables(target);
+        }) {
+            if (bus_.mmio_ignores_byte_enables(address)) {
+                if (prepare_write(address) != MemoryAccess::success)
+                    return MemoryAccess::unmapped;
+                return bus_.write32(address, value);
+            }
+        }
         std::uint32_t previous = 0U;
         if (prepare_read(address) != MemoryAccess::success ||
             bus_.read32(address, previous) != MemoryAccess::success)
