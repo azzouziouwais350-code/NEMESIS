@@ -1,0 +1,44 @@
+#include <nemesis/mips/write_queue.hpp>
+
+#include <cstdint>
+
+auto test_write_queue() -> bool {
+    using nemesis::mips::CpuWriteQueue;
+    using nemesis::mips::CpuWriteQueueEntry;
+
+    CpuWriteQueue queue{};
+    if (!queue.empty() || queue.full() || queue.size() != 0U ||
+        queue.front() != nullptr) return false;
+
+    if (!queue.enqueue(0x00001001U, 0x11223344U) ||
+        !queue.enqueue(0x00001008U, 0x55667788U, 0x03U) ||
+        !queue.enqueue(0x00001400U, 0xAABBCCDDU) ||
+        !queue.enqueue(0x00001404U, 0x10203040U) ||
+        !queue.full() || queue.size() != CpuWriteQueue::capacity) return false;
+
+    if (queue.enqueue(0x00001408U, 0xFFFFFFFFU) ||
+        queue.entries_through(0x00001009U) != 1U ||
+        queue.entries_through(0x0000100BU) != 2U ||
+        queue.entries_through(0x00002000U) != 0U) return false;
+
+    CpuWriteQueueEntry entry{};
+    if (!queue.pop(entry) || entry.address != 0x00001000U ||
+        entry.value != 0x11223344U || entry.byte_enable != 0x0FU) return false;
+    if (!queue.enqueue(0x00001803U, 0xDEADBEEFU, 0x08U) ||
+        !queue.full()) return false;
+
+    constexpr std::uint32_t expected_addresses[] = {
+        0x00001008U, 0x00001400U, 0x00001404U, 0x00001800U};
+    constexpr std::uint8_t expected_lanes[] = {0x03U, 0x0FU, 0x0FU, 0x08U};
+    for (std::size_t i = 0U; i < 4U; ++i) {
+        if (!queue.pop(entry) || entry.address != expected_addresses[i] ||
+            entry.byte_enable != expected_lanes[i]) return false;
+    }
+    if (!queue.empty() || queue.pop(entry)) return false;
+
+    if (queue.enqueue(0x00002000U, 1U, 0U)) return false;
+    if (!queue.enqueue(0x00002000U, 1U) ||
+        !queue.enqueue(0x00002004U, 2U)) return false;
+    queue.clear();
+    return queue.empty() && queue.size() == 0U && queue.front() == nullptr;
+}
