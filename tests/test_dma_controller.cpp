@@ -817,6 +817,106 @@ auto test_dma_controller() -> bool {
         if (!completed) return fail(__LINE__);
     }
 
+    // Full two-block DMA4 SPU-to-RAM replay oracle. Seed the SPU source
+    // window identically in the live and replay buses, then compare every
+    // cumulative bus-clock boundary through completion.
+    {
+        constexpr std::uint32_t replay_destination = 0x00008000U;
+        constexpr std::uint32_t replay_interrupt_status = 0x1F801070U;
+        constexpr std::uint32_t replay_dicr_enable = (1U << 20U) | (1U << 23U);
+        const auto source_word = [](std::uint32_t i) noexcept {
+            return 0x6B000000U | (i * 0x010101U);
+        };
+        const auto configure_spu_to_ram = [&](PsxBus& replay_bus) {
+            for (std::uint32_t i = 0U; i < 32U; ++i) {
+                const auto value = source_word(i);
+                const auto offset = 16U + i * 4U;
+                replay_bus.spu_ram().write_spu16(
+                    offset, static_cast<std::uint16_t>(value));
+                replay_bus.spu_ram().write_spu16(
+                    offset + 2U, static_cast<std::uint16_t>(value >> 16U));
+            }
+            return replay_bus.write16(spu_tsa, 2U) == MemoryAccess::success &&
+                replay_bus.write16(spu_ramctl, 0x0004U) == MemoryAccess::success &&
+                replay_bus.write16(spu_cnt, 0x0030U) == MemoryAccess::success &&
+                replay_bus.write32(dicr, replay_dicr_enable) == MemoryAccess::success &&
+                replay_bus.write32(dpcr, 1U << 19U) == MemoryAccess::success &&
+                replay_bus.write32(spu_dma_madr, replay_destination) ==
+                    MemoryAccess::success &&
+                replay_bus.write32(spu_dma_bcr, 0x00020010U) ==
+                    MemoryAccess::success &&
+                replay_bus.write32(spu_dma_chcr, 0x01000200U) ==
+                    MemoryAccess::success;
+        };
+
+        auto live_bus = std::make_unique<PsxBus>();
+        if (!configure_spu_to_ram(*live_bus)) return fail(__LINE__);
+        bool completed = false;
+        for (std::uint32_t cycle = 1U; cycle <= 2048U; ++cycle) {
+            live_bus->advance_cpu_cycles(1U);
+            auto replay_bus = std::make_unique<PsxBus>();
+            if (!configure_spu_to_ram(*replay_bus)) return fail(__LINE__);
+            replay_bus->advance_cpu_cycles(cycle);
+
+            std::uint32_t live_madr = 0U, replay_madr = 0U;
+            std::uint32_t live_bcr = 0U, replay_bcr = 0U;
+            std::uint32_t live_chcr = 0U, replay_chcr = 0U;
+            std::uint32_t live_dicr = 0U, replay_dicr = 0U;
+            std::uint16_t live_irq = 0U, replay_irq = 0U;
+            if (live_bus->read32(spu_dma_madr, live_madr) != MemoryAccess::success ||
+                replay_bus->read32(spu_dma_madr, replay_madr) != MemoryAccess::success ||
+                live_bus->read32(spu_dma_bcr, live_bcr) != MemoryAccess::success ||
+                replay_bus->read32(spu_dma_bcr, replay_bcr) != MemoryAccess::success ||
+                live_bus->read32(spu_dma_chcr, live_chcr) != MemoryAccess::success ||
+                replay_bus->read32(spu_dma_chcr, replay_chcr) != MemoryAccess::success ||
+                live_bus->read32(dicr, live_dicr) != MemoryAccess::success ||
+                replay_bus->read32(dicr, replay_dicr) != MemoryAccess::success ||
+                live_bus->read16(replay_interrupt_status, live_irq) !=
+                    MemoryAccess::success ||
+                replay_bus->read16(replay_interrupt_status, replay_irq) !=
+                    MemoryAccess::success ||
+                live_madr != replay_madr || live_bcr != replay_bcr ||
+                live_chcr != replay_chcr || live_dicr != replay_dicr ||
+                live_irq != replay_irq ||
+                live_bus->dma_bus_owned() != replay_bus->dma_bus_owned() ||
+                live_bus->cpu_bus_available() != replay_bus->cpu_bus_available())
+                return fail(__LINE__);
+
+            for (std::uint32_t i = 0U; i < 32U; ++i) {
+                std::uint32_t live_word = 0U, replay_word = 0U;
+                const auto address = replay_destination + i * 4U;
+                if (live_bus->read32(address, live_word) != MemoryAccess::success ||
+                    replay_bus->read32(address, replay_word) != MemoryAccess::success ||
+                    live_word != replay_word)
+                    return fail(__LINE__);
+            }
+
+            if (cycle < 220U) {
+                std::uint32_t first_word = 0U;
+                if (live_bus->read32(replay_destination, first_word) !=
+                        MemoryAccess::success ||
+                    first_word != 0U || (live_chcr & (1U << 24U)) == 0U)
+                    return fail(__LINE__);
+            }
+            if ((live_chcr & (1U << 24U)) == 0U) {
+                if (live_bus->dma_bus_owned() || !live_bus->cpu_bus_available() ||
+                    (live_dicr & (1U << 28U)) == 0U ||
+                    (live_irq & (1U << 3U)) == 0U)
+                    return fail(__LINE__);
+                for (std::uint32_t i = 0U; i < 32U; ++i) {
+                    std::uint32_t value = 0U;
+                    if (live_bus->read32(replay_destination + i * 4U, value) !=
+                            MemoryAccess::success ||
+                        value != source_word(i))
+                        return fail(__LINE__);
+                }
+                completed = true;
+                break;
+            }
+        }
+        if (!completed) return fail(__LINE__);
+    }
+
     PsxBus spu_dma_bus{};
     for (std::uint32_t i = 0U; i < 32U; ++i) {
         if (spu_dma_bus.write32(spu_dma_source + i * 4U,
