@@ -119,6 +119,62 @@ auto test_external_bus_transaction() -> bool {
             0x1F000000U, remapped_windows, decoded_region))
         return false;
 
+    // Derive the active physical windows from the memory-control snapshot.
+    // The returned array is immutable transaction input; later register writes
+    // must produce a new array rather than mutate an in-flight plan.
+    constexpr auto dev0_profile = decode_external_bus_timing_profile(
+        0x0013243FU, 0x00031125U);
+    constexpr auto dev1_profile = decode_external_bus_timing_profile(
+        0x00003022U, 0x00031125U);
+    constexpr auto bios_window_profile = decode_external_bus_timing_profile(
+        0x0013243FU, 0x00031125U);
+    constexpr auto dev8_profile = decode_external_bus_timing_profile(
+        0x00070777U, 0x00031125U);
+    std::array<ExternalBusRegionWindow, 4U> derived_windows{};
+    if (!make_external_bus_region_windows(
+            0x1F000000U, 0x1F802000U, dev0_profile, dev1_profile,
+            bios_window_profile, dev8_profile, derived_windows) ||
+        derived_windows[0].base_address != 0x1F000000U ||
+        derived_windows[0].size_bytes != 0x00080000U ||
+        !derived_windows[0].enabled ||
+        derived_windows[1].base_address != 0x1F802000U ||
+        derived_windows[1].size_bytes != 0x00000080U ||
+        !derived_windows[1].enabled ||
+        derived_windows[2].base_address != 0x1FA00000U ||
+        derived_windows[2].size_bytes != 1U ||
+        !derived_windows[2].enabled ||
+        derived_windows[3].base_address != 0x1FC00000U ||
+        derived_windows[3].size_bytes != 0x00080000U ||
+        !derived_windows[3].enabled)
+        return false;
+
+    // DEV0 masks its base to the configured region-size boundary.
+    std::array<ExternalBusRegionWindow, 4U> remapped_derived_windows{};
+    if (!make_external_bus_region_windows(
+            0x1F480123U, 0x1F802000U, dev0_profile, dev1_profile,
+            bios_window_profile, dev8_profile, remapped_derived_windows) ||
+        remapped_derived_windows[0].base_address != 0x1F480000U ||
+        remapped_derived_windows[0].size_bytes != 0x00080000U)
+        return false;
+
+    // DEV8's observed decoder is fixed at 1F802000h; a different base value
+    // disables that window instead of relocating it.
+    if (!make_external_bus_region_windows(
+            0x1F000000U, 0x1F803000U, dev0_profile, dev1_profile,
+            bios_window_profile, dev8_profile, remapped_derived_windows) ||
+        remapped_derived_windows[1].enabled)
+        return false;
+
+    // Invalid size fields fail atomically and preserve the previous snapshot.
+    auto invalid_dev8_profile = dev8_profile;
+    invalid_dev8_profile.region_size_field = 0x0EU;
+    const auto preserved_windows = remapped_derived_windows;
+    if (make_external_bus_region_windows(
+            0x1F000000U, 0x1F802000U, dev0_profile, dev1_profile,
+            bios_window_profile, invalid_dev8_profile, remapped_derived_windows) ||
+        remapped_derived_windows != preserved_windows)
+        return false;
+
     // COM1 is selected for writes; COM2 is selected for reads.
     // COM0 and COM3 remain direction-independent when enabled.
     constexpr auto all_phases = decode_external_bus_timing_profile(
