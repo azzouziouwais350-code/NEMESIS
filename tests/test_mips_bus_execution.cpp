@@ -1507,7 +1507,7 @@ auto test_mips_bus_execution() -> bool {
         if (sink.count != 2U || sink.words[1] != 0xB0000002U)
             return fail(__LINE__);
         if (step_instruction(gpu_cpu, gpu_bus) != StepResult::executed ||
-            gpu_cpu.read_gpr(2U) != 0x12345678U)
+            gpu_cpu.read_gpr(3U) != 0x12345678U)
             return fail(__LINE__);
     }
 
