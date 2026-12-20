@@ -374,6 +374,42 @@ auto test_mips_bus_execution() -> bool {
         return fail(__LINE__);
 
 
+    // Enabling an already-armed OTC channel through DPCR must drain
+    // older buffered CPU stores before the DMA can observe main RAM.
+    constexpr std::uint32_t dpcr_order_code = 0x80068000U;
+    constexpr std::uint32_t dpcr_order_code_uncached = 0xA0068000U;
+    constexpr std::uint32_t dpcr_order_destination = 0x00003400U;
+    constexpr std::uint32_t dpcr_register = 0x1F8010F0U;
+    PsxBus dpcr_order_bus{};
+    CpuState dpcr_order_cpu{};
+    std::uint32_t dpcr_order_value = 0U;
+    if (dpcr_order_bus.write32(dpcr_order_destination, 0x12345678U) !=
+            MemoryAccess::success ||
+        dpcr_order_bus.write32(0x1F8010E0U, dpcr_order_destination) !=
+            MemoryAccess::success ||
+        dpcr_order_bus.write32(0x1F8010E4U, 1U) != MemoryAccess::success ||
+        dpcr_order_bus.write32(0x1F8010E8U, 0x11000000U) !=
+            MemoryAccess::success ||
+        dpcr_order_bus.write32(dpcr_order_code_uncached,
+            i_type(0x2BU, 1U, 2U, 0U)) != MemoryAccess::success ||
+        dpcr_order_bus.write32(dpcr_order_code_uncached + 4U,
+            i_type(0x2BU, 4U, 3U, 0U)) != MemoryAccess::success)
+        return fail(__LINE__);
+    dpcr_order_cpu.set_pc(dpcr_order_code);
+    dpcr_order_cpu.set_next_pc(dpcr_order_code + 4U);
+    dpcr_order_cpu.write_gpr(1U, dpcr_order_destination);
+    dpcr_order_cpu.write_gpr(2U, 0xDEADBEEFU);
+    dpcr_order_cpu.write_gpr(3U, 0x08000000U);
+    dpcr_order_cpu.write_gpr(4U, dpcr_register);
+    if (step_instruction(dpcr_order_cpu, dpcr_order_bus) != StepResult::executed ||
+        dpcr_order_cpu.write_queue().size() != 1U ||
+        step_instruction(dpcr_order_cpu, dpcr_order_bus) != StepResult::executed ||
+        !dpcr_order_cpu.write_queue().empty() ||
+        dpcr_order_bus.read32(dpcr_order_destination, dpcr_order_value) !=
+            MemoryAccess::success ||
+        dpcr_order_value != 0x00FFFFFFU)
+        return fail(__LINE__);
+
     // The fifth buffered store retires the oldest entry without losing the
     // remaining FIFO entries; a KSEG1 load then drains the rest.
     constexpr std::uint32_t overflow_code = 0x80070000U;
