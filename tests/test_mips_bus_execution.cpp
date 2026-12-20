@@ -1842,6 +1842,28 @@ auto test_mips_bus_execution() -> bool {
             retire_oldest != 0xC0DE0000U ||
             static_cast<std::uint16_t>(retire_cycles - control_cycles) != 1U)
             return fail(__LINE__);
+
+        // Inspect copies so the assertions do not mutate the live CPU queues.
+        // The control queue retains all four stores; the retirement path must
+        // contain stores two through five in their original FIFO order.
+        auto control_queue = control_cpu.write_queue();
+        auto retire_queue = retire_cpu.write_queue();
+        for (std::uint32_t i = 0U; i < 4U; ++i) {
+            CpuWriteQueueEntry control_entry{};
+            CpuWriteQueueEntry retire_entry{};
+            const auto control_address = timing_data + i * 4U;
+            const auto retire_address = timing_data + (i + 1U) * 4U;
+            if (!control_queue.pop(control_entry) || !retire_queue.pop(retire_entry) ||
+                control_entry.address != control_address ||
+                control_entry.value != 0xC0DE0000U + i ||
+                control_entry.byte_enable != 0x0FU ||
+                retire_entry.address != retire_address ||
+                retire_entry.value != 0xC0DE0001U + i ||
+                retire_entry.byte_enable != 0x0FU)
+                return fail(__LINE__);
+        }
+        if (!control_queue.empty() || !retire_queue.empty())
+            return fail(__LINE__);
     }
 
     // During an active DMA transfer, the CPU may continue filling its
