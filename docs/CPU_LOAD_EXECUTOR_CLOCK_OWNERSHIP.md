@@ -95,3 +95,42 @@ Do not infer that every address in main RAM or scratchpad is automatically ready
 ## Current decision
 
 No production executor is enabled by this note. The immediate implementation prerequisite is a single explicit cycle-accounting contract shared by `CpuBusMemory`, the future transaction coordinator and `step_instruction(PsxBus&)`. Only after that contract has direct tests should RAM/scratchpad reads be deferred. MMIO remains excluded until per-device read granularity and irreversible side effects are characterized.
+
+
+## Persistent continuation cohesion audit
+
+The current branch already stores three separate, dormant continuation objects in `CpuState`:
+
+- `CpuMemoryLoadState`: decoded load request, prior destination value, pending architectural load metadata, and sampled result/fault.
+- `CpuLoadTransactionState`: virtual/physical address, width, destination metadata and exactly-once bus sample state.
+- `CpuInstructionContinuation`: decoded instruction, PC/next-PC, operands, delay-slot flag, effective address, staged architectural effects and exception snapshot.
+
+This is useful groundwork, but these objects do not yet form one atomic live operation. Their phase transitions and cancellation APIs are independent. In particular, `CpuState::cancel_cpu_load()`, `cancel_cpu_memory_load()` and `cancel_instruction_continuation()` can each clear only one layer. `CpuState::reset()` does clear all three, but there is no corresponding atomic begin/suspend/sample/complete/cancel operation for normal execution.
+
+The existing tests exercise the data models independently and verify reset persistence. They do not prove that the three state machines can never become mismatched during an integrated interpreter instruction.
+
+### Required cohesive lifecycle
+
+The runtime integration should expose one owner for the composite operation, with guarded transitions:
+
+1. **Begin:** capture the decoded instruction, PC/next-PC, delay-slot state, source operands, old RT, prior architectural pending-load slot, effective address and transfer width. Reject the operation without mutating any component if any validation fails.
+2. **Wait:** retain one request identity while the live `DmaController` determines CPU eligibility. The transaction must not manufacture a parallel grant.
+3. **Sample:** accept exactly one value from an allowed RAM/scratchpad read. The composite operation records that the irreversible read has happened before it can be resumed.
+4. **Complete:** transform the captured sample using the captured operation/address/old RT, stage the architectural delayed-load effect and PC effects, and publish them exactly once.
+5. **Cancel/fault:** transition every component together. A pre-sample cancellation may abandon the request; a post-sample cancellation must not permit the read to be repeated. Fault metadata and the architectural pending-load rules must remain consistent.
+
+### State invariants
+
+- All active layers refer to the same instruction PC, virtual address, destination and transfer width.
+- The bus transaction cannot be `sampled` unless the memory-load request and instruction continuation are active for the same operation.
+- The instruction continuation cannot publish effects until the memory-load result has been transformed from the retained sample.
+- The old RT value and previous pending-load slot are immutable snapshots for the duration of the instruction.
+- A successful bus sample is monotonic: no retry, cancellation or exception path may turn it back into an unsampled request.
+- A single owner advances all three phases and the shared cycle scheduler; helper objects remain data-only.
+- Reset clears the entire composite state, write-queue state and any scheduler continuation consistently.
+
+### Integration gate
+
+Before adding a live RAM/scratchpad read path, add tests that deliberately attempt every partial transition: begin only one layer, mismatch addresses/width/destination, cancel only one layer, duplicate sample, complete before sample, resume after reset, and fault before versus after sampling. Each invalid transition must leave all component states unchanged or move the entire composite to one explicitly defined terminal state.
+
+**Decision:** do not wire the three existing helpers into `step_instruction_impl` independently. First give them a single composite lifecycle and cycle-accounting owner. The synchronous interpreter remains the production path until those invariants and the four-platform CI matrix pass.
