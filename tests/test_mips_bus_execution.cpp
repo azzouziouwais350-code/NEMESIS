@@ -159,6 +159,15 @@ auto test_mips_bus_execution() -> bool {
             active_windows[0].size_bytes != 0x00800000U ||
             active_windows[1].enabled)
             return fail(__LINE__);
+        // Classification follows the newly programmed live window snapshot:
+        // the remapped DEV0 window is active and the disabled DEV8 is absent.
+        if (!memory_control_bus.external_bus_region_for_address(
+                0x1F480000U, region) || region != ExternalBusRegion::expansion_1 ||
+            memory_control_bus.external_bus_region_for_address(
+                0x1F000000U, region) ||
+            memory_control_bus.external_bus_region_for_address(
+                0x1F802000U, region))
+            return fail(__LINE__);
         constexpr std::array<ExternalBusRegionWindow, 4U> expected_captured{{
             {ExternalBusRegion::expansion_1, 0x1F480000U, 0x00080000U, true},
             {ExternalBusRegion::expansion_2, 0x1F802000U, 0x00000080U, true},
