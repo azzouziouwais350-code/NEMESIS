@@ -122,10 +122,18 @@ enum class ExceptionCode : std::uint8_t {
     const bool no_session = session.owner == ExternalBusOwner::none &&
         session.waveform.phase == ExternalBusWaveformPhase::idle &&
         !session.active && arbiter.owner == ExternalBusOwner::none;
-    const bool completed_session = !session.active &&
+    const bool completed_cpu_session = !session.active &&
         session.owner == ExternalBusOwner::cpu &&
+        session.dma_channel == 0xFFU &&
         session.waveform.phase == ExternalBusWaveformPhase::complete &&
         arbiter.owner == ExternalBusOwner::none;
+    const bool completed_dma_session = !session.active &&
+        session.owner == ExternalBusOwner::dma &&
+        session.dma_channel < 7U &&
+        session.waveform.phase == ExternalBusWaveformPhase::complete &&
+        arbiter.owner == ExternalBusOwner::none;
+    const bool completed_session =
+        completed_cpu_session || completed_dma_session;
     const bool independent_dma_session =
         session.owner == ExternalBusOwner::dma &&
         session.waveform.phase != ExternalBusWaveformPhase::idle &&
