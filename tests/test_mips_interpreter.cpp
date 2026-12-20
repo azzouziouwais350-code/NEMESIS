@@ -1298,5 +1298,63 @@ auto test_mips_interpreter() -> bool {
             return false;
     }
 
+
+    // Differential exception oracle: the same unaligned LW must publish
+    // identical AdEL state through GuestMemory and the live PsxBus path.
+    {
+        GuestMemory reference_memory{};
+        PsxBus scheduled_bus{};
+        CpuState reference_cpu{};
+        CpuState scheduled_cpu{};
+        constexpr std::uint32_t code = 0x00022000U;
+        constexpr std::array<std::uint32_t, 2U> program{{
+            0x24080101U, // ADDIU r8, r0, 0x101 (unaligned word address)
+            0x8D090000U  // LW r9, 0(r8) -> AdEL
+        }};
+        for (std::size_t index = 0U; index < program.size(); ++index) {
+            const auto address = code +
+                static_cast<std::uint32_t>(index * 4U);
+            if (reference_memory.write32(address, program[index]) !=
+                    nemesis::mips::MemoryAccess::success ||
+                scheduled_bus.memory().write32(address, program[index]) !=
+                    nemesis::mips::MemoryAccess::success)
+                return false;
+        }
+        constexpr std::uint32_t virtual_code = 0x80022000U;
+        reference_cpu.set_pc(virtual_code);
+        reference_cpu.set_next_pc(virtual_code + 4U);
+        scheduled_cpu.set_pc(virtual_code);
+        scheduled_cpu.set_next_pc(virtual_code + 4U);
+
+        const auto first_reference = nemesis::mips::step_instruction(
+            reference_cpu, reference_memory);
+        const auto first_scheduled = nemesis::mips::step_instruction(
+            scheduled_cpu, scheduled_bus);
+        if (!require(first_reference == StepResult::executed &&
+                first_scheduled == first_reference &&
+                reference_cpu.read_gpr(8U) == scheduled_cpu.read_gpr(8U) &&
+                reference_cpu.pc() == scheduled_cpu.pc() &&
+                reference_cpu.next_pc() == scheduled_cpu.next_pc(),
+                "differential exception setup instruction"))
+            return false;
+
+        const auto reference_exception = nemesis::mips::step_instruction(
+            reference_cpu, reference_memory);
+        const auto scheduled_exception = nemesis::mips::step_instruction(
+            scheduled_cpu, scheduled_bus);
+        if (!require(reference_exception == StepResult::exception_taken &&
+                scheduled_exception == reference_exception &&
+                reference_cpu.pc() == scheduled_cpu.pc() &&
+                reference_cpu.next_pc() == scheduled_cpu.next_pc() &&
+                reference_cpu.read_cop0(8U) == scheduled_cpu.read_cop0(8U) &&
+                reference_cpu.read_cop0(12U) == scheduled_cpu.read_cop0(12U) &&
+                reference_cpu.read_cop0(13U) == scheduled_cpu.read_cop0(13U) &&
+                reference_cpu.read_cop0(14U) == scheduled_cpu.read_cop0(14U) &&
+                reference_cpu.read_cop0(8U) == 0x00000101U &&
+                ((reference_cpu.read_cop0(13U) >> 2U) & 0x1FU) == 4U,
+                "differential AdEL exception state"))
+            return false;
+    }
+
     return true;
 }
