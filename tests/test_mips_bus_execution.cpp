@@ -140,7 +140,7 @@ auto test_mips_bus_execution() -> bool {
         stall_bus.write16(spu_cnt, 0x0020U) != MemoryAccess::success ||
         stall_bus.write32(0x1F8010F0U, 1U << 19U) != MemoryAccess::success ||
         stall_bus.write32(spu_dma_madr, dma_source) != MemoryAccess::success ||
-        stall_bus.write32(spu_dma_bcr, 0x00010001U) != MemoryAccess::success ||
+        stall_bus.write32(spu_dma_bcr, 0x00020001U) != MemoryAccess::success ||
         stall_bus.write32(spu_dma_chcr, 0x01000201U) != MemoryAccess::success)
         return false;
     stall_cpu.set_pc(stall_code);
@@ -164,7 +164,9 @@ auto test_mips_bus_execution() -> bool {
         !stall_cpu.has_pending_load() || stall_bus.dma_bus_owned())
         return false;
     if (stall_bus.read32(spu_dma_chcr, dma_status) != MemoryAccess::success ||
-        (dma_status & (1U << 24U)) != 0U)
+        (dma_status & (1U << 24U)) == 0U ||
+        stall_bus.read32(spu_dma_bcr, dma_status) != MemoryAccess::success ||
+        dma_status != 0x00010001U)
         return false;
 
     return true;
