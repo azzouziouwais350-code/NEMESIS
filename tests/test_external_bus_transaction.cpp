@@ -132,8 +132,11 @@ auto test_external_bus_transaction() -> bool {
         return false;
 
     // A 16-bit device needs two accesses for a word, not four.
+    constexpr auto bios_16bit_timing_profile = decode_external_bus_timing_profile(
+        0x0013343FU, 0x00031125U);
     if (!make_external_bus_read_timing_estimate(
-            bios_16bit, ExternalBusTransferWidth::bits32, 0U, bios_estimate) ||
+            bios_16bit_timing_profile, ExternalBusTransferWidth::bits32,
+            0U, bios_estimate) ||
         bios_estimate.access_count != 2U ||
         bios_estimate.total_cycles != 13U)
         return false;
