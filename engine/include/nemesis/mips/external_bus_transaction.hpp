@@ -100,6 +100,20 @@ struct ExternalBusTransactionPlan final {
     std::uint8_t strobe_count{};
 };
 
+[[nodiscard]] constexpr auto is_valid_external_bus_region(
+    ExternalBusRegion region) noexcept -> bool {
+    switch (region) {
+    case ExternalBusRegion::bios_rom:
+    case ExternalBusRegion::expansion_1:
+    case ExternalBusRegion::expansion_2:
+    case ExternalBusRegion::expansion_3:
+        return true;
+    case ExternalBusRegion::unknown:
+        return false;
+    }
+    return false;
+}
+
 [[nodiscard]] constexpr auto external_bus_intent_matches_direction(
     ExternalBusIntent intent, ExternalBusDirection direction) noexcept -> bool {
     switch (intent) {
@@ -125,9 +139,16 @@ struct ExternalBusTransactionPlan final {
     const auto transfer_bits =
         static_cast<std::uint8_t>(request.transfer_width);
     const auto device_bits = static_cast<std::uint8_t>(profile.device_width);
+    const bool valid_direction =
+        request.direction == ExternalBusDirection::read ||
+        request.direction == ExternalBusDirection::write;
+    const bool valid_master =
+        request.master == ExternalBusMaster::cpu ||
+        request.master == ExternalBusMaster::dma;
     if ((transfer_bits != 8U && transfer_bits != 16U && transfer_bits != 32U) ||
         (device_bits != 8U && device_bits != 16U) ||
-        request.region == ExternalBusRegion::unknown ||
+        !is_valid_external_bus_region(request.region) ||
+        !valid_direction || !valid_master ||
         !external_bus_intent_matches_direction(request.intent, request.direction))
         return false;
     if ((request.master == ExternalBusMaster::dma) !=
