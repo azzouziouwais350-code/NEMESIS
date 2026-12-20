@@ -125,6 +125,61 @@ struct ExternalBusPhaseSelection final {
     return ExternalBusPhaseSelection{direction, mask, profile.com_phase_delay_fields};
 }
 
+// A waveform fragment for one device-width strobe. This deliberately
+// exposes signal phases rather than collapsing them into a single access
+// latency: the CPU-side issue/retirement overhead is not part of this value.
+struct ExternalBusStrobeTiming final {
+    ExternalBusDirection direction{ExternalBusDirection::read};
+    std::uint8_t access_delay_field{};
+    std::uint8_t chip_select_setup_cycles{1U};
+    std::uint8_t pre_strobe_delay_cycles{};
+    std::uint8_t strobe_active_cycles{};
+    std::uint8_t post_strobe_release_cycles{};
+    std::uint8_t inter_strobe_gap_cycles{1U};
+    std::uint8_t post_write_recovery_cycles{};
+};
+
+[[nodiscard]] constexpr auto make_external_bus_strobe_timing(
+    const ExternalBusTimingProfile& profile,
+    ExternalBusDirection direction,
+    ExternalBusStrobeTiming& output) noexcept -> bool {
+    if (direction != ExternalBusDirection::read &&
+        direction != ExternalBusDirection::write)
+        return false;
+
+    const auto phases = select_external_bus_phases(profile, direction);
+    const auto access_delay = direction == ExternalBusDirection::read
+        ? profile.read_delay_field : profile.write_delay_field;
+    const auto pre_strobe = phases.enabled(ExternalBusComPhase::com3_pre_strobe)
+        ? phases.cycles(ExternalBusComPhase::com3_pre_strobe) : 0U;
+    const auto base_strobe_cycles = static_cast<std::uint8_t>(access_delay + 1U);
+    const auto shortened = pre_strobe >= base_strobe_cycles
+        ? 1U : static_cast<std::uint8_t>(base_strobe_cycles - pre_strobe);
+    const auto release_phase = direction == ExternalBusDirection::read
+        ? ExternalBusComPhase::com2_floating_release
+        : ExternalBusComPhase::com1_hold;
+    const auto release_cycles = phases.enabled(release_phase)
+        ? phases.cycles(release_phase) : 0U;
+    const auto recovery_cycles = phases.enabled(ExternalBusComPhase::com0_recovery)
+        ? phases.cycles(ExternalBusComPhase::com0_recovery) : 1U;
+    const auto pre_strobe_gap = phases.enabled(ExternalBusComPhase::com3_pre_strobe)
+        ? 1U : 0U;
+
+    ExternalBusStrobeTiming timing{};
+    timing.direction = direction;
+    timing.access_delay_field = access_delay;
+    timing.chip_select_setup_cycles = 1U;
+    timing.pre_strobe_delay_cycles = pre_strobe;
+    timing.strobe_active_cycles = shortened;
+    timing.post_strobe_release_cycles = release_cycles;
+    timing.inter_strobe_gap_cycles = static_cast<std::uint8_t>(
+        recovery_cycles + release_cycles + pre_strobe_gap);
+    timing.post_write_recovery_cycles =
+        direction == ExternalBusDirection::write ? recovery_cycles : 0U;
+    output = timing;
+    return true;
+}
+
 struct ExternalBusTransactionRequest final {
     ExternalBusMaster master{ExternalBusMaster::cpu};
     ExternalBusIntent intent{ExternalBusIntent::data_read};
