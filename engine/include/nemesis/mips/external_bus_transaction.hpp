@@ -301,6 +301,46 @@ struct ExternalBusTransactionPlan final {
     return false;
 }
 
+// A caller supplies the currently active physical windows. Keeping the base
+// and size explicit avoids assuming that expansion hardware uses BIOS defaults.
+struct ExternalBusRegionWindow final {
+    ExternalBusRegion region{ExternalBusRegion::unknown};
+    std::uint32_t base_address{};
+    std::uint32_t size_bytes{};
+    bool enabled{};
+};
+
+[[nodiscard]] constexpr auto is_power_of_two(std::uint32_t value) noexcept -> bool {
+    return value != 0U && (value & (value - 1U)) == 0U;
+}
+
+// Resolves a physical address only when exactly one configured window matches.
+// Invalid or overlapping windows fail closed and leave output unchanged.
+// Address translation (KUSEG/KSEG0/KSEG1) is deliberately the caller's job.
+[[nodiscard]] constexpr auto decode_external_bus_region(
+    std::uint32_t physical_address,
+    const std::array<ExternalBusRegionWindow, 4U>& windows,
+    ExternalBusRegion& output) noexcept -> bool {
+    bool found = false;
+    ExternalBusRegion resolved = ExternalBusRegion::unknown;
+    for (const auto& window : windows) {
+        if (!window.enabled) continue;
+        if (!is_valid_external_bus_region(window.region) ||
+            !is_power_of_two(window.size_bytes) ||
+            (window.base_address & (window.size_bytes - 1U)) != 0U)
+            return false;
+        if (physical_address < window.base_address ||
+            physical_address - window.base_address >= window.size_bytes)
+            continue;
+        if (found) return false;
+        found = true;
+        resolved = window.region;
+    }
+    if (!found) return false;
+    output = resolved;
+    return true;
+}
+
 [[nodiscard]] constexpr auto external_bus_intent_matches_direction(
     ExternalBusIntent intent, ExternalBusDirection direction) noexcept -> bool {
     switch (intent) {
