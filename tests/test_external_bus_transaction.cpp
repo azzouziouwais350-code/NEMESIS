@@ -2,12 +2,75 @@
 #include <nemesis/mips/cpu_load_transaction.hpp>
 #include <nemesis/mips/cpu_memory_operation.hpp>
 #include <nemesis/mips/cpu_memory_load_transform.hpp>
+#include <nemesis/mips/cpu_memory_load_preflight.hpp>
 
 #include <array>
 #include <cstdint>
 
 auto test_external_bus_transaction() -> bool {
     using namespace nemesis::mips;
+
+    // Preflight snapshots all issue-time operands and dispatcher context
+    // without mutating CPU state or touching the bus.
+    CpuState preflight_cpu{};
+    preflight_cpu.set_pc(0x80001000U);
+    preflight_cpu.set_next_pc(0x80001004U);
+    preflight_cpu.set_in_delay_slot(true);
+    preflight_cpu.write_gpr(3U, 0x00002000U);
+    preflight_cpu.write_gpr(7U, 0x11223344U);
+    preflight_cpu.schedule_load(5U, 0x55667788U);
+    DecodedInstruction preflight_instruction{};
+    preflight_instruction.raw = 0x8C670004U;
+    preflight_instruction.operation = Operation::lw;
+    preflight_instruction.rs = 3U;
+    preflight_instruction.rt = 7U;
+    preflight_instruction.immediate = 4;
+    CpuMemoryLoadRequest preflight_request{};
+    if (prepare_cpu_memory_load(preflight_cpu, preflight_instruction,
+            preflight_request) != CpuMemoryLoadPreflight::ready ||
+        preflight_request.instruction_pc != 0x80001000U ||
+        preflight_request.instruction_word != 0x8C670004U ||
+        preflight_request.virtual_address != 0x00002004U ||
+        preflight_request.destination_value_before != 0x11223344U ||
+        preflight_request.destination_register != 7U ||
+        preflight_request.transfer_bytes != 4U ||
+        preflight_request.merges_destination ||
+        preflight_request.next_pc != 0x80001004U ||
+        preflight_request.pending_load_value != 0x55667788U ||
+        preflight_request.pending_load_register != 5U ||
+        !preflight_request.pending_load_valid ||
+        !preflight_request.in_delay_slot ||
+        preflight_cpu.pc() != 0x80001000U ||
+        !preflight_cpu.has_pending_load())
+        return false;
+
+    auto merge_instruction = preflight_instruction;
+    merge_instruction.operation = Operation::lwl;
+    merge_instruction.immediate = 1;
+    if (prepare_cpu_memory_load(preflight_cpu, merge_instruction,
+            preflight_request) != CpuMemoryLoadPreflight::ready ||
+        preflight_request.virtual_address != 0x00002001U ||
+        preflight_request.transfer_bytes != 4U ||
+        !preflight_request.merges_destination ||
+        preflight_request.destination_value_before != 0x11223344U)
+        return false;
+
+    auto misaligned_instruction = preflight_instruction;
+    misaligned_instruction.immediate = 1;
+    const auto request_before_misaligned = preflight_request;
+    if (prepare_cpu_memory_load(preflight_cpu, misaligned_instruction,
+            preflight_request) != CpuMemoryLoadPreflight::address_error ||
+        preflight_request.virtual_address != request_before_misaligned.virtual_address ||
+        preflight_request.destination_value_before != request_before_misaligned.destination_value_before)
+        return false;
+
+    auto not_load_instruction = preflight_instruction;
+    not_load_instruction.operation = Operation::addu;
+    const auto request_before_non_load = preflight_request;
+    if (prepare_cpu_memory_load(preflight_cpu, not_load_instruction,
+            preflight_request) != CpuMemoryLoadPreflight::not_load ||
+        preflight_request.virtual_address != request_before_non_load.virtual_address)
+        return false;
 
     std::uint32_t transformed = 0xDEADBEEFU;
     if (!transform_cpu_memory_load(Operation::lb, 0U, 0x00000080U,
