@@ -1550,5 +1550,52 @@ auto test_mips_interpreter() -> bool {
             return false;
     }
 
+
+    // A failed refill keeps only successfully fetched words valid. A retry
+    // can consume that word, then refill the missing suffix independently.
+    {
+        nemesis::mips::InstructionCache cache{};
+        constexpr std::uint32_t base = 0x00018000U;
+        constexpr std::array<std::uint32_t, 4U> words{{
+            0x01020304U, 0x11121314U, 0x21222324U, 0x31323334U
+        }};
+        std::uint32_t reader_calls = 0U;
+        const auto interrupted_reader = [&](
+            std::uint32_t address, std::uint32_t& value) noexcept {
+            ++reader_calls;
+            if (address == base + 8U) return false;
+            const auto offset = address - base;
+            if (address < base || address >= base + 16U || (offset & 3U) != 0U)
+                return false;
+            value = words[offset / 4U];
+            return true;
+        };
+        std::uint32_t instruction = 0U;
+        std::uint32_t elapsed_cycles = 0U;
+        if (!require(!cache.fetch(0x80018000U, interrupted_reader,
+                    instruction, elapsed_cycles) && reader_calls == 3U,
+                "I-cache interrupted refill reports backing read failure"))
+            return false;
+        const auto complete_reader = [&](
+            std::uint32_t address, std::uint32_t& value) noexcept {
+            ++reader_calls;
+            if (address < base || address >= base + 16U ||
+                ((address - base) & 3U) != 0U) return false;
+            value = words[(address - base) / 4U];
+            return true;
+        };
+        if (!require(cache.fetch(0x80018000U, complete_reader,
+                    instruction, elapsed_cycles) && instruction == words[0] &&
+                elapsed_cycles == 1U && reader_calls == 3U,
+                "I-cache preserves successfully fetched word after refill failure"))
+            return false;
+        if (!require(cache.fetch(0x80018008U, complete_reader,
+                    instruction, elapsed_cycles) && instruction == words[2] &&
+                elapsed_cycles == nemesis::mips::InstructionCache::miss_cycles &&
+                reader_calls == 5U,
+                "I-cache retry refills only invalid suffix words"))
+            return false;
+    }
+
     return true;
 }
