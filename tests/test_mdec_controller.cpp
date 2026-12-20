@@ -502,5 +502,66 @@ auto test_mdec_controller() -> bool {
             return fail(__LINE__);
     }
 
+
+    // Full DMA0 -> monochrome MDEC output -> DMA1 coverage for 4-bit and 8-bit.
+    // These cases verify that the staged output is not limited to RGB24.
+    const auto verify_monochrome_dma = [&](std::uint32_t depth,
+        std::uint32_t output_words, std::uint32_t expected_word) -> bool {
+        PsxBus mono_bus{};
+        constexpr std::uint32_t mono_source = 0x00007000U;
+        constexpr std::uint32_t mono_destination = 0x00008000U;
+        if (mono_bus.write32(MdecController::control_status_address,
+                (1U << 30U) | (1U << 29U)) != MemoryAccess::success ||
+            mono_bus.write32(MdecController::data_address,
+                2U << 29U) != MemoryAccess::success)
+            return false;
+        for (std::uint32_t i = 0U; i < 16U; ++i)
+            if (mono_bus.write32(MdecController::data_address, 0x01010101U) !=
+                MemoryAccess::success) return false;
+        if (mono_bus.write32(MdecController::data_address,
+                3U << 29U) != MemoryAccess::success)
+            return false;
+        for (std::uint32_t i = 0U; i < 32U; ++i)
+            if (mono_bus.write32(MdecController::data_address, 0x5A825A82U) !=
+                MemoryAccess::success) return false;
+        if (mono_bus.write32(MdecController::data_address,
+                (1U << 29U) | (depth << 27U) | 1U) != MemoryAccess::success ||
+            mono_bus.write32(mono_source, 0xFE000408U) != MemoryAccess::success ||
+            mono_bus.write32(DmaController::dpcr_address, 0x88U) !=
+                MemoryAccess::success ||
+            mono_bus.write32(DmaController::channel_base, mono_source) !=
+                MemoryAccess::success ||
+            mono_bus.write32(DmaController::channel_base + 4U, 1U) !=
+                MemoryAccess::success ||
+            mono_bus.write32(DmaController::channel_base + 8U, 0x11000001U) !=
+                MemoryAccess::success)
+            return false;
+        mono_bus.advance_cpu_cycles(2U);
+        if (mono_bus.mdec().output_fifo_size() != output_words)
+            return false;
+        if (mono_bus.write32(DmaController::channel_base + 0x10U,
+                mono_destination) != MemoryAccess::success ||
+            mono_bus.write32(DmaController::channel_base + 0x14U,
+                output_words) != MemoryAccess::success ||
+            mono_bus.write32(DmaController::channel_base + 0x18U,
+                0x11000000U) != MemoryAccess::success)
+            return false;
+        mono_bus.advance_cpu_cycles(output_words + 8U);
+        for (std::uint32_t i = 0U; i < output_words; ++i) {
+            std::uint32_t actual = 0U;
+            if (mono_bus.read32(mono_destination + i * 4U, actual) !=
+                    MemoryAccess::success || actual != expected_word)
+                return false;
+        }
+        std::uint32_t dma_status = 0U;
+        return mono_bus.mdec().output_fifo_size() == 0U &&
+            mono_bus.read32(DmaController::channel_base + 0x18U,
+                dma_status) == MemoryAccess::success &&
+            (dma_status & (1U << 24U)) == 0U;
+    };
+    if (!verify_monochrome_dma(0U, 8U, 0x88888888U) ||
+        !verify_monochrome_dma(1U, 16U, 0x81818181U))
+        return fail(__LINE__);
+
     return true;
 }
