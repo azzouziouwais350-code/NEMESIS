@@ -171,3 +171,28 @@ Decoder regressions cover representative ALU, shift, load, merge-load, store, CO
 ### Explicit memory-operation metadata
 
 The decoder header now exposes constexpr `is_load_operation()`, `is_store_operation()` and `is_memory_access_operation()` classifiers. The timed interpreter uses the shared load classifier when selecting the current provisional load cost, and exception handling uses the shared store classifier when selecting AdES versus AdEL. Regressions enumerate all seven load forms and five store forms, reject cross-classification, and verify ordinary ALU/unknown operations are not memory accesses. This is classification groundwork only: it does not change timing values or introduce pending-transfer behavior.
+
+
+## Load-shadow transaction design gate
+
+The dependency metadata and source audit are now sufficient to define the required boundaries, but not to claim a complete hardware transaction schedule. The next implementation is gated on an explicit transaction contract:
+
+1. **Issue and grant are separate events.** Decoding a load identifies its address, width, operation and destination. The shared bus arbiter must decide when the CPU can start the external transaction; a DMA-owned bus cannot be bypassed by a CPU-local countdown.
+2. **Sampling and completion are separate events.** The current interpreter samples RAM/MMIO synchronously inside the load instruction. A pending transaction must retain the sampled result and any MMIO side-effect exactly once, while separately tracking when the result becomes architecturally available. The sampling point (grant/start versus transfer completion) must be selected per access class only when supported by hardware evidence.
+3. **CPU overlap is instruction-qualified.** Cached instruction fetches and instructions whose actual source-register mask does not include the pending load destination may be eligible to overlap. Uncached fetch/cache refill and any new external data access require bus arbitration. A load consumer in the architectural delay slot must still observe the old GPR value; transfer completion must not silently remove that architectural rule.
+4. **Access classes remain distinct.** Scratchpad, main RAM, on-die I/O and BIOS timing must not share a single guessed overlap constant. Width-specific behavior for LB/LBU/LH/LHU/LW/LWL/LWR remains uncalibrated. LWL/LWR also consume the old destination register and therefore carry both a source dependency and a destination dependency.
+5. **The CPU and DMA share one ownership model.** A transfer may progress only while its bus grant is valid. DMA priority, DMA yield windows, CPU write-buffer retirement and instruction-cache refills must not create two simultaneous owners or expose uncommitted stores.
+6. **Exceptions and interrupts need explicit transaction semantics.** A transfer interrupted by an exception must not be sampled twice, lose an MMIO side effect, commit a stale destination, or leave a permanent bus lock. The exact cancel/finish behavior must be backed by reference tests before implementation.
+
+### Required acceptance matrix before enabling load shadow
+
+- On-die I/O LW with 0, 1, 2, 3, 4 and 7 independent cached instructions, compared against the documented measured curve.
+- Main RAM, BIOS and scratchpad loads characterized independently; do not infer their curves from the I/O result.
+- Immediate dependent consumer, independent ALU instruction, branch operand, store-data operand, and LWL/LWR merge dependency.
+- Back-to-back loads, load followed by store, MMIO read followed by MMIO access, and same-address queued CPU store/read ordering.
+- Cached instruction-cache hit versus cache refill and KSEG1 instruction fetch.
+- DMA already owning the bus, DMA becoming eligible during the load, and modeled DMA yield windows.
+- Interrupt/exception between load issue and transfer completion, including proof that MMIO read side effects occur once.
+- CPU elapsed cycles and peripheral clock advancement checked separately in every timing case.
+
+Until this matrix can be validated, keep the current fixed-latency path. The current synchronous data read plus post-instruction peripheral advancement is not a safe foundation for an overlap counter alone. This is a deliberate design gate, not a claim that the load-shadow feature is implemented.
