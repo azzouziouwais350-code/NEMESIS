@@ -34,6 +34,26 @@ auto test_cpu_state() -> bool {
         return false;
     }
 
+    // External load transactions are persistent CPU state, independent
+    // from the architectural one-instruction pending-load register.
+    const nemesis::mips::CpuLoadTransactionRequest transaction_request{
+        0x80000100U, 0x00000100U, 0xCAFEBABEU, 5U,
+        nemesis::mips::ExternalBusTransferWidth::bits32, false};
+    if (!nemesis::mips::begin_cpu_load_transaction(
+            transaction_request, state.cpu_load_transaction()) ||
+        state.cpu_load_transaction().phase !=
+            nemesis::mips::CpuLoadTransactionPhase::issued ||
+        !nemesis::mips::grant_cpu_load_transaction(
+            state.cpu_load_transaction()) ||
+        state.cpu_load_transaction().phase !=
+            nemesis::mips::CpuLoadTransactionPhase::granted ||
+        !state.has_pending_load() == false)
+        return false;
+    const auto& persistent_transaction = state.cpu_load_transaction();
+    if (persistent_transaction.request.destination_register != 5U ||
+        persistent_transaction.request.destination_value_before != 0xCAFEBABEU)
+        return false;
+
     state.set_hi(0xAABBCCDDU);
     state.set_lo(0x11223344U);
     state.set_pc(0x80010000U);
