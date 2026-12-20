@@ -1788,6 +1788,52 @@ auto test_mips_bus_execution() -> bool {
         return fail(__LINE__);
 
 
+    // Cached instruction-refill latency must reach the shared peripheral
+    // clock exactly once. An otherwise-identical KSEG1 fetch is the one-cycle
+    // control; the following cached hit must also cost exactly one cycle.
+    {
+        constexpr std::uint32_t cached_code = 0x8000C000U;
+        constexpr std::uint32_t uncached_code = 0xA000C000U;
+        constexpr std::uint32_t timer0 = TimerController::base_address;
+        constexpr std::uint32_t instruction = 0x2408002AU; // ADDIU r8, r0, 42
+        PsxBus cached_bus{};
+        PsxBus uncached_bus{};
+        CpuState cached_cpu{};
+        CpuState uncached_cpu{};
+        if (cached_bus.write32(uncached_code, instruction) != MemoryAccess::success ||
+            cached_bus.write32(uncached_code + 4U, instruction) != MemoryAccess::success ||
+            uncached_bus.write32(uncached_code, instruction) != MemoryAccess::success ||
+            uncached_bus.write32(uncached_code + 4U, instruction) != MemoryAccess::success ||
+            cached_bus.timers().write16(timer0 + 4U, 0U) != MemoryAccess::success ||
+            uncached_bus.timers().write16(timer0 + 4U, 0U) != MemoryAccess::success)
+            return fail(__LINE__);
+
+        cached_cpu.set_pc(cached_code);
+        cached_cpu.set_next_pc(cached_code + 4U);
+        uncached_cpu.set_pc(uncached_code);
+        uncached_cpu.set_next_pc(uncached_code + 4U);
+        if (step_instruction(cached_cpu, cached_bus) != StepResult::executed ||
+            step_instruction(uncached_cpu, uncached_bus) != StepResult::executed)
+            return fail(__LINE__);
+
+        std::uint16_t cached_cycles = 0U;
+        std::uint16_t uncached_cycles = 0U;
+        if (cached_bus.timers().read16(timer0, cached_cycles) != MemoryAccess::success ||
+            uncached_bus.timers().read16(timer0, uncached_cycles) != MemoryAccess::success ||
+            cached_cycles != InstructionCache::miss_cycles ||
+            uncached_cycles != 1U ||
+            cached_cpu.read_gpr(8U) != 42U || uncached_cpu.read_gpr(8U) != 42U)
+            return fail(__LINE__);
+
+        if (step_instruction(cached_cpu, cached_bus) != StepResult::executed ||
+            step_instruction(uncached_cpu, uncached_bus) != StepResult::executed ||
+            cached_bus.timers().read16(timer0, cached_cycles) != MemoryAccess::success ||
+            uncached_bus.timers().read16(timer0, uncached_cycles) != MemoryAccess::success ||
+            cached_cycles != InstructionCache::miss_cycles + 1U ||
+            uncached_cycles != 2U)
+            return fail(__LINE__);
+    }
+
     // W-buffer retirement must consume exactly one shared clock. Compare
     // two otherwise-identical five-instruction streams: the control stream
     // ends in a NOP, while the measured stream's fifth SW overflows the
