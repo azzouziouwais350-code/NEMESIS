@@ -1085,6 +1085,24 @@ auto test_external_bus_transaction() -> bool {
         paired_result.bus.destination_register != resumable_request.destination_register)
         return false;
 
+    // Exception/reset cleanup clears both CPU-side halves together.
+    CpuMemoryLoadState cancelled_pipeline_memory{};
+    CpuLoadTransactionState cancelled_pipeline_bus{};
+    if (!begin_cpu_memory_load(resumable_request, cancelled_pipeline_memory) ||
+        !begin_cpu_load_transaction(paired_bus_request, cancelled_pipeline_bus) ||
+        !grant_cpu_load_transaction(cancelled_pipeline_bus) ||
+        !mark_cpu_memory_load_pipeline_pending(
+            cancelled_pipeline_memory, cancelled_pipeline_bus) ||
+        !sample_cpu_memory_load_pipeline(
+            0xDEADC0DEU, cancelled_pipeline_memory, cancelled_pipeline_bus) ||
+        !cancel_cpu_memory_load_pipeline(
+            cancelled_pipeline_memory, cancelled_pipeline_bus) ||
+        cancelled_pipeline_memory.phase != CpuMemoryOperationPhase::idle ||
+        cancelled_pipeline_bus.phase != CpuLoadTransactionPhase::idle ||
+        cancel_cpu_memory_load_pipeline(
+            cancelled_pipeline_memory, cancelled_pipeline_bus))
+        return false;
+
     // A mismatched CPU/bus pair cannot advance or partially consume either side.
     CpuMemoryLoadState mismatched_memory{};
     CpuLoadTransactionState mismatched_bus{};
