@@ -124,6 +124,29 @@ auto test_mips_bus_execution() -> bool {
             !active_windows[3].enabled)
             return fail(__LINE__);
 
+        // CPU-visible address classification applies KUSEG/KSEG0/KSEG1
+        // translation before consulting the current memory-control windows.
+        ExternalBusRegion region = ExternalBusRegion::unknown;
+        if (!memory_control_bus.external_bus_region_for_address(
+                0x1F000000U, region) || region != ExternalBusRegion::expansion_1 ||
+            !memory_control_bus.external_bus_region_for_address(
+                0x9F07FFFFU, region) || region != ExternalBusRegion::expansion_1 ||
+            !memory_control_bus.external_bus_region_for_address(
+                0xBF802000U, region) || region != ExternalBusRegion::expansion_2 ||
+            !memory_control_bus.external_bus_region_for_address(
+                0x1FA00000U, region) || region != ExternalBusRegion::expansion_3 ||
+            !memory_control_bus.external_bus_region_for_address(
+                0x9FC00000U, region) || region != ExternalBusRegion::bios_rom ||
+            !memory_control_bus.external_bus_region_for_address(
+                0xBFC7FFFFU, region) || region != ExternalBusRegion::bios_rom)
+            return fail(__LINE__);
+        region = ExternalBusRegion::expansion_2;
+        if (memory_control_bus.external_bus_region_for_address(
+                0x1FC80000U, region) || region != ExternalBusRegion::expansion_2 ||
+            memory_control_bus.external_bus_region_for_address(
+                0xCFC00000U, region) || region != ExternalBusRegion::expansion_2)
+            return fail(__LINE__);
+
         // A later DEV0/DEV8 reconfiguration produces a new snapshot without
         // changing the previously captured transaction input.
         const auto captured_windows = active_windows;
