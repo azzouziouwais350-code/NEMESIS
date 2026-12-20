@@ -344,6 +344,8 @@ auto test_mips_bus_execution() -> bool {
         startup_bus.interrupts().write_mask(0x155U);
         if (startup_bus.write32(otc_madr, 0x0000801CU) != MemoryAccess::success ||
             startup_bus.write32(otc_bcr, 8U) != MemoryAccess::success ||
+            startup_bus.write32(DmaController::dpcr_address, 0x08000000U) !=
+                MemoryAccess::success ||
             startup_bus.write32(startup_code_uncached, 0U) != MemoryAccess::success ||
             startup_bus.write32(startup_code_uncached + 4U,
                 i_type(0x2BU, 1U, 2U, 0U)) != MemoryAccess::success ||
