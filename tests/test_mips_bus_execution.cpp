@@ -725,7 +725,7 @@ auto test_mips_bus_execution() -> bool {
     // current block completes; the previous delayed load commits meanwhile.
     // Timer 0 is an independent observer that the wait cycles are not lost
     // when the adapter advances the shared clock.
-    constexpr std::uint32_t timer0 = TimerController::base_address;
+    constexpr std::uint32_t dma_wait_timer0 = TimerController::base_address;
     constexpr std::uint16_t timer_irq_mode =
         TimerController::mode_irq_target | TimerController::mode_irq_repeat;
     std::uint16_t timer_before_dma_wait = 0U;
@@ -734,14 +734,14 @@ auto test_mips_bus_execution() -> bool {
     // interrupt therefore becomes pending inside the blocked CPU access,
     // not at the step boundary before the wait begins.
     stall_bus.interrupts().write_mask(TimerController::irq_line_base);
-    if (stall_bus.write16(timer0 + 4U, timer_irq_mode) != MemoryAccess::success ||
-        stall_bus.write16(timer0 + 8U, 1U) != MemoryAccess::success ||
-        stall_bus.timers().read16(timer0, timer_before_dma_wait) !=
+    if (stall_bus.write16(dma_wait_timer0 + 4U, timer_irq_mode) != MemoryAccess::success ||
+        stall_bus.write16(dma_wait_timer0 + 8U, 1U) != MemoryAccess::success ||
+        stall_bus.timers().read16(dma_wait_timer0, timer_before_dma_wait) !=
             MemoryAccess::success ||
         step_instruction(stall_cpu, stall_bus) != StepResult::executed ||
         stall_cpu.read_gpr(2U) != 0xCAFEBABEU ||
         !stall_cpu.has_pending_load() || stall_bus.dma_bus_owned() ||
-        stall_bus.timers().read16(timer0, timer_after_dma_wait) !=
+        stall_bus.timers().read16(dma_wait_timer0, timer_after_dma_wait) !=
             MemoryAccess::success ||
         timer_after_dma_wait <= timer_before_dma_wait)
         return fail(__LINE__);
