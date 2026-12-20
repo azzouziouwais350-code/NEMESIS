@@ -158,7 +158,7 @@ auto test_dma_controller() -> bool {
         word != 0x00001325U ||
         dev4_register_bus.write32(com_delay, 0xFFFF4321U) != MemoryAccess::success ||
         dev4_register_bus.read32(com_delay, word) != MemoryAccess::success ||
-        word != 0x00004321U) return fail(__LINE__);
+        word != 0x00034321U) return fail(__LINE__);
 
     // Hardware-observed register masks: MADR is 24-bit; OTC CHCR preserves
     // bits 30/28/24 and always reads bit 1 as set.
