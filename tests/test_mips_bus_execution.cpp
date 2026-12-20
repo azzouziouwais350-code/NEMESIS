@@ -1942,12 +1942,33 @@ auto test_mips_bus_execution() -> bool {
             !dma_wbuf_bus.dma_bus_owned())
             return fail(__LINE__);
     }
+    auto dma_full_queue = dma_wbuf_cpu.write_queue();
+    for (std::uint32_t i = 0U; i < 4U; ++i) {
+        CpuWriteQueueEntry entry{};
+        if (!dma_full_queue.pop(entry) ||
+            entry.address != dma_wbuf_data + i * 4U ||
+            entry.value != 0xCAFE0000U + i ||
+            entry.byte_enable != 0x0FU)
+            return fail(__LINE__);
+    }
+    if (!dma_full_queue.empty()) return fail(__LINE__);
+
     // The fifth store fills no free slot: it waits until DMA yields the bus,
     // retires the oldest queued word, then appends the new store.
     if (step_instruction(dma_wbuf_cpu, dma_wbuf_bus) != StepResult::executed ||
         dma_wbuf_bus.dma_bus_owned() ||
         dma_wbuf_cpu.write_queue().size() != 4U)
         return fail(__LINE__);
+    auto dma_retired_queue = dma_wbuf_cpu.write_queue();
+    for (std::uint32_t i = 0U; i < 4U; ++i) {
+        CpuWriteQueueEntry entry{};
+        if (!dma_retired_queue.pop(entry) ||
+            entry.address != dma_wbuf_data + (i + 1U) * 4U ||
+            entry.value != 0xCAFE0001U + i ||
+            entry.byte_enable != 0x0FU)
+            return fail(__LINE__);
+    }
+    if (!dma_retired_queue.empty()) return fail(__LINE__);
     if (step_instruction(dma_wbuf_cpu, dma_wbuf_bus) != StepResult::executed ||
         !dma_wbuf_cpu.write_queue().empty() ||
         step_instruction(dma_wbuf_cpu, dma_wbuf_bus) != StepResult::executed ||
