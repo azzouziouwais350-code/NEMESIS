@@ -872,6 +872,45 @@ auto test_mips_interpreter() -> bool {
             "store continuation retires without read sample or GPR write"))
             return false;
 
+        // HI/LO and COP0 effects use the same staged hand-off without
+        // entering a fake memory-suspension phase.
+        const auto mult = decode(0x01090018U); // MULT t0, t1
+        if (!require(nemesis::mips::capture_cpu_instruction_continuation(
+                mult, 0x80041E00U, 0x80041E04U, false,
+                3U, 7U, transformed) &&
+            nemesis::mips::prepare_cpu_non_memory_instruction_resume(
+                0U, transformed) &&
+            nemesis::mips::stage_cpu_instruction_hilo_write(
+                true, 0U, true, 21U, transformed) &&
+            nemesis::mips::stage_cpu_instruction_pc_update(
+                0x80041E04U, 0x80041E08U, false, transformed) &&
+            nemesis::mips::take_cpu_instruction_continuation_effects(
+                committed_effects, transformed) &&
+            committed_effects.hi_write_valid &&
+            committed_effects.lo_write_valid &&
+            committed_effects.hi_value == 0U &&
+            committed_effects.lo_value == 21U,
+            "non-memory MULT stages HI/LO effects"))
+            return false;
+
+        const auto mtc0 = decode(0x408A6000U); // MTC0 t2, Status
+        if (!require(nemesis::mips::capture_cpu_instruction_continuation(
+                mtc0, 0x80041F00U, 0x80041F04U, false,
+                0U, 0x12345678U, transformed) &&
+            nemesis::mips::prepare_cpu_non_memory_instruction_resume(
+                0U, transformed) &&
+            nemesis::mips::stage_cpu_instruction_cop0_write(
+                12U, 0x12345678U, transformed) &&
+            nemesis::mips::stage_cpu_instruction_pc_update(
+                0x80041F04U, 0x80041F08U, false, transformed) &&
+            nemesis::mips::take_cpu_instruction_continuation_effects(
+                committed_effects, transformed) &&
+            committed_effects.cop0_write_valid &&
+            committed_effects.cop0_destination == 12U &&
+            committed_effects.cop0_value == 0x12345678U,
+            "non-memory MTC0 stages COP0 effect"))
+            return false;
+
         const auto addiu = decode(0x24080001U);
         if (!require(nemesis::mips::capture_cpu_instruction_continuation(
                 addiu, 0x80042000U, 0x80042004U, false,
