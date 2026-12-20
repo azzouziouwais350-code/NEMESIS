@@ -392,12 +392,43 @@ auto test_dma_controller() -> bool {
         gpu_bus.write32(dpcr, 1U << 11U) != MemoryAccess::success ||
         gpu_bus.write32(gpu_chcr, 0x01000401U) != MemoryAccess::success)
         return fail(__LINE__);
-    gpu_bus.advance_cpu_cycles(12U); // First node: 10 setup clocks plus two words.
-    if (sink.words.size() != 2U || !gpu_bus.cpu_bus_available())
-        return fail(__LINE__);
-    gpu_bus.advance_cpu_cycles(1U); // One CPU bus slot between linked-list nodes.
+    // Observe every DMA2 clock rather than only the node boundaries. The
+    // first ten clocks are node setup, followed by two GP0 payload grants.
+    for (std::uint32_t cycle = 1U; cycle <= 12U; ++cycle) {
+        gpu_bus.advance_cpu_cycles(1U);
+        if (cycle <= 10U) {
+            if (!sink.words.empty() || !gpu_bus.dma_bus_owned() ||
+                gpu_bus.cpu_bus_available())
+                return fail(__LINE__);
+        } else if (cycle == 11U) {
+            if (sink.words.size() != 1U ||
+                sink.words[0] != 0xA0000001U ||
+                !gpu_bus.dma_bus_owned() || gpu_bus.cpu_bus_available())
+                return fail(__LINE__);
+        } else if (sink.words.size() != 2U ||
+                   sink.words[1] != 0xB0000002U ||
+                   gpu_bus.dma_bus_owned() || !gpu_bus.cpu_bus_available()) {
+            return fail(__LINE__);
+        }
+    }
+
+    // The inter-node slot grants the CPU one cycle before DMA2 arbitrates again.
+    gpu_bus.advance_cpu_cycles(1U);
     if (gpu_bus.cpu_bus_available()) return fail(__LINE__);
-    gpu_bus.advance_cpu_cycles(11U); // Second node: 10 setup clocks plus one word.
+
+    // The second node has ten setup clocks and one payload grant.
+    for (std::uint32_t cycle = 1U; cycle <= 11U; ++cycle) {
+        gpu_bus.advance_cpu_cycles(1U);
+        if (cycle <= 10U) {
+            if (sink.words.size() != 2U || !gpu_bus.dma_bus_owned() ||
+                gpu_bus.cpu_bus_available())
+                return fail(__LINE__);
+        } else if (sink.words.size() != 3U ||
+                   sink.words[2] != 0xC0000003U ||
+                   gpu_bus.dma_bus_owned() || !gpu_bus.cpu_bus_available()) {
+            return fail(__LINE__);
+        }
+    }
     if (sink.words.size() != 3U || sink.words[0] != 0xA0000001U ||
         sink.words[1] != 0xB0000002U || sink.words[2] != 0xC0000003U)
         return fail(__LINE__);
