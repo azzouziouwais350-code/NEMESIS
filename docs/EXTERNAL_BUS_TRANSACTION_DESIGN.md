@@ -1,6 +1,6 @@
 # External Bus Transaction Design
 
-Status: transaction-shape foundation implemented; timing calculation and execution remain design-gated.
+Status: transaction-shape foundation and pure approximate read estimator implemented; cycle-stepped execution remains design-gated.
 
 ## Purpose
 
