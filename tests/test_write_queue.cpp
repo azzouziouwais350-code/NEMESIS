@@ -106,5 +106,22 @@ auto test_write_queue() -> bool {
         if (!queue.empty()) return false;
     }
 
+    // The 64-byte hazard scan must preserve FIFO positions when the ring
+    // wraps and the matching entry is not stored at a contiguous array index.
+    queue.clear();
+    if (!queue.enqueue(0x00005000U, 1U) ||
+        !queue.enqueue(0x00005040U, 2U) ||
+        !queue.enqueue(0x00005004U, 3U) ||
+        !queue.enqueue(0x00005080U, 4U))
+        return false;
+    if (!queue.pop(entry) || !queue.pop(entry) || !queue.pop(entry))
+        return false;
+    if (!queue.enqueue(0x00005008U, 5U) ||
+        !queue.enqueue(0x000050C0U, 6U) ||
+        !queue.enqueue(0x0000500CU, 7U) ||
+        !queue.full() ||
+        queue.entries_through_64_byte_region(0x00005000U) != 4U)
+        return false;
+
     return queue.empty() && queue.size() == 0U && queue.front() == nullptr;
 }
