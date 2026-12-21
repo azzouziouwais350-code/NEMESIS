@@ -216,3 +216,15 @@ Sources:
 5. Keep output-block ordering/repacking explicit for DMA1; do not assume the current macroblock-wide staging buffer already exposes the hardware's block boundaries.
 
 The current deferred work-unit API remains useful as a bounded functional progression seam, but its six input DCT-block steps are not yet a hardware-timed event schedule. No system-clock values from these captures should be assigned to that API until the output-block model and a matching trace-driven test fixture exist.
+
+## Explicit 8x8 colored output-block primitive
+
+The macroblock assembler now exposes `assemble_colored_block()`, which returns one 8x8 RGB block for Y1, Y2, Y3, or Y4 independently. The existing 16x16 assembly path is rebuilt from those four block results, and regression coverage verifies that every extracted pixel maps to the corresponding macroblock quadrant. Invalid block indices are rejected.
+
+This is an architectural seam, not yet a change to the MDEC FIFO or DMA1 transfer format:
+- The six compressed DCT input blocks are still decoded and retained as before.
+- The current output FIFO still uses the established macroblock-wide packed payload.
+- No DREQ1 thresholds, output timing, or per-block DMA grants have been inferred from this helper.
+- DMA1 destination reordering remains a separate integration task.
+
+The primitive is grounded in the PSX-SPX description that MDEC data is emitted as 8x8 bitmaps and that the four luminance output blocks are reordered for a colored 16x16 macroblock. The next implementation step is to carry block identity alongside output words, then validate DMA1's destination placement without weakening the existing full-payload regressions.
