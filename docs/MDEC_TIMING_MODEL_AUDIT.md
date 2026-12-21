@@ -378,6 +378,16 @@ model remain open gates.
 
 ## DMA1 block-tag visibility audit
 
+The endpoint now exposes `read_output_with_block(word, block)` while retaining
+`read_output(word)` for existing consumers. `MdecController` returns the tag
+stored beside the FIFO word, and `DmaController::advance_mdec_dma_word()` uses
+the metadata-aware endpoint path for DMA1 transfers. A regression verifies the
+word and its Y-block tag are dequeued together. The DMA controller deliberately
+still writes to the programmed linear MADR sequence: the tag is now preserved
+across the endpoint boundary, but no destination permutation is applied until
+the hardware address-generation rule is independently established.
+
+
 A source-and-interface audit after the DMA1 block-boundary regression identified
 one remaining architectural gap between the documented hardware contract and
 the current implementation.
