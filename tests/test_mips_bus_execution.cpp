@@ -3969,5 +3969,132 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+
+    // A cached RAM read must first wait for an active OTC transfer, then
+    // retire the W-buffer FIFO through the newest store in the same 64-byte
+    // region. An interleaved store in another region is retired by FIFO order;
+    // a later unrelated-region store must remain queued.
+    {
+        constexpr std::uint32_t code = 0x800F1000U;
+        constexpr std::uint32_t uncached_code = 0xA00F1000U;
+        constexpr std::uint32_t data = 0x0000D800U;
+        constexpr std::uint32_t interleaved = 0x0000D840U;
+        constexpr std::uint32_t unrelated = 0x0000D880U;
+        constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
+        constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
+        constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
+        constexpr std::uint32_t timer0 = TimerController::base_address;
+        auto bus_storage = std::make_unique<PsxBus>();
+        PsxBus& bus = *bus_storage;
+        CpuState cpu{};
+
+        if (bus.write32(data, 0xAABBCCDDU) != MemoryAccess::success ||
+            bus.write32(data + 4U, 0x11223344U) != MemoryAccess::success ||
+            bus.write32(data + 8U, 0x13572468U) != MemoryAccess::success ||
+            bus.write32(interleaved, 0x24681357U) != MemoryAccess::success ||
+            bus.write32(unrelated, 0x89ABCDEFU) != MemoryAccess::success ||
+            bus.write32(uncached_code, 0U) != MemoryAccess::success ||
+            bus.write32(uncached_code + 4U, 0U) != MemoryAccess::success ||
+            bus.write32(uncached_code + 8U,
+                i_type(0x2BU, 1U, 2U, 0U)) != MemoryAccess::success ||
+            bus.write32(uncached_code + 12U,
+                i_type(0x2BU, 4U, 3U, 0U)) != MemoryAccess::success ||
+            bus.write32(uncached_code + 16U, 0U) != MemoryAccess::success ||
+            bus.write32(uncached_code + 20U,
+                i_type(0x2BU, 1U, 5U, 4U)) != MemoryAccess::success ||
+            bus.write32(uncached_code + 24U,
+                i_type(0x2BU, 7U, 6U, 0U)) != MemoryAccess::success ||
+            bus.write32(uncached_code + 28U,
+                i_type(0x23U, 1U, 8U, 8U)) != MemoryAccess::success ||
+            bus.write32(uncached_code + 32U, 0U) != MemoryAccess::success)
+            return fail(__LINE__);
+
+        cpu.write_gpr(1U, data);
+        cpu.write_gpr(2U, 0xDEADC0DEU);
+        cpu.write_gpr(3U, 0x0BADF00DU);
+        cpu.write_gpr(4U, interleaved);
+        cpu.write_gpr(5U, 0x55667788U);
+        cpu.write_gpr(6U, 0xCAFEBABEU);
+        cpu.write_gpr(7U, unrelated);
+        cpu.set_pc(code);
+        cpu.set_next_pc(code + 4U);
+
+        // Prime both instruction-cache lines without executing any stores.
+        if (step_instruction(cpu, bus) != StepResult::executed ||
+            step_instruction(cpu, bus) != StepResult::executed)
+            return fail(__LINE__);
+        cpu.set_pc(code + 16U);
+        cpu.set_next_pc(code + 20U);
+        if (step_instruction(cpu, bus) != StepResult::executed)
+            return fail(__LINE__);
+        cpu.set_pc(code + 8U);
+        cpu.set_next_pc(code + 12U);
+
+        if (bus.timers().write16(timer0 + 4U, 0U) != MemoryAccess::success)
+            return fail(__LINE__);
+        std::uint16_t timer_before = 0U;
+        if (bus.timers().read16(timer0, timer_before) != MemoryAccess::success ||
+            bus.write32(DmaController::dpcr_address, 0U) != MemoryAccess::success ||
+            bus.write32(otc_madr, 0x00010000U) != MemoryAccess::success ||
+            bus.write32(otc_bcr, 64U) != MemoryAccess::success ||
+            bus.write32(otc_chcr, 0x11000000U) != MemoryAccess::success ||
+            bus.write32(DmaController::dpcr_address, 0x08000000U) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+        bus.advance_cpu_cycles(1U);
+        if (!bus.dma_bus_owned())
+            return fail(__LINE__);
+
+        if (step_instruction(cpu, bus) != StepResult::executed ||
+            cpu.write_queue().size() != 1U ||
+            step_instruction(cpu, bus) != StepResult::executed ||
+            cpu.write_queue().size() != 2U ||
+            step_instruction(cpu, bus) != StepResult::executed ||
+            cpu.write_queue().size() != 2U ||
+            step_instruction(cpu, bus) != StepResult::executed ||
+            cpu.write_queue().size() != 3U ||
+            step_instruction(cpu, bus) != StepResult::executed ||
+            cpu.write_queue().size() != 4U)
+            return fail(__LINE__);
+
+        std::uint32_t dma_status = 0U;
+        if (bus.read32(otc_chcr, dma_status) != MemoryAccess::success ||
+            (dma_status & (1U << 24U)) == 0U)
+            return fail(__LINE__);
+
+        // LW from data+8 conflicts with entries 1 and 3. FIFO ordering
+        // retires entries 1-3, including the interleaved non-conflicting
+        // entry, but leaves the later unrelated-region entry pending.
+        if (step_instruction(cpu, bus) != StepResult::executed ||
+            !cpu.has_pending_load() || cpu.read_gpr(8U) != 0U ||
+            cpu.write_queue().size() != 1U ||
+            !bus.cpu_bus_available())
+            return fail(__LINE__);
+        const auto* pending = cpu.write_queue().front();
+        if (pending == nullptr || pending->address != unrelated ||
+            pending->value != 0xCAFEBABEU ||
+            bus.read32(otc_chcr, dma_status) != MemoryAccess::success ||
+            (dma_status & (1U << 24U)) != 0U)
+            return fail(__LINE__);
+
+        std::uint32_t visible = 0U;
+        if (bus.read32(data, visible) != MemoryAccess::success ||
+            visible != 0xDEADC0DEU ||
+            bus.read32(data + 4U, visible) != MemoryAccess::success ||
+            visible != 0x55667788U ||
+            bus.read32(interleaved, visible) != MemoryAccess::success ||
+            visible != 0x0BADF00DU ||
+            bus.read32(unrelated, visible) != MemoryAccess::success ||
+            visible != 0x89ABCDEFU)
+            return fail(__LINE__);
+
+        std::uint16_t timer_after = 0U;
+        if (bus.timers().read16(timer0, timer_after) != MemoryAccess::success ||
+            timer_after == timer_before ||
+            step_instruction(cpu, bus) != StepResult::executed ||
+            cpu.read_gpr(8U) != 0x13572468U)
+            return fail(__LINE__);
+    }
+
     return true;
 }
