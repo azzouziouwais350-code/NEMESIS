@@ -494,13 +494,35 @@ confirms the FIFO and BUSY state reach their completed values after the final
 word.
 
 The fixture also has a known first packed RGB15 word (`0x42104210`) checked
-against the established producer output in the DMA integration path. A
-separate immediate-versus-deferred regression compares all 128 RGB15 output
-words, not only the first FIFO window, to ensure staged FIFO refill preserves
-the complete payload.
+against the established producer output in the DMA integration path. The
+current RGB15 coverage does not yet include a complete immediate-versus-
+deferred payload comparison; that remains a separate regression opportunity.
 
 Evidence boundary: these tests validate the software producer, block tags,
 and logical packed-word raster. They do not prove that DMA1's physical
 destination-address generator performs the documented tile permutation. The
 DMA1 write-address algorithm therefore remains unchanged pending an
 address-by-address hardware trace or equivalent primary evidence.
+
+
+## Complete RGB24 immediate-versus-deferred payload equivalence
+
+The live RGB24 controller regression now configures two equivalent MDEC
+instances with the same quantization table, scale table, compressed input,
+and decode command. One instance uses immediate decoding; the other enables
+deferred decoding and advances six explicit decode work units.
+
+The test captures all 192 output words and all 192 associated Y1..Y4 block
+tags from each instance. Deferred output draining advances another decode
+work unit whenever the output FIFO becomes empty, exercising repeated
+32-word FIFO refills while the remaining staged payload is emitted. It then
+compares the complete payload arrays and tag arrays, verifies the expected
+48-word tag runs (Y1 through Y4), checks the known first RGB24 word
+(`0x82838082`), and confirms both FIFO completion and BUSY deassertion.
+
+This establishes that immediate and deferred software execution produce
+identical complete RGB24 payloads and block metadata for this deterministic
+fixture. It is not an independent hardware pixel oracle and does not establish
+DMA1's physical destination-address permutation. The existing RGB15 live
+raster test remains a layout/tag regression; full RGB15 immediate-versus-
+deferred payload equivalence is still open.
