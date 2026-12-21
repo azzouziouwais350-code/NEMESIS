@@ -56,6 +56,8 @@ public:
         macroblock_blocks_ = {};
         staged_output_words_.fill(0U);
         auto_decode_enabled_ = true;
+        deferred_decode_enabled_ = false;
+        decode_work_unit_active_ = false;
     }
 
     [[nodiscard]] auto read_data() noexcept -> std::uint32_t {
@@ -153,7 +155,7 @@ public:
             push_input_halfword(static_cast<std::uint16_t>(word >> 16U));
         }
         accept_parameter(word);
-        service_decode_pipeline();
+        if (!deferred_decode_enabled_) service_decode_pipeline();
         return true;
     }
 
@@ -173,7 +175,7 @@ public:
         last_output_word_ = word;
         output_read_ = (output_read_ + 1U) % output_fifo_capacity;
         --output_size_;
-        service_decode_pipeline();
+        if (!deferred_decode_enabled_) service_decode_pipeline();
         return true;
     }
 
@@ -188,6 +190,20 @@ public:
 
     auto set_auto_decode_enabled(bool enabled) noexcept -> void {
         auto_decode_enabled_ = enabled;
+    }
+
+    // Deferred mode separates FIFO/register side effects from decoder work.
+    // One explicit work unit advances at most one DCT block; it is deliberately
+    // not mapped to PS1 clocks until hardware timing evidence supports that map.
+    auto set_deferred_decode_enabled(bool enabled) noexcept -> void {
+        deferred_decode_enabled_ = enabled;
+    }
+
+    auto advance_decode_work_unit() noexcept -> void {
+        if (!deferred_decode_enabled_ || !auto_decode_enabled_) return;
+        decode_work_unit_active_ = true;
+        service_decode_pipeline();
+        decode_work_unit_active_ = false;
     }
 
     auto set_current_block(std::uint8_t block) noexcept -> void {
@@ -318,6 +334,7 @@ private:
                 for (std::size_t i = 0U; i < samples.size(); ++i)
                     (*destination)[i] = samples[i];
                 ++macroblock_blocks_decoded_;
+                if (decode_work_unit_active_) break;
             }
             if (macroblock_blocks_decoded_ == 6U) {
                 const auto pixels = MdecMacroblockAssembler::assemble_colored(
@@ -420,6 +437,8 @@ private:
     std::size_t staged_output_size_{};
     std::uint8_t macroblock_blocks_decoded_{};
     bool auto_decode_enabled_{true};
+    bool deferred_decode_enabled_{};
+    bool decode_work_unit_active_{};
     std::uint32_t parameter_kind_{};
     std::uint32_t parameter_words_received_{};
     std::size_t input_read_{};
