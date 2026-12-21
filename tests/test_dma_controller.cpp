@@ -2316,7 +2316,10 @@ auto test_dma_controller() -> bool {
         constexpr std::uint32_t otc_destination = 0x00007EA0U;
         constexpr std::uint32_t pio_payload = 0xC5A30001U;
         paused_contention_bus.set_pio_dma_endpoint(&paused_contention_pio);
-        if (paused_contention_bus.write32(pio_destination, 0xDEADC0DEU) !=
+        if (paused_contention_bus.write32(dicr, (1U << 21U) | (1U << 22U) |
+                                                   (1U << 23U)) !=
+                MemoryAccess::success ||
+            paused_contention_bus.write32(pio_destination, 0xDEADC0DEU) !=
                 MemoryAccess::success ||
             paused_contention_bus.write32(otc_destination, 0x12345678U) !=
                 MemoryAccess::success ||
@@ -2364,6 +2367,11 @@ auto test_dma_controller() -> bool {
                 MemoryAccess::success || word != 0xDEADC0DEU ||
             paused_contention_bus.read32(otc_destination, word) !=
                 MemoryAccess::success || word != 0x00FFFFFFU ||
+            paused_contention_bus.read32(dicr, word) != MemoryAccess::success ||
+            (word & (1U << 30U)) == 0U || (word & (1U << 31U)) == 0U ||
+            paused_contention_bus.read16(0x1F801070U, *reinterpret_cast<std::uint16_t*>(&pio_status)) !=
+                MemoryAccess::success ||
+            (pio_status & (1U << 3U)) == 0U ||
             paused_contention_bus.dma_bus_owned() ||
             !paused_contention_bus.cpu_bus_available())
             return fail(__LINE__);
@@ -2377,6 +2385,9 @@ auto test_dma_controller() -> bool {
             paused_contention_bus.read32(pio_chcr, pio_status) !=
                 MemoryAccess::success ||
             (pio_status & (1U << 24U)) != 0U ||
+            paused_contention_bus.read32(dicr, word) != MemoryAccess::success ||
+            (word & (1U << 29U)) == 0U || (word & (1U << 30U)) == 0U ||
+            (word & (1U << 31U)) == 0U ||
             paused_contention_bus.dma_bus_owned() ||
             !paused_contention_bus.cpu_bus_available())
             return fail(__LINE__);
