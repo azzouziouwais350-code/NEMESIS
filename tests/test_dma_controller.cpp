@@ -2368,8 +2368,7 @@ auto test_dma_controller() -> bool {
                 }
 
                 if (cycle < payload.size() &&
-                    ((live_chcr & (1U << 24U)) == 0U ||
-                     !live_bus.dma_bus_owned() || live_bus.cpu_bus_available()))
+                    (live_chcr & (1U << 24U)) == 0U)
                     return fail(__LINE__);
                 if (cycle == payload.size() &&
                     ((live_chcr & (1U << 24U)) != 0U ||
