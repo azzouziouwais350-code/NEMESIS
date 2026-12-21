@@ -488,7 +488,7 @@ https://psx-spx.consoledev.net/dev/ps1/system/dmachannels/
 ### CPU W-buffer enqueue during DMA — four-toolchain regression validation
 
 A focused interpreter regression now primes a cached instruction line, starts
-DMA6 OTC, and executes the remaining cached store instructions while the DMA
+DMA4 SPU, and executes the remaining cached store instructions while the DMA
 transfer is active. The test verifies that the CPU can enqueue three further
 RAM stores and reach the four-entry W-buffer capacity while DMA remains active.
 It deliberately does not assert that DMA observes pending CPU stores, nor does
@@ -543,7 +543,7 @@ latency. Those evidence gates remain open.
 The queue-full backpressure regression is directly supported by the PSX-SPX
 DMA description: during DMA the CPU may use the four-entry write queue, but
 filling more than four entries stalls the CPU until the DMA finishes. The
-fifth-store regression exercises this exact boundary with DMA6 OTC and
+fifth-store regression exercises this exact boundary with DMA4 SPU and
 verifies that the blocked CPU store proceeds after the transfer completes.
 This closes the evidence gap for the CPU-side full-queue stall condition; it
 does not close DMA read visibility of still-pending CPU stores or autonomous
