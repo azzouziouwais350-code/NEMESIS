@@ -21,12 +21,16 @@ public:
     [[nodiscard]] auto has_output() const noexcept -> bool override {
         return output_index < output_words.size();
     }
+    [[nodiscard]] auto has_output_request() const noexcept -> bool override {
+        return output_request && has_output();
+    }
     [[nodiscard]] auto read_output(std::uint32_t& word) noexcept -> bool override {
         if (!has_output()) return false;
         word = output_words[output_index++];
         return true;
     }
     bool accept_input{true};
+    bool output_request{true};
     std::vector<std::uint32_t> input_words{};
     std::vector<std::uint32_t> output_words{};
     std::size_t output_index{};
@@ -93,6 +97,70 @@ constexpr auto dpcr_priority_matrix_is_consistent() noexcept -> bool {
         const auto mask = static_cast<std::uint8_t>(1U << channel);
         if (DmaController::select_priority_winner(0U, mask) != -1)
             return false;
+    }
+
+    // DMA1 request mode: DREQ1 may deassert after a block starts while
+    // the remaining FIFO words stay readable. Finish that programmed block,
+    // then wait for a fresh request before starting the next one.
+    {
+        PsxBus request_bus{};
+        TestMdecDmaEndpoint request_mdec{};
+        constexpr std::uint32_t request_madr = DmaController::channel_base + 0x10U;
+        constexpr std::uint32_t request_bcr = DmaController::channel_base + 0x14U;
+        constexpr std::uint32_t request_chcr = DmaController::channel_base + 0x18U;
+        constexpr std::uint32_t request_destination = 0x00009000U;
+        constexpr std::uint32_t request_dicr = DmaController::dicr_address;
+        request_mdec.output_words = {
+            0xA1000001U, 0xA2000002U, 0xA3000003U, 0xA4000004U
+        };
+        request_bus.set_mdec_dma_endpoint(&request_mdec);
+        if (request_bus.write32(request_dicr, (1U << 17U) | (1U << 23U)) !=
+                MemoryAccess::success ||
+            request_bus.write32(DmaController::dpcr_address, 0x80U) !=
+                MemoryAccess::success ||
+            request_bus.write32(request_madr, request_destination) !=
+                MemoryAccess::success ||
+            request_bus.write32(request_bcr, 0x00020002U) !=
+                MemoryAccess::success ||
+            request_bus.write32(request_chcr, 0x01000200U) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+
+        request_bus.advance_cpu_cycles(2U);
+        std::uint32_t request_chcr_value = 0U;
+        if (request_mdec.output_index != 2U || request_mdec.output_request ||
+            request_bus.read32(request_destination, word) != MemoryAccess::success ||
+            word != 0xA1000001U ||
+            request_bus.read32(request_destination + 4U, word) != MemoryAccess::success ||
+            word != 0xA2000002U ||
+            request_bus.read32(request_chcr, request_chcr_value) !=
+                MemoryAccess::success ||
+            (request_chcr_value & (1U << 24U)) == 0U ||
+            request_bus.dma_bus_owned() || !request_bus.cpu_bus_available())
+            return fail(__LINE__);
+
+        // The second programmed block cannot start on FIFO non-empty alone.
+        request_bus.advance_cpu_cycles(4U);
+        if (request_mdec.output_index != 2U) return fail(__LINE__);
+
+        request_mdec.output_request = true;
+        request_bus.advance_cpu_cycles(2U);
+        if (request_mdec.output_index != 4U ||
+            request_bus.read32(request_destination + 8U, word) !=
+                MemoryAccess::success || word != 0xA3000003U ||
+            request_bus.read32(request_destination + 12U, word) !=
+                MemoryAccess::success || word != 0xA4000004U ||
+            request_bus.read32(request_chcr, request_chcr_value) !=
+                MemoryAccess::success ||
+            (request_chcr_value & (1U << 24U)) != 0U ||
+            request_bus.read32(request_dicr, word) != MemoryAccess::success ||
+            (word & (1U << 25U)) == 0U || (word & (1U << 31U)) == 0U)
+            return fail(__LINE__);
+        std::uint16_t request_irq = 0U;
+        if (request_bus.read16(0x1F801070U, request_irq) != MemoryAccess::success ||
+            (request_irq & (1U << 3U)) == 0U ||
+            request_bus.dma_bus_owned() || !request_bus.cpu_bus_available())
+            return fail(__LINE__);
     }
 
     return true;
