@@ -1243,6 +1243,39 @@ auto test_mdec_controller() -> bool {
     }
 
     // Deferred decode progression: FIFO writes only enqueue compressed input.
+    // The live colored producer emits four contiguous 8x8 output blocks.
+    // STATUS follows each block through FIFO refill for both packed depths.
+    {
+        const auto verify_block_status = [](std::uint32_t depth,
+            std::size_t words_per_block) {
+            MdecController target{};
+            target.write_control((1U << 30U) | (1U << 29U));
+            target.write_data(2U << 29U);
+            for (std::uint32_t i = 0U; i < 16U; ++i)
+                if (!target.write_input(0x01010101U)) return false;
+            target.write_data(3U << 29U);
+            for (std::uint32_t i = 0U; i < 32U; ++i)
+                if (!target.write_input(0x5A825A82U)) return false;
+            target.write_data((1U << 29U) | (depth << 27U) | 6U);
+            for (std::uint32_t i = 0U; i < 6U; ++i)
+                if (!target.write_input(0xFE000408U)) return false;
+
+            std::uint32_t word = 0U;
+            for (std::uint32_t block = 0U; block < 4U; ++block) {
+                for (std::size_t i = 0U; i < words_per_block; ++i) {
+                    if (target.output_fifo_size() == 0U ||
+                        ((target.read_status() >> 16U) & 7U) != block ||
+                        !target.read_output(word)) return false;
+                }
+            }
+            return target.output_fifo_size() == 0U &&
+                ((target.read_status() >> 16U) & 7U) == 4U &&
+                (target.read_status() & (1U << 29U)) == 0U;
+        };
+        if (!verify_block_status(3U, 32U) ||
+            !verify_block_status(2U, 48U)) return fail(__LINE__);
+    }
+
     // Six explicit work units produce one RGB24 macroblock, one DCT block at a time.
     // These are decoder work units, not claimed hardware clock counts.
     {
