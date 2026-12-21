@@ -341,3 +341,49 @@ Keep the fixed-latency path until the executor can defer/retain the sampled
 result, arbitrate ownership, advance the shared clock during the transfer,
 and pass the existing acceptance matrix for MMIO, RAM, BIOS, cache, DMA,
 write-queue ordering, exceptions and interrupts.
+
+
+
+### Newly identified 64-byte W-buffer read hazard
+
+A focused review of the PSX-SPX Memory Map reference uncovered a more precise
+read-after-write rule than the exact-word rule currently implemented. PSX-SPX
+states that a RAM read within the same 64-byte region as a store still pending
+in the four-entry write queue must wait until that store has reached RAM. It
+also describes the queue as pass-through: when the bus becomes available
+between queued stores, a pending read may be serviced before the next queued
+store. KSEG1 remains unqueued and any KSEG1 access drains the entire queue.
+
+Reference:
+https://psx-spx.consoledev.net/memorymap/ (Write queue section).
+
+The current NEMESIS primitive
+`CpuWriteQueue::entries_through(physical_address)` matches only the exact
+aligned 32-bit word. The timed integration therefore has no explicit
+64-byte-region conflict query. Exact-word read-after-write tests do not prove
+the documented same-64-byte behavior. This is a newly identified functional
+gap, not a confirmed hardware implementation.
+
+Required follow-up:
+- [ ] Add a queue query that finds the last pending entry sharing the read
+  address's physical 64-byte region, after RAM-mirror canonicalization.
+- [ ] For a RAM read in that region, retire FIFO entries through the last
+  conflicting store before sampling the read, including intervening older
+  entries from other regions.
+- [ ] Preserve pass-through ordering for a read whose 64-byte region does not
+  conflict with any pending store; do not drain the whole queue merely because
+  a read occurs.
+- [ ] Add primitive and timed-interpreter tests for same-word conflict,
+  different-word/same-64-byte conflict, different-64-byte non-conflict,
+  multiple conflicting entries with intervening stores, and 2 MiB RAM aliases.
+- [ ] Verify the ordering when DMA owns the bus and when a DMA yield window
+  becomes available; keep DMA as sole bus-grant authority.
+- [ ] Keep MMIO behavior separate: the write queue is not a safe ordering
+  mechanism for device state machines, and KSEG1 access remains the explicit
+  full-drain path.
+
+Do not change the existing exact-word forwarding behavior into an assumed
+global queue drain. The implementation must retire only as far as required by
+the documented 64-byte conflict and preserve FIFO order. This audit finding
+does not establish the visibility of CPU-pending stores to DMA reads; that
+separate question remains open.
