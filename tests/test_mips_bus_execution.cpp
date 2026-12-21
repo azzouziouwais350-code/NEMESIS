@@ -1436,6 +1436,230 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+    // Independent DMA5/PIO CPU-wait oracle: compare the scheduled
+    // interpreter with a synchronous reference while a four-word RAM-to-PIO
+    // transfer owns the external bus. The endpoint payload, DMA state, timer,
+    // IRQ level, CPU state, and delayed-load retirement must remain identical.
+    {
+        constexpr std::uint32_t pio_code = 0x800B0000U;
+        constexpr std::uint32_t pio_code_uncached = 0xA00B0000U;
+        constexpr std::uint32_t pio_scratchpad = 0x1F800180U;
+        constexpr std::uint32_t pio_main_data = 0x0000C000U;
+        constexpr std::uint32_t pio_source = 0x0000C100U;
+        constexpr std::uint32_t pio_madr = DmaController::channel_base + 0x50U;
+        constexpr std::uint32_t pio_bcr = DmaController::channel_base + 0x54U;
+        constexpr std::uint32_t pio_chcr = DmaController::channel_base + 0x58U;
+        constexpr std::uint32_t pio_dicr = DmaController::dicr_address;
+        constexpr std::uint32_t timer0 = TimerController::base_address;
+        constexpr std::uint32_t pio_words = 4U;
+        constexpr auto lw_scratch = i_type(0x23U, 1U, 2U, 0U);
+        constexpr auto lw_main = i_type(0x23U, 4U, 3U, 0U);
+        constexpr std::array<std::uint32_t, pio_words> source_words{
+            0x10203040U, 0x50607080U, 0x90A0B0C0U, 0xD0E0F001U};
+        BusExecutionPioEndpoint reference_pio{};
+        BusExecutionPioEndpoint scheduled_pio{};
+        auto reference_bus = std::make_unique<PsxBus>();
+        auto scheduled_bus = std::make_unique<PsxBus>();
+        auto reference_cpu_storage = std::make_unique<CpuState>();
+        auto scheduled_cpu_storage = std::make_unique<CpuState>();
+        auto& reference_cpu = *reference_cpu_storage;
+        auto& scheduled_cpu = *scheduled_cpu_storage;
+        reference_bus->set_pio_dma_endpoint(&reference_pio);
+        scheduled_bus->set_pio_dma_endpoint(&scheduled_pio);
+
+        const auto configure = [&](PsxBus& bus) {
+            return bus.write32(pio_code_uncached, 0U) == MemoryAccess::success &&
+                bus.write32(pio_code_uncached + 4U, lw_scratch) == MemoryAccess::success &&
+                bus.write32(pio_code_uncached + 8U, lw_main) == MemoryAccess::success &&
+                bus.write32(pio_code_uncached + 12U, 0U) == MemoryAccess::success &&
+                bus.write32(pio_code_uncached + 16U, 0U) == MemoryAccess::success &&
+                bus.write32(pio_scratchpad, 0xCAFEBABEU) == MemoryAccess::success &&
+                bus.write32(pio_main_data, 0x12345678U) == MemoryAccess::success &&
+                bus.write32(pio_source, source_words[0]) == MemoryAccess::success &&
+                bus.write32(pio_source + 4U, source_words[1]) == MemoryAccess::success &&
+                bus.write32(pio_source + 8U, source_words[2]) == MemoryAccess::success &&
+                bus.write32(pio_source + 12U, source_words[3]) == MemoryAccess::success &&
+                bus.write32(pio_dicr, (1U << 21U) | (1U << 23U)) ==
+                    MemoryAccess::success &&
+                bus.write32(DmaController::dpcr_address, 0x00800000U) ==
+                    MemoryAccess::success &&
+                bus.write32(pio_madr, pio_source) == MemoryAccess::success &&
+                bus.write32(pio_bcr, pio_words) == MemoryAccess::success;
+        };
+        if (!configure(*reference_bus) || !configure(*scheduled_bus))
+            return fail(__LINE__);
+
+        std::uint32_t scratch_word = 0U;
+        std::uint32_t main_word = 0U;
+        std::uint32_t nop_word = 0U;
+        if (reference_bus->read32(pio_code_uncached + 4U, scratch_word) !=
+                MemoryAccess::success ||
+            reference_bus->read32(pio_code_uncached + 8U, main_word) !=
+                MemoryAccess::success ||
+            reference_bus->read32(pio_code_uncached + 12U, nop_word) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+        const auto scratch_instruction = decode(scratch_word);
+        const auto main_instruction = decode(main_word);
+        const auto nop_instruction = decode(nop_word);
+        reference_cpu.set_pc(pio_code);
+        reference_cpu.set_next_pc(pio_code + 4U);
+        scheduled_cpu.set_pc(pio_code);
+        scheduled_cpu.set_next_pc(pio_code + 4U);
+        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+            execute_instruction(reference_cpu, decode(0U), *reference_bus) !=
+                StepResult::executed)
+            return fail(__LINE__);
+        reference_bus->advance_cpu_cycles(InstructionCache::miss_cycles);
+        reference_cpu.set_pc(pio_code + 4U);
+        reference_cpu.set_next_pc(pio_code + 8U);
+        scheduled_cpu.set_pc(pio_code + 4U);
+        scheduled_cpu.set_next_pc(pio_code + 8U);
+        reference_cpu.write_gpr(1U, pio_scratchpad);
+        scheduled_cpu.write_gpr(1U, pio_scratchpad);
+        reference_cpu.write_gpr(4U, pio_main_data);
+        scheduled_cpu.write_gpr(4U, pio_main_data);
+
+        if (reference_bus->write32(pio_chcr, 0x11000001U) != MemoryAccess::success ||
+            scheduled_bus->write32(pio_chcr, 0x11000001U) != MemoryAccess::success)
+            return fail(__LINE__);
+        reference_bus->advance_cpu_cycles(1U);
+        scheduled_bus->advance_cpu_cycles(1U);
+        if (reference_pio.input_count != 1U || scheduled_pio.input_count != 1U ||
+            !std::equal(reference_pio.input_words.begin(),
+                reference_pio.input_words.begin() + 1,
+                source_words.begin()) ||
+            !std::equal(scheduled_pio.input_words.begin(),
+                scheduled_pio.input_words.begin() + 1,
+                source_words.begin()) ||
+            reference_bus->cpu_bus_available_for(pio_main_data, true) ||
+            scheduled_bus->cpu_bus_available_for(pio_main_data, true))
+            return fail(__LINE__);
+
+        const auto sync_reference_irq = [&]() noexcept {
+            auto cause = reference_cpu.read_cop0(cop0_cause);
+            if (reference_bus->interrupts().pending()) cause |= (1U << 10U);
+            else cause &= ~(1U << 10U);
+            reference_cpu.write_cop0(cop0_cause, cause);
+        };
+        const auto cpu_states_match = [&]() {
+            if (reference_cpu.pc() != scheduled_cpu.pc() ||
+                reference_cpu.next_pc() != scheduled_cpu.next_pc() ||
+                reference_cpu.in_delay_slot() != scheduled_cpu.in_delay_slot() ||
+                reference_cpu.hi() != scheduled_cpu.hi() ||
+                reference_cpu.lo() != scheduled_cpu.lo() ||
+                reference_cpu.hilo_busy_cycles() != scheduled_cpu.hilo_busy_cycles() ||
+                reference_cpu.has_pending_load() != scheduled_cpu.has_pending_load() ||
+                reference_cpu.pending_load_register() != scheduled_cpu.pending_load_register() ||
+                reference_cpu.pending_load_value() != scheduled_cpu.pending_load_value())
+                return false;
+            for (std::size_t reg = 0U; reg < gpr_count; ++reg)
+                if (reference_cpu.read_gpr(reg) != scheduled_cpu.read_gpr(reg))
+                    return false;
+            for (std::size_t reg = 0U; reg < cop0_register_count; ++reg)
+                if (reference_cpu.read_cop0(reg) != scheduled_cpu.read_cop0(reg))
+                    return false;
+            return true;
+        };
+        const auto buses_match = [&]() {
+            std::uint32_t ref_madr = 0U, sch_madr = 0U;
+            std::uint32_t ref_bcr = 0U, sch_bcr = 0U;
+            std::uint32_t ref_chcr = 0U, sch_chcr = 0U;
+            std::uint32_t ref_dicr = 0U, sch_dicr = 0U;
+            std::uint32_t ref_ram = 0U, sch_ram = 0U;
+            std::uint16_t ref_timer = 0U, sch_timer = 0U;
+            return reference_bus->read32(pio_madr, ref_madr) == MemoryAccess::success &&
+                scheduled_bus->read32(pio_madr, sch_madr) == MemoryAccess::success &&
+                reference_bus->read32(pio_bcr, ref_bcr) == MemoryAccess::success &&
+                scheduled_bus->read32(pio_bcr, sch_bcr) == MemoryAccess::success &&
+                reference_bus->read32(pio_chcr, ref_chcr) == MemoryAccess::success &&
+                scheduled_bus->read32(pio_chcr, sch_chcr) == MemoryAccess::success &&
+                reference_bus->read32(pio_dicr, ref_dicr) == MemoryAccess::success &&
+                scheduled_bus->read32(pio_dicr, sch_dicr) == MemoryAccess::success &&
+                reference_bus->read32(pio_main_data, ref_ram) == MemoryAccess::success &&
+                scheduled_bus->read32(pio_main_data, sch_ram) == MemoryAccess::success &&
+                reference_bus->timers().read16(timer0, ref_timer) == MemoryAccess::success &&
+                scheduled_bus->timers().read16(timer0, sch_timer) == MemoryAccess::success &&
+                ref_madr == sch_madr && ref_bcr == sch_bcr && ref_chcr == sch_chcr &&
+                ref_dicr == sch_dicr && ref_ram == sch_ram && ref_timer == sch_timer &&
+                reference_bus->dma_bus_owned() == scheduled_bus->dma_bus_owned() &&
+                reference_bus->cpu_bus_available_for(pio_main_data, true) ==
+                    scheduled_bus->cpu_bus_available_for(pio_main_data, true) &&
+                reference_bus->interrupts().status() == scheduled_bus->interrupts().status() &&
+                reference_bus->interrupts().pending() == scheduled_bus->interrupts().pending() &&
+                reference_pio.input_count == scheduled_pio.input_count &&
+                reference_pio.input_words == scheduled_pio.input_words;
+        };
+        if (!cpu_states_match() || !buses_match()) return fail(__LINE__);
+
+        const auto scratch_cycles = reference_bus->cpu_load_cycles(pio_scratchpad);
+        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+            execute_instruction(reference_cpu, scratch_instruction, *reference_bus) !=
+                StepResult::executed)
+            return fail(__LINE__);
+        reference_bus->advance_cpu_cycles(scratch_cycles);
+        sync_reference_irq();
+        if (!cpu_states_match() || !buses_match() ||
+            reference_cpu.pending_load_value() != 0xCAFEBABEU)
+            return fail(__LINE__);
+
+        constexpr std::uint16_t irq_mode =
+            TimerController::mode_irq_target | TimerController::mode_irq_repeat;
+        reference_bus->interrupts().write_mask(TimerController::irq_line_base);
+        scheduled_bus->interrupts().write_mask(TimerController::irq_line_base);
+        if (reference_bus->write16(timer0 + 4U, irq_mode) != MemoryAccess::success ||
+            scheduled_bus->write16(timer0 + 4U, irq_mode) != MemoryAccess::success ||
+            reference_bus->write16(timer0 + 8U, 1U) != MemoryAccess::success ||
+            scheduled_bus->write16(timer0 + 8U, 1U) != MemoryAccess::success)
+            return fail(__LINE__);
+
+        std::uint32_t wait_cycles = 0U;
+        while (!reference_bus->cpu_bus_available_for(pio_main_data, true) &&
+               wait_cycles < 64U) {
+            reference_bus->advance_cpu_cycles(1U);
+            sync_reference_irq();
+            ++wait_cycles;
+        }
+        if (wait_cycles == 0U ||
+            !reference_bus->cpu_bus_available_for(pio_main_data, true))
+            return fail(__LINE__);
+        const auto main_cycles = reference_bus->cpu_load_cycles(pio_main_data);
+        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+            execute_instruction(reference_cpu, main_instruction, *reference_bus) !=
+                StepResult::executed)
+            return fail(__LINE__);
+        reference_bus->advance_cpu_cycles(main_cycles);
+        sync_reference_irq();
+        if (!cpu_states_match() || !buses_match() ||
+            !reference_cpu.has_pending_load() ||
+            reference_cpu.pending_load_value() != 0x12345678U ||
+            (reference_bus->interrupts().status() & TimerController::irq_line_base) == 0U ||
+            !reference_bus->interrupts().pending() ||
+            (reference_cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U)
+            return fail(__LINE__);
+
+        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+            execute_instruction(reference_cpu, nop_instruction, *reference_bus) !=
+                StepResult::executed)
+            return fail(__LINE__);
+        reference_bus->advance_cpu_cycles(1U);
+        sync_reference_irq();
+        if (!cpu_states_match() || !buses_match() ||
+            reference_cpu.has_pending_load() ||
+            reference_cpu.read_gpr(3U) != 0x12345678U ||
+            scheduled_cpu.read_gpr(3U) != 0x12345678U ||
+            reference_pio.input_count != pio_words ||
+            scheduled_pio.input_count != pio_words ||
+            reference_pio.input_words != source_words ||
+            scheduled_pio.input_words != source_words ||
+            (ref_dicr = 0U, reference_bus->read32(pio_dicr, ref_dicr)) !=
+                MemoryAccess::success ||
+            (ref_dicr & (1U << 29U)) == 0U ||
+            (ref_dicr & (1U << 31U)) == 0U ||
+            (reference_bus->interrupts().status() & (1U << 3U)) == 0U)
+            return fail(__LINE__);
+    }
+
     // Independent GPU DMA2 CPU-wait oracle: compare the scheduled live
     // interpreter with a synchronous instruction reference on an independent
     // bus, including linked-list progress, the inter-node CPU slot, IRQ state,
