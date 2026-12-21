@@ -440,3 +440,45 @@ progress/MADR semantics separate from the physical RAM write address, and
 validate DMA block splits, FIFO wrap/refill, increment/decrement mode, and
 multiple macroblocks. The oracle establishes the required logical raster; a
 hardware trace remains necessary to claim exact silicon address behavior.
+
+## Live tagged RGB24 raster reconstruction regression
+
+The controller-level RGB24 fixture now drains all 192 words from the actual
+MDEC decode pipeline through `read_output_with_block()`. For every word it
+checks the expected Y1..Y4 block tag and independently derives the destination
+word position from the tile's row and column. The fixture proves that the four
+48-word tile streams cover the 12-by-16 packed-word raster exactly once, with
+no holes or overlaps, and that FIFO-empty status is reached after the final
+word.
+
+This is a live-producer integration check of the logical output layout. It does
+not yet compare DMA1-written RAM against a hardware capture, because the DMA
+controller still advances the programmed MADR linearly.
+
+## Independent emulator implementation cross-check
+
+DuckStation's current MDEC implementation was reviewed as a secondary software
+reference (`src/core/mdec.cpp`, upstream repository). Its colored conversion
+writes the four luminance regions into a complete 16-by-16 RGB staging image;
+its copy-out stage packs that image into the MDEC output FIFO, and its DMA read
+routine drains FIFO words. This is a different implementation strategy from
+NEMESIS's explicit tagged 8-by-8 output stream.
+
+The comparison supports the expected final row-major 16-by-16 raster and
+demonstrates one viable software organization. It does **not** establish the
+physical PS1 DMA1 address generator: DuckStation performs raster assembly in
+its MDEC conversion path and does not provide an address-by-address silicon
+trace for the DMA1 reordering mechanism. Its source is therefore used only as
+an architectural cross-check; no code has been copied.
+
+Evidence:
+- PSX-SPX documents 8-by-8 MDEC output blocks, DMA1 automatic reordering, and
+  STATUS current-block metadata apparently passed to DMA1:
+  https://psx-spx.consoledev.net/macroblockdecodermdec/
+- DuckStation MDEC implementation:
+  https://github.com/stenzek/duckstation/blob/master/src/core/mdec.cpp
+
+Remaining gate: obtain a trustworthy address-by-address hardware trace (or
+equivalent primary evidence) covering both RGB15 and RGB24 before changing
+DMA1's destination write address. Until then, preserve linear MADR progression
+and the tagged output interface.
