@@ -1440,7 +1440,24 @@ auto test_mips_bus_execution() -> bool {
                 *reference_bus) != StepResult::executed)
             return fail(__LINE__);
         reference_bus->advance_cpu_cycles(main_load_cycles);
-        if (!cpu_states_match() || !buses_ma    // Independent DMA0/MDEC CPU-wait oracle: compare the scheduled
+        if (!cpu_states_match() || !buses_match() ||
+            !reference_cpu.has_pending_load() ||
+            reference_cpu.pending_load_value() != 0x12345678U)
+            return fail(__LINE__);
+
+        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+            execute_instruction(reference_cpu, direct_nop_instruction,
+                *reference_bus) != StepResult::executed)
+            return fail(__LINE__);
+        reference_bus->advance_cpu_cycles(1U);
+        if (!cpu_states_match() || !buses_match() ||
+            reference_cpu.has_pending_load() ||
+            reference_cpu.read_gpr(3U) != 0x12345678U ||
+            scheduled_cpu.read_gpr(3U) != 0x12345678U)
+            return fail(__LINE__);
+    }
+
+    // Independent DMA0/MDEC CPU-wait oracle: compare the scheduled
     // interpreter with a synchronous reference while a four-word RAM-to-MDEC
     // transfer owns the external bus. The endpoint payload, DMA state, timer,
     // IRQ level, CPU state, and delayed-load retirement must remain identical.
@@ -1667,23 +1684,6 @@ auto test_mips_bus_execution() -> bool {
             (final_reference_dicr & (1U << 31U)) == 0U ||
             (reference_bus->interrupts().status() & (1U << 3U)) == 0U ||
             (scheduled_bus->interrupts().status() & (1U << 3U)) == 0U)
-            return fail(__LINE__);
-    }
-
-tch() ||
-            !reference_cpu.has_pending_load() ||
-            reference_cpu.pending_load_value() != 0x12345678U)
-            return fail(__LINE__);
-
-        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
-            execute_instruction(reference_cpu, direct_nop_instruction,
-                *reference_bus) != StepResult::executed)
-            return fail(__LINE__);
-        reference_bus->advance_cpu_cycles(1U);
-        if (!cpu_states_match() || !buses_match() ||
-            reference_cpu.has_pending_load() ||
-            reference_cpu.read_gpr(3U) != 0x12345678U ||
-            scheduled_cpu.read_gpr(3U) != 0x12345678U)
             return fail(__LINE__);
     }
 
