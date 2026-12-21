@@ -77,9 +77,63 @@ struct CpuLoadExecutionRequest final {
             memory.request.destination_value_before ||
         bus.request.merges_destination != memory.request.merges_destination ||
         static_cast<std::uint8_t>(bus.request.transfer_width) !=
-            static_cast<std::uint8_t>(memory.request.transfer_bytes * 8U))
+            static_cast<std::uint8_t>(memory.request.transfer_bytes * 8U) ||
+        instruction.sample_valid != bus.sample_valid)
         return false;
-    return true;
+
+    const auto& session = state.dispatch.session;
+    const bool no_session = !session.active &&
+        session.owner == ExternalBusOwner::none &&
+        session.dma_channel == 0xFFU &&
+        session.waveform.phase == ExternalBusWaveformPhase::idle;
+    const bool active_cpu_session = session.active &&
+        session.owner == ExternalBusOwner::cpu &&
+        session.dma_channel == 0xFFU &&
+        session.waveform.phase != ExternalBusWaveformPhase::idle &&
+        session.waveform.phase != ExternalBusWaveformPhase::complete;
+    const bool released_cpu_session = !session.active &&
+        session.owner == ExternalBusOwner::cpu &&
+        session.dma_channel == 0xFFU &&
+        session.waveform.phase == ExternalBusWaveformPhase::complete;
+
+    const bool issued = instruction.phase ==
+            CpuInstructionContinuationPhase::suspended &&
+        memory.phase == CpuMemoryOperationPhase::issued &&
+        bus.phase == CpuLoadTransactionPhase::issued &&
+        !instruction.sample_valid && !instruction.result_valid &&
+        !state.result_consumed && no_session;
+
+    const bool granted = instruction.phase ==
+            CpuInstructionContinuationPhase::suspended &&
+        memory.phase == CpuMemoryOperationPhase::pending &&
+        bus.phase == CpuLoadTransactionPhase::granted &&
+        !instruction.sample_valid && !instruction.result_valid &&
+        !state.result_consumed &&
+        (active_cpu_session || released_cpu_session);
+
+    const bool sampled = instruction.phase ==
+            CpuInstructionContinuationPhase::suspended &&
+        memory.phase == CpuMemoryOperationPhase::pending &&
+        bus.phase == CpuLoadTransactionPhase::sampled &&
+        instruction.sample_valid && !instruction.result_valid &&
+        !state.result_consumed &&
+        (active_cpu_session || released_cpu_session);
+
+    const bool completed = instruction.phase ==
+            CpuInstructionContinuationPhase::ready_to_resume &&
+        memory.phase == CpuMemoryOperationPhase::completed &&
+        bus.phase == CpuLoadTransactionPhase::completed &&
+        instruction.sample_valid && instruction.result_valid &&
+        !state.result_consumed && released_cpu_session;
+
+    const bool consumed = instruction.phase ==
+            CpuInstructionContinuationPhase::ready_to_resume &&
+        memory.phase == CpuMemoryOperationPhase::idle &&
+        bus.phase == CpuLoadTransactionPhase::idle &&
+        instruction.sample_valid && instruction.result_valid &&
+        state.result_consumed && no_session;
+
+    return issued || granted || sampled || completed || consumed;
 }
 
 [[nodiscard]] constexpr auto begin_cpu_load_execution(
