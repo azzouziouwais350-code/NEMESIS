@@ -185,3 +185,34 @@ clock scheduler. That integration remains blocked on a defensible mapping from
 measured hardware traces to per-block processing progress. Existing synchronous
 DMA0/DMA1 tests continue to validate functional payload and bus interaction,
 not silicon-accurate decoder timing.
+
+## Cross-checked DREQ1 trace timeline and architectural consequence
+
+A further review of the PSX.Wiki block-timing and block-counter captures adds an important distinction between **input block progress**, **first output availability**, and **DREQ1 assertion**. These are separate events in the measured hardware:
+
+- In the `followup23` SCPH-5501 capture, after the 32nd input word:
+  - the current-block field moved from Cr to Cb at approximately 805 system clocks;
+  - it moved to Y1 at approximately 1,322 clocks;
+  - the output FIFO first became non-empty at approximately 1,473 clocks;
+  - FIFO0 cleared and DREQ0 asserted at approximately 1,529 clocks;
+  - DREQ1 asserted at approximately 1,888 clocks.
+- In the separate block-counter scenario, the first DREQ1 assertion occurred at 9,012 clocks, when the current-block field had reached Y2. The different timestamp is expected to remain tied to that scenario's exact stream and setup; it is not a conflicting universal latency.
+- In the `ORQ` capture, where one word was read whenever DREQ1 was set, DREQ1 cleared after 23 words at 24-bit depth and after 7 words at 15-bit depth. It did not reassert during the recorded 8,000-clock observation window.
+
+Sources:
+- https://psx.wiki/tests/mdec-block-timing/
+- https://psx.wiki/tests/mdec-counter/
+- https://psx.wiki/hardware/mdec/
+- https://psx-spx.consoledev.net/macroblockdecodermdec/
+
+**Interpretation boundary:** the captures show that the current-block field can advance before output is available, and that DREQ1 can deassert while output words remain readable. Therefore neither the current software `current_block_` update point nor `output_size_ != 0` is a valid direct substitute for the hardware's output-block/request state.
+
+**Required model separation before timing integration:**
+
+1. Track compressed-input consumption and decoder block progress independently from output-block availability.
+2. Represent output data as block-scoped readable data, while retaining FIFO capacity/backpressure independently.
+3. Represent DREQ1 as a request signal with its own block-local assertion/deassertion transitions; do not make it synonymous with FIFO non-empty.
+4. Preserve the rule that an already-started DMA1 programmed block may continue reading available words after DREQ1 deasserts, while a new request-mode block must wait for a fresh request.
+5. Keep output-block ordering/repacking explicit for DMA1; do not assume the current macroblock-wide staging buffer already exposes the hardware's block boundaries.
+
+The current deferred work-unit API remains useful as a bounded functional progression seam, but its six input DCT-block steps are not yet a hardware-timed event schedule. No system-clock values from these captures should be assigned to that API until the output-block model and a matching trace-driven test fixture exist.
