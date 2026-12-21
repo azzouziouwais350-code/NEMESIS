@@ -1943,7 +1943,7 @@ auto test_dma_controller() -> bool {
             }
             if (cycle == 13U) {
                 std::uint32_t second_otc_word = 0U;
-                const bool otc_has_priority = (dpcr_value & 0x7U) == 0U;
+                const bool otc_has_priority = ((dpcr_value >> 24U) & 0x7U) == 0U;
                 if (live_bus->read32(otc_destination - 4U, second_otc_word) !=
                     MemoryAccess::success)
                     return fail(__LINE__);
