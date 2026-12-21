@@ -294,13 +294,47 @@ auto test_mdec_controller() -> bool {
             rendered->output_fifo_size() != MdecController::output_fifo_capacity ||
             (rendered->read_status() & (1U << 29U)) == 0U)
             return fail(__LINE__);
-        std::uint32_t first_output = 0U;
-        if (!rendered->read_output(first_output) || first_output != 0x82838082U)
-            return fail(__LINE__);
-        std::uint32_t drained = 1U;
-        std::uint32_t word = 0U;
-        while (rendered->read_output(word)) ++drained;
-        if (drained != 192U || rendered->output_fifo_size() != 0U ||
+        // Consume the actual RGB24 producer stream with its FIFO block tags,
+        // then reconstruct the logical 16x16 raster independently of DMA1.
+        constexpr std::size_t words_per_block = 48U;
+        constexpr std::size_t words_per_block_row = 6U;
+        constexpr std::size_t words_per_macroblock_row = 12U;
+        std::array<bool, 192U> occupied{};
+        std::array<std::uint32_t, 192U> raster{};
+        for (std::size_t stream_word = 0U; stream_word < 192U; ++stream_word) {
+            std::uint32_t word = 0U;
+            std::uint8_t block = 0xFFU;
+            if (!rendered->read_output_with_block(word, block))
+                return fail(__LINE__);
+            const auto expected_block = static_cast<std::uint8_t>(
+                stream_word / words_per_block);
+            const auto local_word = stream_word % words_per_block;
+            if (block != expected_block ||
+                (stream_word == 0U && word != 0x82838082U))
+                return fail(__LINE__);
+
+            // Independent tile-row oracle: Y1/Y2 occupy the upper half,
+            // Y3/Y4 the lower half; Y2/Y4 start six words into each row.
+            const std::size_t tile_x_words =
+                (block & 1U) != 0U ? words_per_block_row : 0U;
+            const std::size_t tile_y_rows =
+                (block & 2U) != 0U ? 8U : 0U;
+            const std::size_t expected_offset =
+                (tile_y_rows + local_word / words_per_block_row) *
+                    words_per_macroblock_row +
+                tile_x_words + local_word % words_per_block_row;
+            std::size_t actual_offset = 0U;
+            if (!MdecMacroblockAssembler::colored_output_word_offset(
+                    block, local_word, false, actual_offset) ||
+                actual_offset != expected_offset || actual_offset >= raster.size() ||
+                occupied[actual_offset])
+                return fail(__LINE__);
+            occupied[actual_offset] = true;
+            raster[actual_offset] = word;
+        }
+        for (std::size_t i = 0U; i < raster.size(); ++i)
+            if (!occupied[i]) return fail(__LINE__);
+        if (rendered->output_fifo_size() != 0U ||
             (rendered->read_status() & (1U << 29U)) != 0U)
             return fail(__LINE__);
     }
