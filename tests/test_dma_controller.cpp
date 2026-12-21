@@ -2168,6 +2168,138 @@ auto test_dma_controller() -> bool {
             (word & (1U << 24U)) != 0U) return fail(__LINE__);
     }
 
+    // DMA5 manual transfers must pause cleanly when the expansion endpoint
+    // deasserts readiness, release the external bus, and resume the same
+    // programmed transfer when readiness returns in either direction.
+    {
+        PsxBus output_pause_bus{};
+        TestPioDmaEndpoint output_pause_pio{};
+        constexpr std::uint32_t pause_madr = DmaController::channel_base + 0x50U;
+        constexpr std::uint32_t pause_bcr = DmaController::channel_base + 0x54U;
+        constexpr std::uint32_t pause_chcr = DmaController::channel_base + 0x58U;
+        constexpr std::uint32_t pause_destination = 0x00007E20U;
+        constexpr std::uint32_t first_output = 0xC5A10001U;
+        constexpr std::uint32_t second_output = 0xC5A10002U;
+        output_pause_bus.set_pio_dma_endpoint(&output_pause_pio);
+        if (output_pause_bus.write32(pause_destination, 0xDEADC0DEU) !=
+                MemoryAccess::success ||
+            output_pause_bus.write32(pause_destination + 4U, 0xDEADC0DEU) !=
+                MemoryAccess::success ||
+            output_pause_bus.write32(DmaController::dicr_address,
+                (1U << 21U) | (1U << 23U)) != MemoryAccess::success ||
+            output_pause_bus.write32(DmaController::dpcr_address, 0x00800000U) !=
+                MemoryAccess::success ||
+            output_pause_bus.write32(pause_madr, pause_destination) !=
+                MemoryAccess::success ||
+            output_pause_bus.write32(pause_bcr, 2U) != MemoryAccess::success ||
+            output_pause_bus.write32(pause_chcr, 0x11000000U) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+        output_pause_bus.advance_cpu_cycles(2U);
+        std::uint32_t pause_status = 0U;
+        if (output_pause_pio.output_index != 0U ||
+            output_pause_bus.read32(pause_chcr, pause_status) !=
+                MemoryAccess::success ||
+            (pause_status & (1U << 24U)) == 0U ||
+            output_pause_bus.read32(pause_madr, word) != MemoryAccess::success ||
+            word != pause_destination || output_pause_bus.dma_bus_owned() ||
+            !output_pause_bus.cpu_bus_available())
+            return fail(__LINE__);
+
+        output_pause_pio.output_words.push_back(first_output);
+        output_pause_bus.advance_cpu_cycles(1U);
+        if (output_pause_pio.output_index != 1U ||
+            output_pause_bus.read32(pause_destination, word) !=
+                MemoryAccess::success || word != first_output ||
+            output_pause_bus.read32(pause_madr, word) != MemoryAccess::success ||
+            word != pause_destination + 4U ||
+            output_pause_bus.read32(pause_chcr, pause_status) !=
+                MemoryAccess::success ||
+            (pause_status & (1U << 24U)) == 0U ||
+            output_pause_bus.dma_bus_owned() ||
+            !output_pause_bus.cpu_bus_available())
+            return fail(__LINE__);
+
+        output_pause_pio.output_words.push_back(second_output);
+        output_pause_bus.advance_cpu_cycles(1U);
+        if (output_pause_pio.output_index != 2U ||
+            output_pause_bus.read32(pause_destination + 4U, word) !=
+                MemoryAccess::success || word != second_output ||
+            output_pause_bus.read32(pause_chcr, pause_status) !=
+                MemoryAccess::success ||
+            (pause_status & (1U << 24U)) != 0U ||
+            output_pause_bus.read32(DmaController::dicr_address, word) !=
+                MemoryAccess::success ||
+            (word & (1U << 29U)) == 0U ||
+            (word & (1U << 31U)) == 0U ||
+            output_pause_bus.dma_bus_owned() ||
+            !output_pause_bus.cpu_bus_available())
+            return fail(__LINE__);
+    }
+    {
+        PsxBus input_pause_bus{};
+        TestPioDmaEndpoint input_pause_pio{};
+        constexpr std::uint32_t pause_madr = DmaController::channel_base + 0x50U;
+        constexpr std::uint32_t pause_bcr = DmaController::channel_base + 0x54U;
+        constexpr std::uint32_t pause_chcr = DmaController::channel_base + 0x58U;
+        constexpr std::uint32_t pause_source = 0x00007E40U;
+        constexpr std::uint32_t first_input = 0xC5A20001U;
+        constexpr std::uint32_t second_input = 0xC5A20002U;
+        input_pause_pio.accept_input = false;
+        input_pause_bus.set_pio_dma_endpoint(&input_pause_pio);
+        if (input_pause_bus.write32(pause_source, first_input) !=
+                MemoryAccess::success ||
+            input_pause_bus.write32(pause_source + 4U, second_input) !=
+                MemoryAccess::success ||
+            input_pause_bus.write32(DmaController::dpcr_address, 0x00800000U) !=
+                MemoryAccess::success ||
+            input_pause_bus.write32(pause_madr, pause_source) !=
+                MemoryAccess::success ||
+            input_pause_bus.write32(pause_bcr, 2U) != MemoryAccess::success ||
+            input_pause_bus.write32(pause_chcr, 0x11000001U) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+        input_pause_bus.advance_cpu_cycles(2U);
+        std::uint32_t pause_status = 0U;
+        if (!input_pause_pio.input_words.empty() ||
+            input_pause_bus.read32(pause_chcr, pause_status) !=
+                MemoryAccess::success ||
+            (pause_status & (1U << 24U)) == 0U ||
+            input_pause_bus.read32(pause_madr, word) != MemoryAccess::success ||
+            word != pause_source || input_pause_bus.dma_bus_owned() ||
+            !input_pause_bus.cpu_bus_available())
+            return fail(__LINE__);
+
+        input_pause_pio.accept_input = true;
+        input_pause_bus.advance_cpu_cycles(1U);
+        if (input_pause_pio.input_words.size() != 1U ||
+            input_pause_pio.input_words[0] != first_input ||
+            input_pause_bus.read32(pause_madr, word) != MemoryAccess::success ||
+            word != pause_source + 4U)
+            return fail(__LINE__);
+
+        input_pause_pio.accept_input = false;
+        input_pause_bus.advance_cpu_cycles(2U);
+        if (input_pause_pio.input_words.size() != 1U ||
+            input_pause_bus.read32(pause_chcr, pause_status) !=
+                MemoryAccess::success ||
+            (pause_status & (1U << 24U)) == 0U ||
+            input_pause_bus.dma_bus_owned() ||
+            !input_pause_bus.cpu_bus_available())
+            return fail(__LINE__);
+
+        input_pause_pio.accept_input = true;
+        input_pause_bus.advance_cpu_cycles(1U);
+        if (input_pause_pio.input_words.size() != 2U ||
+            input_pause_pio.input_words[1] != second_input ||
+            input_pause_bus.read32(pause_chcr, pause_status) !=
+                MemoryAccess::success ||
+            (pause_status & (1U << 24U)) != 0U ||
+            input_pause_bus.dma_bus_owned() ||
+            !input_pause_bus.cpu_bus_available())
+            return fail(__LINE__);
+    }
+
     // DMA1 request mode: DREQ1 may deassert after a block starts while
     // the remaining FIFO words stay readable. Finish that programmed block,
     // then wait for a fresh request before starting the next one.
