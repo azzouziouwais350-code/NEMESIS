@@ -409,3 +409,35 @@ the ordering. DMA remains the sole authority for bus grants.
 
 Reference: PSX-SPX, DMA Channels — CPU Operation during DMA:
 https://psx-spx.consoledev.net/dev/ps1/system/dmachannels/
+
+
+### Evidence review — CPU W-buffer activity concurrent with DMA (2026-12-21)
+
+A review of the available SCPH-5501 hardware-test summaries found separate
+measurements for DMA bus sharing and CPU W-buffer behavior, but no combined
+measurement that observes a DMA RAM read while a CPU store is still pending:
+
+- `psx.wiki/tests/dmatime/` measures CPU execution during DMA. Its reported
+  CPU-during-transfer observation is a loop running from the instruction
+  cache during an OTC burst; it does not report a pending CPU W-buffer store
+  being consumed by a DMA channel.
+- `psx.wiki/tests/write-queue/` measures RAM-store throughput, store-to-load
+  ordering, and KSEG1 behavior on an SCPH-5501; its published test groups do
+  not combine a pending W-buffer entry with a concurrent DMA RAM read.
+- PSX-SPX's DMA description establishes that the CPU can enqueue up to four
+  writes during DMA and that CPU RAM/I/O reads stall until DMA finishes. It
+  does not specify when those queued writes reach RAM relative to DMA bus
+  grants or whether a DMA read can observe a still-pending entry.
+
+Consequently, these sources support the CPU/DMA access restrictions and the
+existence of a four-entry CPU write queue, but they do not establish the
+cross-master visibility rule. No runtime policy or test oracle should be
+invented from the separate measurements. The required next evidence is a
+combined hardware trace/test that queues a CPU RAM store during an active DMA
+transfer and checks the value consumed by a DMA channel, including a DMA
+yield/chopping boundary if the transfer mode exposes one.
+
+References:
+- https://psx.wiki/tests/dmatime/
+- https://psx.wiki/tests/write-queue/
+- https://psx-spx.consoledev.net/dev/ps1/system/dmachannels/
