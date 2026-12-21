@@ -2346,6 +2346,66 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+    // Cached CPU instructions can enqueue W-buffer stores while DMA owns
+    // the external bus. Prime one KSEG0 instruction-cache line before starting
+    // OTC, then execute the remaining stores from that cached line during DMA.
+    // This verifies CPU-side queue admission only; it deliberately makes no
+    // assertion about DMA visibility of pending stores or autonomous retirement.
+    {
+        constexpr std::uint32_t cached_code = 0x800B0000U;
+        constexpr std::uint32_t uncached_code = 0xA00B0000U;
+        constexpr std::uint32_t data = 0x0000E000U;
+        constexpr std::uint32_t otc_destination = 0x00007800U;
+        constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
+        constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
+        constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
+        auto bus_storage = std::make_unique<PsxBus>();
+        PsxBus& bus = *bus_storage;
+        CpuState cpu{};
+        if (bus.write32(data, 0U) != MemoryAccess::success ||
+            bus.write32(data + 4U, 0U) != MemoryAccess::success ||
+            bus.write32(data + 8U, 0U) != MemoryAccess::success ||
+            bus.write32(data + 12U, 0U) != MemoryAccess::success ||
+            bus.write32(uncached_code, i_type(0x2BU, 1U, 2U, 0U)) !=
+                MemoryAccess::success ||
+            bus.write32(uncached_code + 4U, i_type(0x2BU, 1U, 3U, 4U)) !=
+                MemoryAccess::success ||
+            bus.write32(uncached_code + 8U, i_type(0x2BU, 1U, 4U, 8U)) !=
+                MemoryAccess::success ||
+            bus.write32(uncached_code + 12U, i_type(0x2BU, 1U, 5U, 12U)) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+        cpu.set_pc(cached_code);
+        cpu.set_next_pc(cached_code + 4U);
+        cpu.write_gpr(1U, data);
+        cpu.write_gpr(2U, 0x11111111U);
+        cpu.write_gpr(3U, 0x22222222U);
+        cpu.write_gpr(4U, 0x33333333U);
+        cpu.write_gpr(5U, 0x44444444U);
+
+        // The first SW causes the line refill and is queued before DMA starts.
+        if (step_instruction(cpu, bus) != StepResult::executed ||
+            cpu.write_queue().size() != 1U ||
+            bus.write32(otc_madr, otc_destination) != MemoryAccess::success ||
+            bus.write32(otc_bcr, 16U) != MemoryAccess::success ||
+            bus.write32(otc_chcr, 0x11000000U) != MemoryAccess::success ||
+            bus.write32(DmaController::dpcr_address, 0x08000000U) !=
+                MemoryAccess::success ||
+            bus.cpu_bus_available())
+            return fail(__LINE__);
+
+        for (std::uint32_t i = 0U; i < 3U; ++i) {
+            if (step_instruction(cpu, bus) != StepResult::executed ||
+                cpu.write_queue().size() != static_cast<std::size_t>(i + 2U) ||
+                !bus.dma_bus_owned() || bus.cpu_bus_available())
+                return fail(__LINE__);
+        }
+        if (cpu.write_queue().size() != 4U ||
+            cpu.write_queue().front() == nullptr ||
+            cpu.write_queue().front()->address != data)
+            return fail(__LINE__);
+    }
+
     // An uncached KSEG1 instruction fetch is an external-bus access and
     // must wait while OTC DMA6 owns the bus. Unlike a cached KSEG0 hit, it
     // cannot execute from the instruction cache during DMA ownership.
