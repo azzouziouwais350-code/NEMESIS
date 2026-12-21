@@ -117,6 +117,32 @@ auto test_mdec_controller() -> bool {
             pixels[15U * 16U].red != 148U || pixels[255].red != 158U)
             return fail(__LINE__);
 
+        // The four hardware-visible output blocks must be independently
+        // extractable and map to the matching 8x8 quadrant of the macroblock.
+        for (std::uint8_t block = 0U; block < 4U; ++block) {
+            MdecMacroblockAssembler::ColoredBlockPixels block_pixels{};
+            if (!MdecMacroblockAssembler::assemble_colored_block(
+                    blocks, block, false, block_pixels))
+                return fail(__LINE__);
+            const auto origin_x = (block & 1U) != 0U ? 8U : 0U;
+            const auto origin_y = (block & 2U) != 0U ? 8U : 0U;
+            for (std::size_t y = 0U; y < 8U; ++y) {
+                for (std::size_t x = 0U; x < 8U; ++x) {
+                    const auto& expected = pixels[
+                        (origin_x + x) + (origin_y + y) * 16U];
+                    const auto& actual = block_pixels[x + y * 8U];
+                    if (actual.red != expected.red ||
+                        actual.green != expected.green ||
+                        actual.blue != expected.blue)
+                        return fail(__LINE__);
+                }
+            }
+        }
+        MdecMacroblockAssembler::ColoredBlockPixels invalid_block{};
+        if (MdecMacroblockAssembler::assemble_colored_block(
+                blocks, 4U, false, invalid_block))
+            return fail(__LINE__);
+
         blocks.y1.fill(0);
         blocks.cr.fill(0);
         blocks.cb.fill(0);
