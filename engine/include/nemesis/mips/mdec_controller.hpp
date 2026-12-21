@@ -174,8 +174,15 @@ public:
     }
 
     auto read_output(std::uint32_t& word) noexcept -> bool override {
+        std::uint8_t block = 0xFFU;
+        return read_output_with_block(word, block);
+    }
+
+    auto read_output_with_block(
+        std::uint32_t& word, std::uint8_t& block) noexcept -> bool override {
         if (output_size_ == 0U || !data_out_enabled_) return false;
         word = output_fifo_[output_read_];
+        block = output_fifo_blocks_[output_read_];
         last_output_word_ = word;
         output_read_ = (output_read_ + 1U) % output_fifo_capacity;
         --output_size_;
