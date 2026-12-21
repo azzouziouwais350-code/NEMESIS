@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <memory>
 
 auto test_mdec_controller() -> bool {
     const auto fail = [](int line) noexcept {
