@@ -175,7 +175,7 @@ checks the corresponding input-FIFO progress, then advances the sixth and
 verifies the first output word and the 32-word FIFO window. It also
 checks that staged output is not synchronously refilled by a FIFO read, and
 that explicit work units resume bounded output-FIFO pumping after consumer
-space becomes available without consuming more compressed input. A separate RGB15 regression compares the complete 128-word deferred payload against the immediate decoder path across all four 32-word FIFO windows.
+space becomes available without consuming more compressed input. A separate RGB15 regression compares the complete 128-word deferred payload against the immediate decoder path across all four 32-word FIFO windows. Deferred monochrome 4-bit and 8-bit regressions also compare every produced word against the immediate path and verify their respective 8-word and 16-word output lengths and final BUSY state.
 
 **Important timing boundary:** a decoder work unit is not a PS1 CPU clock and
 does not assert a one-block-per-cycle hardware rate. The new API creates an
