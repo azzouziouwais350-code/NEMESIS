@@ -2360,7 +2360,8 @@ auto test_dma_controller() -> bool {
                         return fail(__LINE__);
                     const auto transferred_index = decrement
                         ? (2U - i) : i;
-                    const auto transferred = i < cycle;
+                    const auto transferred = decrement
+                        ? i >= (3U - cycle) : i < cycle;
                     const auto expected = transferred
                         ? payload[transferred_index] : sentinel;
                     if (live_word != expected) return fail(__LINE__);
