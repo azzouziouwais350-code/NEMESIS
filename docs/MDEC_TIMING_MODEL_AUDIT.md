@@ -345,3 +345,33 @@ Consequences for NEMESIS validation:
 
 This evidence narrows the next test matrix but does not yet justify changing
 DMA1's destination-address algorithm.
+
+## Real MDEC DMA1 block-boundary regression (validated)
+
+The live RGB24 DMA0 → MDEC → DMA1 integration fixture now exercises programmed
+DMA1 block lengths of 2, 8, and 32 words. The stream contains two macroblocks
+(384 output words), so the corresponding BCR block counts are 192, 48, and 12.
+For each block length, the fixture covers both DMA1 destination directions
+(increment and decrement) and both tested DPCR priority arrangements.
+
+The regression compares the direct-bus and shared-clock scheduler instances
+throughout execution, including the MDEC/DMA-visible state and destination RAM.
+It also checks completion, final MADR, and the expected RGB24 payload for the
+fixture. The test therefore establishes that the current implementation remains
+internally consistent across these programmed DMA1 block boundaries and address
+directions.
+
+CI evidence:
+- Commit `50a5b4ecc4f62c54357106747252a7c9636c4a35`
+  (`test(mdec): cover DMA1 output block boundaries`).
+- GitHub Actions run `50790036905`: GCC, Clang, AppleClang, and MSVC
+  Build and Test jobs all completed successfully.
+
+**Evidence boundary:** this is a software integration/differential regression.
+Both compared instances use the same MDEC output implementation, so the test
+does not independently prove silicon-level tile reordering, exact DREQ1
+assertion/deassertion timing, or hardware behavior for RGB15. The tested
+2/8/32-word block sizes are representative points within the SCPH-5501
+measurement report; they do not establish every possible BCR split or hardware
+revision. The independent RGB15/RGB24 raster oracle and trace-backed DREQ1
+model remain open gates.
