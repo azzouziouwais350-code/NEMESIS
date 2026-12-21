@@ -1602,5 +1602,78 @@ auto test_mdec_controller() -> bool {
         !verify_deferred_monochrome(1U, 16U, 0x81818181U))
         return fail(__LINE__);
 
+
+    // Deferred RGB24 must preserve every packed output word and block tag
+    // across repeated 32-word FIFO refills, matching the immediate producer.
+    {
+        const auto configure_rgb24 = [](MdecController& target, bool deferred) {
+            target.write_control((1U << 30U) | (1U << 29U));
+            target.write_data(2U << 29U);
+            for (std::uint32_t i = 0U; i < 16U; ++i)
+                if (!target.write_input(0x01010101U)) return false;
+            target.write_data(3U << 29U);
+            for (std::uint32_t i = 0U; i < 32U; ++i)
+                if (!target.write_input(0x5A825A82U)) return false;
+            target.set_deferred_decode_enabled(deferred);
+            target.write_data((1U << 29U) | (2U << 27U) | 6U);
+            for (std::uint32_t i = 0U; i < 6U; ++i)
+                if (!target.write_input(0xFE000408U)) return false;
+            return true;
+        };
+
+        auto immediate = std::make_unique<MdecController>();
+        auto deferred = std::make_unique<MdecController>();
+        if (!configure_rgb24(*immediate, false) ||
+            !configure_rgb24(*deferred, true) ||
+            immediate->output_fifo_size() != MdecController::output_fifo_capacity ||
+            deferred->output_fifo_size() != 0U ||
+            deferred->input_fifo_size() != 12U)
+            return fail(__LINE__);
+
+        std::array<std::uint32_t, 192U> immediate_payload{};
+        std::array<std::uint32_t, 192U> deferred_payload{};
+        std::array<std::uint8_t, 192U> immediate_blocks{};
+        std::array<std::uint8_t, 192U> deferred_blocks{};
+
+        for (std::size_t i = 0U; i < immediate_payload.size(); ++i) {
+            if (immediate->output_fifo_size() == 0U)
+                return fail(__LINE__);
+            if (!immediate->read_output_with_block(
+                    immediate_payload[i], immediate_blocks[i]))
+                return fail(__LINE__);
+        }
+        if (immediate_payload[0] != 0x82838082U ||
+            immediate->output_fifo_size() != 0U ||
+            (immediate->read_status() & (1U << 29U)) != 0U)
+            return fail(__LINE__);
+
+        for (std::uint32_t block = 0U; block < 6U; ++block) {
+            deferred->advance_decode_work_unit();
+            if (deferred->input_fifo_size() !=
+                    12U - static_cast<std::size_t>(block + 1U) * 2U)
+                return fail(__LINE__);
+        }
+        if (deferred->output_fifo_size() != MdecController::output_fifo_capacity)
+            return fail(__LINE__);
+
+        for (std::size_t i = 0U; i < deferred_payload.size(); ++i) {
+            if (deferred->output_fifo_size() == 0U)
+                deferred->advance_decode_work_unit();
+            if (!deferred->read_output_with_block(
+                    deferred_payload[i], deferred_blocks[i]))
+                return fail(__LINE__);
+        }
+        if (deferred->output_fifo_size() != 0U ||
+            deferred->input_fifo_size() != 0U ||
+            (deferred->read_status() & (1U << 29U)) != 0U ||
+            deferred_payload != immediate_payload ||
+            deferred_blocks != immediate_blocks)
+            return fail(__LINE__);
+
+        for (std::size_t i = 0U; i < deferred_blocks.size(); ++i)
+            if (deferred_blocks[i] != static_cast<std::uint8_t>(i / 48U))
+                return fail(__LINE__);
+    }
+
     return true;
 }
