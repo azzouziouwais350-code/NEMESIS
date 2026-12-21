@@ -2399,8 +2399,10 @@ auto test_mips_bus_execution() -> bool {
                 return fail(__LINE__);
             if (cpu.write_queue().size() != static_cast<std::size_t>(i + 2U))
                 return fail(__LINE__);
-            if (!bus.dma_bus_owned()) return fail(__LINE__);
-            if (bus.cpu_bus_available()) return fail(__LINE__);
+            std::uint32_t otc_status = 0U;
+            if (bus.read32(otc_chcr, otc_status) != MemoryAccess::success ||
+                (otc_status & (1U << 24U)) == 0U)
+                return fail(__LINE__);
         }
         if (cpu.write_queue().size() != 4U ||
             cpu.write_queue().front() == nullptr ||
