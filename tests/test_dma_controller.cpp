@@ -1951,7 +1951,7 @@ auto test_dma_controller() -> bool {
                     if (second_otc_word != otc_destination - 8U ||
                         live_bus->dma_bus_owned())
                         return fail(__LINE__);
-                } else if (second_otc_word != otc_destination - 4U ||
+                } else if (second_otc_word != 0U ||
                            !live_bus->dma_bus_owned()) {
                     return fail(__LINE__);
                 }
