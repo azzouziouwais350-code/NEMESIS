@@ -267,3 +267,41 @@ The output producer now carries an explicit block index alongside each staged an
 This change makes the output-block identity observable independently from decoder progress and does not add a cycle cost or DREQ1 threshold. It also changes the functional colored packed stream from raster-interleaved macroblock pixels to block-contiguous Y1..Y4 output. Existing RGB15/RGB24 payload tests must therefore be interpreted as regression checks between the immediate and deferred paths, not as independent hardware golden vectors.
 
 **DMA1 limitation remains open:** the DMA controller still advances its destination linearly. The block tags are not yet consumed by DMA1 to perform any destination placement. The correct DMA1 destination permutation and the precise hardware memory layout must be independently established before changing DMA address generation. Do not treat tagged output ordering as proof that DMA1 reordering is implemented.
+
+## DMA1 output placement: reference cross-check and remaining unknowns
+
+A further source review confirms the **logical pixel layout** of a colored macroblock, but does not yet establish a silicon-level DMA1 address-generation algorithm.
+
+Documented facts:
+
+- PSX-SPX states that MDEC read data is emitted as individual 8x8 bitmaps. For a colored 16x16 macroblock, the four Y blocks must be reordered; the documentation explicitly attributes the automatic reordering to DMA1. Monochrome 8x8 output does not require this rearrangement.
+- The PSX-Wiki MDEC description identifies the four luminance regions: Y1 is upper-left, Y2 upper-right, Y3 lower-left, and Y4 lower-right. Each is converted using the corresponding quarter of the shared Cr/Cb data.
+- Therefore, the required *logical image* is a 2x2 tile arrangement: Y1 | Y2 on the upper half, Y3 | Y4 on the lower half.
+
+Sources:
+- https://psx-spx.consoledev.net/macroblockdecodermdec/
+- https://psx.wiki/hardware/mdec/
+
+A comparison implementation was also inspected in DuckStation's `src/core/mdec.cpp`:
+- Its colored conversion writes each Y block into the corresponding quadrant of a 16x16 `block_rgb` image.
+- Its output-copy stage packs that completed image into the MDEC output FIFO; its DMA read method then drains FIFO words.
+- This is useful as an example of a software-visible raster assembly strategy, but it is **not evidence** that real hardware DMA1 uses the same internal mechanism or the same address stepping.
+
+Reference:
+- https://github.com/stenzek/duckstation/blob/master/src/core/mdec.cpp
+
+Still unproven for this implementation:
+
+1. Whether the PS1 DMA1 hardware performs destination address stepping per output word, per row, per 8x8 block, or through a separate internal data path.
+2. The exact relationship between a programmed DMA1 MADR/BCR transfer and the four 8x8 tile destinations, including how a transfer split across DMA blocks behaves.
+3. Whether RGB15 and RGB24 use distinct destination stepping rules beyond their different packed row widths.
+4. How partial output, request deassertion, FIFO starvation, and DMA block boundaries interact with tile placement.
+
+Implementation decision:
+
+- Keep the established logical quadrant mapping as the required final image layout.
+- Keep the current tagged Y1..Y4 output stream and STATUS behavior.
+- Do not add a guessed MADR permutation or destination stride to DMA1.
+- The next validation fixture must compare destination RAM against an independently constructed 16x16 raster for both RGB15 and RGB24, and must exercise DMA block splits and FIFO refill. A reference trace or additional primary-source evidence is still required before claiming hardware-accurate bus-level reordering.
+
+This distinction is deliberate: the *final tile arrangement* is documented; the *exact hardware transfer mechanism* is not established by the sources reviewed here.
