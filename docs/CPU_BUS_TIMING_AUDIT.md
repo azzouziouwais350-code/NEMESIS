@@ -537,3 +537,17 @@ This validates CPU-side queue-full backpressure while DMA is active. It does
 not establish whether DMA reads observe CPU stores that remain pending in the
 W-buffer, nor does it calibrate autonomous retirement or hardware retirement
 latency. Those evidence gates remain open.
+
+### Hardware-reference cross-check — full W-buffer during DMA
+
+The queue-full backpressure regression is directly supported by the PSX-SPX
+DMA description: during DMA the CPU may use the four-entry write queue, but
+filling more than four entries stalls the CPU until the DMA finishes. The
+fifth-store regression exercises this exact boundary with DMA6 OTC and
+verifies that the blocked CPU store proceeds after the transfer completes.
+This closes the evidence gap for the CPU-side full-queue stall condition; it
+does not close DMA read visibility of still-pending CPU stores or autonomous
+W-buffer retirement.
+
+Reference: PSX-SPX, DMA Channels, CPU Operation during DMA:
+https://psx-spx.consoledev.net/dev/ps1/system/dmachannels/
