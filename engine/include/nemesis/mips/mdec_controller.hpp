@@ -123,8 +123,7 @@ public:
             status |= 1U << 30U;
         if (busy_) status |= 1U << 29U;
         if (can_accept_input()) status |= 1U << 28U;
-        if (data_out_enabled_ && output_size_ != 0U)
-            status |= 1U << 27U;
+        if (has_output_request()) status |= 1U << 27U;
         status |= static_cast<std::uint32_t>(output_depth_) << 25U;
         if (output_signed_) status |= 1U << 24U;
         if (output_bit15_) status |= 1U << 23U;
@@ -160,6 +159,12 @@ public:
 
     [[nodiscard]] auto has_output() const noexcept -> bool override {
         return data_out_enabled_ && output_size_ != 0U;
+    }
+
+    // The clocked DREQ1 threshold is not modelled yet; this explicit endpoint
+    // signal currently preserves the functional level behaviour.
+    [[nodiscard]] auto has_output_request() const noexcept -> bool override {
+        return has_output();
     }
 
     auto read_output(std::uint32_t& word) noexcept -> bool override {
