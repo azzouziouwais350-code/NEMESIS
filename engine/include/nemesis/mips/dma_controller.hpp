@@ -862,11 +862,15 @@ private:
             mdec_dma_request_block_words_remaining_[channel] =
                 mdec_dma_request_block_words_[channel];
         std::uint32_t word = 0U;
+        std::uint8_t output_block = 0xFFU;
         const bool success = channel == 0U
             ? (memory.read32(mdec_dma_address_[channel], word) == MemoryAccess::success &&
                mdec_dma_endpoint_->write_input(word))
-            : (mdec_dma_endpoint_->read_output(word) &&
+            : (mdec_dma_endpoint_->read_output_with_block(word, output_block) &&
                memory.write32(mdec_dma_address_[channel], word) == MemoryAccess::success);
+        // Preserve the block tag at the DMA1 boundary. Destination placement
+        // remains linear until hardware address-stepping evidence is available.
+        (void)output_block;
         if (!success) {
             fail_transfer(interrupts);
             state.chcr &= ~((1U << 24U) | (1U << 28U));
