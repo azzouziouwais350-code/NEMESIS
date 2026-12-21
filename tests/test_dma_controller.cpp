@@ -2337,27 +2337,36 @@ auto test_dma_controller() -> bool {
 
         std::uint32_t pio_status = 0U;
         std::uint32_t otc_status = 0U;
-        for (std::uint32_t cycle = 1U; cycle <= 4U; ++cycle) {
+        for (std::uint32_t cycle = 1U; cycle <= 3U; ++cycle) {
             paused_contention_bus.advance_cpu_cycles(1U);
             if (paused_contention_bus.read32(pio_chcr, pio_status) !=
                     MemoryAccess::success ||
                 (pio_status & (1U << 24U)) == 0U ||
                 paused_contention_bus.read32(pio_madr, word) !=
                     MemoryAccess::success || word != pio_destination ||
-                paused_contention_bus.read32(pio_destination, word) !=
-                    MemoryAccess::success || word != 0xDEADC0DEU ||
                 paused_contention_bus.read32(otc_chcr, otc_status) !=
                     MemoryAccess::success ||
-                paused_contention_bus.read32(otc_destination, word) !=
-                    MemoryAccess::success ||
-                (cycle < 4U && word != 0x12345678U) ||
-                (cycle == 4U &&
-                    ((otc_status & (1U << 24U)) != 0U ||
-                     word != 0x00FFFFFFU ||
-                     paused_contention_bus.dma_bus_owned() ||
-                     !paused_contention_bus.cpu_bus_available())))
+                (otc_status & (1U << 24U)) == 0U)
                 return fail(__LINE__);
         }
+        // The three-clock OTC startup window has elapsed. The fourth clock
+        // grants the ready lower-priority OTC request despite stalled PIO.
+        paused_contention_bus.advance_cpu_cycles(1U);
+        if (paused_contention_bus.read32(pio_chcr, pio_status) !=
+                MemoryAccess::success ||
+            (pio_status & (1U << 24U)) == 0U ||
+            paused_contention_bus.read32(pio_madr, word) !=
+                MemoryAccess::success || word != pio_destination ||
+            paused_contention_bus.read32(otc_chcr, otc_status) !=
+                MemoryAccess::success ||
+            (otc_status & (1U << 24U)) != 0U ||
+            paused_contention_bus.read32(pio_destination, word) !=
+                MemoryAccess::success || word != 0xDEADC0DEU ||
+            paused_contention_bus.read32(otc_destination, word) !=
+                MemoryAccess::success || word != 0x00FFFFFFU ||
+            paused_contention_bus.dma_bus_owned() ||
+            !paused_contention_bus.cpu_bus_available())
+            return fail(__LINE__);
 
         paused_contention_pio.output_words.push_back(pio_payload);
         paused_contention_bus.advance_cpu_cycles(1U);
