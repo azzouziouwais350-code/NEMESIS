@@ -509,3 +509,31 @@ https://github.com/azzouziouwais350-code/NEMESIS/actions/runs/50889794989
 This validates the CPU-side queue-admission scenario only. DMA visibility of
 unretired W-buffer entries and exact retirement ordering at bus-yield or
 chopping boundaries remain unresolved hardware questions.
+
+### CPU W-buffer full-queue backpressure during DMA — four-toolchain validation
+
+A follow-up interpreter regression extends the DMA queue-admission scenario to
+the full-queue case. After priming a cached instruction line, starting DMA6
+OTC, and filling all four W-buffer entries with cached CPU stores, the test
+executes a further store. The fifth store enters the queue backpressure path:
+it waits for a CPU bus grant, allows the DMA transfer to finish, retires the
+oldest queued store, and then admits the new store while preserving a
+four-entry queue. The test checks the queue front, DMA6 CHCR BUSY state, and
+the committed value of the oldest store.
+
+GitHub Actions run 50892723722 completed successfully on all four configured
+toolchains for commit
+`a96049a650b3b5a628b93c91a245be5b9f87c9e6`:
+
+- GCC — Ubuntu: build and tests passed.
+- Clang — Ubuntu: build and tests passed.
+- MSVC — Windows: build and tests passed.
+- AppleClang — macOS: build and tests passed.
+
+Workflow:
+https://github.com/azzouziouwais350-code/NEMESIS/actions/runs/50892723722
+
+This validates CPU-side queue-full backpressure while DMA is active. It does
+not establish whether DMA reads observe CPU stores that remain pending in the
+W-buffer, nor does it calibrate autonomous retirement or hardware retirement
+latency. Those evidence gates remain open.
