@@ -375,3 +375,38 @@ assertion/deassertion timing, or hardware behavior for RGB15. The tested
 measurement report; they do not establish every possible BCR split or hardware
 revision. The independent RGB15/RGB24 raster oracle and trace-backed DREQ1
 model remain open gates.
+
+## DMA1 block-tag visibility audit
+
+A source-and-interface audit after the DMA1 block-boundary regression identified
+one remaining architectural gap between the documented hardware contract and
+the current implementation.
+
+PSX-SPX documents that STATUS bits 18..16 identify the current output block
+while the output FIFO is non-empty, and notes that this information is
+apparently passed to DMA1 so it can reorder the output in RAM. The current
+implementation now preserves that identity in the MDEC FIFO metadata and
+reports the front word's tag through STATUS. However:
+
+- `MdecDmaEndpoint::read_output()` returns only the 32-bit payload; it does not
+  return the associated output-block identity.
+- `DmaController::advance_mdec_dma_word()` reads the payload and writes it to
+  the current linear DMA address. It does not inspect MDEC STATUS or receive
+  the FIFO word's block tag.
+- Consequently, the current block tags correct the MDEC STATUS view but are
+  not yet consumed by DMA1 for the documented output placement operation.
+
+Source:
+- https://psx-spx.consoledev.net/macroblockdecodermdec/ (MDEC STATUS bits
+  18..16 and the DMA1 reordering note).
+
+This is a concrete implementation gap, not a reason to guess a hardware
+address permutation. The next code-level seam should expose the output word's
+block identity atomically with the word through the MDEC DMA endpoint, while
+preserving a compatibility path for existing fake endpoints. Before enabling
+address remapping, add an independent destination-raster oracle for RGB15 and
+RGB24 that maps Y1..Y4 into the documented 2x2 tile arrangement. Keep transfer
+progress/MADR semantics separate from the physical RAM write address, and
+validate DMA block splits, FIFO wrap/refill, increment/decrement mode, and
+multiple macroblocks. The oracle establishes the required logical raster; a
+hardware trace remains necessary to claim exact silicon address behavior.
