@@ -482,3 +482,25 @@ Remaining gate: obtain a trustworthy address-by-address hardware trace (or
 equivalent primary evidence) covering both RGB15 and RGB24 before changing
 DMA1's destination write address. Until then, preserve linear MADR progression
 and the tagged output interface.
+
+## Live tagged RGB15 raster reconstruction regression
+
+The live RGB15 MDEC fixture now drains the complete 128-word colored output
+through the tagged FIFO interface. It checks all four Y1..Y4 block identities
+across their 32-word segments and independently maps each source word into
+the logical 8-by-8 tile positions of the 8-by-8 packed-word raster. The
+regression verifies complete destination coverage without overlap, and
+confirms the FIFO and BUSY state reach their completed values after the final
+word.
+
+The fixture also has a known first packed RGB15 word (`0x42104210`) checked
+against the established producer output in the DMA integration path. A
+separate immediate-versus-deferred regression compares all 128 RGB15 output
+words, not only the first FIFO window, to ensure staged FIFO refill preserves
+the complete payload.
+
+Evidence boundary: these tests validate the software producer, block tags,
+and logical packed-word raster. They do not prove that DMA1's physical
+destination-address generator performs the documented tile permutation. The
+DMA1 write-address algorithm therefore remains unchanged pending an
+address-by-address hardware trace or equivalent primary evidence.
