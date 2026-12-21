@@ -2340,6 +2340,7 @@ auto test_dma_controller() -> bool {
 
         std::uint32_t pio_status = 0U;
         std::uint32_t otc_status = 0U;
+        std::uint16_t contention_irq = 0U;
         for (std::uint32_t cycle = 1U; cycle <= 3U; ++cycle) {
             paused_contention_bus.advance_cpu_cycles(1U);
             if (paused_contention_bus.read32(pio_chcr, pio_status) !=
@@ -2369,9 +2370,9 @@ auto test_dma_controller() -> bool {
                 MemoryAccess::success || word != 0x00FFFFFFU ||
             paused_contention_bus.read32(dicr, word) != MemoryAccess::success ||
             (word & (1U << 30U)) == 0U || (word & (1U << 31U)) == 0U ||
-            paused_contention_bus.read16(0x1F801070U, *reinterpret_cast<std::uint16_t*>(&pio_status)) !=
+            paused_contention_bus.read16(0x1F801070U, contention_irq) !=
                 MemoryAccess::success ||
-            (pio_status & (1U << 3U)) == 0U ||
+            (contention_irq & (1U << 3U)) == 0U ||
             paused_contention_bus.dma_bus_owned() ||
             !paused_contention_bus.cpu_bus_available())
             return fail(__LINE__);
