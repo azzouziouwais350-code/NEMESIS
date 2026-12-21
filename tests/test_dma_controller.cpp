@@ -2350,7 +2350,12 @@ auto test_dma_controller() -> bool {
                     MemoryAccess::success || word != pio_destination ||
                 paused_contention_bus.read32(otc_chcr, otc_status) !=
                     MemoryAccess::success ||
-                (otc_status & (1U << 24U)) == 0U)
+                (otc_status & (1U << 24U)) == 0U ||
+                paused_contention_bus.read32(dicr, word) != MemoryAccess::success ||
+                (word & ((1U << 29U) | (1U << 30U))) != 0U ||
+                paused_contention_bus.read16(0x1F801070U, contention_irq) !=
+                    MemoryAccess::success ||
+                (contention_irq & (1U << 3U)) != 0U)
                 return fail(__LINE__);
         }
         // The three-clock OTC startup window has elapsed. The fourth clock
@@ -2369,7 +2374,8 @@ auto test_dma_controller() -> bool {
             paused_contention_bus.read32(otc_destination, word) !=
                 MemoryAccess::success || word != 0x00FFFFFFU ||
             paused_contention_bus.read32(dicr, word) != MemoryAccess::success ||
-            (word & (1U << 30U)) == 0U || (word & (1U << 31U)) == 0U ||
+            (word & (1U << 29U)) != 0U || (word & (1U << 30U)) == 0U ||
+            (word & (1U << 31U)) == 0U ||
             paused_contention_bus.read16(0x1F801070U, contention_irq) !=
                 MemoryAccess::success ||
             (contention_irq & (1U << 3U)) == 0U ||
