@@ -118,7 +118,9 @@ public:
 
     [[nodiscard]] auto read_status() const noexcept -> std::uint32_t {
         std::uint32_t status = output_size_ == 0U ? (1U << 31U) : 0U;
-        if (last_input_word_) status |= 1U << 30U;
+        if (last_input_word_ ||
+            input_size_ == input_fifo_halfword_capacity)
+            status |= 1U << 30U;
         if (busy_) status |= 1U << 29U;
         if (can_accept_input()) status |= 1U << 28U;
         if (data_out_enabled_ && output_size_ != 0U)
