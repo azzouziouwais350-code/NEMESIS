@@ -494,9 +494,10 @@ confirms the FIFO and BUSY state reach their completed values after the final
 word.
 
 The fixture also has a known first packed RGB15 word (`0x42104210`) checked
-against the established producer output in the DMA integration path. The
-current RGB15 coverage does not yet include a complete immediate-versus-
-deferred payload comparison; that remains a separate regression opportunity.
+against the established producer output in the DMA integration path. A
+separate immediate-versus-deferred regression compares all 128 RGB15 output
+words, not only the first FIFO window, to ensure staged FIFO refill preserves
+the complete payload.
 
 Evidence boundary: these tests validate the software producer, block tags,
 and logical packed-word raster. They do not prove that DMA1's physical
@@ -523,6 +524,5 @@ compares the complete payload arrays and tag arrays, verifies the expected
 This establishes that immediate and deferred software execution produce
 identical complete RGB24 payloads and block metadata for this deterministic
 fixture. It is not an independent hardware pixel oracle and does not establish
-DMA1's physical destination-address permutation. The existing RGB15 live
-raster test remains a layout/tag regression; full RGB15 immediate-versus-
-deferred payload equivalence is still open.
+DMA1's physical destination-address permutation. The RGB15 path also has a separate full 128-word immediate-versus-deferred
+payload comparison, including staged FIFO refill and completion-state checks.
