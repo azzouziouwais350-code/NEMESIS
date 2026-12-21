@@ -132,3 +132,24 @@ The automatic-decode shared-clock code workflow `50758570205` and documentation 
 ## Exit criteria for the MDEC timing gate
 
 The gate remains open until the functional/timing separation is implemented, each clocked state transition has a documented basis or an explicit provisional label, FIFO/DREQ boundary tests pass, and direct-versus-scheduled differential tests pass on GCC, Clang, AppleClang, and MSVC.
+
+
+## DMA1 request-block continuation: implementation checkpoint
+
+The endpoint contract now separates two questions:
+
+- `has_output()`: decoded data is physically readable from the output FIFO.
+- `has_output_request()`: the endpoint currently asserts DREQ1 and may start a new request-mode DMA block.
+
+The default implementation of `has_output_request()` delegates to `has_output()`, so existing endpoints preserve their previous behaviour until their request timing is modelled.
+
+DMA1 request mode now records the programmed block length from BCR. When DREQ1 is asserted, the channel may begin that block. If DREQ1 deasserts while output words remain readable, the active block continues; once its programmed word count is reached, DMA1 waits for a new DREQ1 assertion before starting the next block. If the FIFO becomes empty during an active block, the block progress is retained and the transfer waits for readable output.
+
+A regression endpoint deliberately deasserts DREQ1 after the first word while retaining four readable words. With two programmed two-word blocks, the test verifies:
+- word two completes the first block even though DREQ1 is already low;
+- DMA1 remains BUSY but releases the bus while waiting at the block boundary;
+- FIFO non-empty alone does not start the second block;
+- a fresh DREQ1 assertion permits the second block to complete;
+- destination payload, channel completion, DICR master flag and IRQ3 are correct.
+
+**Scope limitation:** this validates DMA1's separation of request assertion from an already-started programmed block. It does not yet reproduce the SCPH-5501 measured DREQ1 deassertion thresholds (23 words at 24-bit and 7 words at 15-bit), nor does it validate clocked MDEC block production. The concrete MDEC controller currently exposes a provisional level request. Do not treat this checkpoint as cycle-accurate MDEC output timing.
