@@ -122,6 +122,7 @@ auto test_write_queue() -> bool {
         !queue.full() ||
         queue.entries_through_64_byte_region(0x00005000U) != 4U)
         return false;
+    queue.clear();
 
     return queue.empty() && queue.size() == 0U && queue.front() == nullptr;
 }
