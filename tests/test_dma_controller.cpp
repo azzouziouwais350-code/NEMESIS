@@ -2350,7 +2350,6 @@ auto test_dma_controller() -> bool {
         // Expected grants after readiness returns: OTC, PIO, OTC, PIO, OTC, PIO.
         for (std::uint32_t grant = 0U; grant < 6U; ++grant) {
             rotation_bus.advance_cpu_cycles(1U);
-            const bool otc_turn = (grant % 2U) == 0U;
             const auto otc_words = (grant + 2U) / 2U;
             const auto pio_words = (grant + 1U) / 2U;
             for (std::uint32_t i = 0U; i < 3U; ++i) {
