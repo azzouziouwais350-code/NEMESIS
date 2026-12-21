@@ -1563,14 +1563,8 @@ auto test_dma_controller() -> bool {
                 dma5_busy != (expected_pio_count < 2U))
                 return fail(__LINE__);
             if (cycle == 4U) {
-                if ((live_dicr & (1U << 29U)) == 0U) {
-                    std::fprintf(stderr,
-                        "[DMA TEST] equal-priority DICR=%08X PIO_CHCR=%08X "
-                        "MDEC_CHCR=%08X PIO_WORDS=%zu MDEC_WORDS=%zu\\n",
-                        live_dicr, live_dma5_chcr, live_dma0_chcr,
-                        live_pio.input_words.size(), live_mdec.input_words.size());
+                if ((live_dicr & (1U << 29U)) == 0U)
                     return fail(__LINE__);
-                }
                 if ((live_dicr & (1U << 24U)) == 0U)
                     return fail(__LINE__);
                 if ((live_dicr & (1U << 31U)) == 0U)
