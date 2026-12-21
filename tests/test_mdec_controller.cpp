@@ -1298,5 +1298,55 @@ auto test_mdec_controller() -> bool {
             return fail(__LINE__);
     }
 
+
+    // Deferred monochrome modes must match immediate output in both packing
+    // formats, including exact payload length and final command state.
+    const auto verify_deferred_monochrome = [](
+        std::uint32_t depth, std::size_t expected_words,
+        std::uint32_t expected_first) -> bool {
+        const auto configure = [depth](MdecController& target, bool deferred) {
+            target.write_control((1U << 30U) | (1U << 29U));
+            target.write_data(2U << 29U);
+            for (std::uint32_t i = 0U; i < 16U; ++i)
+                if (!target.write_input(0x01010101U)) return false;
+            target.write_data(3U << 29U);
+            for (std::uint32_t i = 0U; i < 32U; ++i)
+                if (!target.write_input(0x5A825A82U)) return false;
+            target.set_deferred_decode_enabled(deferred);
+            target.write_data((1U << 29U) | (depth << 27U) | 1U);
+            return target.write_input(0xFE000408U);
+        };
+
+        MdecController immediate{};
+        MdecController deferred{};
+        if (!configure(immediate, false) || !configure(deferred, true) ||
+            immediate.output_fifo_size() != expected_words ||
+            deferred.output_fifo_size() != 0U ||
+            deferred.input_fifo_size() != 2U)
+            return false;
+
+        std::array<std::uint32_t, 16U> immediate_payload{};
+        std::array<std::uint32_t, 16U> deferred_payload{};
+        for (std::size_t i = 0U; i < expected_words; ++i)
+            if (!immediate.read_output(immediate_payload[i])) return false;
+        if (immediate_payload[0] != expected_first ||
+            immediate.output_fifo_size() != 0U ||
+            (immediate.read_status() & (1U << 29U)) != 0U)
+            return false;
+
+        deferred.advance_decode_work_unit();
+        if (deferred.input_fifo_size() != 0U ||
+            deferred.output_fifo_size() != expected_words)
+            return false;
+        for (std::size_t i = 0U; i < expected_words; ++i)
+            if (!deferred.read_output(deferred_payload[i])) return false;
+        return deferred.output_fifo_size() == 0U &&
+            (deferred.read_status() & (1U << 29U)) == 0U &&
+            deferred_payload == immediate_payload;
+    };
+    if (!verify_deferred_monochrome(0U, 8U, 0x88888888U) ||
+        !verify_deferred_monochrome(1U, 16U, 0x81818181U))
+        return fail(__LINE__);
+
     return true;
 }
