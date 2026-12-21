@@ -383,54 +383,54 @@ auto test_mdec_controller() -> bool {
     // DMA0 request mode must pause when MDEC input FIFO reaches capacity,
     // then resume one word at a time as the decoder consumes complete blocks.
     {
-        PsxBus dma0_backpressure{};
+        auto dma0_backpressure = std::make_unique<PsxBus>();
         constexpr std::uint32_t dma_source = 0x0000B000U;
         constexpr std::uint32_t dma0_madr = DmaController::channel_base;
         constexpr std::uint32_t dma0_bcr = DmaController::channel_base + 4U;
         constexpr std::uint32_t dma0_chcr = DmaController::channel_base + 8U;
-        dma0_backpressure.mdec().set_auto_decode_enabled(false);
-        if (dma0_backpressure.write32(MdecController::control_status_address,
+        dma0_backpressure->mdec().set_auto_decode_enabled(false);
+        if (dma0_backpressure->write32(MdecController::control_status_address,
                 1U << 30U) != MemoryAccess::success ||
-            dma0_backpressure.write32(MdecController::data_address,
+            dma0_backpressure->write32(MdecController::data_address,
                 (1U << 29U) | (1U << 27U) | 40U) != MemoryAccess::success)
             return fail(__LINE__);
         for (std::uint32_t i = 0U; i < 40U; ++i)
-            if (dma0_backpressure.write32(dma_source + i * 4U,
+            if (dma0_backpressure->write32(dma_source + i * 4U,
                     0xFE000408U) != MemoryAccess::success)
                 return fail(__LINE__);
-        if (dma0_backpressure.write32(DmaController::dpcr_address, 0x08U) !=
+        if (dma0_backpressure->write32(DmaController::dpcr_address, 0x08U) !=
                 MemoryAccess::success ||
-            dma0_backpressure.write32(dma0_madr, dma_source) !=
+            dma0_backpressure->write32(dma0_madr, dma_source) !=
                 MemoryAccess::success ||
-            dma0_backpressure.write32(dma0_bcr, (40U << 16U) | 1U) !=
+            dma0_backpressure->write32(dma0_bcr, (40U << 16U) | 1U) !=
                 MemoryAccess::success ||
-            dma0_backpressure.write32(dma0_chcr, 0x01000201U) !=
+            dma0_backpressure->write32(dma0_chcr, 0x01000201U) !=
                 MemoryAccess::success)
             return fail(__LINE__);
 
-        dma0_backpressure.advance_cpu_cycles(256U);
+        dma0_backpressure->advance_cpu_cycles(256U);
         std::uint32_t dma0_status = 0U;
-        if (dma0_backpressure.mdec().input_fifo_size() !=
+        if (dma0_backpressure->mdec().input_fifo_size() !=
                 MdecController::input_fifo_halfword_capacity ||
-            dma0_backpressure.mdec().parameter_words_remaining() != 8U ||
-            (dma0_backpressure.mdec().read_status() & (1U << 28U)) != 0U ||
-            dma0_backpressure.read32(dma0_chcr, dma0_status) !=
+            dma0_backpressure->mdec().parameter_words_remaining() != 8U ||
+            (dma0_backpressure->mdec().read_status() & (1U << 28U)) != 0U ||
+            dma0_backpressure->read32(dma0_chcr, dma0_status) !=
                 MemoryAccess::success || (dma0_status & (1U << 24U)) == 0U)
             return fail(__LINE__);
 
         std::array<std::int16_t, 64U> consumed_block{};
         for (std::uint32_t remaining = 7U; ; --remaining) {
-            if (!dma0_backpressure.mdec().decode_next_block(consumed_block))
+            if (!dma0_backpressure->mdec().decode_next_block(consumed_block))
                 return fail(__LINE__);
-            dma0_backpressure.advance_cpu_cycles(2U);
-            if (dma0_backpressure.mdec().parameter_words_remaining() != remaining)
+            dma0_backpressure->advance_cpu_cycles(2U);
+            if (dma0_backpressure->mdec().parameter_words_remaining() != remaining)
                 return fail(__LINE__);
             if (remaining == 0U) break;
         }
-        if (dma0_backpressure.mdec().input_fifo_size() !=
+        if (dma0_backpressure->mdec().input_fifo_size() !=
                 MdecController::input_fifo_halfword_capacity ||
-            dma0_backpressure.mdec().can_accept_input() ||
-            dma0_backpressure.read32(dma0_chcr, dma0_status) !=
+            dma0_backpressure->mdec().can_accept_input() ||
+            dma0_backpressure->read32(dma0_chcr, dma0_status) !=
                 MemoryAccess::success || (dma0_status & (1U << 24U)) != 0U)
             return fail(__LINE__);
     }
@@ -997,7 +997,7 @@ auto test_mdec_controller() -> bool {
         mdec->can_accept_input() || mdec->has_output()) return fail(__LINE__);
 
     // MMIO integration and default DMA0/DMA1 endpoint wiring.
-    PsxBus bus{};
+    auto bus = std::make_unique<PsxBus>();
     constexpr std::uint32_t source = 0x00003000U;
     constexpr std::uint32_t destination = 0x00004000U;
     constexpr std::uint32_t dma0_madr = DmaController::channel_base;
@@ -1006,118 +1006,118 @@ auto test_mdec_controller() -> bool {
     constexpr std::uint32_t dma1_madr = DmaController::channel_base + 0x10U;
     constexpr std::uint32_t dma1_bcr = DmaController::channel_base + 0x14U;
     constexpr std::uint32_t dma1_chcr = DmaController::channel_base + 0x18U;
-    if (bus.write32(source, 0x0BADF00DU) != MemoryAccess::success ||
-        bus.write32(MdecController::data_address,
+    if (bus->write32(source, 0x0BADF00DU) != MemoryAccess::success ||
+        bus->write32(MdecController::data_address,
             (1U << 29U) | 1U) != MemoryAccess::success ||
-        bus.write32(MdecController::control_status_address,
+        bus->write32(MdecController::control_status_address,
             1U << 30U) != MemoryAccess::success ||
-        bus.write32(DmaController::dpcr_address, 1U << 3U) !=
+        bus->write32(DmaController::dpcr_address, 1U << 3U) !=
             MemoryAccess::success ||
-        bus.write32(dma0_madr, source) != MemoryAccess::success ||
-        bus.write32(dma0_bcr, 1U) != MemoryAccess::success ||
-        bus.write32(dma0_chcr, 0x11000001U) != MemoryAccess::success)
+        bus->write32(dma0_madr, source) != MemoryAccess::success ||
+        bus->write32(dma0_bcr, 1U) != MemoryAccess::success ||
+        bus->write32(dma0_chcr, 0x11000001U) != MemoryAccess::success)
         return fail(__LINE__);
-    bus.advance_cpu_cycles(1U);
-    if (bus.mdec().parameter_words_remaining() != 0U ||
-        (bus.mdec().read_status() & (1U << 30U)) == 0U ||
-        bus.read32(dma0_chcr, status) != MemoryAccess::success ||
+    bus->advance_cpu_cycles(1U);
+    if (bus->mdec().parameter_words_remaining() != 0U ||
+        (bus->mdec().read_status() & (1U << 30U)) == 0U ||
+        bus->read32(dma0_chcr, status) != MemoryAccess::success ||
         (status & (1U << 24U)) != 0U) return fail(__LINE__);
 
-    if (!bus.mdec().push_output(0x76543210U) ||
-        bus.write32(MdecController::control_status_address,
+    if (!bus->mdec().push_output(0x76543210U) ||
+        bus->write32(MdecController::control_status_address,
             1U << 29U) != MemoryAccess::success ||
-        bus.write32(DmaController::dpcr_address, 1U << 7U) !=
+        bus->write32(DmaController::dpcr_address, 1U << 7U) !=
             MemoryAccess::success ||
-        bus.write32(dma1_madr, destination) != MemoryAccess::success ||
-        bus.write32(dma1_bcr, 1U) != MemoryAccess::success ||
-        bus.write32(dma1_chcr, 0x11000000U) != MemoryAccess::success)
+        bus->write32(dma1_madr, destination) != MemoryAccess::success ||
+        bus->write32(dma1_bcr, 1U) != MemoryAccess::success ||
+        bus->write32(dma1_chcr, 0x11000000U) != MemoryAccess::success)
         return fail(__LINE__);
-    bus.advance_cpu_cycles(1U);
-    if (bus.read32(destination, status) != MemoryAccess::success ||
+    bus->advance_cpu_cycles(1U);
+    if (bus->read32(destination, status) != MemoryAccess::success ||
         status != 0x76543210U ||
-        bus.mdec().output_fifo_size() != 0U ||
-        bus.read32(dma1_chcr, status) != MemoryAccess::success ||
+        bus->mdec().output_fifo_size() != 0U ||
+        bus->read32(dma1_chcr, status) != MemoryAccess::success ||
         (status & (1U << 24U)) != 0U) return fail(__LINE__);
     // Full MDEC DMA0 -> decode -> staged RGB24 FIFO -> DMA1 -> RAM path.
     {
-        PsxBus render_bus{};
+        auto render_bus = std::make_unique<PsxBus>();
         constexpr std::uint32_t render_source = 0x00005000U;
         constexpr std::uint32_t render_destination = 0x00006000U;
         constexpr std::uint32_t render_dpcr = 0x00000088U;
-        if (render_bus.write32(MdecController::control_status_address,
+        if (render_bus->write32(MdecController::control_status_address,
                 (1U << 30U) | (1U << 29U)) != MemoryAccess::success ||
-            render_bus.write32(MdecController::data_address,
+            render_bus->write32(MdecController::data_address,
                 2U << 29U) != MemoryAccess::success)
             return fail(__LINE__);
         for (std::uint32_t i = 0U; i < 16U; ++i)
-            if (render_bus.write32(MdecController::data_address, 0x01010101U) !=
+            if (render_bus->write32(MdecController::data_address, 0x01010101U) !=
                 MemoryAccess::success) return fail(__LINE__);
-        if (render_bus.write32(MdecController::data_address,
+        if (render_bus->write32(MdecController::data_address,
                 3U << 29U) != MemoryAccess::success)
             return fail(__LINE__);
         for (std::uint32_t i = 0U; i < 32U; ++i)
-            if (render_bus.write32(MdecController::data_address, 0x5A825A82U) !=
+            if (render_bus->write32(MdecController::data_address, 0x5A825A82U) !=
                 MemoryAccess::success) return fail(__LINE__);
-        if (render_bus.write32(MdecController::data_address,
+        if (render_bus->write32(MdecController::data_address,
                 (1U << 29U) | (2U << 27U) | 12U) != MemoryAccess::success)
             return fail(__LINE__);
         for (std::uint32_t i = 0U; i < 12U; ++i)
-            if (render_bus.write32(render_source + i * 4U, 0xFE000408U) !=
+            if (render_bus->write32(render_source + i * 4U, 0xFE000408U) !=
                 MemoryAccess::success) return fail(__LINE__);
 
-        if (render_bus.write32(DmaController::dpcr_address, render_dpcr) !=
+        if (render_bus->write32(DmaController::dpcr_address, render_dpcr) !=
                 MemoryAccess::success ||
-            render_bus.write32(DmaController::channel_base, render_source) !=
+            render_bus->write32(DmaController::channel_base, render_source) !=
                 MemoryAccess::success ||
-            render_bus.write32(DmaController::channel_base + 4U, 12U) !=
+            render_bus->write32(DmaController::channel_base + 4U, 12U) !=
                 MemoryAccess::success ||
-            render_bus.write32(DmaController::channel_base + 8U,
+            render_bus->write32(DmaController::channel_base + 8U,
                 0x11000001U) != MemoryAccess::success)
             return fail(__LINE__);
-        render_bus.advance_cpu_cycles(12U);
-        if (render_bus.mdec().input_fifo_size() != 12U ||
-            render_bus.mdec().output_fifo_size() !=
+        render_bus->advance_cpu_cycles(12U);
+        if (render_bus->mdec().input_fifo_size() != 12U ||
+            render_bus->mdec().output_fifo_size() !=
                 MdecController::output_fifo_capacity)
             return fail(__LINE__);
 
         // Drain only the first 32 words, then stop DMA1. The output FIFO
         // must refill from the staging buffer and remain request-ready.
-        if (render_bus.write32(DmaController::channel_base + 0x10U,
+        if (render_bus->write32(DmaController::channel_base + 0x10U,
                 render_destination) != MemoryAccess::success ||
-            render_bus.write32(DmaController::channel_base + 0x14U,
+            render_bus->write32(DmaController::channel_base + 0x14U,
                 32U) != MemoryAccess::success ||
-            render_bus.write32(DmaController::channel_base + 0x18U,
+            render_bus->write32(DmaController::channel_base + 0x18U,
                 0x11000000U) != MemoryAccess::success)
             return fail(__LINE__);
-        render_bus.advance_cpu_cycles(48U);
+        render_bus->advance_cpu_cycles(48U);
         std::uint32_t rendered_word = 0U;
-        std::uint32_t mdec_status = render_bus.mdec().read_status();
-        if (render_bus.read32(render_destination, rendered_word) !=
+        std::uint32_t mdec_status = render_bus->mdec().read_status();
+        if (render_bus->read32(render_destination, rendered_word) !=
                 MemoryAccess::success || rendered_word != 0x82838082U ||
-            render_bus.mdec().output_fifo_size() !=
+            render_bus->mdec().output_fifo_size() !=
                 MdecController::output_fifo_capacity ||
             (mdec_status & (1U << 27U)) == 0U ||
-            render_bus.read32(DmaController::channel_base + 0x18U, status) !=
+            render_bus->read32(DmaController::channel_base + 0x18U, status) !=
                 MemoryAccess::success || (status & (1U << 24U)) != 0U)
             return fail(__LINE__);
 
         // Restart DMA1 at the next RAM word. It drains the remaining 352
         // words, including the second macroblock, while the FIFO refills.
-        if (render_bus.write32(DmaController::channel_base + 0x10U,
+        if (render_bus->write32(DmaController::channel_base + 0x10U,
                 render_destination + 32U * 4U) != MemoryAccess::success ||
-            render_bus.write32(DmaController::channel_base + 0x14U,
+            render_bus->write32(DmaController::channel_base + 0x14U,
                 352U) != MemoryAccess::success ||
-            render_bus.write32(DmaController::channel_base + 0x18U,
+            render_bus->write32(DmaController::channel_base + 0x18U,
                 0x11000000U) != MemoryAccess::success)
             return fail(__LINE__);
-        render_bus.advance_cpu_cycles(400U);
+        render_bus->advance_cpu_cycles(400U);
         std::uint32_t second_macroblock_word = 0U;
-        if (render_bus.read32(render_destination + 192U * 4U,
+        if (render_bus->read32(render_destination + 192U * 4U,
                 second_macroblock_word) != MemoryAccess::success ||
             second_macroblock_word != 0x82838082U ||
-            render_bus.mdec().output_fifo_size() != 0U ||
-            (render_bus.mdec().read_status() & (1U << 27U)) != 0U ||
-            render_bus.read32(DmaController::channel_base + 0x18U, status) !=
+            render_bus->mdec().output_fifo_size() != 0U ||
+            (render_bus->mdec().read_status() & (1U << 27U)) != 0U ||
+            render_bus->read32(DmaController::channel_base + 0x18U, status) !=
                 MemoryAccess::success || (status & (1U << 24U)) != 0U)
             return fail(__LINE__);
     }
@@ -1127,55 +1127,55 @@ auto test_mdec_controller() -> bool {
     // These cases verify that the staged output is not limited to RGB24.
     const auto verify_monochrome_dma = [&](std::uint32_t depth,
         std::uint32_t output_words, std::uint32_t expected_word) -> bool {
-        PsxBus mono_bus{};
+        auto mono_bus = std::make_unique<PsxBus>();
         constexpr std::uint32_t mono_source = 0x00007000U;
         constexpr std::uint32_t mono_destination = 0x00008000U;
-        if (mono_bus.write32(MdecController::control_status_address,
+        if (mono_bus->write32(MdecController::control_status_address,
                 (1U << 30U) | (1U << 29U)) != MemoryAccess::success ||
-            mono_bus.write32(MdecController::data_address,
+            mono_bus->write32(MdecController::data_address,
                 2U << 29U) != MemoryAccess::success)
             return false;
         for (std::uint32_t i = 0U; i < 16U; ++i)
-            if (mono_bus.write32(MdecController::data_address, 0x01010101U) !=
+            if (mono_bus->write32(MdecController::data_address, 0x01010101U) !=
                 MemoryAccess::success) return false;
-        if (mono_bus.write32(MdecController::data_address,
+        if (mono_bus->write32(MdecController::data_address,
                 3U << 29U) != MemoryAccess::success)
             return false;
         for (std::uint32_t i = 0U; i < 32U; ++i)
-            if (mono_bus.write32(MdecController::data_address, 0x5A825A82U) !=
+            if (mono_bus->write32(MdecController::data_address, 0x5A825A82U) !=
                 MemoryAccess::success) return false;
-        if (mono_bus.write32(MdecController::data_address,
+        if (mono_bus->write32(MdecController::data_address,
                 (1U << 29U) | (depth << 27U) | 1U) != MemoryAccess::success ||
-            mono_bus.write32(mono_source, 0xFE000408U) != MemoryAccess::success ||
-            mono_bus.write32(DmaController::dpcr_address, 0x88U) !=
+            mono_bus->write32(mono_source, 0xFE000408U) != MemoryAccess::success ||
+            mono_bus->write32(DmaController::dpcr_address, 0x88U) !=
                 MemoryAccess::success ||
-            mono_bus.write32(DmaController::channel_base, mono_source) !=
+            mono_bus->write32(DmaController::channel_base, mono_source) !=
                 MemoryAccess::success ||
-            mono_bus.write32(DmaController::channel_base + 4U, 1U) !=
+            mono_bus->write32(DmaController::channel_base + 4U, 1U) !=
                 MemoryAccess::success ||
-            mono_bus.write32(DmaController::channel_base + 8U, 0x11000001U) !=
+            mono_bus->write32(DmaController::channel_base + 8U, 0x11000001U) !=
                 MemoryAccess::success)
             return false;
-        mono_bus.advance_cpu_cycles(2U);
-        if (mono_bus.mdec().output_fifo_size() != output_words)
+        mono_bus->advance_cpu_cycles(2U);
+        if (mono_bus->mdec().output_fifo_size() != output_words)
             return false;
-        if (mono_bus.write32(DmaController::channel_base + 0x10U,
+        if (mono_bus->write32(DmaController::channel_base + 0x10U,
                 mono_destination) != MemoryAccess::success ||
-            mono_bus.write32(DmaController::channel_base + 0x14U,
+            mono_bus->write32(DmaController::channel_base + 0x14U,
                 output_words) != MemoryAccess::success ||
-            mono_bus.write32(DmaController::channel_base + 0x18U,
+            mono_bus->write32(DmaController::channel_base + 0x18U,
                 0x11000000U) != MemoryAccess::success)
             return false;
-        mono_bus.advance_cpu_cycles(output_words + 8U);
+        mono_bus->advance_cpu_cycles(output_words + 8U);
         for (std::uint32_t i = 0U; i < output_words; ++i) {
             std::uint32_t actual = 0U;
-            if (mono_bus.read32(mono_destination + i * 4U, actual) !=
+            if (mono_bus->read32(mono_destination + i * 4U, actual) !=
                     MemoryAccess::success || actual != expected_word)
                 return false;
         }
         std::uint32_t dma_status = 0U;
-        return mono_bus.mdec().output_fifo_size() == 0U &&
-            mono_bus.read32(DmaController::channel_base + 0x18U,
+        return mono_bus->mdec().output_fifo_size() == 0U &&
+            mono_bus->read32(DmaController::channel_base + 0x18U,
                 dma_status) == MemoryAccess::success &&
             (dma_status & (1U << 24U)) == 0U;
     };
@@ -1186,57 +1186,57 @@ auto test_mdec_controller() -> bool {
 
     // Full RGB15 DMA0 -> MDEC -> DMA1 -> RAM integration.
     {
-        PsxBus rgb15_bus{};
+        auto rgb15_bus = std::make_unique<PsxBus>();
         constexpr std::uint32_t source = 0x00009000U;
         constexpr std::uint32_t destination = 0x0000A000U;
-        if (rgb15_bus.write32(MdecController::control_status_address,
+        if (rgb15_bus->write32(MdecController::control_status_address,
                 (1U << 30U) | (1U << 29U)) != MemoryAccess::success ||
-            rgb15_bus.write32(MdecController::data_address,
+            rgb15_bus->write32(MdecController::data_address,
                 2U << 29U) != MemoryAccess::success)
             return fail(__LINE__);
         for (std::uint32_t i = 0U; i < 16U; ++i)
-            if (rgb15_bus.write32(MdecController::data_address, 0x01010101U) !=
+            if (rgb15_bus->write32(MdecController::data_address, 0x01010101U) !=
                 MemoryAccess::success) return fail(__LINE__);
-        if (rgb15_bus.write32(MdecController::data_address,
+        if (rgb15_bus->write32(MdecController::data_address,
                 3U << 29U) != MemoryAccess::success)
             return fail(__LINE__);
         for (std::uint32_t i = 0U; i < 32U; ++i)
-            if (rgb15_bus.write32(MdecController::data_address, 0x5A825A82U) !=
+            if (rgb15_bus->write32(MdecController::data_address, 0x5A825A82U) !=
                 MemoryAccess::success) return fail(__LINE__);
-        if (rgb15_bus.write32(MdecController::data_address,
+        if (rgb15_bus->write32(MdecController::data_address,
                 (1U << 29U) | (3U << 27U) | 6U) != MemoryAccess::success)
             return fail(__LINE__);
         for (std::uint32_t i = 0U; i < 6U; ++i)
-            if (rgb15_bus.write32(source + i * 4U, 0xFE000408U) !=
+            if (rgb15_bus->write32(source + i * 4U, 0xFE000408U) !=
                 MemoryAccess::success) return fail(__LINE__);
-        if (rgb15_bus.write32(DmaController::dpcr_address, 0x88U) !=
+        if (rgb15_bus->write32(DmaController::dpcr_address, 0x88U) !=
                 MemoryAccess::success ||
-            rgb15_bus.write32(DmaController::channel_base, source) !=
+            rgb15_bus->write32(DmaController::channel_base, source) !=
                 MemoryAccess::success ||
-            rgb15_bus.write32(DmaController::channel_base + 4U, 6U) !=
+            rgb15_bus->write32(DmaController::channel_base + 4U, 6U) !=
                 MemoryAccess::success ||
-            rgb15_bus.write32(DmaController::channel_base + 8U, 0x11000001U) !=
+            rgb15_bus->write32(DmaController::channel_base + 8U, 0x11000001U) !=
                 MemoryAccess::success)
             return fail(__LINE__);
-        rgb15_bus.advance_cpu_cycles(8U);
-        if (rgb15_bus.mdec().output_fifo_size() !=
+        rgb15_bus->advance_cpu_cycles(8U);
+        if (rgb15_bus->mdec().output_fifo_size() !=
                 MdecController::output_fifo_capacity)
             return fail(__LINE__);
-        if (rgb15_bus.write32(DmaController::channel_base + 0x10U,
+        if (rgb15_bus->write32(DmaController::channel_base + 0x10U,
                 destination) != MemoryAccess::success ||
-            rgb15_bus.write32(DmaController::channel_base + 0x14U,
+            rgb15_bus->write32(DmaController::channel_base + 0x14U,
                 128U) != MemoryAccess::success ||
-            rgb15_bus.write32(DmaController::channel_base + 0x18U,
+            rgb15_bus->write32(DmaController::channel_base + 0x18U,
                 0x11000000U) != MemoryAccess::success)
             return fail(__LINE__);
-        rgb15_bus.advance_cpu_cycles(160U);
+        rgb15_bus->advance_cpu_cycles(160U);
         std::uint32_t first_rgb15_word = 0U;
         std::uint32_t dma_status = 0U;
-        if (rgb15_bus.read32(destination, first_rgb15_word) !=
+        if (rgb15_bus->read32(destination, first_rgb15_word) !=
                 MemoryAccess::success ||
             first_rgb15_word != 0x42104210U ||
-            rgb15_bus.mdec().output_fifo_size() != 0U ||
-            rgb15_bus.read32(DmaController::channel_base + 0x18U,
+            rgb15_bus->mdec().output_fifo_size() != 0U ||
+            rgb15_bus->read32(DmaController::channel_base + 0x18U,
                 dma_status) != MemoryAccess::success ||
             (dma_status & (1U << 24U)) != 0U)
             return fail(__LINE__);
