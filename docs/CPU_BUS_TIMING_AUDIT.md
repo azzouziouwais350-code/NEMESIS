@@ -551,3 +551,43 @@ W-buffer retirement.
 
 Reference: PSX-SPX, DMA Channels, CPU Operation during DMA:
 https://psx-spx.consoledev.net/dev/ps1/system/dmachannels/
+
+### DMA6 OTC wait followed by 64-byte W-buffer read hazard — four-toolchain validation
+
+A combined CPU-interpreter regression now covers the ordering of two independently
+modeled waits. It primes cached instruction lines, starts DMA6 OTC, and executes
+cached CPU stores while the channel is active. The store sequence fills the
+four-entry W-buffer, with two stores targeting the same physical 64-byte RAM
+region, an interleaved store in another region, and a final store in a third
+region.
+
+A subsequent cached `LW` targets the first region. The test verifies that:
+
+- DMA6 remains BUSY after the CPU stores have filled the queue.
+- The CPU RAM read completes only after DMA6 has finished.
+- The 64-byte hazard retires the FIFO through the newest conflicting store,
+  including the older interleaved store from another region.
+- The later store in an unrelated region remains queued.
+- The committed RAM values, pending queue entry, load result, and Timer 0
+  progression match the test's expected state.
+
+The regression is intentionally about a **CPU read** after DMA completion. It
+does not test whether DMA itself can observe an unretired CPU W-buffer entry,
+and it does not establish autonomous W-buffer retirement during DMA windows.
+
+GitHub Actions workflow `50910050740` completed successfully for commit
+`471f314187c9e5aaad6abbe37b93652ffee32c22` on all four configured toolchains:
+
+- GCC — Ubuntu: configure, build, and tests passed.
+- Clang — Ubuntu: configure, build, and tests passed.
+- MSVC — Windows: configure, build, and tests passed.
+- AppleClang — macOS: configure, build, and tests passed.
+
+Workflow:
+https://github.com/azzouziouwais350-code/NEMESIS/actions/runs/50910050740
+
+This closes the cross-platform validation gate for this combined regression.
+The broader Phase D gates remain open: measured load-shadow overlap,
+autonomous W-buffer retirement and its arbitration policy, DMA read visibility
+of pending CPU stores, and hardware-correlated timing across DMA chopping and
+instruction-fetch cases.
