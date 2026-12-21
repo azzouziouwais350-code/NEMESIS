@@ -17,6 +17,31 @@ auto test_mdec_controller() -> bool {
         return false;
     };
     using namespace nemesis::mips;
+
+    // MDEC status FIFO0 bit 30 is asserted when the input FIFO is full,
+    // independently of the final-command-word condition.
+    {
+        MdecController input_fifo{};
+        input_fifo.set_auto_decode_enabled(false);
+        input_fifo.write_control(1U << 30U);
+        input_fifo.write_data((1U << 29U) | 40U);
+        auto status = input_fifo.read_status();
+        if ((status & (1U << 28U)) == 0U ||
+            (status & (1U << 30U)) != 0U)
+            return fail(__LINE__);
+        for (std::uint32_t i = 0U; i < 32U; ++i) {
+            if (!input_fifo.write_input(0x12345678U))
+                return fail(__LINE__);
+        }
+        status = input_fifo.read_status();
+        if (input_fifo.input_fifo_size() !=
+                MdecController::input_fifo_halfword_capacity ||
+            input_fifo.can_accept_input() ||
+            (status & (1U << 30U)) == 0U ||
+            (status & (1U << 28U)) != 0U ||
+            input_fifo.write_input(0x12345678U))
+            return fail(__LINE__);
+    }
     // MDEC RLE expansion, signed 10-bit values, dequantization and zig-zag.
     {
         std::array<std::uint8_t, 64U> quantization{};
