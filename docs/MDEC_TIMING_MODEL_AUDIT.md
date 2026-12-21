@@ -172,7 +172,10 @@ operations from decode execution:
 A regression loads the quantization/scale tables, enqueues six RGB24 DCT blocks,
 verifies that FIFO writes alone produce no output, advances five work units and
 checks the corresponding input-FIFO progress, then advances the sixth and
-verifies the first output word and the 32-word FIFO window.
+verifies the first output word and the 32-word FIFO window. It also
+checks that staged output is not synchronously refilled by a FIFO read, and
+that explicit work units resume bounded output-FIFO pumping after consumer
+space becomes available without consuming more compressed input.
 
 **Important timing boundary:** a decoder work unit is not a PS1 CPU clock and
 does not assert a one-block-per-cycle hardware rate. The new API creates an
