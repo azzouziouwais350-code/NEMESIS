@@ -150,6 +150,7 @@ A regression endpoint deliberately deasserts DREQ1 after the first word while re
 - DMA1 remains BUSY but releases the bus while waiting at the block boundary;
 - FIFO non-empty alone does not start the second block;
 - a fresh DREQ1 assertion permits the second block to complete;
+- a second fixture empties the FIFO halfway through one four-word block, then refills it while DREQ1 remains low; the retained block progress resumes and completes;
 - destination payload, channel completion, DICR master flag and IRQ3 are correct.
 
 **Scope limitation:** this validates DMA1's separation of request assertion from an already-started programmed block. It does not yet reproduce the SCPH-5501 measured DREQ1 deassertion thresholds (23 words at 24-bit and 7 words at 15-bit), nor does it validate clocked MDEC block production. The concrete MDEC controller currently exposes a provisional level request. Do not treat this checkpoint as cycle-accurate MDEC output timing.
