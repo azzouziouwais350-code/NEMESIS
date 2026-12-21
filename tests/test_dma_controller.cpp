@@ -2300,6 +2300,94 @@ auto test_dma_controller() -> bool {
             return fail(__LINE__);
     }
 
+    // Equal-priority DMA5/PIO and DMA6/OTC requests alternate at each
+    // completed word boundary once both requests become ready together.
+    // Keep PIO starved during OTC startup so neither channel is served before
+    // the first shared arbitration pick.
+    {
+        PsxBus rotation_bus{};
+        TestPioDmaEndpoint rotation_pio{};
+        constexpr std::uint32_t pio_madr = DmaController::channel_base + 0x50U;
+        constexpr std::uint32_t pio_bcr = DmaController::channel_base + 0x54U;
+        constexpr std::uint32_t pio_chcr = DmaController::channel_base + 0x58U;
+        constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
+        constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
+        constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
+        constexpr std::uint32_t pio_destination = 0x00007F80U;
+        constexpr std::uint32_t otc_destination = 0x00007FA0U;
+        constexpr std::uint32_t sentinel = 0xDEADC0DEU;
+        constexpr std::array<std::uint32_t, 3U> pio_payload{
+            0x51000001U, 0x51000002U, 0x51000003U};
+        rotation_bus.set_pio_dma_endpoint(&rotation_pio);
+        if (rotation_bus.write32(dicr, (1U << 21U) | (1U << 22U) |
+                                       (1U << 23U)) != MemoryAccess::success ||
+            rotation_bus.write32(pio_destination, sentinel) != MemoryAccess::success ||
+            rotation_bus.write32(pio_destination + 4U, sentinel) != MemoryAccess::success ||
+            rotation_bus.write32(pio_destination + 8U, sentinel) != MemoryAccess::success ||
+            rotation_bus.write32(otc_destination, sentinel) != MemoryAccess::success ||
+            rotation_bus.write32(otc_destination + 4U, sentinel) != MemoryAccess::success ||
+            rotation_bus.write32(otc_destination + 8U, sentinel) != MemoryAccess::success ||
+            rotation_bus.write32(pio_madr, pio_destination) != MemoryAccess::success ||
+            rotation_bus.write32(pio_bcr, 3U) != MemoryAccess::success ||
+            rotation_bus.write32(pio_chcr, 0x11000000U) != MemoryAccess::success ||
+            rotation_bus.write32(otc_madr, otc_destination + 8U) != MemoryAccess::success ||
+            rotation_bus.write32(otc_bcr, 3U) != MemoryAccess::success ||
+            rotation_bus.write32(otc_chcr, 0x11000000U) != MemoryAccess::success ||
+            // Equal priority 0, both channels enabled.
+            rotation_bus.write32(dpcr, 0x08800000U) != MemoryAccess::success)
+            return fail(__LINE__);
+
+        rotation_bus.advance_cpu_cycles(3U);
+        std::uint32_t pio_status = 0U, otc_status = 0U;
+        if (rotation_pio.output_index != 0U ||
+            rotation_bus.read32(pio_chcr, pio_status) != MemoryAccess::success ||
+            (pio_status & (1U << 24U)) == 0U ||
+            rotation_bus.read32(otc_chcr, otc_status) != MemoryAccess::success ||
+            (otc_status & (1U << 24U)) == 0U)
+            return fail(__LINE__);
+
+        rotation_pio.output_words.assign(pio_payload.begin(), pio_payload.end());
+        // Expected grants after readiness returns: OTC, PIO, OTC, PIO, OTC, PIO.
+        for (std::uint32_t grant = 0U; grant < 6U; ++grant) {
+            rotation_bus.advance_cpu_cycles(1U);
+            const bool otc_turn = (grant % 2U) == 0U;
+            const auto otc_words = grant / 2U + (otc_turn ? 1U : 0U);
+            const auto pio_words = (grant + 1U) / 2U;
+            for (std::uint32_t i = 0U; i < 3U; ++i) {
+                std::uint32_t pio_word = 0U, otc_word = 0U;
+                if (rotation_bus.read32(pio_destination + i * 4U, pio_word) !=
+                        MemoryAccess::success ||
+                    rotation_bus.read32(otc_destination + i * 4U, otc_word) !=
+                        MemoryAccess::success)
+                    return fail(__LINE__);
+                const auto expected_pio = i < pio_words
+                    ? pio_payload[i] : sentinel;
+                const auto expected_otc = i >= 3U - otc_words
+                    ? (i == 2U ? 0x00FFFFFFU
+                       : otc_destination + (i + 1U) * 4U)
+                    : sentinel;
+                if (pio_word != expected_pio || otc_word != expected_otc)
+                    return fail(__LINE__);
+            }
+            if (rotation_bus.read32(pio_madr, word) != MemoryAccess::success ||
+                word != pio_destination + pio_words * 4U ||
+                rotation_bus.read32(otc_madr, word) != MemoryAccess::success ||
+                word != otc_destination + 8U - otc_words * 4U ||
+                rotation_bus.read32(pio_chcr, pio_status) != MemoryAccess::success ||
+                rotation_bus.read32(otc_chcr, otc_status) != MemoryAccess::success ||
+                (((pio_status & (1U << 24U)) == 0U) != (pio_words == 3U)) ||
+                (((otc_status & (1U << 24U)) == 0U) != (otc_words == 3U)))
+                return fail(__LINE__);
+        }
+        if (rotation_bus.read32(dicr, word) != MemoryAccess::success ||
+            (word & (1U << 29U)) == 0U || (word & (1U << 30U)) == 0U ||
+            (word & (1U << 31U)) == 0U ||
+            rotation_bus.read16(0x1F801070U, contention_irq) != MemoryAccess::success ||
+            (contention_irq & (1U << 3U)) == 0U ||
+            rotation_bus.dma_bus_owned() || !rotation_bus.cpu_bus_available())
+            return fail(__LINE__);
+    }
+
     // A PIO endpoint that is not ready must not block a lower-priority
     // ready OTC request. Once PIO readiness returns, its pending transfer
     // must re-enter arbitration and complete from the unchanged MADR.
