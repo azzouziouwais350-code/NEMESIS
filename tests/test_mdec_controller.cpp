@@ -339,6 +339,60 @@ auto test_mdec_controller() -> bool {
             return fail(__LINE__);
     }
 
+    // Live RGB15 producer stream: independently reconstruct all four tagged
+    // 8x8 tiles into the logical 16x16 packed-word raster.
+    {
+        auto rendered = std::make_unique<MdecController>();
+        rendered->write_control((1U << 30U) | (1U << 29U));
+        rendered->write_data(2U << 29U);
+        for (std::uint32_t i = 0U; i < 16U; ++i)
+            if (!rendered->write_input(0x01010101U)) return fail(__LINE__);
+        rendered->write_data(3U << 29U);
+        for (std::uint32_t i = 0U; i < 32U; ++i)
+            if (!rendered->write_input(0x5A825A82U)) return fail(__LINE__);
+        rendered->write_data((1U << 29U) | (3U << 27U) | 6U);
+        for (std::uint32_t i = 0U; i < 6U; ++i)
+            if (!rendered->write_input(0xFE000408U)) return fail(__LINE__);
+
+        constexpr std::size_t words_per_block = 32U;
+        constexpr std::size_t words_per_block_row = 4U;
+        constexpr std::size_t words_per_macroblock_row = 8U;
+        std::array<bool, 128U> occupied{};
+        std::array<std::uint32_t, 128U> raster{};
+        for (std::size_t stream_word = 0U; stream_word < 128U; ++stream_word) {
+            std::uint32_t word = 0U;
+            std::uint8_t block = 0xFFU;
+            if (!rendered->read_output_with_block(word, block))
+                return fail(__LINE__);
+            const auto expected_block = static_cast<std::uint8_t>(
+                stream_word / words_per_block);
+            const auto local_word = stream_word % words_per_block;
+            if (block != expected_block) return fail(__LINE__);
+
+            const std::size_t tile_x_words =
+                (block & 1U) != 0U ? words_per_block_row : 0U;
+            const std::size_t tile_y_rows =
+                (block & 2U) != 0U ? 8U : 0U;
+            const std::size_t expected_offset =
+                (tile_y_rows + local_word / words_per_block_row) *
+                    words_per_macroblock_row +
+                tile_x_words + local_word % words_per_block_row;
+            std::size_t actual_offset = 0U;
+            if (!MdecMacroblockAssembler::colored_output_word_offset(
+                    block, local_word, true, actual_offset) ||
+                actual_offset != expected_offset || actual_offset >= raster.size() ||
+                occupied[actual_offset])
+                return fail(__LINE__);
+            occupied[actual_offset] = true;
+            raster[actual_offset] = word;
+        }
+        for (std::size_t i = 0U; i < raster.size(); ++i)
+            if (!occupied[i]) return fail(__LINE__);
+        if (rendered->output_fifo_size() != 0U ||
+            (rendered->read_status() & (1U << 29U)) != 0U)
+            return fail(__LINE__);
+    }
+
     // Integrated monochrome 4-bit mode: eight high nibbles per output word.
     {
         auto mono4 = std::make_unique<MdecController>();
