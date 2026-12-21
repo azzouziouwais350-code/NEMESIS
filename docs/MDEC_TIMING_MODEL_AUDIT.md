@@ -228,3 +228,27 @@ This is an architectural seam, not yet a change to the MDEC FIFO or DMA1 transfe
 - DMA1 destination reordering remains a separate integration task.
 
 The primitive is grounded in the PSX-SPX description that MDEC data is emitted as 8x8 bitmaps and that the four luminance output blocks are reordered for a colored 16x16 macroblock. The next implementation step is to carry block identity alongside output words, then validate DMA1's destination placement without weakening the existing full-payload regressions.
+
+
+## STATUS block-field audit after the 8x8 output primitive
+
+The controller implementation was re-inspected after the independent colored 8x8 extraction landed. One concrete mismatch is now isolated:
+
+- `read_status()` currently serializes `current_block_` directly into STATUS bits 18..16.
+- `current_block_` is advanced by `decode_next_block()` as compressed DCT input is consumed (Cr, Cb, Y1..Y4).
+- The output FIFO stores only untagged 32-bit words. Neither `push_output()` nor the staged-output pump records which 8x8 output block owns a word.
+- Consequently, when the output FIFO is non-empty, the status block field still reflects decoder/input progress rather than a proven output-block identity. This is a confirmed software-model limitation, not a silicon timing claim.
+
+Do not patch this by copying `current_block_` into a second variable: that would preserve the same incorrect event source. Do not derive a block index from FIFO word count alone: RGB15 and RGB24 have different packed-word counts per 8x8 block, and FIFO wrap/backpressure can split a block across multiple pump operations.
+
+The next implementation must attach block identity to produced output data at the producer boundary and preserve it through staging, FIFO wrap, reads, and backpressure. STATUS should select the front readable output word's block identity while output FIFO is non-empty, and fall back to the decoder's current input block only when output FIFO is empty, as described by PSX-SPX. Before changing the externally visible packed payload order, add independent tests for RGB15 and RGB24 block boundaries and compare complete output against the existing functional fixtures. DMA1 destination reordering must then be validated separately against the documented Y1..Y4 tile placement.
+
+Acceptance tests for that change:
+1. Input decoder progress advances while the output FIFO is empty: STATUS reports the input block.
+2. A tagged output block is queued: STATUS reports that output block even if decoder progress has moved on.
+3. Reading the last word of one block exposes the next queued block identity without disturbing FIFO order.
+4. A block split by the 32-word FIFO capacity retains its identity across refill and wrap.
+5. RGB15 and RGB24 packing produce correct per-block word counts and unchanged pixel payloads.
+6. DMA1 destination layout is checked independently; no DMA address permutation is inferred from STATUS alone.
+
+This audit intentionally adds no guessed per-block cycle cost, DREQ1 threshold, or DMA1 reorder rule. The current macroblock-wide payload path remains unchanged until those tests can prove the replacement.
