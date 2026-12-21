@@ -513,12 +513,12 @@ chopping boundaries remain unresolved hardware questions.
 ### CPU W-buffer full-queue backpressure during DMA — four-toolchain validation
 
 A follow-up interpreter regression extends the DMA queue-admission scenario to
-the full-queue case. After priming a cached instruction line, starting DMA6
+the full-queue case. After priming a cached instruction line, starting DMA4
 OTC, and filling all four W-buffer entries with cached CPU stores, the test
 executes a further store. The fifth store enters the queue backpressure path:
 it waits for a CPU bus grant, allows the DMA transfer to finish, retires the
 oldest queued store, and then admits the new store while preserving a
-four-entry queue. The test checks the queue front, DMA6 CHCR BUSY state, and
+four-entry queue. The test checks the queue front, DMA4 CHCR BUSY state, and
 the committed value of the oldest store.
 
 GitHub Actions run 50892723722 completed successfully on all four configured
