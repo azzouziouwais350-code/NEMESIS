@@ -2300,6 +2300,74 @@ auto test_dma_controller() -> bool {
             return fail(__LINE__);
     }
 
+    // A PIO endpoint that is not ready must not block a lower-priority
+    // ready OTC request. Once PIO readiness returns, its pending transfer
+    // must re-enter arbitration and complete from the unchanged MADR.
+    {
+        PsxBus paused_contention_bus{};
+        TestPioDmaEndpoint paused_contention_pio{};
+        constexpr std::uint32_t pio_madr = DmaController::channel_base + 0x50U;
+        constexpr std::uint32_t pio_bcr = DmaController::channel_base + 0x54U;
+        constexpr std::uint32_t pio_chcr = DmaController::channel_base + 0x58U;
+        constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
+        constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
+        constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
+        constexpr std::uint32_t pio_destination = 0x00007E80U;
+        constexpr std::uint32_t otc_destination = 0x00007EA0U;
+        constexpr std::uint32_t pio_payload = 0xC5A30001U;
+        paused_contention_bus.set_pio_dma_endpoint(&paused_contention_pio);
+        if (paused_contention_bus.write32(pio_destination, 0xDEADC0DEU) !=
+                MemoryAccess::success ||
+            paused_contention_bus.write32(otc_destination, 0x12345678U) !=
+                MemoryAccess::success ||
+            paused_contention_bus.write32(pio_madr, pio_destination) !=
+                MemoryAccess::success ||
+            paused_contention_bus.write32(pio_bcr, 1U) != MemoryAccess::success ||
+            paused_contention_bus.write32(pio_chcr, 0x11000000U) !=
+                MemoryAccess::success ||
+            paused_contention_bus.write32(otc_madr, otc_destination) !=
+                MemoryAccess::success ||
+            paused_contention_bus.write32(otc_bcr, 1U) != MemoryAccess::success ||
+            paused_contention_bus.write32(otc_chcr, 0x11000000U) !=
+                MemoryAccess::success ||
+            // DMA5 priority 0; DMA6 priority 7. Both are enabled.
+            paused_contention_bus.write32(dpcr, 0x0F800000U) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+
+        paused_contention_bus.advance_cpu_cycles(4U);
+        std::uint32_t pio_status = 0U;
+        std::uint32_t otc_status = 0U;
+        if (paused_contention_bus.read32(pio_chcr, pio_status) !=
+                MemoryAccess::success ||
+            (pio_status & (1U << 24U)) == 0U ||
+            paused_contention_bus.read32(pio_madr, word) !=
+                MemoryAccess::success || word != pio_destination ||
+            paused_contention_bus.read32(pio_destination, word) !=
+                MemoryAccess::success || word != 0xDEADC0DEU ||
+            paused_contention_bus.read32(otc_chcr, otc_status) !=
+                MemoryAccess::success ||
+            (otc_status & (1U << 24U)) != 0U ||
+            paused_contention_bus.read32(otc_destination, word) !=
+                MemoryAccess::success || word != 0x00FFFFFFU ||
+            paused_contention_bus.dma_bus_owned() ||
+            !paused_contention_bus.cpu_bus_available())
+            return fail(__LINE__);
+
+        paused_contention_pio.output_words.push_back(pio_payload);
+        paused_contention_bus.advance_cpu_cycles(1U);
+        if (paused_contention_bus.read32(pio_destination, word) !=
+                MemoryAccess::success || word != pio_payload ||
+            paused_contention_bus.read32(pio_madr, word) !=
+                MemoryAccess::success || word != pio_destination + 4U ||
+            paused_contention_bus.read32(pio_chcr, pio_status) !=
+                MemoryAccess::success ||
+            (pio_status & (1U << 24U)) != 0U ||
+            paused_contention_bus.dma_bus_owned() ||
+            !paused_contention_bus.cpu_bus_available())
+            return fail(__LINE__);
+    }
+
     // DMA1 request mode: DREQ1 may deassert after a block starts while
     // the remaining FIFO words stay readable. Finish that programmed block,
     // then wait for a fresh request before starting the next one.
