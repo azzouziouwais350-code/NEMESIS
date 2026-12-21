@@ -305,3 +305,43 @@ Implementation decision:
 - The next validation fixture must compare destination RAM against an independently constructed 16x16 raster for both RGB15 and RGB24, and must exercise DMA block splits and FIFO refill. A reference trace or additional primary-source evidence is still required before claiming hardware-accurate bus-level reordering.
 
 This distinction is deliberate: the *final tile arrangement* is documented; the *exact hardware transfer mechanism* is not established by the sources reviewed here.
+
+
+
+## DMA1 hardware-output experiment: block-size and reverse-address observations
+
+The PSX-Wiki `MDEC Output` hardware test report adds two useful observations from a
+Sony SCPH-5501. These are reported measurements for that test program and stream,
+not a complete specification of DMA1's internal address generator:
+
+- DMA1 block sizes from 2 through 32 words produced the same output and CRC in
+  the tested decode scenarios.
+- A one-word block and a 64-word block did not finish before the test timed out.
+  This must not be generalized into a universal prohibition: the report describes
+  its tested setup, stream, and timeout behavior.
+- With DMA1 CHCR decrement mode enabled, the test wrote 512 words below its
+  programmed starting address. This is direct evidence that reverse-address
+  transfers are observable for the tested output workload.
+
+Source:
+- https://psx.wiki/tests/mdecout/
+
+Consequences for NEMESIS validation:
+
+1. Preserve the existing CHCR decrement-address behavior as an independently
+   testable DMA property; do not conflate it with colored tile placement.
+2. Add a real-MDEC DMA1 regression that checks destination RAM and final MADR
+   for increment and decrement modes, using a bounded output stream.
+3. Exercise representative request-mode block lengths within the reported
+   2..32-word range, plus explicit boundary fixtures for 1 and 64 words. The
+   latter must test wait/timeout behavior without asserting that all hardware
+   revisions behave identically.
+4. Compare the resulting RAM against an independent raster oracle for RGB15
+   and RGB24. A matching CRC alone is insufficient to identify the exact
+   per-word/per-row/per-block address mapping.
+5. Keep the hardware-reported automatic reordering claim separate from the
+   currently implemented linear MADR update. The cited test report does not
+   publish enough address-by-address data to derive the missing permutation.
+
+This evidence narrows the next test matrix but does not yet justify changing
+DMA1's destination-address algorithm.
