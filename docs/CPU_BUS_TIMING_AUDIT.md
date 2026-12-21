@@ -483,3 +483,29 @@ from the console, not from this emulator's current scheduler.
 Primary reference: PSX-SPX, DMA Channels, especially "CPU Operation during
 DMA", CHCR chopping fields, and the linked-list/block arbitration notes:
 https://psx-spx.consoledev.net/dev/ps1/system/dmachannels/
+
+
+### CPU W-buffer enqueue during DMA — four-toolchain regression validation
+
+A focused interpreter regression now primes a cached instruction line, starts
+DMA6 OTC, and executes the remaining cached store instructions while the DMA
+transfer is active. The test verifies that the CPU can enqueue three further
+RAM stores and reach the four-entry W-buffer capacity while DMA remains active.
+It deliberately does not assert that DMA observes pending CPU stores, nor does
+it assume the DMA owns the bus continuously on every cycle.
+
+The test and build completed successfully on all four configured CI
+toolchains for commit
+`bd7d7eb8b67e7972bb7bf9ca1088210877453ca3`:
+
+- GCC — Ubuntu: build and tests passed.
+- Clang — Ubuntu: build and tests passed.
+- MSVC — Windows: build and tests passed.
+- AppleClang — macOS: build and tests passed.
+
+Workflow: 50889794989
+https://github.com/azzouziouwais350-code/NEMESIS/actions/runs/50889794989
+
+This validates the CPU-side queue-admission scenario only. DMA visibility of
+unretired W-buffer entries and exact retirement ordering at bus-yield or
+chopping boundaries remain unresolved hardware questions.
