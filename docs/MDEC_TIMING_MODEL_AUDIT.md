@@ -252,3 +252,18 @@ Acceptance tests for that change:
 6. DMA1 destination layout is checked independently; no DMA address permutation is inferred from STATUS alone.
 
 This audit intentionally adds no guessed per-block cycle cost, DREQ1 threshold, or DMA1 reorder rule. The current macroblock-wide payload path remains unchanged until those tests can prove the replacement.
+
+
+## Tagged 8x8 output words and STATUS selection
+
+The output producer now carries an explicit block index alongside each staged and FIFO word:
+
+- Colored macroblock conversion emits four contiguous output runs in Y1, Y2, Y3, Y4 order. Each run is packed independently as RGB15 (32 words per block) or RGB24 (48 words per block).
+- The staging buffer and 32-word ring FIFO retain the block tag for every word, including wrap-around and backpressure refill.
+- STATUS bits 18..16 select the tag attached to the oldest readable FIFO word while output data is queued. When the FIFO is empty, STATUS falls back to the decoder's current input-block field.
+- A producer-facing `push_output_block(word, block)` API supports explicitly tagged output; the legacy `push_output` API uses the current block as its tag for compatibility.
+- Monochrome output remains tagged as block 4.
+
+This change makes the output-block identity observable independently from decoder progress and does not add a cycle cost or DREQ1 threshold. It also changes the functional colored packed stream from raster-interleaved macroblock pixels to block-contiguous Y1..Y4 output. Existing RGB15/RGB24 payload tests must therefore be interpreted as regression checks between the immediate and deferred paths, not as independent hardware golden vectors.
+
+**DMA1 limitation remains open:** the DMA controller still advances its destination linearly. The block tags are not yet consumed by DMA1 to perform any destination placement. The correct DMA1 destination permutation and the precise hardware memory layout must be independently established before changing DMA address generation. Do not treat tagged output ordering as proof that DMA1 reordering is implemented.
