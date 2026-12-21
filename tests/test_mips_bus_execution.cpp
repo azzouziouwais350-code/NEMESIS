@@ -1644,6 +1644,8 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
         reference_bus->advance_cpu_cycles(1U);
         sync_reference_irq();
+        std::uint32_t final_reference_dicr = 0U;
+        std::uint32_t final_scheduled_dicr = 0U;
         if (!cpu_states_match() || !buses_match() ||
             reference_cpu.has_pending_load() ||
             reference_cpu.read_gpr(3U) != 0x12345678U ||
@@ -1652,11 +1654,15 @@ auto test_mips_bus_execution() -> bool {
             scheduled_pio.input_count != pio_words ||
             reference_pio.input_words != source_words ||
             scheduled_pio.input_words != source_words ||
-            (ref_dicr = 0U, reference_bus->read32(pio_dicr, ref_dicr)) !=
+            reference_bus->read32(pio_dicr, final_reference_dicr) !=
                 MemoryAccess::success ||
-            (ref_dicr & (1U << 29U)) == 0U ||
-            (ref_dicr & (1U << 31U)) == 0U ||
-            (reference_bus->interrupts().status() & (1U << 3U)) == 0U)
+            scheduled_bus->read32(pio_dicr, final_scheduled_dicr) !=
+                MemoryAccess::success ||
+            final_reference_dicr != final_scheduled_dicr ||
+            (final_reference_dicr & (1U << 29U)) == 0U ||
+            (final_reference_dicr & (1U << 31U)) == 0U ||
+            (reference_bus->interrupts().status() & (1U << 3U)) == 0U ||
+            (scheduled_bus->interrupts().status() & (1U << 3U)) == 0U)
             return fail(__LINE__);
     }
 
