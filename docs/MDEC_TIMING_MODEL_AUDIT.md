@@ -154,3 +154,31 @@ A regression endpoint deliberately deasserts DREQ1 after the first word while re
 - destination payload, channel completion, DICR master flag and IRQ3 are correct.
 
 **Scope limitation:** this validates DMA1's separation of request assertion from an already-started programmed block. It does not yet reproduce the SCPH-5501 measured DREQ1 deassertion thresholds (23 words at 24-bit and 7 words at 15-bit), nor does it validate clocked MDEC block production. The concrete MDEC controller currently exposes a provisional level request. Do not treat this checkpoint as cycle-accurate MDEC output timing.
+
+
+## Deferred decoder work-unit boundary (implementation checkpoint)
+
+The MDEC controller now has an opt-in deferred mode that separates FIFO/register
+operations from decode execution:
+
+- `write_input()` only enqueues compressed halfwords while deferred mode is active.
+- `read_output()` only consumes already-produced output while deferred mode is active.
+- `advance_decode_work_unit()` explicitly advances at most one DCT block.
+- A colored macroblock therefore requires six independently observable block-work
+  steps before its output is assembled and made available.
+- The existing immediate decode path remains the default, preserving the
+  established functional payload regressions and DMA fixtures.
+
+A regression loads the quantization/scale tables, enqueues six RGB24 DCT blocks,
+verifies that FIFO writes alone produce no output, advances five work units and
+checks the corresponding input-FIFO progress, then advances the sixth and
+verifies the first output word and the 32-word FIFO window.
+
+**Important timing boundary:** a decoder work unit is not a PS1 CPU clock and
+does not assert a one-block-per-cycle hardware rate. The new API creates an
+explicit bounded progression boundary without assigning an unsupported cycle
+cost. It is not yet wired into `PsxBus::advance_cpu_cycles()` or the shared
+clock scheduler. That integration remains blocked on a defensible mapping from
+measured hardware traces to per-block processing progress. Existing synchronous
+DMA0/DMA1 tests continue to validate functional payload and bus interaction,
+not silicon-accurate decoder timing.
