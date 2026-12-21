@@ -1831,6 +1831,160 @@ auto test_dma_controller() -> bool {
         if (!completed) return fail(__LINE__);
     }
 
+    // DMA2 linked-list and DMA6 OTC become simultaneously eligible at a
+    // real arbitration boundary. DMA2's first packet occupies its node setup
+    // and payload grant; its inter-node CPU slot lets OTC start. The next node
+    // then overlaps an active OTC chain, so both channels genuinely request
+    // the shared arbiter. Run both priority orders and compare every clock to
+    // an independent reset-and-replay bus.
+    for (const auto dpcr_value : std::vector<std::uint32_t>{
+             0x08000F00U, // DMA6 priority 0; DMA2 priority 7.
+             0x0F000800U  // DMA2 priority 0; DMA6 priority 7.
+         }) {
+        constexpr std::uint32_t gpu_madr = DmaController::channel_base + 0x20U;
+        constexpr std::uint32_t gpu_bcr = DmaController::channel_base + 0x24U;
+        constexpr std::uint32_t gpu_chcr = DmaController::channel_base + 0x28U;
+        constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
+        constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
+        constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
+        constexpr std::uint32_t node_a = 0x00002000U;
+        constexpr std::uint32_t node_b = 0x00002100U;
+        constexpr std::uint32_t otc_destination = 0x00003000U;
+        constexpr std::uint32_t otc_words = 8U;
+        constexpr std::uint32_t interrupt_status = 0x1F801070U;
+        constexpr std::uint32_t dicr_enable =
+            (1U << 18U) | (1U << 22U) | (1U << 23U);
+
+        const auto configure = [&](PsxBus& target, TestGpuDmaSink& target_sink) {
+            target.set_gpu_dma_sink(&target_sink);
+            return target.write32(node_a, (1U << 24U) | node_b) == MemoryAccess::success &&
+                target.write32(node_a + 4U, 0xA2000001U) == MemoryAccess::success &&
+                target.write32(node_b, (1U << 24U) | 0x00FFFFFFU) ==
+                    MemoryAccess::success &&
+                target.write32(node_b + 4U, 0xA2000002U) == MemoryAccess::success &&
+                target.write32(dicr, dicr_enable) == MemoryAccess::success &&
+                target.write32(gpu_madr, node_a) == MemoryAccess::success &&
+                target.write32(gpu_bcr, 0U) == MemoryAccess::success &&
+                target.write32(gpu_chcr, 0x01000401U) == MemoryAccess::success &&
+                target.write32(otc_madr, otc_destination) == MemoryAccess::success &&
+                target.write32(otc_bcr, otc_words) == MemoryAccess::success &&
+                target.write32(otc_chcr, 0x11000000U) == MemoryAccess::success &&
+                target.write32(dpcr, dpcr_value) == MemoryAccess::success;
+        };
+
+        TestGpuDmaSink live_sink{};
+        auto live_bus = std::make_unique<PsxBus>();
+        if (!configure(*live_bus, live_sink)) return fail(__LINE__);
+        bool observed_simultaneous_priority_pick = false;
+        bool completed = false;
+        constexpr std::uint32_t replay_limit = 128U;
+        for (std::uint32_t cycle = 1U; cycle <= replay_limit; ++cycle) {
+            live_bus->advance_cpu_cycles(1U);
+
+            TestGpuDmaSink replay_sink{};
+            auto replay_bus = std::make_unique<PsxBus>();
+            if (!configure(*replay_bus, replay_sink)) return fail(__LINE__);
+            replay_bus->advance_cpu_cycles(cycle);
+
+            std::uint32_t live_gpu_madr = 0U, replay_gpu_madr = 0U;
+            std::uint32_t live_gpu_bcr = 0U, replay_gpu_bcr = 0U;
+            std::uint32_t live_gpu_chcr = 0U, replay_gpu_chcr = 0U;
+            std::uint32_t live_otc_madr = 0U, replay_otc_madr = 0U;
+            std::uint32_t live_otc_bcr = 0U, replay_otc_bcr = 0U;
+            std::uint32_t live_otc_chcr = 0U, replay_otc_chcr = 0U;
+            std::uint32_t live_dicr = 0U, replay_dicr = 0U;
+            std::uint16_t live_irq = 0U, replay_irq = 0U;
+            if (live_bus->read32(gpu_madr, live_gpu_madr) != MemoryAccess::success ||
+                replay_bus->read32(gpu_madr, replay_gpu_madr) != MemoryAccess::success ||
+                live_bus->read32(gpu_bcr, live_gpu_bcr) != MemoryAccess::success ||
+                replay_bus->read32(gpu_bcr, replay_gpu_bcr) != MemoryAccess::success ||
+                live_bus->read32(gpu_chcr, live_gpu_chcr) != MemoryAccess::success ||
+                replay_bus->read32(gpu_chcr, replay_gpu_chcr) != MemoryAccess::success ||
+                live_bus->read32(otc_madr, live_otc_madr) != MemoryAccess::success ||
+                replay_bus->read32(otc_madr, replay_otc_madr) != MemoryAccess::success ||
+                live_bus->read32(otc_bcr, live_otc_bcr) != MemoryAccess::success ||
+                replay_bus->read32(otc_bcr, replay_otc_bcr) != MemoryAccess::success ||
+                live_bus->read32(otc_chcr, live_otc_chcr) != MemoryAccess::success ||
+                replay_bus->read32(otc_chcr, replay_otc_chcr) != MemoryAccess::success ||
+                live_bus->read32(dicr, live_dicr) != MemoryAccess::success ||
+                replay_bus->read32(dicr, replay_dicr) != MemoryAccess::success ||
+                live_bus->read16(interrupt_status, live_irq) != MemoryAccess::success ||
+                replay_bus->read16(interrupt_status, replay_irq) != MemoryAccess::success ||
+                live_gpu_madr != replay_gpu_madr || live_gpu_bcr != replay_gpu_bcr ||
+                live_gpu_chcr != replay_gpu_chcr || live_otc_madr != replay_otc_madr ||
+                live_otc_bcr != replay_otc_bcr || live_otc_chcr != replay_otc_chcr ||
+                live_dicr != replay_dicr || live_irq != replay_irq ||
+                live_sink.words != replay_sink.words ||
+                live_bus->dma_bus_owned() != replay_bus->dma_bus_owned() ||
+                live_bus->cpu_bus_available() != replay_bus->cpu_bus_available())
+                return fail(__LINE__);
+
+            for (std::uint32_t i = 0U; i < otc_words; ++i) {
+                const auto address = otc_destination - i * 4U;
+                std::uint32_t live_word = 0U, replay_word = 0U;
+                if (live_bus->read32(address, live_word) != MemoryAccess::success ||
+                    replay_bus->read32(address, replay_word) != MemoryAccess::success ||
+                    live_word != replay_word)
+                    return fail(__LINE__);
+            }
+
+            // DMA2 finishes node A at clock 11. Clock 12 is its documented
+            // inter-node CPU slot, during which OTC receives its first word.
+            // At clock 13 both requests are ready: the programmed DPCR order
+            // must decide whether OTC writes word two or GPU starts node B.
+            if (cycle == 12U) {
+                std::uint32_t first_otc_word = 0U;
+                if (live_sink.words.size() != 1U ||
+                    live_sink.words[0] != 0xA2000001U ||
+                    live_bus->read32(otc_destination, first_otc_word) !=
+                        MemoryAccess::success ||
+                    first_otc_word != otc_destination - 4U)
+                    return fail(__LINE__);
+            }
+            if (cycle == 13U) {
+                std::uint32_t second_otc_word = 0U;
+                const bool otc_has_priority = (dpcr_value & 0x7U) == 0U;
+                if (live_bus->read32(otc_destination - 4U, second_otc_word) !=
+                    MemoryAccess::success)
+                    return fail(__LINE__);
+                if (otc_has_priority) {
+                    if (second_otc_word != otc_destination - 8U ||
+                        live_bus->dma_bus_owned())
+                        return fail(__LINE__);
+                } else if (second_otc_word != otc_destination - 4U ||
+                           !live_bus->dma_bus_owned()) {
+                    return fail(__LINE__);
+                }
+                observed_simultaneous_priority_pick = true;
+            }
+
+            const auto gpu_busy = (live_gpu_chcr & (1U << 24U)) != 0U;
+            const auto otc_busy = (live_otc_chcr & (1U << 24U)) != 0U;
+            if (!gpu_busy && !otc_busy && live_bus->cpu_bus_available()) {
+                completed = true;
+                if (live_sink.words != std::vector<std::uint32_t>{
+                        0xA2000001U, 0xA2000002U} ||
+                    (live_dicr & (1U << 26U)) == 0U ||
+                    (live_dicr & (1U << 30U)) == 0U ||
+                    (live_dicr & (1U << 31U)) == 0U ||
+                    (live_irq & (1U << 3U)) == 0U)
+                    return fail(__LINE__);
+                for (std::uint32_t i = 0U; i < otc_words; ++i) {
+                    std::uint32_t value = 0U;
+                    const auto address = otc_destination - i * 4U;
+                    const auto expected = i + 1U == otc_words
+                        ? 0x00FFFFFFU : address - 4U;
+                    if (live_bus->read32(address, value) != MemoryAccess::success ||
+                        value != expected)
+                        return fail(__LINE__);
+                }
+                break;
+            }
+        }
+        if (!observed_simultaneous_priority_pick || !completed)
+            return fail(__LINE__);
+    }
+
     // Full DMA6 OTC replay oracle: compare every startup and word-grant
     // boundary against a fresh replay, including the complete reverse chain.
     {
