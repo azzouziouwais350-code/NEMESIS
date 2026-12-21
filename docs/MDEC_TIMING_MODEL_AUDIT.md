@@ -16,6 +16,37 @@ The current MDEC controller is implemented inline in `engine/include/nemesis/mip
 
 These are facts about the current software implementation. They are not, by themselves, proof of PS1 hardware FIFO thresholds, decoder throughput, processing latency, or exact DREQ edge timing.
 
+## External hardware evidence reviewed
+
+The following references are useful evidence, but they have different confidence levels and must not be conflated:
+
+- PSX-SPX MDEC register documentation: https://psx-spx.consoledev.net/macroblockdecodermdec/
+  - Status bit 28 is DREQ0 and is described as asserted when DMA0 is enabled and the MDEC can receive data.
+  - Status bit 27 is DREQ1 and is described as asserted when DMA1 is enabled and data is ready.
+  - The control register enables the two request outputs independently.
+  - The text explicitly notes that DREQ1 is asserted when a block becomes available, then clears after the first few words are read, while the rest of the block remains readable until FIFO-empty.
+  - DMA0 and DMA1 are commonly used with 0x20-word blocks; compressed input can be padded with FE00h halfwords to match that size.
+- PSX.Wiki MDEC hardware description: https://psx.wiki/hardware/mdec/
+  - Independently repeats the DREQ1 behavior: request asserts when a block is ready and clears after the first words, while the rest of that block remains readable.
+  - Describes MDEC as asynchronous relative to main-memory transfers.
+- PSX.Wiki MDEC output measurements: https://psx.wiki/tests/mdecout/
+  - Reports successful DMA0/DMA1 transfers using 0x20-word blocks and measured end-to-end times on a SCPH-5501.
+  - Reports that 1-word and 0x40-word DMA1 block sizes did not finish in those test cases. This is a result for the tested console/program, not a universal proof for every revision or stream.
+- PSX.Wiki MDEC status/decode timing measurements: https://psx.wiki/tests/mdec-status-decode-timing/
+  - Reports DMA0 timing measurements for table and decode input words and DMA1 timings for monochrome blocks. These measurements demonstrate that processing and transfer progress are not instantaneous, but should not be converted into a universal fixed per-block latency without examining the exact test setup.
+- PSX.Wiki MDEC input FIFO measurement: https://psx.wiki/tests/dma-interrupt-latency/
+  - In the documented test, a decode command accepted 32 input words; status bit 30 asserted on the 32nd word, and further writes did not change the status. This supports a 32-word input FIFO observation for that test hardware.
+
+## Consequences for the current model
+
+1. **DREQ1 cannot be represented as a simple FIFO-nonempty predicate.** The current `has_output()` returns true for any available output word while output requests are enabled. That is a useful provisional producer/consumer handshake, but it does not reproduce the documented request deassertion after the initial words of an available block.
+2. **Do not immediately make DREQ1 deassert after an invented word count.** The reviewed documentation says "first few words" but does not provide a reliable exact count or timing boundary. The threshold must be measured or found in a stronger hardware reference.
+3. **DMA request-mode burst semantics need a paired investigation.** The current arbiter rechecks MDEC readiness at word boundaries and can relinquish the grant when the endpoint predicate becomes false. Hardware documentation says the remaining words of the block can still be read after DREQ1 clears. Before changing this behavior, establish whether a DMA1 request-mode block that has already started remains committed to its programmed block length despite DREQ1 deassertion, and how arbitration behaves at the next block boundary.
+4. **DREQ0 has a better-defined broad contract but still needs boundary coverage.** It is gated by the MDEC input-request enable and input readiness. A 32-word input FIFO is supported by the cited SCPH-5501 measurement, while the exact cycle of DREQ0 transitions under automatic decode must still be measured.
+5. **The 0x20-word DMA convention is not a decoder latency.** It is a common transfer block size and input padding convention. Do not treat it as a 32-cycle or fixed processing-time constant.
+
+The next hardware-model change should therefore start with DREQ1/DMA1 request-mode block-boundary tests and explicit DREQ state, not with guessed IDCT cycle costs. Keep measured console model, test program, command stream, and clock source attached to every timing result.
+
 ## Why this is the next timing gate
 
 The shared-clock DMA0/DMA1 regression now compares the direct-bus and scheduler-driven instances at every bus clock for a two-macroblock RGB24 stream. That is valuable differential coverage of the current implementation, but both instances invoke the same synchronous decode service points. It therefore cannot reveal a shared timing error in the MDEC model.
