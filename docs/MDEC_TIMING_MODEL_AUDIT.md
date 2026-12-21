@@ -38,6 +38,38 @@ The following references are useful evidence, but they have different confidence
 - PSX.Wiki MDEC input FIFO measurement: https://psx.wiki/tests/dma-interrupt-latency/
   - In the documented test, a decode command accepted 32 input words; status bit 30 asserted on the 32nd word, and further writes did not change the status. This supports a 32-word input FIFO observation for that test hardware.
 
+## Additional measured DREQ and block-boundary evidence
+
+A more detailed hardware test set is now available and narrows the next implementation gate:
+
+- PSX.Wiki MDEC block counter measurements: https://psx.wiki/tests/mdec-counter/
+  - Input is accepted in groups of 32 DMA words in the tested setup.
+  - DREQ0 drops while such a group is being held for processing.
+  - The first DREQ1 assertion in the recorded scenario occurred at 9,012 system clocks, when the current-block field had reached Y2.
+  - The same trace records later block-field and FIFO/request transitions, demonstrating that DREQ0/DREQ1 and the current-block field evolve asynchronously.
+- PSX.Wiki MDEC block timing measurements: https://psx.wiki/tests/mdec-block-timing/
+  - In the recorded 24-bit test, DREQ1 cleared after 23 words had been read from the available block.
+  - In the recorded 15-bit test, DREQ1 cleared after 7 words.
+  - The first block's decode/status transitions occur hundreds to thousands of clocks after the input group, and later block intervals differ by output depth.
+- PSX.Wiki MDEC output tests: https://psx.wiki/tests/mdecout/
+  - On the tested SCPH-5501, DMA1 block sizes from 2 through 32 words completed with matching output, while 1-word and 64-word cases did not complete in those test programs.
+  - Complete DMA0-to-DMA1 frame transfers took roughly 92,720–92,752 clocks for the tested 30-macroblock streams. This is a measurement of those exact streams and setup, not a universal macroblock latency.
+
+These measurements are materially more useful than the earlier qualitative phrase "first few words", but they remain tied to the cited test programs, streams, and console revision. They must not be generalized to all output depths or hardware revisions without corroboration.
+
+## Implementation implications from the measurements
+
+The current software representation is too coarse to reproduce these observations:
+
+- `MdecController::service_decode_pipeline()` decodes all six color blocks synchronously once the input is available, then stages an entire 16x16 macroblock as 192 output words.
+- `pump_staged_output()` only exposes a 32-word FIFO window over that macroblock-wide staging buffer.
+- `read_status()` currently asserts DREQ1 whenever data-out is enabled and the output FIFO is non-empty; `has_output()` uses the same non-empty predicate.
+- DMA1 request-mode arbitration rechecks `has_output()` at each word boundary. It has no explicit request-burst/block-progress state to distinguish a deasserted DREQ1 from an output FIFO that is actually empty.
+
+Therefore, do not implement a simplistic "clear DREQ1 after 23/7 words" counter on the current macroblock-wide FIFO. The hardware measurements associate request transitions with block progression, while the current model has already collapsed the six DCT blocks into one macroblock output stage. A counter-only patch would imitate isolated traces but preserve the wrong internal event boundaries.
+
+The next safe code change is to introduce explicit output-block production boundaries and a DMA request-block state machine as separately testable components. Keep the existing macroblock payload regression unchanged. Only then can measured DREQ1 deassertion be attached to a block-local output event and DMA1 be allowed to finish the already-started programmed transfer block without incorrectly requiring DREQ1 to remain asserted for every word. The exact relationship between request assertion, request deassertion, and DMA block grant must remain tied to the cited hardware traces and be validated against additional test cases.
+
 ## Consequences for the current model
 
 1. **DREQ1 cannot be represented as a simple FIFO-nonempty predicate.** The current `has_output()` returns true for any available output word while output requests are enabled. That is a useful provisional producer/consumer handshake, but it does not reproduce the documented request deassertion after the initial words of an available block.
