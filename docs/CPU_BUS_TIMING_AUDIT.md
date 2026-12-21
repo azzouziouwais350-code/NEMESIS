@@ -374,3 +374,17 @@ Remaining validation boundaries:
 This rule is not a global queue drain: only entries through the newest
 conflicting store retire. Reference: PSX-SPX Memory Map, Write queue section,
 https://psx-spx.consoledev.net/memorymap/.
+
+
+### 64-byte W-buffer hazard — cross-platform regression validation
+
+The implementation and its wrapped-ring regression are validated by GitHub
+Actions run 50881908674 on commit
+`cdfc7a4b5f5a477db15eabe2d609cb6c5852f270`. All four compiler/platform
+jobs completed successfully: GCC on Ubuntu, Clang on Ubuntu, AppleClang on
+macOS, and MSVC on Windows. This confirms the current unit and timed
+interpreter regression suite passes on all four configured toolchains; it
+does not close the separately listed DMA-visibility or hardware-retirement
+timing questions.
+
+Run: https://github.com/azzouziouwais350-code/NEMESIS/actions/runs/50881908674
