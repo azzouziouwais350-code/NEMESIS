@@ -3573,10 +3573,10 @@ auto test_mips_bus_execution() -> bool {
         if (!remaining_queue.pop(first_pending) ||
             !remaining_queue.pop(second_pending) ||
             !remaining_queue.empty() ||
-            first_pending.address != ordering_data + 4U ||
+            first_pending.address != ordering_data + 0x40U ||
             first_pending.value != 0x33334444U ||
             first_pending.byte_enable != 0x0FU ||
-            second_pending.address != ordering_data + 8U ||
+            second_pending.address != ordering_data + 0x80U ||
             second_pending.value != 0x55556666U ||
             second_pending.byte_enable != 0x0FU)
             return fail(__LINE__);
