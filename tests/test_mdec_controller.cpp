@@ -1213,6 +1213,28 @@ auto test_mdec_controller() -> bool {
         if (!deferred.read_output(first_deferred_word) ||
             first_deferred_word != 0x82838082U)
             return fail(__LINE__);
+
+        // Staged macroblock output is also advanced explicitly. Draining one
+        // word does not synchronously refill the FIFO; a work unit pumps the
+        // next staged word while preserving the already-decoded input state.
+        if (deferred.output_fifo_size() !=
+                MdecController::output_fifo_capacity - 1U)
+            return fail(__LINE__);
+        deferred.advance_decode_work_unit();
+        if (deferred.output_fifo_size() !=
+                MdecController::output_fifo_capacity ||
+            deferred.input_fifo_size() != 0U)
+            return fail(__LINE__);
+
+        std::uint32_t staged_word = 0U;
+        for (std::size_t i = 0U; i < MdecController::output_fifo_capacity; ++i)
+            if (!deferred.read_output(staged_word)) return fail(__LINE__);
+        if (deferred.output_fifo_size() != 0U) return fail(__LINE__);
+        deferred.advance_decode_work_unit();
+        if (deferred.output_fifo_size() !=
+                MdecController::output_fifo_capacity ||
+            deferred.input_fifo_size() != 0U)
+            return fail(__LINE__);
     }
 
     return true;
