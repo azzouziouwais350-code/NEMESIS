@@ -984,6 +984,14 @@ auto test_mdec_controller() -> bool {
         if (((tagged->read_status() >> 16U) & 7U) != 5U)
             return fail(__LINE__);
 
+        // The DMA-facing endpoint read preserves each queued word's block tag.
+        if (!tagged->push_output_block(0xABCDEF01U, 2U))
+            return fail(__LINE__);
+        std::uint8_t output_block = 0xFFU;
+        if (!tagged->read_output_with_block(output, output_block) ||
+            output != 0xABCDEF01U || output_block != 2U)
+            return fail(__LINE__);
+
         for (std::uint32_t i = 0U; i < MdecController::output_fifo_capacity; ++i)
             if (!tagged->push_output_block(i, static_cast<std::uint8_t>(i % 4U)))
                 return fail(__LINE__);
