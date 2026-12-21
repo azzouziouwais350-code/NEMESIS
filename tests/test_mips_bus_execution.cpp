@@ -2,6 +2,7 @@
 #include <nemesis/mips/instruction_cache.hpp>
 #include <nemesis/mips/interpreter.hpp>
 #include <nemesis/mips/psx_bus.hpp>
+#include <nemesis/mips/pio_dma_endpoint.hpp>
 #include <nemesis/mips/cpu_shared_clock_scheduler.hpp>
 
 #include <algorithm>
@@ -29,6 +30,26 @@ public:
     }
     std::array<std::uint32_t, 2U> words{};
     std::size_t count{};
+};
+
+class BusExecutionPioEndpoint final : public nemesis::mips::PioDmaEndpoint {
+public:
+    [[nodiscard]] auto can_accept_input() const noexcept -> bool override {
+        return input_count < input_words.size();
+    }
+    [[nodiscard]] auto write_input(std::uint32_t value) noexcept -> bool override {
+        if (!can_accept_input()) return false;
+        input_words[input_count++] = value;
+        return true;
+    }
+    [[nodiscard]] auto has_output() const noexcept -> bool override {
+        return false;
+    }
+    [[nodiscard]] auto read_output(std::uint32_t&) noexcept -> bool override {
+        return false;
+    }
+    std::array<std::uint32_t, 4U> input_words{};
+    std::size_t input_count{};
 };
 
 class CacheFlushSectorSource final : public nemesis::mips::CdromSectorSource {
