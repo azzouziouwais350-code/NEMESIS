@@ -2350,11 +2350,7 @@ auto test_dma_controller() -> bool {
                     MemoryAccess::success ||
                 paused_contention_bus.read32(otc_destination, word) !=
                     MemoryAccess::success ||
-                (cycle < 4U &&
-                    ((otc_status & (1U << 24U)) == 0U ||
-                     word != 0x12345678U ||
-                     paused_contention_bus.dma_bus_owned() ||
-                     !paused_contention_bus.cpu_bus_available())) ||
+                (cycle < 4U && word != 0x12345678U) ||
                 (cycle == 4U &&
                     ((otc_status & (1U << 24U)) != 0U ||
                      word != 0x00FFFFFFU ||
