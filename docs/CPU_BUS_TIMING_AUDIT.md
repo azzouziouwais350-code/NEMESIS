@@ -441,3 +441,45 @@ References:
 - https://psx.wiki/tests/dmatime/
 - https://psx.wiki/tests/write-queue/
 - https://psx-spx.consoledev.net/dev/ps1/system/dmachannels/
+
+
+### Refined DMA/W-buffer contract — documented behavior vs unknown ordering
+
+The PSX-SPX DMA description makes the CPU-side rule more specific:
+
+- During DMA, the CPU may continue executing from cache/scratchpad and may
+  enqueue up to four writes in the W-buffer.
+- A CPU read from RAM or I/O, or an attempt to enqueue beyond four entries,
+  stalls until the DMA transfer finishes.
+- CPU execution can resume in the documented gaps between SyncMode 1 blocks,
+  SyncMode 2 list entries, and SyncMode 0 chopping windows.
+- The chopping fields describe DMA and CPU windows in words/cycles; they do
+  not specify a W-buffer flush point or guarantee when a pending store becomes
+  visible to a subsequent DMA memory read.
+
+This distinguishes two questions that must not be conflated:
+
+1. **CPU read-after-write:** a CPU read is not allowed to race the active DMA
+   transfer; it stalls until the transfer finishes, after which the normal
+   W-buffer read hazard/forwarding path applies.
+2. **DMA read-after-CPU-write:** PSX-SPX documents CPU queueing during DMA but
+   does not state whether a DMA read in a later bus grant/window observes a
+   store that the CPU enqueued earlier and that has not yet retired. This
+   cross-master visibility point remains open.
+
+The current interpreter's `retire_one()` waits for a CPU bus grant before
+committing a queued word, and the scheduler advances peripherals/DMA during
+that wait. This is the model's current policy, not proof of the silicon's
+visibility ordering at a chopping or arbitration boundary. Do not change it
+or encode it as a hardware fact without a combined hardware observation.
+
+A useful future hardware test must separately record: the CPU store enqueue
+point, the next DMA RAM-read grant, any CPU chopping window, the observed
+DMA payload, and the final RAM value. It must compare a transfer with and
+without a CPU-window opportunity and repeat with the pending store in the
+same and a different 64-byte region. The test's expected result must come
+from the console, not from this emulator's current scheduler.
+
+Primary reference: PSX-SPX, DMA Channels, especially "CPU Operation during
+DMA", CHCR chopping fields, and the linked-list/block arbitration notes:
+https://psx-spx.consoledev.net/dev/ps1/system/dmachannels/
