@@ -21,6 +21,14 @@ public:
         return has_output();
     }
     [[nodiscard]] virtual auto read_output(std::uint32_t& word) noexcept -> bool = 0;
+
+    // Optional metadata path for consumers that need to preserve MDEC's
+    // 8x8 output-block identity. Non-MDEC test endpoints may leave it unknown.
+    [[nodiscard]] virtual auto read_output_with_block(
+        std::uint32_t& word, std::uint8_t& block) noexcept -> bool {
+        block = 0xFFU;
+        return read_output(word);
+    }
 };
 
 } // namespace nemesis::mips
