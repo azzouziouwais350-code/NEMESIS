@@ -1663,7 +1663,7 @@ auto test_mips_bus_execution() -> bool {
             scheduled_bus->read32(mdec_dicr, final_scheduled_dicr) !=
                 MemoryAccess::success ||
             final_reference_dicr != final_scheduled_dicr ||
-            (final_reference_dicr & (1U << 29U)) == 0U ||
+            (final_reference_dicr & (1U << 24U)) == 0U ||
             (final_reference_dicr & (1U << 31U)) == 0U ||
             (reference_bus->interrupts().status() & (1U << 3U)) == 0U ||
             (scheduled_bus->interrupts().status() & (1U << 3U)) == 0U)
