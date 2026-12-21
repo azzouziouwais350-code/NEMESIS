@@ -293,8 +293,11 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t sio1_status = 0x1F801054U;
         constexpr std::uint32_t cd_base = CdromController::base_address;
 
-        PsxBus direct_sio0{};
-        PsxBus scheduled_sio0{};
+        auto direct_sio0_storage = std::make_unique<PsxBus>();
+
+        PsxBus& direct_sio0 = *direct_sio0_storage;
+        auto scheduled_sio0_storage = std::make_unique<PsxBus>();
+        PsxBus& scheduled_sio0 = *scheduled_sio0_storage;
         CpuState sio0_cpu{};
         // Keep the transfer loop explicit so each byte is read only after its
         // full 2,000-cycle transfer window has elapsed.
@@ -338,8 +341,11 @@ auto test_mips_bus_execution() -> bool {
             sio0_scheduler.ledger().total_cycles != 10000U)
             return fail(__LINE__);
 
-        PsxBus direct_sio1{};
-        PsxBus scheduled_sio1{};
+        auto direct_sio1_storage = std::make_unique<PsxBus>();
+
+        PsxBus& direct_sio1 = *direct_sio1_storage;
+        auto scheduled_sio1_storage = std::make_unique<PsxBus>();
+        PsxBus& scheduled_sio1 = *scheduled_sio1_storage;
         CpuState sio1_cpu{};
         const auto setup_sio1 = [&](PsxBus& target) {
             return target.write16(sio1_control, 0x0040U) == MemoryAccess::success &&
@@ -376,8 +382,10 @@ auto test_mips_bus_execution() -> bool {
 
         CacheFlushSectorSource direct_source{};
         CacheFlushSectorSource scheduled_source{};
-        PsxBus direct_cd{};
-        PsxBus scheduled_cd{};
+        auto direct_cd_storage = std::make_unique<PsxBus>();
+        PsxBus& direct_cd = *direct_cd_storage;
+        auto scheduled_cd_storage = std::make_unique<PsxBus>();
+        PsxBus& scheduled_cd = *scheduled_cd_storage;
         CpuState cd_cpu{};
         direct_cd.set_cdrom_sector_source(&direct_source);
         scheduled_cd.set_cdrom_sector_source(&scheduled_source);
@@ -516,8 +524,10 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
         constexpr std::uint32_t dpcr = DmaController::dpcr_address;
         constexpr std::uint32_t destination = 0x00007000U;
-        PsxBus direct_dma{};
-        PsxBus scheduled_dma{};
+        auto direct_dma_storage = std::make_unique<PsxBus>();
+        PsxBus& direct_dma = *direct_dma_storage;
+        auto scheduled_dma_storage = std::make_unique<PsxBus>();
+        PsxBus& scheduled_dma = *scheduled_dma_storage;
         CpuState dma_cpu{};
         const auto configure_otc = [&](PsxBus& target) {
             return target.write32(otc_madr, destination) == MemoryAccess::success &&
@@ -797,7 +807,9 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
-    PsxBus bus{};
+    auto bus_storage = std::make_unique<PsxBus>();
+
+    PsxBus& bus = *bus_storage;
     CpuState state{};
     // DEV2 controls the external BIOS ROM timing window. The register is
     // exposed independently of CPU load-cost modeling so timing can later
@@ -809,7 +821,8 @@ auto test_mips_bus_execution() -> bool {
         bus.read32(0x1F801010U, dev2_delay) != MemoryAccess::success ||
         dev2_delay != 0x0013253FU)
         return fail(__LINE__);
-    PsxBus reset_bus{};
+    auto reset_bus_storage = std::make_unique<PsxBus>();
+    PsxBus& reset_bus = *reset_bus_storage;
     if (reset_bus.read32(0x1F801010U, dev2_delay) != MemoryAccess::success ||
         dev2_delay != 0x0013243FU)
         return fail(__LINE__);
@@ -817,7 +830,8 @@ auto test_mips_bus_execution() -> bool {
     // The full memory-control base/size register set is CPU-visible through
     // KUSEG/KSEG1 aliases and feeds a copied external-window snapshot.
     {
-        PsxBus memory_control_bus{};
+        auto memory_control_bus_storage = std::make_unique<PsxBus>();
+        PsxBus& memory_control_bus = *memory_control_bus_storage;
         constexpr std::array<std::pair<std::uint32_t, std::uint32_t>, 6U>
             defaults{{
                 {0x1F801000U, 0x1F000000U},
@@ -1050,7 +1064,8 @@ auto test_mips_bus_execution() -> bool {
     for (std::uint32_t nop_count = 0U; nop_count <= 7U; ++nop_count) {
         constexpr std::uint32_t timing_code = 0x80070000U;
         constexpr std::uint32_t timing_code_uncached = 0xA0070000U;
-        PsxBus timing_bus{};
+        auto timing_bus_storage = std::make_unique<PsxBus>();
+        PsxBus& timing_bus = *timing_bus_storage;
         CpuState timing_cpu{};
         for (std::uint32_t i = 0U; i <= 8U; ++i) {
             const auto instruction = i == 0U
@@ -1133,7 +1148,8 @@ auto test_mips_bus_execution() -> bool {
     constexpr std::uint32_t dma_source = 0x00005000U;
     constexpr std::uint32_t instruction_stream = 0x80020000U; // KSEG0, cached.
     constexpr std::uint32_t instruction_stream_uncached = 0xA0020000U;
-    PsxBus timed_bus{};
+    auto timed_bus_storage = std::make_unique<PsxBus>();
+    PsxBus& timed_bus = *timed_bus_storage;
     CpuState timed_cpu{};
     for (std::uint32_t i = 0U; i < 220U; ++i) {
         if (timed_bus.write32(instruction_stream_uncached + i * 4U, 0U) !=
@@ -1181,7 +1197,8 @@ auto test_mips_bus_execution() -> bool {
     constexpr std::uint32_t stall_code_uncached = 0xA0010000U;
     constexpr std::uint32_t scratchpad_data = 0x1F800100U;
     constexpr std::uint32_t main_ram_data = 0x00006000U;
-    PsxBus stall_bus{};
+    auto stall_bus_storage = std::make_unique<PsxBus>();
+    PsxBus& stall_bus = *stall_bus_storage;
     CpuState stall_cpu{};
     if (stall_bus.write32(stall_code_uncached, 0U) != MemoryAccess::success ||
         stall_bus.write32(stall_code_uncached + 4U,
@@ -2129,7 +2146,8 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t gpu_chcr = DmaController::channel_base + 0x28U;
         constexpr std::uint32_t dpcr = DmaController::dpcr_address;
         BusExecutionGpuSink sink{};
-        PsxBus gpu_bus{};
+        auto gpu_bus_storage = std::make_unique<PsxBus>();
+        PsxBus& gpu_bus = *gpu_bus_storage;
         CpuState gpu_cpu{};
         gpu_bus.set_gpu_dma_sink(&sink);
         constexpr std::uint32_t gpu_scratchpad = 0x1F800100U;
@@ -2276,7 +2294,8 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
         constexpr std::uint32_t ram_terminal = 0x00008000U;
         constexpr std::uint32_t io_mask = 0x1F801074U;
-        PsxBus startup_bus{};
+        auto startup_bus_storage = std::make_unique<PsxBus>();
+        PsxBus& startup_bus = *startup_bus_storage;
         CpuState startup_cpu{};
         startup_bus.interrupts().write_mask(0x155U);
         if (startup_bus.write32(otc_madr, 0x0000801CU) != MemoryAccess::success ||
@@ -2337,7 +2356,8 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
         constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
         constexpr std::uint32_t dpcr = DmaController::dpcr_address;
-        PsxBus uncached_fetch_bus{};
+        auto uncached_fetch_bus_storage = std::make_unique<PsxBus>();
+        PsxBus& uncached_fetch_bus = *uncached_fetch_bus_storage;
         CpuState uncached_fetch_cpu{};
         if (uncached_fetch_bus.write32(uncached_code,
                 i_type(0x09U, 0U, 1U, 0x0055U)) != MemoryAccess::success ||
@@ -2383,7 +2403,8 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t mmio_timer0 = TimerController::base_address;
         constexpr std::uint16_t mmio_timer_irq_mode =
             TimerController::mode_irq_target | TimerController::mode_irq_repeat;
-        PsxBus mmio_stall_bus{};
+        auto mmio_stall_bus_storage = std::make_unique<PsxBus>();
+        PsxBus& mmio_stall_bus = *mmio_stall_bus_storage;
         CpuState mmio_stall_cpu{};
         if (mmio_stall_bus.write32(mmio_code_uncached, 0U) !=
                 MemoryAccess::success ||
@@ -2534,7 +2555,8 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
         constexpr std::uint32_t istat = 0x1F801070U;
         constexpr std::uint32_t imask = 0x1F801074U;
-        PsxBus halfword_bus{};
+        auto halfword_bus_storage = std::make_unique<PsxBus>();
+        PsxBus& halfword_bus = *halfword_bus_storage;
         CpuState halfword_cpu{};
         if (halfword_bus.write32(uncached_code, 0U) != MemoryAccess::success ||
             halfword_bus.write32(uncached_code + 4U, 0U) != MemoryAccess::success ||
@@ -2591,7 +2613,8 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
         constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
         constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
-        PsxBus byte_bus{};
+        auto byte_bus_storage = std::make_unique<PsxBus>();
+        PsxBus& byte_bus = *byte_bus_storage;
         CpuState byte_cpu{};
         std::uint8_t expected_status = 0U;
         if (byte_bus.read8(cdrom_status, expected_status) != MemoryAccess::success ||
@@ -2635,7 +2658,8 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
         constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
         constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
-        PsxBus byte_store_bus{};
+        auto byte_store_bus_storage = std::make_unique<PsxBus>();
+        PsxBus& byte_store_bus = *byte_store_bus_storage;
         CpuState byte_store_cpu{};
         if (byte_store_bus.write16(
                 Sio1Controller::base_address + Sio1Controller::control_offset,
@@ -2688,7 +2712,8 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t swr_expected[4] = {
             0x4DDU, 0x500U, 0x000U, 0x000U
         };
-        PsxBus partial_store_bus{};
+        auto partial_store_bus_storage = std::make_unique<PsxBus>();
+        PsxBus& partial_store_bus = *partial_store_bus_storage;
         CpuState partial_store_cpu{};
         for (std::uint32_t offset = 0U; offset < 4U; ++offset) {
             if (partial_store_bus.write32(code + offset * 4U,
@@ -2725,7 +2750,8 @@ auto test_mips_bus_execution() -> bool {
     constexpr std::uint32_t wbuf_code = 0x80030000U;
     constexpr std::uint32_t wbuf_code_uncached = 0xA0030000U;
     constexpr std::uint32_t wbuf_data = 0x00001000U;
-    PsxBus wbuf_bus{};
+    auto wbuf_bus_storage = std::make_unique<PsxBus>();
+    PsxBus& wbuf_bus = *wbuf_bus_storage;
     CpuState wbuf_cpu{};
     if (wbuf_bus.write32(wbuf_data, 0xAABBCCDDU) != MemoryAccess::success ||
         wbuf_bus.write32(wbuf_code_uncached, i_type(0x28U, 1U, 2U, 1U)) !=
@@ -2819,7 +2845,8 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t idle_code = 0x800E0000U;
         constexpr std::uint32_t idle_code_uncached = 0xA00E0000U;
         constexpr std::uint32_t idle_data = 0x00004000U;
-        PsxBus idle_bus{};
+        auto idle_bus_storage = std::make_unique<PsxBus>();
+        PsxBus& idle_bus = *idle_bus_storage;
         CpuState idle_cpu{};
         if (idle_bus.write32(idle_data, 0x11223344U) != MemoryAccess::success ||
             idle_bus.write32(idle_code_uncached,
@@ -2851,7 +2878,8 @@ auto test_mips_bus_execution() -> bool {
     // pending word and retire it before returning data.
     constexpr std::uint32_t mirror_code = 0x80040000U;
     constexpr std::uint32_t mirror_code_uncached = 0xA0040000U;
-    PsxBus mirror_bus{};
+    auto mirror_bus_storage = std::make_unique<PsxBus>();
+    PsxBus& mirror_bus = *mirror_bus_storage;
     CpuState mirror_cpu{};
     if (mirror_bus.write32(0x00001000U, 0x11111111U) != MemoryAccess::success ||
         mirror_bus.write32(mirror_code_uncached, i_type(0x2BU, 1U, 2U, 0U)) !=
@@ -2877,7 +2905,8 @@ auto test_mips_bus_execution() -> bool {
     constexpr std::uint32_t partial_code = 0x80050000U;
     constexpr std::uint32_t partial_code_uncached = 0xA0050000U;
     constexpr std::uint32_t partial_data = 0x00002000U;
-    PsxBus partial_bus{};
+    auto partial_bus_storage = std::make_unique<PsxBus>();
+    PsxBus& partial_bus = *partial_bus_storage;
     CpuState partial_cpu{};
     if (partial_bus.write32(partial_data, 0x11223344U) != MemoryAccess::success)
         return fail(__LINE__);
@@ -2933,7 +2962,8 @@ auto test_mips_bus_execution() -> bool {
     constexpr std::uint32_t ordering_code_uncached = 0xA0060000U;
     constexpr std::uint32_t ordering_destination = 0x00003000U;
     constexpr std::uint32_t otc_chcr = 0x1F8010E8U;
-    PsxBus ordering_bus{};
+    auto ordering_bus_storage = std::make_unique<PsxBus>();
+    PsxBus& ordering_bus = *ordering_bus_storage;
     CpuState ordering_cpu{};
     std::uint32_t ordering_value = 0U;
     if (ordering_bus.write32(ordering_destination, 0x12345678U) !=
@@ -2984,7 +3014,8 @@ auto test_mips_bus_execution() -> bool {
     constexpr std::uint32_t dpcr_order_code_uncached = 0xA0068000U;
     constexpr std::uint32_t dpcr_order_destination = 0x00003400U;
     constexpr std::uint32_t dpcr_register = 0x1F8010F0U;
-    PsxBus dpcr_order_bus{};
+    auto dpcr_order_bus_storage = std::make_unique<PsxBus>();
+    PsxBus& dpcr_order_bus = *dpcr_order_bus_storage;
     CpuState dpcr_order_cpu{};
     std::uint32_t dpcr_order_value = 0U;
     if (dpcr_order_bus.write32(dpcr_order_destination, 0x12345678U) !=
@@ -3022,7 +3053,8 @@ auto test_mips_bus_execution() -> bool {
     constexpr std::uint32_t overflow_code = 0x80070000U;
     constexpr std::uint32_t overflow_code_uncached = 0xA0070000U;
     constexpr std::uint32_t overflow_data = 0x00004000U;
-    PsxBus overflow_bus{};
+    auto overflow_bus_storage = std::make_unique<PsxBus>();
+    PsxBus& overflow_bus = *overflow_bus_storage;
     CpuState overflow_cpu{};
     for (std::uint32_t i = 0U; i < 5U; ++i) {
         if (overflow_bus.write32(overflow_data + i * 4U, 0U) !=
@@ -3190,8 +3222,10 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t timing_code_uncached = 0xA00D0000U;
         constexpr std::uint32_t timing_data = 0x0000B000U;
         constexpr std::uint32_t timer0 = TimerController::base_address;
-        PsxBus control_bus{};
-        PsxBus retire_bus{};
+        auto control_bus_storage = std::make_unique<PsxBus>();
+        PsxBus& control_bus = *control_bus_storage;
+        auto retire_bus_storage = std::make_unique<PsxBus>();
+        PsxBus& retire_bus = *retire_bus_storage;
         CpuState control_cpu{};
         CpuState retire_cpu{};
         const auto configure = [&](PsxBus& target, bool fifth_store) {
@@ -3283,7 +3317,8 @@ auto test_mips_bus_execution() -> bool {
     constexpr std::uint32_t dma_wbuf_madr = 0x1F8010C0U;
     constexpr std::uint32_t dma_wbuf_bcr = 0x1F8010C4U;
     constexpr std::uint32_t dma_wbuf_chcr = 0x1F8010C8U;
-    PsxBus dma_wbuf_bus{};
+    auto dma_wbuf_bus_storage = std::make_unique<PsxBus>();
+    PsxBus& dma_wbuf_bus = *dma_wbuf_bus_storage;
     CpuState dma_wbuf_cpu{};
     for (std::uint32_t i = 0U; i < 32U; ++i) {
         if (dma_wbuf_bus.write32(dma_wbuf_source + i * 4U, 0x01020304U + i) !=
@@ -3477,7 +3512,8 @@ auto test_mips_bus_execution() -> bool {
     constexpr std::uint32_t exception_queue_data = 0x00006000U;
     constexpr std::uint32_t exception_handler = 0x80000080U;
     constexpr std::uint32_t exception_handler_uncached = 0xA0000080U;
-    PsxBus exception_queue_bus{};
+    auto exception_queue_bus_storage = std::make_unique<PsxBus>();
+    PsxBus& exception_queue_bus = *exception_queue_bus_storage;
     CpuState exception_queue_cpu{};
     if (exception_queue_bus.write32(exception_queue_data, 0U) !=
             MemoryAccess::success ||
@@ -3524,7 +3560,8 @@ auto test_mips_bus_execution() -> bool {
     constexpr std::uint32_t isolated_ram = 0x00001000U;
     constexpr std::uint32_t isolated_cache_a = 0x00002000U;
     constexpr std::uint32_t isolated_cache_b = 0x00002004U;
-    PsxBus isolated_bus{};
+    auto isolated_bus_storage = std::make_unique<PsxBus>();
+    PsxBus& isolated_bus = *isolated_bus_storage;
     CpuState isolated_cpu{};
     if (isolated_bus.write32(isolated_ram, 0U) != MemoryAccess::success ||
         isolated_bus.write32(isolated_code, i_type(0x2BU, 1U, 2U, 0U)) !=
@@ -3597,7 +3634,8 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t dma_bcr = DmaController::channel_base + 0x34U;
         constexpr std::uint32_t dma_chcr = DmaController::channel_base + 0x38U;
         CacheFlushSectorSource sector_source{};
-        PsxBus cache_dma_bus{};
+        auto cache_dma_bus_storage = std::make_unique<PsxBus>();
+        PsxBus& cache_dma_bus = *cache_dma_bus_storage;
         CpuState cache_dma_cpu{};
         cache_dma_bus.set_cdrom_sector_source(&sector_source);
         if (cache_dma_bus.write32(uncached_code, 0x24010001U) !=
@@ -3674,7 +3712,8 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t tag_code = 0xA00C0000U;
         constexpr std::uint32_t tag_ram = 0x00001000U;
         constexpr std::uint32_t tag_target = 0x00002000U;
-        PsxBus tag_bus{};
+        auto tag_bus_storage = std::make_unique<PsxBus>();
+        PsxBus& tag_bus = *tag_bus_storage;
         CpuState tag_cpu{};
         if (tag_bus.write32(tag_ram, 0U) != MemoryAccess::success ||
             tag_bus.write32(tag_code,
@@ -3726,7 +3765,8 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t partial_width_code = 0xA00D0000U;
         constexpr std::uint32_t imask = InterruptController::mask_address;
         constexpr std::uint32_t istat = InterruptController::status_address;
-        PsxBus partial_width_bus{};
+        auto partial_width_bus_storage = std::make_unique<PsxBus>();
+        PsxBus& partial_width_bus = *partial_width_bus_storage;
         CpuState partial_width_cpu{};
         if (partial_width_bus.write32(partial_width_code,
                 i_type(0x28U, 1U, 2U, 1U)) != MemoryAccess::success ||
