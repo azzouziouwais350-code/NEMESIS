@@ -573,6 +573,10 @@ public:
         mdec_dma_address_[1] = 0U;
         mdec_dma_words_remaining_[0] = 0U;
         mdec_dma_words_remaining_[1] = 0U;
+        mdec_dma_request_block_words_[0] = 0U;
+        mdec_dma_request_block_words_[1] = 0U;
+        mdec_dma_request_block_words_remaining_[0] = 0U;
+        mdec_dma_request_block_words_remaining_[1] = 0U;
         otc_dma_active_ = false;
         otc_dma_startup_cycles_remaining_ = 0U;
         otc_dma_address_ = 0U;
@@ -776,6 +780,15 @@ private:
         if (channel > 1U || !mdec_dma_active_[channel] ||
             mdec_dma_endpoint_ == nullptr ||
             !channel_enabled(dpcr_, channel)) return false;
+        if (channel == 1U &&
+            (channels_[1].chcr & (3U << 9U)) == (1U << 9U)) {
+            // Once DREQ1 starts a request-mode block, the rest of that
+            // programmed block remains eligible while FIFO data is readable,
+            // even if the request signal itself has deasserted.
+            return mdec_dma_request_block_words_remaining_[1] != 0U
+                ? mdec_dma_endpoint_->has_output()
+                : mdec_dma_endpoint_->has_output_request();
+        }
         return channel == 0U
             ? mdec_dma_endpoint_->can_accept_input()
             : mdec_dma_endpoint_->has_output();
@@ -828,6 +841,12 @@ private:
         state.chcr &= ~force_start;
         mdec_dma_address_[channel] = state.madr & 0x00FFFFFFU;
         mdec_dma_words_remaining_[channel] = static_cast<std::uint32_t>(words);
+        mdec_dma_request_block_words_[channel] =
+            channel == 1U && mode == request
+                ? static_cast<std::uint32_t>((state.bcr & 0xFFFFU) == 0U
+                    ? 0x10000U : (state.bcr & 0xFFFFU))
+                : 0U;
+        mdec_dma_request_block_words_remaining_[channel] = 0U;
         mdec_dma_active_[channel] = true;
     }
 
@@ -836,6 +855,12 @@ private:
         InterruptController& interrupts) noexcept -> void {
         if (channel > 1U || mdec_dma_endpoint_ == nullptr) return;
         auto& state = channels_[channel];
+        const bool request_mode_output = channel == 1U &&
+            (state.chcr & (3U << 9U)) == (1U << 9U);
+        if (request_mode_output &&
+            mdec_dma_request_block_words_remaining_[channel] == 0U)
+            mdec_dma_request_block_words_remaining_[channel] =
+                mdec_dma_request_block_words_[channel];
         std::uint32_t word = 0U;
         const bool success = channel == 0U
             ? (memory.read32(mdec_dma_address_[channel], word) == MemoryAccess::success &&
@@ -846,6 +871,7 @@ private:
             fail_transfer(interrupts);
             state.chcr &= ~((1U << 24U) | (1U << 28U));
             mdec_dma_active_[channel] = false;
+            mdec_dma_request_block_words_remaining_[channel] = 0U;
             dma_bus_owner_ = -1;
             return;
         }
@@ -856,10 +882,14 @@ private:
             : ((mdec_dma_address_[channel] + 4U) & 0x00FFFFFFU);
         state.madr = mdec_dma_address_[channel];
         --mdec_dma_words_remaining_[channel];
+        if (request_mode_output &&
+            mdec_dma_request_block_words_remaining_[channel] != 0U)
+            --mdec_dma_request_block_words_remaining_[channel];
         dma_bus_owner_ = -1;
         if (mdec_dma_words_remaining_[channel] == 0U) {
             state.chcr &= ~((1U << 24U) | (1U << 28U));
             mdec_dma_active_[channel] = false;
+            mdec_dma_request_block_words_remaining_[channel] = 0U;
             complete_channel(channel, interrupts);
         }
     }
@@ -1134,6 +1164,8 @@ private:
     std::uint32_t pio_dma_words_remaining_{};
     std::uint32_t mdec_dma_address_[2]{};
     std::uint32_t mdec_dma_words_remaining_[2]{};
+    std::uint32_t mdec_dma_request_block_words_[2]{};
+    std::uint32_t mdec_dma_request_block_words_remaining_[2]{};
     std::uint32_t dpcr_{0x07654321U};
     std::uint32_t dicr_control_{};
     std::uint32_t dicr_flags_{};
