@@ -29,6 +29,7 @@ public:
 
     auto reset() noexcept -> void {
         output_fifo_.fill(0U);
+        output_fifo_blocks_.fill(4U);
         input_fifo_.fill(0U);
         input_read_ = 0U;
         input_size_ = 0U;
@@ -55,6 +56,7 @@ public:
         staged_output_size_ = 0U;
         macroblock_blocks_ = {};
         staged_output_words_.fill(0U);
+        staged_output_blocks_.fill(4U);
         auto_decode_enabled_ = true;
         deferred_decode_enabled_ = false;
         decode_work_unit_active_ = false;
@@ -129,7 +131,9 @@ public:
         status |= static_cast<std::uint32_t>(output_depth_) << 25U;
         if (output_signed_) status |= 1U << 24U;
         if (output_bit15_) status |= 1U << 23U;
-        status |= static_cast<std::uint32_t>(current_block_ & 0x7U) << 16U;
+        const auto status_block = output_size_ != 0U
+            ? output_fifo_blocks_[output_read_] : current_block_;
+        status |= static_cast<std::uint32_t>(status_block & 0x7U) << 16U;
         status |= status_word_count_ & 0xFFFFU;
         return status;
     }
@@ -184,6 +188,18 @@ public:
         if (output_size_ == output_fifo_capacity) return false;
         const auto write_index = (output_read_ + output_size_) % output_fifo_capacity;
         output_fifo_[write_index] = word;
+        output_fifo_blocks_[write_index] = current_block_;
+        ++output_size_;
+        return true;
+    }
+
+    // Producer API for data whose 8x8 output-block identity is known.
+    // The tag is carried with the word through FIFO wrap and backpressure.
+    auto push_output_block(std::uint32_t word, std::uint8_t block) noexcept -> bool {
+        if (output_size_ == output_fifo_capacity || block > 5U) return false;
+        const auto write_index = (output_read_ + output_size_) % output_fifo_capacity;
+        output_fifo_[write_index] = word;
+        output_fifo_blocks_[write_index] = block;
         ++output_size_;
         return true;
     }
@@ -310,7 +326,7 @@ private:
                         ((i % 4U) * 8U);
                 word_count = 16U;
             }
-            stage_output(words.data(), word_count);
+            stage_output(words.data(), word_count, nullptr, 4U);
             pump_staged_output();
         } else {
             while (input_size_ != 0U && macroblock_blocks_decoded_ < 6U) {
@@ -337,31 +353,45 @@ private:
                 if (decode_work_unit_active_) break;
             }
             if (macroblock_blocks_decoded_ == 6U) {
-                const auto pixels = MdecMacroblockAssembler::assemble_colored(
-                    macroblock_blocks_, output_signed_);
-                if (output_depth_ == 3U) {
-                    std::array<std::uint32_t, 128U> words{};
-                    for (std::size_t i = 0U; i < pixels.size(); ++i) {
-                        const auto packed = MdecOutputPacker::pack_rgb15(
-                            pixels[i], output_bit15_);
-                        words[i / 2U] |= static_cast<std::uint32_t>(packed) <<
-                            ((i % 2U) * 16U);
+                // MDEC produces four independently tagged 8x8 output blocks.
+                // Keep each block's packed payload contiguous; DMA1's placement
+                // into the 16x16 destination remains a separate responsibility.
+                std::array<std::uint32_t, 192U> words{};
+                std::array<std::uint8_t, 192U> block_tags{};
+                std::size_t word_count = 0U;
+                for (std::uint8_t block = 0U; block < 4U; ++block) {
+                    MdecMacroblockAssembler::ColoredBlockPixels pixels{};
+                    (void)MdecMacroblockAssembler::assemble_colored_block(
+                        macroblock_blocks_, block, output_signed_, pixels);
+                    if (output_depth_ == 3U) {
+                        for (std::size_t i = 0U; i < pixels.size(); i += 2U) {
+                            const auto first = MdecOutputPacker::pack_rgb15(
+                                pixels[i], output_bit15_);
+                            const auto second = MdecOutputPacker::pack_rgb15(
+                                pixels[i + 1U], output_bit15_);
+                            words[word_count] = static_cast<std::uint32_t>(first) |
+                                (static_cast<std::uint32_t>(second) << 16U);
+                            block_tags[word_count++] = block;
+                        }
+                    } else {
+                        std::array<std::uint8_t, 192U> bytes{};
+                        for (std::size_t i = 0U; i < pixels.size(); ++i) {
+                            const auto packed = MdecOutputPacker::pack_rgb24(pixels[i]);
+                            bytes[i * 3U] = packed[0];
+                            bytes[i * 3U + 1U] = packed[1];
+                            bytes[i * 3U + 2U] = packed[2];
+                        }
+                        for (std::size_t i = 0U; i < bytes.size(); i += 4U) {
+                            words[word_count] =
+                                static_cast<std::uint32_t>(bytes[i]) |
+                                (static_cast<std::uint32_t>(bytes[i + 1U]) << 8U) |
+                                (static_cast<std::uint32_t>(bytes[i + 2U]) << 16U) |
+                                (static_cast<std::uint32_t>(bytes[i + 3U]) << 24U);
+                            block_tags[word_count++] = block;
+                        }
                     }
-                    stage_output(words.data(), words.size());
-                } else {
-                    std::array<std::uint8_t, 768U> bytes{};
-                    for (std::size_t i = 0U; i < pixels.size(); ++i) {
-                        const auto packed = MdecOutputPacker::pack_rgb24(pixels[i]);
-                        bytes[i * 3U] = packed[0];
-                        bytes[i * 3U + 1U] = packed[1];
-                        bytes[i * 3U + 2U] = packed[2];
-                    }
-                    std::array<std::uint32_t, 192U> words{};
-                    for (std::size_t i = 0U; i < bytes.size(); ++i)
-                        words[i / 4U] |= static_cast<std::uint32_t>(bytes[i]) <<
-                            ((i % 4U) * 8U);
-                    stage_output(words.data(), words.size());
                 }
+                stage_output(words.data(), word_count, block_tags.data(), 0U);
                 macroblock_blocks_decoded_ = 0U;
                 macroblock_blocks_ = {};
                 pump_staged_output();
@@ -376,11 +406,16 @@ private:
 
     auto stage_output(
         const std::uint32_t* words,
-        std::size_t count) noexcept -> void {
+        std::size_t count,
+        const std::uint8_t* block_tags,
+        std::uint8_t default_block) noexcept -> void {
         staged_output_read_ = 0U;
         staged_output_size_ = count;
-        for (std::size_t i = 0U; i < count; ++i)
+        for (std::size_t i = 0U; i < count; ++i) {
             staged_output_words_[i] = words[i];
+            staged_output_blocks_[i] = block_tags == nullptr
+                ? default_block : block_tags[i];
+        }
     }
 
     auto pump_staged_output() noexcept -> void {
@@ -389,7 +424,9 @@ private:
             const auto write_index =
                 (output_read_ + output_size_) % output_fifo_capacity;
             output_fifo_[write_index] =
-                staged_output_words_[staged_output_read_++];
+                staged_output_words_[staged_output_read_];
+            output_fifo_blocks_[write_index] =
+                staged_output_blocks_[staged_output_read_++];
             ++output_size_;
             --staged_output_size_;
         }
@@ -428,11 +465,13 @@ private:
     }
 
     std::array<std::uint32_t, output_fifo_capacity> output_fifo_{};
+    std::array<std::uint8_t, output_fifo_capacity> output_fifo_blocks_{};
     std::array<std::uint16_t, input_fifo_halfword_capacity> input_fifo_{};
     std::array<std::uint8_t, 128U> quantization_tables_{};
     std::array<std::int16_t, 64U> scale_table_{};
     MdecMacroblockAssembler::ColoredBlocks macroblock_blocks_{};
     std::array<std::uint32_t, 192U> staged_output_words_{};
+    std::array<std::uint8_t, 192U> staged_output_blocks_{};
     std::size_t staged_output_read_{};
     std::size_t staged_output_size_{};
     std::uint8_t macroblock_blocks_decoded_{};
