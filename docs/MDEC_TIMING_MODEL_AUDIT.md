@@ -268,6 +268,26 @@ This change makes the output-block identity observable independently from decode
 
 **DMA1 limitation remains open:** the DMA controller still advances its destination linearly. The block tags are not yet consumed by DMA1 to perform any destination placement. The correct DMA1 destination permutation and the precise hardware memory layout must be independently established before changing DMA address generation. Do not treat tagged output ordering as proof that DMA1 reordering is implemented.
 
+## Independent packed-word raster oracle (logical layout only)
+
+The assembler now exposes a constexpr mapping from a tagged 8x8 output block
+and its word index to the corresponding word offset in a row-major 16x16
+macroblock. The mapping is derived from the documented Y1/Y2 upper row and
+Y3/Y4 lower row arrangement:
+
+- RGB15: 4 words per 8-pixel tile row, 8 words per macroblock row, 128 words total.
+- RGB24: 6 words per 8-pixel tile row (24 bytes), 12 words per macroblock row, 192 words total.
+- The test independently constructs each tile's expected row/column placement,
+  checks every word for both depths, rejects invalid block/word indices, and
+  proves the resulting offsets form a complete non-overlapping raster.
+
+This establishes the **logical destination raster**, not the silicon-level
+DMA1 address generator. The DMA controller still writes its programmed linear
+MADR sequence. The mapping must not be wired into DMA1 until transfer-start
+address semantics, multi-macroblock progression, split DMA blocks, and
+increment/decrement behavior are validated against hardware traces or a
+trusted independent implementation.
+
 ## DMA1 output placement: reference cross-check and remaining unknowns
 
 A further source review confirms the **logical pixel layout** of a colored macroblock, but does not yet establish a silicon-level DMA1 address-generation algorithm.
