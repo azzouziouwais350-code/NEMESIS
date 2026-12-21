@@ -1171,6 +1171,35 @@ auto test_dma_controller() -> bool {
     }
 
 
+    // MDEC DMA1 decrement mode writes successive words below MADR.
+    {
+        auto mdec_reverse_bus = std::make_unique<PsxBus>();
+        TestMdecDmaEndpoint mdec;
+        mdec.output_words = {0xA1B2C3D4U, 0xE5F60718U};
+        mdec_reverse_bus->set_mdec_dma_endpoint(&mdec);
+        constexpr std::uint32_t mdec_dma1_madr =
+            DmaController::channel_base + 0x10U;
+        constexpr std::uint32_t mdec_dma1_bcr =
+            DmaController::channel_base + 0x14U;
+        constexpr std::uint32_t mdec_dma1_chcr =
+            DmaController::channel_base + 0x18U;
+        constexpr std::uint32_t destination = 0x00007800U;
+        if (mdec_reverse_bus->write32(dpcr, 0x00000080U) != MemoryAccess::success ||
+            mdec_reverse_bus->write32(mdec_dma1_madr, destination) != MemoryAccess::success ||
+            mdec_reverse_bus->write32(mdec_dma1_bcr, 2U) != MemoryAccess::success ||
+            mdec_reverse_bus->write32(mdec_dma1_chcr, 0x11000002U) != MemoryAccess::success ||
+            mdec_reverse_bus->cpu_bus_available()) return fail(__LINE__);
+        mdec_reverse_bus->advance_cpu_cycles(2U);
+        if (mdec_reverse_bus->read32(destination, word) != MemoryAccess::success ||
+            word != 0xA1B2C3D4U ||
+            mdec_reverse_bus->read32(destination - 4U, word) != MemoryAccess::success ||
+            word != 0xE5F60718U ||
+            mdec_reverse_bus->read32(mdec_dma1_madr, word) != MemoryAccess::success ||
+            word != destination - 8U ||
+            mdec_reverse_bus->read32(mdec_dma1_chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) != 0U) return fail(__LINE__);
+    }
+
     // PIO DMA5 supports manual RAM-to-expansion and expansion-to-RAM paths.
     {
         PsxBus pio_bus{};
