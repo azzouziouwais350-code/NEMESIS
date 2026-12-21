@@ -2395,10 +2395,12 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
 
         for (std::uint32_t i = 0U; i < 3U; ++i) {
-            if (step_instruction(cpu, bus) != StepResult::executed ||
-                cpu.write_queue().size() != static_cast<std::size_t>(i + 2U) ||
-                !bus.dma_bus_owned() || bus.cpu_bus_available())
+            if (step_instruction(cpu, bus) != StepResult::executed)
                 return fail(__LINE__);
+            if (cpu.write_queue().size() != static_cast<std::size_t>(i + 2U))
+                return fail(__LINE__);
+            if (!bus.dma_bus_owned()) return fail(__LINE__);
+            if (bus.cpu_bus_available()) return fail(__LINE__);
         }
         if (cpu.write_queue().size() != 4U ||
             cpu.write_queue().front() == nullptr ||
