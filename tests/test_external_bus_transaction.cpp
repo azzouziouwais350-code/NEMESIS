@@ -1327,8 +1327,14 @@ auto test_external_bus_transaction() -> bool {
         execution.instruction.phase != CpuInstructionContinuationPhase::idle ||
         execution.dispatch.memory.phase != CpuMemoryOperationPhase::idle ||
         execution.dispatch.bus.phase != CpuLoadTransactionPhase::idle ||
-        !begin_cpu_load_execution(execution_request, execution_plan, execution))
+        !begin_cpu_load_execution(execution_request, execution_plan, execution) ||
+        !cpu_load_execution_is_coherent(execution))
         return false;
+
+    auto invalid_phase_execution = execution;
+    invalid_phase_execution.dispatch.bus.phase = CpuLoadTransactionPhase::sampled;
+    invalid_phase_execution.dispatch.bus.sample_valid = true;
+    if (cpu_load_execution_is_coherent(invalid_phase_execution)) return false;
 
     ExternalBusArbiterState execution_arbiter{};
     execution_arbiter.owner = ExternalBusOwner::cpu;
@@ -1337,7 +1343,8 @@ auto test_external_bus_transaction() -> bool {
     execution_timing.chip_select_setup_cycles = 1U;
     execution_timing.strobe_active_cycles = 1U;
     if (!start_cpu_load_execution(
-            execution_arbiter, execution_plan, execution_timing, execution))
+            execution_arbiter, execution_plan, execution_timing, execution) ||
+        !cpu_load_execution_is_coherent(execution))
         return false;
     const auto active_execution_snapshot = execution;
     if (reset_cpu_load_execution_after_bus_reset(
@@ -1370,7 +1377,8 @@ auto test_external_bus_transaction() -> bool {
         read_cpu_load_execution_at_active_strobe(
             &execution_probe, read_cpu_load_dispatch_probe,
             execution_arbiter, execution_plan, execution_timing, execution) ||
-        execution_probe.calls != 1U)
+        execution_probe.calls != 1U ||
+        !cpu_load_execution_is_coherent(execution))
         return false;
 
     for (unsigned cycle = 0U;
@@ -1381,7 +1389,8 @@ auto test_external_bus_transaction() -> bool {
             return false;
     }
     if (execution.dispatch.session.active ||
-        !complete_cpu_load_execution(0xA1B2C3D4U, execution))
+        !complete_cpu_load_execution(0xA1B2C3D4U, execution) ||
+        !cpu_load_execution_is_coherent(execution))
         return false;
 
     CpuMemoryLoadPipelineResult execution_result{};
@@ -1392,6 +1401,7 @@ auto test_external_bus_transaction() -> bool {
         execution_result.memory.destination_register != 7U ||
         execution_result.memory.value != 0xA1B2C3D4U ||
         execution.instruction.result_value != 0xA1B2C3D4U ||
+        !cpu_load_execution_is_coherent(execution) ||
         !retire_cpu_load_execution(execution) ||
         execution.instruction.phase != CpuInstructionContinuationPhase::idle)
         return false;
