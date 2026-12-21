@@ -77,6 +77,33 @@ public:
         return output;
     }
 
+    // Map one packed word from an independently emitted 8x8 RGB block
+    // into the row-major 16x16 macroblock raster. This is a logical layout
+    // primitive; it does not claim that DMA1's internal address generator has
+    // been reproduced. RGB24 rows are 6 words per 8-pixel block (24 bytes),
+    // while RGB15 rows are 4 words per block (8 pixels packed two per word).
+    [[nodiscard]] static constexpr auto colored_output_word_offset(
+        std::uint8_t block_index,
+        std::size_t word_index,
+        bool rgb15,
+        std::size_t& output_word_offset) noexcept -> bool {
+        output_word_offset = 0U;
+        if (block_index >= 4U) return false;
+        const std::size_t words_per_block_row = rgb15 ? 4U : 6U;
+        const std::size_t words_per_block = rgb15 ? 32U : 48U;
+        if (word_index >= words_per_block) return false;
+        const std::size_t row = word_index / words_per_block_row;
+        const std::size_t column = word_index % words_per_block_row;
+        const std::size_t words_per_macroblock_row = rgb15 ? 8U : 12U;
+        const std::size_t block_x_words =
+            (block_index & 1U) != 0U ? words_per_block_row : 0U;
+        const std::size_t block_y_rows =
+            (block_index & 2U) != 0U ? 8U : 0U;
+        output_word_offset = (block_y_rows + row) *
+            words_per_macroblock_row + block_x_words + column;
+        return true;
+    }
+
     [[nodiscard]] static constexpr auto convert_monochrome(
         const Block& luminance,
         bool signed_output) noexcept -> MonochromePixels {
