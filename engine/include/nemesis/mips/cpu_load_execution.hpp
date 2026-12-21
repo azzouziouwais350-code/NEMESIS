@@ -51,6 +51,17 @@ struct CpuLoadExecutionRequest final {
     const auto& instruction = state.instruction;
     const auto& memory = state.dispatch.memory;
     const auto& bus = state.dispatch.bus;
+    const auto& session = state.dispatch.session;
+    const bool no_session = !session.active &&
+        session.owner == ExternalBusOwner::none &&
+        session.dma_channel == 0xFFU &&
+        session.waveform.phase == ExternalBusWaveformPhase::idle;
+    if (state.result_consumed) {
+        return instruction.phase == CpuInstructionContinuationPhase::ready_to_resume &&
+            instruction.result_valid && instruction.sample_valid &&
+            memory.phase == CpuMemoryOperationPhase::idle &&
+            bus.phase == CpuLoadTransactionPhase::idle && no_session;
+    }
     if (instruction.phase == CpuInstructionContinuationPhase::idle ||
         !instruction.instruction.supported() ||
         !is_load_operation(instruction.instruction.operation) ||
@@ -80,11 +91,6 @@ struct CpuLoadExecutionRequest final {
             static_cast<std::uint8_t>(memory.request.transfer_bytes * 8U))
         return false;
 
-    const auto& session = state.dispatch.session;
-    const bool no_session = !session.active &&
-        session.owner == ExternalBusOwner::none &&
-        session.dma_channel == 0xFFU &&
-        session.waveform.phase == ExternalBusWaveformPhase::idle;
     const bool active_cpu_session = session.active &&
         session.owner == ExternalBusOwner::cpu &&
         session.dma_channel == 0xFFU &&
@@ -125,14 +131,7 @@ struct CpuLoadExecutionRequest final {
         instruction.sample_valid && bus.sample_valid &&
         instruction.result_valid && !state.result_consumed && released_cpu_session;
 
-    const bool consumed = instruction.phase ==
-            CpuInstructionContinuationPhase::ready_to_resume &&
-        memory.phase == CpuMemoryOperationPhase::idle &&
-        bus.phase == CpuLoadTransactionPhase::idle &&
-        instruction.sample_valid && instruction.result_valid &&
-        state.result_consumed && no_session;
-
-    return issued || granted || sampled || completed || consumed;
+    return issued || granted || sampled || completed;
 }
 
 [[nodiscard]] constexpr auto begin_cpu_load_execution(
