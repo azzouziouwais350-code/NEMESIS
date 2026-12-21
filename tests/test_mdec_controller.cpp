@@ -948,6 +948,44 @@ auto test_mdec_controller() -> bool {
     }
     if (mdec.output_fifo_size() != 0U || mdec.has_output()) return fail(__LINE__);
 
+    // Output block identity follows FIFO order, including ring wrap and
+    // producer backpressure. STATUS selects the readable output block while
+    // data is queued, then falls back to decoder/input progress when empty.
+    {
+        MdecController tagged{};
+        tagged.set_current_block(5U);
+        if (!tagged.push_output_block(0x11111111U, 0U) ||
+            !tagged.push_output_block(0x22222222U, 1U) ||
+            !tagged.push_output_block(0x33333333U, 2U))
+            return fail(__LINE__);
+        tagged.write_control(1U << 29U);
+        if (((tagged.read_status() >> 16U) & 7U) != 0U)
+            return fail(__LINE__);
+        for (std::uint32_t expected = 0U; expected < 3U; ++expected) {
+            if (!tagged.read_output(output) ||
+                output != (0x11111111U + expected * 0x11111111U) ||
+                ((tagged.read_status() >> 16U) & 7U) != expected + 1U)
+                return fail(__LINE__);
+        }
+        if (((tagged.read_status() >> 16U) & 7U) != 5U)
+            return fail(__LINE__);
+
+        for (std::uint32_t i = 0U; i < MdecController::output_fifo_capacity; ++i)
+            if (!tagged.push_output_block(i, static_cast<std::uint8_t>(i % 4U)))
+                return fail(__LINE__);
+        for (std::uint32_t i = 0U; i < 13U; ++i)
+            if (!tagged.read_output(output)) return fail(__LINE__);
+        for (std::uint32_t i = 0U; i < 13U; ++i)
+            if (!tagged.push_output_block(0x80000000U + i, 3U))
+                return fail(__LINE__);
+        if (((tagged.read_status() >> 16U) & 7U) != 1U)
+            return fail(__LINE__);
+        for (std::uint32_t i = 13U; i < MdecController::output_fifo_capacity; ++i)
+            if (!tagged.read_output(output)) return fail(__LINE__);
+        if (((tagged.read_status() >> 16U) & 7U) != 3U)
+            return fail(__LINE__);
+    }
+
     // Reset aborts command/FIFO state and restores the documented idle status.
     mdec.write_data(3U << 29U);
     mdec.push_output(0xCAFEBABEU);
