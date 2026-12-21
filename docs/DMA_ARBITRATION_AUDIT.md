@@ -10,7 +10,7 @@ Status: **All seven PS1 DMA channels have a shared request/grant path. MDEC now 
 - **DMA2 GPU:** linked-list nodes are serviced as bounded grants, with a modeled one-clock CPU window between nodes. The current model uses 10 setup clocks plus one clock per payload word; the latter rounds the measured ~1.07-clock word cost.
 - **DMA3 CD-ROM:** one word is transferred after the selected DEV5-derived interval, then arbitration is reconsidered. FIFO starvation pauses the request.
 - **DMA4 SPU:** a block holds the bus while active; SyncMode 1 releases it between blocks while the device-side request wait elapses independently.
-- **DMA5 expansion PIO:** manual-mode bidirectional transfers use an injected endpoint and re-arbitrate at each word. Other sync modes are rejected; no concrete expansion peripheral is implemented.
+- **DMA5 expansion PIO:** manual-mode bidirectional transfers use an injected endpoint and re-arbitrate at each word. If endpoint readiness drops, the active transfer remains busy without reserving the bus and resumes at the same MADR when readiness returns. Other sync modes are rejected; no concrete expansion peripheral is implemented.
 - **DMA6 OTC:** one ordering-table word is written per granted clock, with arbitration reconsidered at each word boundary.
 
 Only the selected DMA channel consumes a grant. A higher-priority continuous request can starve lower-priority channels. CPU external-bus accesses wait while an eligible DMA request owns or continuously requests the bus, except for the modeled GPU inter-node and SPU inter-block windows. Instruction-cache hits and scratchpad accesses bypass this external-bus wait. This is a functional ownership model, not a complete R3000A pipeline or cycle-accurate bus model.
@@ -46,7 +46,7 @@ No cycle-accuracy claim is made.
 - [x] DMA0 input and DMA1 output endpoint transfers, request-mode backpressure/resume, completion and MADR updates.
 - [x] MDEC DMA0 request-mode starvation/resume against a full input FIFO and DMA1 staged-output refill across split requests; see `docs/MDEC_PIPELINE_AUDIT.md`.
 - [x] MDEC0/MDEC1 MMIO mapping, reset/status/control behavior, MDEC(1)/(2)/(3) parameter-word accounting, and internal MDEC DMA endpoint wiring; see `mdec_controller.hpp`.
-- [x] DMA5 manual-mode RAM-to-expansion and expansion-to-RAM transfers, DREQ backpressure and unsupported-mode rejection.
+- [x] DMA5 manual-mode RAM-to-expansion and expansion-to-RAM transfers, readiness starvation and resume in both directions without losing MADR progress, and unsupported-mode rejection; four-platform CI passed in workflow `50818709560`.
 - [x] Runtime DMA5-over-DMA0 priority selection and MDEC invalid-sync-mode cleanup with BUSY/FORCE_START clearing.
 - [x] CPU write-buffer ordering before CHCR-triggered DMA starts.
 - [x] CPU write-buffer ordering before DPCR enables an already-armed DMA channel.
