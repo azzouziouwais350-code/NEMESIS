@@ -388,3 +388,24 @@ does not close the separately listed DMA-visibility or hardware-retirement
 timing questions.
 
 Run: https://github.com/azzouziouwais350-code/NEMESIS/actions/runs/50881908674
+
+
+### DMA and pending W-buffer stores — evidence boundary
+
+PSX-SPX's **CPU Operation during DMA** section states that the CPU may continue
+using the four-entry write queue while DMA owns the bus, but that any CPU read
+from RAM or I/O registers stalls until the DMA transfer finishes. It also
+documents CPU execution windows between SyncMode 1 blocks, SyncMode 2 list
+entries, and SyncMode 0 chopping windows. This establishes that CPU-side
+queued stores and DMA bus ownership can coexist; it does **not** specify
+whether a DMA read observes a CPU store that is still pending in the W-buffer,
+nor the exact cycle at which such a store becomes visible to a DMA channel.
+
+Therefore, do not infer either immediate DMA visibility or an automatic
+W-buffer flush at DMA start from this description. Keep DMA read visibility
+and retirement during DMA interruption windows open until a hardware trace,
+primary technical note, or independently validated reference test establishes
+the ordering. DMA remains the sole authority for bus grants.
+
+Reference: PSX-SPX, DMA Channels — CPU Operation during DMA:
+https://psx-spx.consoledev.net/dev/ps1/system/dmachannels/
