@@ -703,8 +703,11 @@ auto test_mdec_controller() -> bool {
         constexpr std::uint32_t dma_dicr = DmaController::dicr_address;
 
         for (const auto dpcr : {0x000000F8U, 0x0000008FU}) {
+          for (const bool decrement : {false, true}) {
             auto direct_bus = std::make_unique<PsxBus>();
             auto scheduled_bus = std::make_unique<PsxBus>();
+            const auto dma1_start = decrement
+                ? destination + (output_words - 1U) * 4U : destination;
             const auto configure = [&](PsxBus& target) {
                 if (target.write32(MdecController::data_address,
                         (1U << 29U) | (2U << 27U) | input_words) !=
@@ -724,12 +727,12 @@ auto test_mdec_controller() -> bool {
                     target.write32(dma0_madr, source) == MemoryAccess::success &&
                     target.write32(dma0_bcr, (1U << 16U) | input_words) ==
                         MemoryAccess::success &&
-                    target.write32(dma1_madr, destination) == MemoryAccess::success &&
+                    target.write32(dma1_madr, dma1_start) == MemoryAccess::success &&
                     target.write32(dma1_bcr, (1U << 16U) | output_words) ==
                         MemoryAccess::success &&
                     target.write32(dma0_chcr, 0x01000201U) ==
                         MemoryAccess::success &&
-                    target.write32(dma1_chcr, 0x01000200U) ==
+                    target.write32(dma1_chcr, decrement ? 0x01000202U : 0x01000200U) ==
                         MemoryAccess::success;
             };
             if (!configure(*direct_bus) || !configure(*scheduled_bus))
@@ -786,10 +789,16 @@ auto test_mdec_controller() -> bool {
                         scheduled_bus->read32(destination + i * 4U, scheduled_word) !=
                             MemoryAccess::success || direct_word != scheduled_word)
                         return false;
-                    const auto transferred = direct1_madr > destination
-                        ? (direct1_madr - destination) / 4U : 0U;
-                    if (i < transferred && direct_word != 0x80808080U) return false;
-                    if (i >= transferred && direct_word != 0U) return false;
+                    const auto transferred = decrement
+                        ? (dma1_start >= direct1_madr
+                            ? (dma1_start - direct1_madr) / 4U : 0U)
+                        : (direct1_madr >= destination
+                            ? (direct1_madr - destination) / 4U : 0U);
+                    const bool written = decrement
+                        ? i >= output_words - transferred
+                        : i < transferred;
+                    if (written && direct_word != 0x80808080U) return false;
+                    if (!written && direct_word != 0U) return false;
                 }
                 return true;
             };
@@ -828,6 +837,7 @@ auto test_mdec_controller() -> bool {
                 direct_bus->mdec().parameter_words_remaining() != 0U ||
                 !direct_bus->cpu_bus_available() || !state_matches())
                 return fail(__LINE__);
+          }
         }
     }
 
