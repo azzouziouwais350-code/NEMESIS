@@ -4041,7 +4041,9 @@ auto test_mips_bus_execution() -> bool {
             bus.write32(DmaController::dpcr_address, 0x08000000U) !=
                 MemoryAccess::success)
             return fail(__LINE__);
-        bus.advance_cpu_cycles(1U);
+        // Pass the documented three-clock DMA6 startup window before
+        // asserting that OTC owns the external bus.
+        bus.advance_cpu_cycles(4U);
         if (!bus.dma_bus_owned())
             return fail(__LINE__);
 
