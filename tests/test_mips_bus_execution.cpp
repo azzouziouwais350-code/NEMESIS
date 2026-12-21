@@ -3478,16 +3478,16 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
-    // During an active DMA transfer, the CPU may continue filling its
+    // During an active DMA4 SPU transfer, the CPU may continue filling its
     // four-entry W-buffer. A fifth store must wait for DMA to release the
     // main bus before retiring the oldest entry.
     constexpr std::uint32_t dma_wbuf_code = 0x80080000U;
     constexpr std::uint32_t dma_wbuf_code_uncached = 0xA0080000U;
     constexpr std::uint32_t dma_wbuf_data = 0x00009000U;
     constexpr std::uint32_t dma_wbuf_source = 0x0000A000U;
-    constexpr std::uint32_t dma_wbuf_madr = 0x1F8010C0U;
-    constexpr std::uint32_t dma_wbuf_bcr = 0x1F8010C4U;
-    constexpr std::uint32_t dma_wbuf_chcr = 0x1F8010C8U;
+    constexpr std::uint32_t dma4_wbuf_madr = 0x1F8010C0U; // DMA4 SPU
+    constexpr std::uint32_t dma4_wbuf_bcr = 0x1F8010C4U;
+    constexpr std::uint32_t dma4_wbuf_chcr = 0x1F8010C8U;
     auto dma_wbuf_bus_storage = std::make_unique<PsxBus>();
     PsxBus& dma_wbuf_bus = *dma_wbuf_bus_storage;
     CpuState dma_wbuf_cpu{};
@@ -3515,7 +3515,7 @@ auto test_mips_bus_execution() -> bool {
     dma_wbuf_cpu.write_gpr(9U, 0xA0009000U);
     dma_wbuf_cpu.set_pc(dma_wbuf_code);
     dma_wbuf_cpu.set_next_pc(dma_wbuf_code + 4U);
-    // Warm both instruction-cache lines, then empty the queue before DMA.
+    // Warm both instruction-cache lines, then empty the queue before DMA4.
     for (std::uint32_t i = 0U; i < 6U; ++i) {
         if (step_instruction(dma_wbuf_cpu, dma_wbuf_bus) != StepResult::executed)
             return fail(__LINE__);
@@ -3527,9 +3527,9 @@ auto test_mips_bus_execution() -> bool {
         dma_wbuf_bus.write16(spu_ramctl, 0x0004U) != MemoryAccess::success ||
         dma_wbuf_bus.write16(spu_cnt, 0x0020U) != MemoryAccess::success ||
         dma_wbuf_bus.write32(0x1F8010F0U, 1U << 19U) != MemoryAccess::success ||
-        dma_wbuf_bus.write32(dma_wbuf_madr, dma_wbuf_source) != MemoryAccess::success ||
-        dma_wbuf_bus.write32(dma_wbuf_bcr, 0x00020001U) != MemoryAccess::success ||
-        dma_wbuf_bus.write32(dma_wbuf_chcr, 0x01000201U) != MemoryAccess::success)
+        dma_wbuf_bus.write32(dma4_wbuf_madr, dma_wbuf_source) != MemoryAccess::success ||
+        dma_wbuf_bus.write32(dma4_wbuf_bcr, 0x00020001U) != MemoryAccess::success ||
+        dma_wbuf_bus.write32(dma4_wbuf_chcr, 0x01000201U) != MemoryAccess::success)
         return fail(__LINE__);
     dma_wbuf_bus.advance_cpu_cycles(1U);
     if (!dma_wbuf_bus.dma_bus_owned()) return fail(__LINE__);
@@ -3550,7 +3550,7 @@ auto test_mips_bus_execution() -> bool {
     }
     if (!dma_full_queue.empty()) return fail(__LINE__);
 
-    // The fifth store fills no free slot: it waits until DMA yields the bus,
+    // The fifth store fills no free slot: it waits until DMA4 yields the bus,
     // retires the oldest queued word, then appends the new store.
     if (step_instruction(dma_wbuf_cpu, dma_wbuf_bus) != StepResult::executed ||
         dma_wbuf_bus.dma_bus_owned() ||
