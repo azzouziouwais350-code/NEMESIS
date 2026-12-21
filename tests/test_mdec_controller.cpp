@@ -162,6 +162,53 @@ auto test_mdec_controller() -> bool {
             if (sample != 0xFFU) return fail(__LINE__);
     }
 
+    // Exhaustive independent raster oracle for the four 8x8 colored blocks.
+    // Every packed word must map to exactly one word in the row-major 16x16
+    // destination for both pixel depths, including all four tile quadrants.
+    {
+        for (const bool rgb15 : {true, false}) {
+            const std::size_t words_per_block_row = rgb15 ? 4U : 6U;
+            const std::size_t words_per_block = rgb15 ? 32U : 48U;
+            const std::size_t words_per_macroblock_row = rgb15 ? 8U : 12U;
+            const std::size_t total_words = rgb15 ? 128U : 192U;
+            std::array<bool, 192U> occupied{};
+            std::array<std::uint32_t, 192U> raster{};
+            for (std::uint8_t block = 0U; block < 4U; ++block) {
+                // Construct the expected tile placement independently by rows.
+                const std::size_t tile_x_words =
+                    (block & 1U) != 0U ? words_per_block_row : 0U;
+                const std::size_t tile_y_rows =
+                    (block & 2U) != 0U ? 8U : 0U;
+                for (std::size_t word = 0U; word < words_per_block; ++word) {
+                    const std::size_t local_row = word / words_per_block_row;
+                    const std::size_t local_column = word % words_per_block_row;
+                    const std::size_t expected_offset =
+                        (tile_y_rows + local_row) * words_per_macroblock_row +
+                        tile_x_words + local_column;
+                    std::size_t actual_offset = 0U;
+                    if (!MdecMacroblockAssembler::colored_output_word_offset(
+                            block, word, rgb15, actual_offset) ||
+                        actual_offset != expected_offset ||
+                        actual_offset >= total_words || occupied[actual_offset])
+                        return fail(__LINE__);
+                    occupied[actual_offset] = true;
+                    raster[actual_offset] =
+                        (static_cast<std::uint32_t>(block) << 24U) |
+                        static_cast<std::uint32_t>(word);
+                }
+            }
+            for (std::size_t i = 0U; i < total_words; ++i)
+                if (!occupied[i] || raster[i] == 0xFFFFFFFFU)
+                    return fail(__LINE__);
+            std::size_t invalid_offset = 0U;
+            if (MdecMacroblockAssembler::colored_output_word_offset(
+                    4U, 0U, rgb15, invalid_offset) ||
+                MdecMacroblockAssembler::colored_output_word_offset(
+                    0U, words_per_block, rgb15, invalid_offset))
+                return fail(__LINE__);
+        }
+    }
+
     // Output packing: PS1 15-bit channel lanes, STP and RGB24 byte order.
     {
         const MdecColorConverter::RgbPixel pixel{255U, 128U, 64U};
