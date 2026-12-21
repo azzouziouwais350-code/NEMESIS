@@ -1177,5 +1177,43 @@ auto test_mdec_controller() -> bool {
             return fail(__LINE__);
     }
 
+    // Deferred decode progression: FIFO writes only enqueue compressed input.
+    // Six explicit work units produce one RGB24 macroblock, one DCT block at a time.
+    // These are decoder work units, not claimed hardware clock counts.
+    {
+        MdecController deferred{};
+        deferred.write_control((1U << 30U) | (1U << 29U));
+        deferred.write_data(2U << 29U);
+        for (std::uint32_t i = 0U; i < 16U; ++i)
+            if (!deferred.write_input(0x01010101U)) return fail(__LINE__);
+        deferred.write_data(3U << 29U);
+        for (std::uint32_t i = 0U; i < 32U; ++i)
+            if (!deferred.write_input(0x5A825A82U)) return fail(__LINE__);
+
+        deferred.set_deferred_decode_enabled(true);
+        deferred.write_data((1U << 29U) | (2U << 27U) | 6U);
+        for (std::uint32_t i = 0U; i < 6U; ++i)
+            if (!deferred.write_input(0xFE000408U)) return fail(__LINE__);
+        if (deferred.input_fifo_size() != 12U ||
+            deferred.output_fifo_size() != 0U ||
+            (deferred.read_status() & (1U << 29U)) == 0U)
+            return fail(__LINE__);
+
+        for (std::uint32_t block = 0U; block < 5U; ++block) {
+            deferred.advance_decode_work_unit();
+            if (deferred.output_fifo_size() != 0U ||
+                deferred.input_fifo_size() != 12U - (block + 1U) * 2U)
+                return fail(__LINE__);
+        }
+        deferred.advance_decode_work_unit();
+        if (deferred.input_fifo_size() != 0U ||
+            deferred.output_fifo_size() != MdecController::output_fifo_capacity)
+            return fail(__LINE__);
+        std::uint32_t first_deferred_word = 0U;
+        if (!deferred.read_output(first_deferred_word) ||
+            first_deferred_word != 0x82838082U)
+            return fail(__LINE__);
+    }
+
     return true;
 }
