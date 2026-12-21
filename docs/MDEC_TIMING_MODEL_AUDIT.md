@@ -12,6 +12,7 @@ The current MDEC controller is implemented inline in `engine/include/nemesis/mip
 - `service_decode_pipeline()` performs RLE expansion, dequantization, IDCT, macroblock conversion and output staging as part of those FIFO access paths.
 - The output FIFO has a capacity of 32 words; the compressed-input FIFO has a capacity of 64 halfwords.
 - The current DMA request predicate is level-based: DMA0 asks `can_accept_input()`; DMA1 asks `has_output()`. The current DMA0 input predicate requires at least two free halfword slots for one 32-bit word. DMA1 requires at least one output word.
+- MDEC status FIFO0 bit 30 now asserts when the 64-halfword input FIFO is full or when the final command word has been received. A focused regression fills the FIFO with automatic decoding disabled, checks DREQ0 deassertion, and verifies that an additional input word is rejected. This matches the documented full-or-last-word status meaning; it does not validate every silicon timing edge.
 - The DMA controller can release the current MDEC bus grant when the selected channel's request predicate becomes false, then arbitrate again on a later bus clock.
 
 These are facts about the current software implementation. They are not, by themselves, proof of PS1 hardware FIFO thresholds, decoder throughput, processing latency, or exact DREQ edge timing.
@@ -76,6 +77,16 @@ Do not assign arbitrary cycle costs to RLE, IDCT, macroblock assembly, or output
 - Do not double-advance the PS1 bus or peripherals.
 - Keep hardware-unknown latency and threshold behavior explicitly marked as unknown.
 - Do not claim Phase D complete based only on matching two software instances that share the same MDEC timing implementation.
+
+## Implemented status correction
+
+The MDEC status bit 30 previously reflected only the final-command-word condition. It now also reflects a full input FIFO, as specified by PSX-SPX. The new regression holds automatic decoding disabled, fills all 64 input halfwords with 32 accepted 32-bit words, verifies FIFO0=1 and DREQ0=0, and confirms that the next input word is rejected.
+
+Commits:
+- `07a0adcbfb28f68152b81f10306a239f055e833a` — status bit 30 reports a full input FIFO.
+- `68ffba9879abb2ae01bf58c92c77a032954caa47` — FIFO-full status and DREQ0 regression.
+
+This is a functional status correction, not a claim that the MDEC decode engine now advances at hardware-accurate speed.
 
 ## Current validated coverage
 
