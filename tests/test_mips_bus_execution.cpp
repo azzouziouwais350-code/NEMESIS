@@ -3,6 +3,7 @@
 #include <nemesis/mips/interpreter.hpp>
 #include <nemesis/mips/psx_bus.hpp>
 #include <nemesis/mips/pio_dma_endpoint.hpp>
+#include <nemesis/mips/mdec_dma_endpoint.hpp>
 #include <nemesis/mips/cpu_shared_clock_scheduler.hpp>
 
 #include <algorithm>
@@ -1450,8 +1451,8 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t mdec_main_data = 0x0000C000U;
         constexpr std::uint32_t mdec_source = 0x0000C100U;
         constexpr std::uint32_t mdec_madr = DmaController::channel_base + 0x00U;
-        constexpr std::uint32_t mdec_bcr = DmaController::channel_base + 0x54U;
-        constexpr std::uint32_t mdec_chcr = DmaController::channel_base + 0x58U;
+        constexpr std::uint32_t mdec_bcr = DmaController::channel_base + 0x04U;
+        constexpr std::uint32_t mdec_chcr = DmaController::channel_base + 0x08U;
         constexpr std::uint32_t mdec_dicr = DmaController::dicr_address;
         constexpr std::uint32_t timer0 = TimerController::base_address;
         constexpr std::uint32_t mdec_words = 4U;
