@@ -3512,15 +3512,15 @@ auto test_mips_bus_execution() -> bool {
         CpuState last_cpu{};
         const auto configure = [&](PsxBus& target, bool read_last) {
             for (std::uint32_t i = 0U; i < 3U; ++i) {
-                if (target.write32(ordering_data + i * 4U, 0U) !=
+                if (target.write32(ordering_data + i * 0x40U, 0U) !=
                         MemoryAccess::success)
                     return false;
             }
             const std::array<std::uint32_t, 5U> program{{
                 i_type(0x2BU, 1U, 2U, 0U),
-                i_type(0x2BU, 1U, 3U, 4U),
-                i_type(0x2BU, 1U, 4U, 8U),
-                i_type(0x23U, 1U, 5U, static_cast<std::uint16_t>(read_last ? 8U : 0U)),
+                i_type(0x2BU, 1U, 3U, 0x40U),
+                i_type(0x2BU, 1U, 4U, 0x80U),
+                i_type(0x23U, 1U, 5U, static_cast<std::uint16_t>(read_last ? 0x80U : 0U)),
                 0U
             }};
             for (std::size_t i = 0U; i < program.size(); ++i) {
@@ -3556,15 +3556,15 @@ auto test_mips_bus_execution() -> bool {
         std::uint32_t last_value = 0U;
         if (first_bus->read32(ordering_data, first_value) != MemoryAccess::success ||
             first_value != 0x11112222U ||
-            first_bus->read32(ordering_data + 4U, first_value) != MemoryAccess::success ||
+            first_bus->read32(ordering_data + 0x40U, first_value) != MemoryAccess::success ||
             first_value != 0U ||
-            first_bus->read32(ordering_data + 8U, first_value) != MemoryAccess::success ||
+            first_bus->read32(ordering_data + 0x80U, first_value) != MemoryAccess::success ||
             first_value != 0U ||
             last_bus->read32(ordering_data, last_value) != MemoryAccess::success ||
             last_value != 0x11112222U ||
-            last_bus->read32(ordering_data + 4U, last_value) != MemoryAccess::success ||
+            last_bus->read32(ordering_data + 0x40U, last_value) != MemoryAccess::success ||
             last_value != 0x33334444U ||
-            last_bus->read32(ordering_data + 8U, last_value) != MemoryAccess::success ||
+            last_bus->read32(ordering_data + 0x80U, last_value) != MemoryAccess::success ||
             last_value != 0x55556666U)
             return fail(__LINE__);
         auto remaining_queue = first_cpu.write_queue();
