@@ -2408,6 +2408,23 @@ auto test_mips_bus_execution() -> bool {
             cpu.write_queue().front() == nullptr ||
             cpu.write_queue().front()->address != data)
             return fail(__LINE__);
+
+        // A fifth cached store must wait for DMA to finish before it can
+        // retire the oldest queued entry and enqueue the new store.
+        cpu.set_pc(cached_code + 12U);
+        cpu.set_next_pc(cached_code + 16U);
+        if (step_instruction(cpu, bus) != StepResult::executed ||
+            cpu.write_queue().size() != 4U ||
+            cpu.write_queue().front() == nullptr ||
+            cpu.write_queue().front()->address != data + 4U)
+            return fail(__LINE__);
+        std::uint32_t otc_status = 0U;
+        std::uint32_t first_committed = 0U;
+        if (bus.read32(otc_chcr, otc_status) != MemoryAccess::success ||
+            (otc_status & (1U << 24U)) != 0U ||
+            bus.read32(data, first_committed) != MemoryAccess::success ||
+            first_committed != 0x11111111U)
+            return fail(__LINE__);
     }
 
     // An uncached KSEG1 instruction fetch is an external-bus access and
