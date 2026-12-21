@@ -964,7 +964,8 @@ auto test_mdec_controller() -> bool {
         for (std::uint32_t expected = 0U; expected < 3U; ++expected) {
             if (!tagged.read_output(output) ||
                 output != (0x11111111U + expected * 0x11111111U) ||
-                ((tagged.read_status() >> 16U) & 7U) != expected + 1U)
+                ((tagged.read_status() >> 16U) & 7U) !=
+                    (expected == 2U ? 5U : expected + 1U))
                 return fail(__LINE__);
         }
         if (((tagged.read_status() >> 16U) & 7U) != 5U)
