@@ -155,7 +155,7 @@ auto test_mdec_controller() -> bool {
             return fail(__LINE__);
 
         MdecMacroblockAssembler::Block mono{};
-        mono->fill(511);
+        mono.fill(511);
         const auto mono_pixels =
             MdecMacroblockAssembler::convert_monochrome(mono, true);
         for (const auto sample : mono_pixels)
@@ -455,25 +455,25 @@ auto test_mdec_controller() -> bool {
         constexpr std::uint32_t dma_dicr = DmaController::dicr_address;
 
         const auto configure = [&](PsxBus& target) {
-            target->mdec().set_auto_decode_enabled(false);
-            if (target->write32(MdecController::control_status_address,
+            target.mdec().set_auto_decode_enabled(false);
+            if (target.write32(MdecController::control_status_address,
                     1U << 30U) != MemoryAccess::success ||
-                target->write32(MdecController::data_address,
+                target.write32(MdecController::data_address,
                     (1U << 29U) | (1U << 27U) | words) != MemoryAccess::success)
                 return false;
             for (std::uint32_t i = 0U; i < words; ++i) {
-                if (target->write32(source + i * 4U, 0xFE000408U) !=
+                if (target.write32(source + i * 4U, 0xFE000408U) !=
                         MemoryAccess::success)
                     return false;
             }
-            return target->write32(dma_dicr, (1U << 16U) | (1U << 23U)) ==
+            return target.write32(dma_dicr, (1U << 16U) | (1U << 23U)) ==
                     MemoryAccess::success &&
-                target->write32(DmaController::dpcr_address, 0x08U) ==
+                target.write32(DmaController::dpcr_address, 0x08U) ==
                     MemoryAccess::success &&
-                target->write32(dma_madr, source) == MemoryAccess::success &&
-                target->write32(dma_bcr, (words << 16U) | 1U) ==
+                target.write32(dma_madr, source) == MemoryAccess::success &&
+                target.write32(dma_bcr, (words << 16U) | 1U) ==
                     MemoryAccess::success &&
-                target->write32(dma_chcr, 0x01000201U) == MemoryAccess::success;
+                target.write32(dma_chcr, 0x01000201U) == MemoryAccess::success;
         };
         if (!configure(*direct_bus) || !configure(*scheduled_bus))
             return fail(__LINE__);
@@ -571,15 +571,15 @@ auto test_mdec_controller() -> bool {
             payload[i] = 0xD1000000U + i * 0x101U;
 
         const auto configure = [&](PsxBus& target) {
-            if (target->write32(MdecController::control_status_address,
+            if (target.write32(MdecController::control_status_address,
                     1U << 29U) != MemoryAccess::success ||
-                target->write32(dma_dicr, (1U << 17U) | (1U << 23U)) !=
+                target.write32(dma_dicr, (1U << 17U) | (1U << 23U)) !=
                     MemoryAccess::success ||
-                target->write32(DmaController::dpcr_address, 0x80U) !=
+                target.write32(DmaController::dpcr_address, 0x80U) !=
                     MemoryAccess::success ||
-                target->write32(dma_madr, destination) != MemoryAccess::success ||
-                target->write32(dma_bcr, words) != MemoryAccess::success ||
-                target->write32(dma_chcr, 0x11000000U) != MemoryAccess::success)
+                target.write32(dma_madr, destination) != MemoryAccess::success ||
+                target.write32(dma_bcr, words) != MemoryAccess::success ||
+                target.write32(dma_chcr, 0x11000000U) != MemoryAccess::success)
                 return false;
             return true;
         };
@@ -706,30 +706,30 @@ auto test_mdec_controller() -> bool {
             auto direct_bus = std::make_unique<PsxBus>();
             auto scheduled_bus = std::make_unique<PsxBus>();
             const auto configure = [&](PsxBus& target) {
-                if (target->write32(MdecController::data_address,
+                if (target.write32(MdecController::data_address,
                         (1U << 29U) | (2U << 27U) | input_words) !=
                         MemoryAccess::success ||
-                    target->write32(MdecController::control_status_address,
+                    target.write32(MdecController::control_status_address,
                         (1U << 30U) | (1U << 29U)) != MemoryAccess::success)
                     return false;
                 for (std::uint32_t i = 0U; i < input_words; ++i) {
-                    if (target->write32(source + i * 4U, 0xFE000408U) !=
+                    if (target.write32(source + i * 4U, 0xFE000408U) !=
                             MemoryAccess::success) return false;
                 }
-                return target->write32(dma_dicr,
+                return target.write32(dma_dicr,
                         (1U << 16U) | (1U << 17U) | (1U << 23U)) ==
                         MemoryAccess::success &&
-                    target->write32(DmaController::dpcr_address, dpcr) ==
+                    target.write32(DmaController::dpcr_address, dpcr) ==
                         MemoryAccess::success &&
-                    target->write32(dma0_madr, source) == MemoryAccess::success &&
-                    target->write32(dma0_bcr, (1U << 16U) | input_words) ==
+                    target.write32(dma0_madr, source) == MemoryAccess::success &&
+                    target.write32(dma0_bcr, (1U << 16U) | input_words) ==
                         MemoryAccess::success &&
-                    target->write32(dma1_madr, destination) == MemoryAccess::success &&
-                    target->write32(dma1_bcr, (1U << 16U) | output_words) ==
+                    target.write32(dma1_madr, destination) == MemoryAccess::success &&
+                    target.write32(dma1_bcr, (1U << 16U) | output_words) ==
                         MemoryAccess::success &&
-                    target->write32(dma0_chcr, 0x01000201U) ==
+                    target.write32(dma0_chcr, 0x01000201U) ==
                         MemoryAccess::success &&
-                    target->write32(dma1_chcr, 0x01000200U) ==
+                    target.write32(dma1_chcr, 0x01000200U) ==
                         MemoryAccess::success;
             };
             if (!configure(*direct_bus) || !configure(*scheduled_bus))
@@ -1248,29 +1248,29 @@ auto test_mdec_controller() -> bool {
     {
         const auto verify_block_status = [](std::uint32_t depth,
             std::size_t words_per_block) {
-            auto target = std::make_unique<MdecController>();
-            target->write_control((1U << 30U) | (1U << 29U));
-            target->write_data(2U << 29U);
+            auto target_controller = std::make_unique<MdecController>();
+            target_controller->write_control((1U << 30U) | (1U << 29U));
+            target_controller->write_data(2U << 29U);
             for (std::uint32_t i = 0U; i < 16U; ++i)
-                if (!target->write_input(0x01010101U)) return false;
-            target->write_data(3U << 29U);
+                if (!target_controller->write_input(0x01010101U)) return false;
+            target_controller->write_data(3U << 29U);
             for (std::uint32_t i = 0U; i < 32U; ++i)
-                if (!target->write_input(0x5A825A82U)) return false;
-            target->write_data((1U << 29U) | (depth << 27U) | 6U);
+                if (!target_controller->write_input(0x5A825A82U)) return false;
+            target_controller->write_data((1U << 29U) | (depth << 27U) | 6U);
             for (std::uint32_t i = 0U; i < 6U; ++i)
-                if (!target->write_input(0xFE000408U)) return false;
+                if (!target_controller->write_input(0xFE000408U)) return false;
 
             std::uint32_t word = 0U;
             for (std::uint32_t block = 0U; block < 4U; ++block) {
                 for (std::size_t i = 0U; i < words_per_block; ++i) {
-                    if (target->output_fifo_size() == 0U ||
-                        ((target->read_status() >> 16U) & 7U) != block ||
-                        !target->read_output(word)) return false;
+                    if (target_controller->output_fifo_size() == 0U ||
+                        ((target_controller->read_status() >> 16U) & 7U) != block ||
+                        !target_controller->read_output(word)) return false;
                 }
             }
-            return target->output_fifo_size() == 0U &&
-                ((target->read_status() >> 16U) & 7U) == 4U &&
-                (target->read_status() & (1U << 29U)) == 0U;
+            return target_controller->output_fifo_size() == 0U &&
+                ((target_controller->read_status() >> 16U) & 7U) == 4U &&
+                (target_controller->read_status() & (1U << 29U)) == 0U;
         };
         if (!verify_block_status(3U, 32U) ||
             !verify_block_status(2U, 48U)) return fail(__LINE__);
@@ -1340,24 +1340,24 @@ auto test_mdec_controller() -> bool {
     // the first FIFO window. Compare against the established immediate path.
     {
         const auto configure_rgb15 = [](MdecController& target, bool deferred) {
-            target->write_control((1U << 30U) | (1U << 29U));
-            target->write_data(2U << 29U);
+            target.write_control((1U << 30U) | (1U << 29U));
+            target.write_data(2U << 29U);
             for (std::uint32_t i = 0U; i < 16U; ++i)
-                if (!target->write_input(0x01010101U)) return false;
-            target->write_data(3U << 29U);
+                if (!target.write_input(0x01010101U)) return false;
+            target.write_data(3U << 29U);
             for (std::uint32_t i = 0U; i < 32U; ++i)
-                if (!target->write_input(0x5A825A82U)) return false;
-            target->set_deferred_decode_enabled(deferred);
-            target->write_data((1U << 29U) | (3U << 27U) | 6U);
+                if (!target.write_input(0x5A825A82U)) return false;
+            target.set_deferred_decode_enabled(deferred);
+            target.write_data((1U << 29U) | (3U << 27U) | 6U);
             for (std::uint32_t i = 0U; i < 6U; ++i)
-                if (!target->write_input(0xFE000408U)) return false;
+                if (!target.write_input(0xFE000408U)) return false;
             return true;
         };
 
         auto immediate = std::make_unique<MdecController>();
         auto deferred = std::make_unique<MdecController>();
-        if (!configure_rgb15(immediate, false) ||
-            !configure_rgb15(deferred, true) ||
+        if (!configure_rgb15(*immediate, false) ||
+            !configure_rgb15(*deferred, true) ||
             immediate->output_fifo_size() != MdecController::output_fifo_capacity ||
             deferred->output_fifo_size() != 0U ||
             deferred->input_fifo_size() != 12U)
@@ -1403,21 +1403,21 @@ auto test_mdec_controller() -> bool {
         std::uint32_t depth, std::size_t expected_words,
         std::uint32_t expected_first) -> bool {
         const auto configure = [depth](MdecController& target, bool deferred) {
-            target->write_control((1U << 30U) | (1U << 29U));
-            target->write_data(2U << 29U);
+            target.write_control((1U << 30U) | (1U << 29U));
+            target.write_data(2U << 29U);
             for (std::uint32_t i = 0U; i < 16U; ++i)
-                if (!target->write_input(0x01010101U)) return false;
-            target->write_data(3U << 29U);
+                if (!target.write_input(0x01010101U)) return false;
+            target.write_data(3U << 29U);
             for (std::uint32_t i = 0U; i < 32U; ++i)
-                if (!target->write_input(0x5A825A82U)) return false;
-            target->set_deferred_decode_enabled(deferred);
-            target->write_data((1U << 29U) | (depth << 27U) | 1U);
-            return target->write_input(0xFE000408U);
+                if (!target.write_input(0x5A825A82U)) return false;
+            target.set_deferred_decode_enabled(deferred);
+            target.write_data((1U << 29U) | (depth << 27U) | 1U);
+            return target.write_input(0xFE000408U);
         };
 
         auto immediate = std::make_unique<MdecController>();
         auto deferred = std::make_unique<MdecController>();
-        if (!configure(immediate, false) || !configure(deferred, true) ||
+        if (!configure(*immediate, false) || !configure(*deferred, true) ||
             immediate->output_fifo_size() != expected_words ||
             deferred->output_fifo_size() != 0U ||
             deferred->input_fifo_size() != 2U)
