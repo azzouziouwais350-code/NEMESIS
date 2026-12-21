@@ -703,7 +703,8 @@ auto test_mdec_controller() -> bool {
         constexpr std::uint32_t dma_dicr = DmaController::dicr_address;
 
         for (const auto dpcr : {0x000000F8U, 0x0000008FU}) {
-          for (const bool decrement : {false, true}) {
+          for (const std::uint32_t dma_block_words : {2U, 8U, 32U}) {
+           for (const bool decrement : {false, true}) {
             auto direct_bus = std::make_unique<PsxBus>();
             auto scheduled_bus = std::make_unique<PsxBus>();
             const auto dma1_start = decrement
@@ -728,7 +729,8 @@ auto test_mdec_controller() -> bool {
                     target.write32(dma0_bcr, (1U << 16U) | input_words) ==
                         MemoryAccess::success &&
                     target.write32(dma1_madr, dma1_start) == MemoryAccess::success &&
-                    target.write32(dma1_bcr, (1U << 16U) | output_words) ==
+                    target.write32(dma1_bcr,
+                        ((output_words / dma_block_words) << 16U) | dma_block_words) ==
                         MemoryAccess::success &&
                     target.write32(dma0_chcr, 0x01000201U) ==
                         MemoryAccess::success &&
@@ -837,6 +839,7 @@ auto test_mdec_controller() -> bool {
                 direct_bus->mdec().parameter_words_remaining() != 0U ||
                 !direct_bus->cpu_bus_available() || !state_matches())
                 return fail(__LINE__);
+           }
           }
         }
     }
