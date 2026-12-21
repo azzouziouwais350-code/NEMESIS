@@ -5,6 +5,7 @@
 #include <nemesis/mips/mdec_output_packer.hpp>
 #include <nemesis/mips/mdec_rle_decoder.hpp>
 #include <nemesis/mips/psx_bus.hpp>
+#include <nemesis/mips/cpu_shared_clock_scheduler.hpp>
 
 #include <cstdint>
 #include <cstdio>
@@ -379,6 +380,120 @@ auto test_mdec_controller() -> bool {
             dma0_backpressure.mdec().can_accept_input() ||
             dma0_backpressure.read32(dma0_chcr, dma0_status) !=
                 MemoryAccess::success || (dma0_status & (1U << 24U)) != 0U)
+            return fail(__LINE__);
+    }
+
+    // Differential shared-clock replay through the real MDEC input FIFO.
+    // Compare direct PsxBus clocks with scheduler-owned clocks at every DMA
+    // grant, including DREQ0 starvation and decoder-driven resume.
+    {
+        struct ClockProbe final {
+            std::uint64_t cycles{};
+            auto advance_hilo_cycles(std::uint32_t count) noexcept -> void {
+                cycles += count;
+            }
+        } cpu{};
+        auto direct_bus = std::make_unique<PsxBus>();
+        auto scheduled_bus = std::make_unique<PsxBus>();
+        constexpr std::uint32_t source = 0x0000B000U;
+        constexpr std::uint32_t words = 40U;
+        constexpr std::uint32_t dma_madr = DmaController::channel_base;
+        constexpr std::uint32_t dma_bcr = DmaController::channel_base + 4U;
+        constexpr std::uint32_t dma_chcr = DmaController::channel_base + 8U;
+        constexpr std::uint32_t dma_dicr = DmaController::dicr_address;
+
+        const auto configure = [&](PsxBus& target) {
+            target.mdec().set_auto_decode_enabled(false);
+            if (target.write32(MdecController::control_status_address,
+                    1U << 30U) != MemoryAccess::success ||
+                target.write32(MdecController::data_address,
+                    (1U << 29U) | (1U << 27U) | words) != MemoryAccess::success)
+                return false;
+            for (std::uint32_t i = 0U; i < words; ++i) {
+                if (target.write32(source + i * 4U, 0xFE000408U) !=
+                        MemoryAccess::success)
+                    return false;
+            }
+            return target.write32(dma_dicr, (1U << 16U) | (1U << 23U)) ==
+                    MemoryAccess::success &&
+                target.write32(DmaController::dpcr_address, 0x08U) ==
+                    MemoryAccess::success &&
+                target.write32(dma_madr, source) == MemoryAccess::success &&
+                target.write32(dma_bcr, (words << 16U) | 1U) ==
+                    MemoryAccess::success &&
+                target.write32(dma_chcr, 0x01000201U) == MemoryAccess::success;
+        };
+        if (!configure(*direct_bus) || !configure(*scheduled_bus))
+            return fail(__LINE__);
+
+        CpuSharedClockScheduler scheduler{};
+        std::uint64_t elapsed = 0U;
+        const auto state_matches = [&]() {
+            std::uint32_t direct_madr = 0U, scheduled_madr = 0U;
+            std::uint32_t direct_bcr = 0U, scheduled_bcr = 0U;
+            std::uint32_t direct_chcr = 0U, scheduled_chcr = 0U;
+            std::uint32_t direct_dicr = 0U, scheduled_dicr = 0U;
+            return direct_bus->read32(dma_madr, direct_madr) == MemoryAccess::success &&
+                scheduled_bus->read32(dma_madr, scheduled_madr) == MemoryAccess::success &&
+                direct_bus->read32(dma_bcr, direct_bcr) == MemoryAccess::success &&
+                scheduled_bus->read32(dma_bcr, scheduled_bcr) == MemoryAccess::success &&
+                direct_bus->read32(dma_chcr, direct_chcr) == MemoryAccess::success &&
+                scheduled_bus->read32(dma_chcr, scheduled_chcr) == MemoryAccess::success &&
+                direct_bus->read32(dma_dicr, direct_dicr) == MemoryAccess::success &&
+                scheduled_bus->read32(dma_dicr, scheduled_dicr) == MemoryAccess::success &&
+                direct_madr == scheduled_madr && direct_bcr == scheduled_bcr &&
+                direct_chcr == scheduled_chcr && direct_dicr == scheduled_dicr &&
+                direct_bus->mdec().input_fifo_size() ==
+                    scheduled_bus->mdec().input_fifo_size() &&
+                direct_bus->mdec().parameter_words_remaining() ==
+                    scheduled_bus->mdec().parameter_words_remaining() &&
+                direct_bus->mdec().read_status() == scheduled_bus->mdec().read_status() &&
+                direct_bus->cpu_bus_available() == scheduled_bus->cpu_bus_available() &&
+                direct_bus->interrupts().status() == scheduled_bus->interrupts().status() &&
+                direct_bus->interrupts().pending() == scheduled_bus->interrupts().pending() &&
+                cpu.cycles == elapsed &&
+                scheduler.ledger().total_cycles == elapsed &&
+                scheduler.ledger().bus_cycles == elapsed &&
+                scheduler.ledger().hilo_cycles == elapsed &&
+                scheduler.ledger().irq_sync_points == elapsed;
+        };
+        const auto advance_one = [&]() {
+            direct_bus->advance_cpu_cycles(1U);
+            if (!scheduler.advance_cycles(*scheduled_bus, cpu, 1U,
+                    []() noexcept {})) return false;
+            ++elapsed;
+            return state_matches();
+        };
+
+        for (std::uint32_t cycle = 0U; cycle < 256U; ++cycle)
+            if (!advance_one()) return fail(__LINE__);
+        std::uint32_t chcr = 0U;
+        if (direct_bus->mdec().input_fifo_size() !=
+                MdecController::input_fifo_halfword_capacity ||
+            direct_bus->mdec().parameter_words_remaining() != 8U ||
+            direct_bus->mdec().can_accept_input() ||
+            direct_bus->read32(dma_chcr, chcr) != MemoryAccess::success ||
+            (chcr & (1U << 24U)) == 0U ||
+            !direct_bus->cpu_bus_available())
+            return fail(__LINE__);
+
+        std::array<std::int16_t, 64U> direct_block{};
+        std::array<std::int16_t, 64U> scheduled_block{};
+        for (std::uint32_t remaining = 7U; ; --remaining) {
+            if (!direct_bus->mdec().decode_next_block(direct_block) ||
+                !scheduled_bus->mdec().decode_next_block(scheduled_block) ||
+                direct_block != scheduled_block || !state_matches())
+                return fail(__LINE__);
+            if (!advance_one() || !advance_one() ||
+                direct_bus->mdec().parameter_words_remaining() != remaining)
+                return fail(__LINE__);
+            if (remaining == 0U) break;
+        }
+        if (direct_bus->mdec().input_fifo_size() !=
+                MdecController::input_fifo_halfword_capacity ||
+            direct_bus->mdec().can_accept_input() ||
+            direct_bus->read32(dma_chcr, chcr) != MemoryAccess::success ||
+            (chcr & (1U << 24U)) != 0U || !state_matches())
             return fail(__LINE__);
     }
 
