@@ -2203,6 +2203,55 @@ auto test_dma_controller() -> bool {
             return fail(__LINE__);
     }
 
+    // An active DMA1 request block also survives temporary FIFO starvation:
+    // DREQ1 stays low, but the remaining words of the same block resume when
+    // the producer refills the FIFO.
+    {
+        PsxBus fifo_pause_bus{};
+        TestMdecDmaEndpoint fifo_pause_mdec{};
+        constexpr std::uint32_t pause_madr = DmaController::channel_base + 0x10U;
+        constexpr std::uint32_t pause_bcr = DmaController::channel_base + 0x14U;
+        constexpr std::uint32_t pause_chcr = DmaController::channel_base + 0x18U;
+        constexpr std::uint32_t pause_destination = 0x00009400U;
+        fifo_pause_mdec.output_words = {0xB1000001U, 0xB2000002U};
+        fifo_pause_bus.set_mdec_dma_endpoint(&fifo_pause_mdec);
+        if (fifo_pause_bus.write32(DmaController::dpcr_address, 0x80U) !=
+                MemoryAccess::success ||
+            fifo_pause_bus.write32(pause_madr, pause_destination) !=
+                MemoryAccess::success ||
+            fifo_pause_bus.write32(pause_bcr, 0x00010004U) !=
+                MemoryAccess::success ||
+            fifo_pause_bus.write32(pause_chcr, 0x01000200U) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+        fifo_pause_bus.advance_cpu_cycles(2U);
+        std::uint32_t pause_status = 0U;
+        if (fifo_pause_mdec.output_index != 2U ||
+            fifo_pause_mdec.output_request ||
+            fifo_pause_bus.read32(pause_chcr, pause_status) !=
+                MemoryAccess::success ||
+            (pause_status & (1U << 24U)) == 0U ||
+            fifo_pause_bus.dma_bus_owned() || !fifo_pause_bus.cpu_bus_available())
+            return fail(__LINE__);
+        fifo_pause_mdec.output_words.push_back(0xB3000003U);
+        fifo_pause_mdec.output_words.push_back(0xB4000004U);
+        fifo_pause_bus.advance_cpu_cycles(2U);
+        if (fifo_pause_mdec.output_index != 4U ||
+            fifo_pause_bus.read32(pause_destination, word) != MemoryAccess::success ||
+            word != 0xB1000001U ||
+            fifo_pause_bus.read32(pause_destination + 4U, word) !=
+                MemoryAccess::success || word != 0xB2000002U ||
+            fifo_pause_bus.read32(pause_destination + 8U, word) !=
+                MemoryAccess::success || word != 0xB3000003U ||
+            fifo_pause_bus.read32(pause_destination + 12U, word) !=
+                MemoryAccess::success || word != 0xB4000004U ||
+            fifo_pause_bus.read32(pause_chcr, pause_status) !=
+                MemoryAccess::success ||
+            (pause_status & (1U << 24U)) != 0U ||
+            fifo_pause_bus.dma_bus_owned() || !fifo_pause_bus.cpu_bus_available())
+            return fail(__LINE__);
+    }
+
     bus.reset_devices();
     if (bus.read32(dpcr, word) != MemoryAccess::success ||
         word != 0x07654321U) return fail(__LINE__);
