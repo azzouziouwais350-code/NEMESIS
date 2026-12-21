@@ -44,6 +44,39 @@ auto test_write_queue() -> bool {
         queue.entries_through(0x00002000U) != 3U) return false;
     queue.clear();
 
+    // The hardware read hazard is region-based, not exact-word based.
+    if (!queue.enqueue(0x00002000U, 1U) ||
+        queue.entries_through_64_byte_region(0x00002000U) != 1U)
+        return false;
+    queue.clear();
+    if (!queue.enqueue(0x00002004U, 2U) ||
+        queue.entries_through(0x00002000U) != 0U ||
+        queue.entries_through_64_byte_region(0x00002000U) != 1U)
+        return false;
+    queue.clear();
+    if (!queue.enqueue(0x00002040U, 3U) ||
+        queue.entries_through_64_byte_region(0x00002000U) != 0U)
+        return false;
+    queue.clear();
+
+    // A later conflicting store pulls all older FIFO entries through it,
+    // including an intervening store from a different 64-byte region.
+    if (!queue.enqueue(0x00002004U, 1U) ||
+        !queue.enqueue(0x00002040U, 2U) ||
+        !queue.enqueue(0x00002008U, 3U) ||
+        !queue.enqueue(0x00002080U, 4U) ||
+        queue.entries_through_64_byte_region(0x00002000U) != 3U)
+        return false;
+    queue.clear();
+
+    // The caller canonicalizes 2 MiB RAM mirrors before querying the queue.
+    constexpr std::uint32_t canonical_mirror_a = 0x00001000U & 0x001FFFFFU;
+    constexpr std::uint32_t canonical_mirror_b = 0x00401000U & 0x001FFFFFU;
+    if (!queue.enqueue(canonical_mirror_a + 4U, 0xAABBCCDDU) ||
+        queue.entries_through_64_byte_region(canonical_mirror_b) != 1U)
+        return false;
+    queue.clear();
+
     if (queue.enqueue(0x00002000U, 1U, 0U)) return false;
     if (!queue.enqueue(0x00002000U, 1U) ||
         !queue.enqueue(0x00002004U, 2U)) return false;

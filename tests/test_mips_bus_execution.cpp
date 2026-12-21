@@ -2874,32 +2874,122 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
-    // A read through a different 2 MiB RAM mirror must recognize the same
-    // pending word and retire it before returning data.
-    constexpr std::uint32_t mirror_code = 0x80040000U;
-    constexpr std::uint32_t mirror_code_uncached = 0xA0040000U;
-    auto mirror_bus_storage = std::make_unique<PsxBus>();
-    PsxBus& mirror_bus = *mirror_bus_storage;
-    CpuState mirror_cpu{};
-    if (mirror_bus.write32(0x00001000U, 0x11111111U) != MemoryAccess::success ||
-        mirror_bus.write32(mirror_code_uncached, i_type(0x2BU, 1U, 2U, 0U)) !=
-            MemoryAccess::success ||
-        mirror_bus.write32(mirror_code_uncached + 4U, i_type(0x23U, 4U, 3U, 0U)) !=
-            MemoryAccess::success ||
-        mirror_bus.write32(mirror_code_uncached + 8U, 0U) != MemoryAccess::success)
+    // A different word in the same 64-byte region must retire the store.
+    // The read uses another 2 MiB RAM mirror to exercise canonicalization too.
+    constexpr std::uint32_t region_code = 0x80040000U;
+    constexpr std::uint32_t region_code_uncached = 0xA0040000U;
+    constexpr std::uint32_t region_data = 0x00001000U;
+    auto region_bus_storage = std::make_unique<PsxBus>();
+    PsxBus& region_bus = *region_bus_storage;
+    CpuState region_cpu{};
+    if (region_bus.write32(region_data, 0x11111111U) != MemoryAccess::success ||
+        region_bus.write32(region_data + 4U, 0x22222222U) != MemoryAccess::success ||
+        region_bus.write32(region_code_uncached,
+            i_type(0x2BU, 1U, 2U, 4U)) != MemoryAccess::success ||
+        region_bus.write32(region_code_uncached + 4U,
+            i_type(0x23U, 4U, 3U, 0U)) != MemoryAccess::success ||
+        region_bus.write32(region_code_uncached + 8U, 0U) != MemoryAccess::success)
         return fail(__LINE__);
-    mirror_cpu.set_pc(mirror_code);
-    mirror_cpu.set_next_pc(mirror_code + 4U);
-    mirror_cpu.write_gpr(1U, 0x00001000U);
-    mirror_cpu.write_gpr(2U, 0xCAFEBABEU);
-    mirror_cpu.write_gpr(4U, 0x00401000U);
-    if (step_instruction(mirror_cpu, mirror_bus) != StepResult::executed ||
-        mirror_cpu.write_queue().size() != 1U ||
-        step_instruction(mirror_cpu, mirror_bus) != StepResult::executed ||
-        !mirror_cpu.write_queue().empty() || !mirror_cpu.has_pending_load() ||
-        step_instruction(mirror_cpu, mirror_bus) != StepResult::executed ||
-        mirror_cpu.read_gpr(3U) != 0xCAFEBABEU)
+    region_cpu.set_pc(region_code);
+    region_cpu.set_next_pc(region_code + 4U);
+    region_cpu.write_gpr(1U, region_data);
+    region_cpu.write_gpr(2U, 0xCAFEBABEU);
+    region_cpu.write_gpr(4U, 0x00401000U);
+    if (step_instruction(region_cpu, region_bus) != StepResult::executed ||
+        region_cpu.write_queue().size() != 1U ||
+        step_instruction(region_cpu, region_bus) != StepResult::executed ||
+        !region_cpu.write_queue().empty() || !region_cpu.has_pending_load() ||
+        region_cpu.read_gpr(3U) != 0U ||
+        step_instruction(region_cpu, region_bus) != StepResult::executed ||
+        region_cpu.read_gpr(3U) != 0x11111111U)
         return fail(__LINE__);
+    std::uint32_t region_committed = 0U;
+    if (region_bus.read32(region_data + 4U, region_committed) != MemoryAccess::success ||
+        region_committed != 0xCAFEBABEU)
+        return fail(__LINE__);
+
+    // A read in a different 64-byte region must pass through without draining
+    // an unrelated pending store.
+    {
+        constexpr std::uint32_t pass_code = 0x800F0000U;
+        constexpr std::uint32_t pass_code_uncached = 0xA00F0000U;
+        constexpr std::uint32_t pass_data = 0x00007000U;
+        constexpr std::uint32_t pass_far_data = 0x00007040U;
+        auto pass_bus_storage = std::make_unique<PsxBus>();
+        PsxBus& pass_bus = *pass_bus_storage;
+        CpuState pass_cpu{};
+        if (pass_bus.write32(pass_data, 0x11112222U) != MemoryAccess::success ||
+            pass_bus.write32(pass_far_data, 0x33334444U) != MemoryAccess::success ||
+            pass_bus.write32(pass_code_uncached,
+                i_type(0x2BU, 1U, 2U, 0U)) != MemoryAccess::success ||
+            pass_bus.write32(pass_code_uncached + 4U,
+                i_type(0x23U, 4U, 3U, 0U)) != MemoryAccess::success ||
+            pass_bus.write32(pass_code_uncached + 8U, 0U) != MemoryAccess::success)
+            return fail(__LINE__);
+        pass_cpu.set_pc(pass_code);
+        pass_cpu.set_next_pc(pass_code + 4U);
+        pass_cpu.write_gpr(1U, pass_data);
+        pass_cpu.write_gpr(2U, 0xA1B2C3D4U);
+        pass_cpu.write_gpr(4U, pass_far_data);
+        if (step_instruction(pass_cpu, pass_bus) != StepResult::executed ||
+            pass_cpu.write_queue().size() != 1U ||
+            step_instruction(pass_cpu, pass_bus) != StepResult::executed ||
+            pass_cpu.write_queue().size() != 1U || !pass_cpu.has_pending_load() ||
+            step_instruction(pass_cpu, pass_bus) != StepResult::executed ||
+            pass_cpu.read_gpr(3U) != 0x33334444U ||
+            pass_cpu.write_queue().size() != 1U)
+            return fail(__LINE__);
+        std::uint32_t still_buffered = 0U;
+        if (pass_bus.read32(pass_data, still_buffered) != MemoryAccess::success ||
+            still_buffered != 0x11112222U)
+            return fail(__LINE__);
+    }
+
+    // A later conflicting store retires all older FIFO entries, including an
+    // unrelated-region store interleaved between the two conflicts.
+    {
+        constexpr std::uint32_t multi_code = 0x80080000U;
+        constexpr std::uint32_t multi_code_uncached = 0xA0080000U;
+        constexpr std::uint32_t multi_a = 0x00008000U;
+        constexpr std::uint32_t multi_b = 0x00009000U;
+        auto multi_bus_storage = std::make_unique<PsxBus>();
+        PsxBus& multi_bus = *multi_bus_storage;
+        CpuState multi_cpu{};
+        if (multi_bus.write32(multi_a, 0x11111111U) != MemoryAccess::success ||
+            multi_bus.write32(multi_b, 0x22222222U) != MemoryAccess::success ||
+            multi_bus.write32(multi_code_uncached,
+                i_type(0x2BU, 1U, 2U, 4U)) != MemoryAccess::success ||
+            multi_bus.write32(multi_code_uncached + 4U,
+                i_type(0x2BU, 4U, 3U, 0U)) != MemoryAccess::success ||
+            multi_bus.write32(multi_code_uncached + 8U,
+                i_type(0x2BU, 1U, 5U, 8U)) != MemoryAccess::success ||
+            multi_bus.write32(multi_code_uncached + 12U,
+                i_type(0x23U, 1U, 6U, 0U)) != MemoryAccess::success ||
+            multi_bus.write32(multi_code_uncached + 16U, 0U) != MemoryAccess::success)
+            return fail(__LINE__);
+        multi_cpu.set_pc(multi_code);
+        multi_cpu.set_next_pc(multi_code + 4U);
+        multi_cpu.write_gpr(1U, multi_a);
+        multi_cpu.write_gpr(2U, 0xAAAAAAAAU);
+        multi_cpu.write_gpr(3U, 0xBBBBBBBBU);
+        multi_cpu.write_gpr(4U, multi_b);
+        multi_cpu.write_gpr(5U, 0xCCCCCCCCU);
+        if (step_instruction(multi_cpu, multi_bus) != StepResult::executed ||
+            multi_cpu.write_queue().size() != 1U ||
+            step_instruction(multi_cpu, multi_bus) != StepResult::executed ||
+            multi_cpu.write_queue().size() != 2U ||
+            step_instruction(multi_cpu, multi_bus) != StepResult::executed ||
+            multi_cpu.write_queue().size() != 3U ||
+            step_instruction(multi_cpu, multi_bus) != StepResult::executed ||
+            !multi_cpu.write_queue().empty() || !multi_cpu.has_pending_load() ||
+            step_instruction(multi_cpu, multi_bus) != StepResult::executed ||
+            multi_cpu.read_gpr(6U) != 0x11111111U)
+            return fail(__LINE__);
+        std::uint32_t interleaved_committed = 0U;
+        if (multi_bus.read32(multi_b, interleaved_committed) != MemoryAccess::success ||
+            interleaved_committed != 0xBBBBBBBBU)
+            return fail(__LINE__);
+    }
 
     // SWL/SWR use their individual byte-enable masks on the timed CPU bus.
     constexpr std::uint32_t partial_code = 0x80050000U;

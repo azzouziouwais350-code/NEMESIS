@@ -266,7 +266,8 @@ private:
     }
 
     auto drain_through(std::uint32_t address) const noexcept -> MemoryAccess {
-        const auto count = state_.write_queue().entries_through(canonical_ram_address(address));
+        const auto count = state_.write_queue().entries_through_64_byte_region(
+            canonical_ram_address(address));
         for (std::size_t i = 0U; i < count; ++i) {
             const auto result = retire_one();
             if (result != MemoryAccess::success) return result;

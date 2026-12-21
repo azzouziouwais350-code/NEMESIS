@@ -64,6 +64,22 @@ public:
         return last_match;
     }
 
+    // A RAM read must wait through the newest queued store in the same
+    // physical 64-byte region. Retiring through that entry also preserves FIFO
+    // order for any older stores in other regions.
+    [[nodiscard]] auto entries_through_64_byte_region(
+        std::uint32_t physical_address) const noexcept -> std::size_t {
+        constexpr std::uint32_t region_mask = ~0x3FU;
+        const auto region = physical_address & region_mask;
+        std::size_t last_match = 0U;
+        for (std::size_t i = 0U; i < size_; ++i) {
+            const auto index = (head_ + i) % capacity;
+            if ((entries_[index].address & region_mask) == region)
+                last_match = i + 1U;
+        }
+        return last_match;
+    }
+
     auto clear() noexcept -> void {
         head_ = 0U;
         size_ = 0U;
