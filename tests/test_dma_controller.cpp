@@ -2351,7 +2351,7 @@ auto test_dma_controller() -> bool {
         for (std::uint32_t grant = 0U; grant < 6U; ++grant) {
             rotation_bus.advance_cpu_cycles(1U);
             const bool otc_turn = (grant % 2U) == 0U;
-            const auto otc_words = grant / 2U + (otc_turn ? 1U : 0U);
+            const auto otc_words = (grant + 2U) / 2U;
             const auto pio_words = (grant + 1U) / 2U;
             for (std::uint32_t i = 0U; i < 3U; ++i) {
                 std::uint32_t pio_word = 0U, otc_word = 0U;
@@ -2363,8 +2363,8 @@ auto test_dma_controller() -> bool {
                 const auto expected_pio = i < pio_words
                     ? pio_payload[i] : sentinel;
                 const auto expected_otc = i >= 3U - otc_words
-                    ? (i == 2U ? 0x00FFFFFFU
-                       : otc_destination + (i + 1U) * 4U)
+                    ? (i == 0U ? 0x00FFFFFFU
+                       : otc_destination + (i - 1U) * 4U)
                     : sentinel;
                 if (pio_word != expected_pio || otc_word != expected_otc)
                     return fail(__LINE__);
@@ -2379,11 +2379,12 @@ auto test_dma_controller() -> bool {
                 (((otc_status & (1U << 24U)) == 0U) != (otc_words == 3U)))
                 return fail(__LINE__);
         }
+        std::uint16_t rotation_irq = 0U;
         if (rotation_bus.read32(dicr, word) != MemoryAccess::success ||
             (word & (1U << 29U)) == 0U || (word & (1U << 30U)) == 0U ||
             (word & (1U << 31U)) == 0U ||
-            rotation_bus.read16(0x1F801070U, contention_irq) != MemoryAccess::success ||
-            (contention_irq & (1U << 3U)) == 0U ||
+            rotation_bus.read16(0x1F801070U, rotation_irq) != MemoryAccess::success ||
+            (rotation_irq & (1U << 3U)) == 0U ||
             rotation_bus.dma_bus_owned() || !rotation_bus.cpu_bus_available())
             return fail(__LINE__);
     }
