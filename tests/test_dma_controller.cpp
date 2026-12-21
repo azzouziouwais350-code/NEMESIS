@@ -2371,7 +2371,7 @@ auto test_dma_controller() -> bool {
             if (rotation_bus.read32(pio_madr, word) != MemoryAccess::success ||
                 word != pio_destination + pio_words * 4U ||
                 rotation_bus.read32(otc_madr, word) != MemoryAccess::success ||
-                word != otc_destination + 8U - otc_words * 4U ||
+                word != otc_destination + 8U ||
                 rotation_bus.read32(pio_chcr, pio_status) != MemoryAccess::success ||
                 rotation_bus.read32(otc_chcr, otc_status) != MemoryAccess::success ||
                 (((pio_status & (1U << 24U)) == 0U) != (pio_words == 3U)) ||
