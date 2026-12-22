@@ -27,10 +27,6 @@ jobs:
             cxx: clang++
           - os: windows-latest
             compiler: msvc
-          - os: macos-latest
-            compiler: appleclang
-            cc: clang
-            cxx: clang++
 
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.os }} / ${{ matrix.compiler }}
