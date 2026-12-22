@@ -79,7 +79,7 @@ auto test_mips_interpreter() -> bool {
         if (!require(
                 bus->write32(branch_pc, 0x1000003FU) ==
                     nemesis::mips::MemoryAccess::success &&
-                bus.write32(delay_slot_pc, 0x8C220000U) ==
+                bus->write32(delay_slot_pc, 0x8C220000U) ==
                     nemesis::mips::MemoryAccess::success,
                 "bus-backed data-bus exception fixture setup"))
             return false;
@@ -92,7 +92,7 @@ auto test_mips_interpreter() -> bool {
                 bus_exception_state.in_delay_slot(),
                 "branch schedules bus-backed load delay slot"))
             return false;
-        if (!require(step_instruction(bus_exception_state, bus) ==
+        if (!require(step_instruction(bus_exception_state, *bus) ==
                 StepResult::exception_taken &&
                 bus_exception_state.pc() == 0x80000080U &&
                 bus_exception_state.next_pc() == 0x80000084U &&
