@@ -139,16 +139,62 @@ public:
         }
     }
 
-    // Consume one explicit video event. The caller is responsible for
-    // delivering events in master-cycle order and for interleaving them with
-    // CPU/system-clock advancement at the correct machine boundary.
+    // Legacy event API. Timestamps remain in the original master-cycle
+    // domain; do not mix these calls with the master-tick API on one controller.
     [[nodiscard]] auto advance_video_event(
         const VideoTimingEvent& event,
         InterruptController& interrupts) noexcept -> bool {
         if (has_video_event_ && event.master_cycle < last_video_event_cycle_)
             return false;
+        if (!apply_video_event(event.kind, interrupts)) return false;
+        last_video_event_cycle_ = event.master_cycle;
+        has_video_event_ = true;
+        return true;
+    }
 
-        switch (event.kind) {
+    // Exact integer master-tick API used by the CPU/GPU common timebase.
+    // Equal timestamps preserve caller order.
+    [[nodiscard]] auto advance_video_event_at_master_tick(
+        std::uint64_t master_tick,
+        VideoTimingEventKind kind,
+        InterruptController& interrupts) noexcept -> bool {
+        if (has_master_tick_event_ && master_tick < last_master_tick_)
+            return false;
+        if (!apply_video_event(kind, interrupts)) return false;
+        last_master_tick_ = master_tick;
+        has_master_tick_event_ = true;
+        return true;
+    }
+
+    auto advance_cpu_cycles(std::uint32_t cycles,
+                            InterruptController& interrupts) noexcept -> void {
+        advance(TimerClock::system, cycles, interrupts);
+        const auto accumulated = static_cast<std::uint64_t>(
+            timers_[2].divider_phase) + cycles;
+        const auto divided = accumulated / 8U;
+        timers_[2].divider_phase = static_cast<std::uint8_t>(accumulated & 7U);
+        const auto timer2_source = static_cast<std::uint32_t>(
+            (timers_[2].mode >> 8U) & 3U);
+        if ((timer2_source == 2U || timer2_source == 3U) && divided != 0U)
+            advance(TimerClock::system_div8, static_cast<std::uint32_t>(divided),
+                    interrupts);
+    }
+
+    auto reset() noexcept -> void {
+        timers_ = {};
+        hblank_active_ = false;
+        vblank_active_ = false;
+        has_video_event_ = false;
+        last_video_event_cycle_ = 0U;
+        has_master_tick_event_ = false;
+        last_master_tick_ = 0U;
+    }
+
+private:
+    [[nodiscard]] auto apply_video_event(
+        VideoTimingEventKind kind,
+        InterruptController& interrupts) noexcept -> bool {
+        switch (kind) {
         case VideoTimingEventKind::dot_clock_pulse:
             advance(TimerClock::dot, 1U, interrupts);
             break;
@@ -176,35 +222,9 @@ public:
         default:
             return false;
         }
-
-        last_video_event_cycle_ = event.master_cycle;
-        has_video_event_ = true;
         return true;
     }
 
-    auto advance_cpu_cycles(std::uint32_t cycles,
-                            InterruptController& interrupts) noexcept -> void {
-        advance(TimerClock::system, cycles, interrupts);
-        const auto accumulated = static_cast<std::uint64_t>(
-            timers_[2].divider_phase) + cycles;
-        const auto divided = accumulated / 8U;
-        timers_[2].divider_phase = static_cast<std::uint8_t>(accumulated & 7U);
-        const auto timer2_source = static_cast<std::uint32_t>(
-            (timers_[2].mode >> 8U) & 3U);
-        if ((timer2_source == 2U || timer2_source == 3U) && divided != 0U)
-            advance(TimerClock::system_div8, static_cast<std::uint32_t>(divided),
-                    interrupts);
-    }
-
-    auto reset() noexcept -> void {
-        timers_ = {};
-        hblank_active_ = false;
-        vblank_active_ = false;
-        has_video_event_ = false;
-        last_video_event_cycle_ = 0U;
-    }
-
-private:
     struct TimerState {
         std::uint16_t counter{};
         std::uint16_t mode{};
@@ -292,6 +312,8 @@ private:
     bool vblank_active_{};
     bool has_video_event_{};
     std::uint64_t last_video_event_cycle_{};
+    bool has_master_tick_event_{};
+    std::uint64_t last_master_tick_{};
 };
 
 } // namespace nemesis::mips
