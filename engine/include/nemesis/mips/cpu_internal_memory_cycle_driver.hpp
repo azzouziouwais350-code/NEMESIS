@@ -61,7 +61,8 @@ template <typename Bus, typename Cpu, typename Scheduler, typename InterruptSync
     InterruptSync&& synchronize_interrupts) noexcept
     -> CpuInternalMemoryStepResult {
     const auto phase = state.phase;
-    if ((phase != CpuInternalMemoryPhase::issued &&
+    if (!cpu_internal_memory_state_is_coherent(state) ||
+        (phase != CpuInternalMemoryPhase::issued &&
          phase != CpuInternalMemoryPhase::waiting &&
          phase != CpuInternalMemoryPhase::granted) ||
         !cpu_internal_memory_request_matches_mapping(state.request) ||
