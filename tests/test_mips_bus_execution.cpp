@@ -1902,6 +1902,15 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t pio_chcr = DmaController::channel_base + 0x58U;
         constexpr std::uint32_t pio_dicr = DmaController::dicr_address;
         constexpr std::uint32_t timer0 = TimerController::base_address;
+        constexpr std::array<std::uint32_t, 3U> timer_bases{
+            timer0, timer0 + TimerController::timer_stride,
+            timer0 + 2U * TimerController::timer_stride};
+        constexpr std::uint16_t timer_irq_mode =
+            TimerController::mode_irq_target | TimerController::mode_irq_repeat;
+        constexpr std::uint16_t timer_irq_mask = static_cast<std::uint16_t>(
+            TimerController::irq_line_base |
+            (TimerController::irq_line_base << 1U) |
+            (TimerController::irq_line_base << 2U));
         constexpr std::uint32_t pio_words = 4U;
         constexpr auto lw_scratch = i_type(0x23U, 1U, 2U, 0U);
         constexpr auto lw_main = i_type(0x23U, 4U, 3U, 0U);
@@ -2018,28 +2027,41 @@ auto test_mips_bus_execution() -> bool {
             std::uint32_t ref_chcr = 0U, sch_chcr = 0U;
             std::uint32_t ref_dicr = 0U, sch_dicr = 0U;
             std::uint32_t ref_ram = 0U, sch_ram = 0U;
-            std::uint16_t ref_timer = 0U, sch_timer = 0U;
-            return reference_bus->read32(pio_madr, ref_madr) == MemoryAccess::success &&
-                scheduled_bus->read32(pio_madr, sch_madr) == MemoryAccess::success &&
-                reference_bus->read32(pio_bcr, ref_bcr) == MemoryAccess::success &&
-                scheduled_bus->read32(pio_bcr, sch_bcr) == MemoryAccess::success &&
-                reference_bus->read32(pio_chcr, ref_chcr) == MemoryAccess::success &&
-                scheduled_bus->read32(pio_chcr, sch_chcr) == MemoryAccess::success &&
-                reference_bus->read32(pio_dicr, ref_dicr) == MemoryAccess::success &&
-                scheduled_bus->read32(pio_dicr, sch_dicr) == MemoryAccess::success &&
-                reference_bus->read32(pio_main_data, ref_ram) == MemoryAccess::success &&
-                scheduled_bus->read32(pio_main_data, sch_ram) == MemoryAccess::success &&
-                reference_bus->timers().read16(timer0, ref_timer) == MemoryAccess::success &&
-                scheduled_bus->timers().read16(timer0, sch_timer) == MemoryAccess::success &&
-                ref_madr == sch_madr && ref_bcr == sch_bcr && ref_chcr == sch_chcr &&
-                ref_dicr == sch_dicr && ref_ram == sch_ram && ref_timer == sch_timer &&
-                reference_bus->dma_bus_owned() == scheduled_bus->dma_bus_owned() &&
-                reference_bus->cpu_bus_available_for(pio_main_data, true) ==
-                    scheduled_bus->cpu_bus_available_for(pio_main_data, true) &&
-                reference_bus->interrupts().status() == scheduled_bus->interrupts().status() &&
-                reference_bus->interrupts().pending() == scheduled_bus->interrupts().pending() &&
-                reference_pio.input_count == scheduled_pio.input_count &&
-                reference_pio.input_words == scheduled_pio.input_words;
+            if (reference_bus->read32(pio_madr, ref_madr) != MemoryAccess::success ||
+                scheduled_bus->read32(pio_madr, sch_madr) != MemoryAccess::success ||
+                reference_bus->read32(pio_bcr, ref_bcr) != MemoryAccess::success ||
+                scheduled_bus->read32(pio_bcr, sch_bcr) != MemoryAccess::success ||
+                reference_bus->read32(pio_chcr, ref_chcr) != MemoryAccess::success ||
+                scheduled_bus->read32(pio_chcr, sch_chcr) != MemoryAccess::success ||
+                reference_bus->read32(pio_dicr, ref_dicr) != MemoryAccess::success ||
+                scheduled_bus->read32(pio_dicr, sch_dicr) != MemoryAccess::success ||
+                reference_bus->read32(pio_main_data, ref_ram) != MemoryAccess::success ||
+                scheduled_bus->read32(pio_main_data, sch_ram) != MemoryAccess::success ||
+                ref_madr != sch_madr || ref_bcr != sch_bcr || ref_chcr != sch_chcr ||
+                ref_dicr != sch_dicr || ref_ram != sch_ram ||
+                reference_bus->dma_bus_owned() != scheduled_bus->dma_bus_owned() ||
+                reference_bus->cpu_bus_available_for(pio_main_data, true) !=
+                    scheduled_bus->cpu_bus_available_for(pio_main_data, true) ||
+                reference_bus->interrupts().status() != scheduled_bus->interrupts().status() ||
+                reference_bus->interrupts().pending() != scheduled_bus->interrupts().pending() ||
+                reference_pio.input_count != scheduled_pio.input_count ||
+                reference_pio.input_words != scheduled_pio.input_words)
+                return false;
+            for (const auto base : timer_bases) {
+                std::uint16_t ref_counter = 0U, sch_counter = 0U;
+                std::uint16_t ref_mode = 0U, sch_mode = 0U;
+                if (reference_bus->timers().read16(base, ref_counter) !=
+                        MemoryAccess::success ||
+                    scheduled_bus->timers().read16(base, sch_counter) !=
+                        MemoryAccess::success ||
+                    reference_bus->timers().read16(base + 4U, ref_mode) !=
+                        MemoryAccess::success ||
+                    scheduled_bus->timers().read16(base + 4U, sch_mode) !=
+                        MemoryAccess::success ||
+                    ref_counter != sch_counter || ref_mode != sch_mode)
+                    return false;
+            }
+            return true;
         };
         if (!cpu_states_match() || !buses_match()) return fail(__LINE__);
 
@@ -2054,15 +2076,15 @@ auto test_mips_bus_execution() -> bool {
             reference_cpu.pending_load_value() != 0xCAFEBABEU)
             return fail(__LINE__);
 
-        constexpr std::uint16_t irq_mode =
-            TimerController::mode_irq_target | TimerController::mode_irq_repeat;
-        reference_bus->interrupts().write_mask(TimerController::irq_line_base);
-        scheduled_bus->interrupts().write_mask(TimerController::irq_line_base);
-        if (reference_bus->write16(timer0 + 4U, irq_mode) != MemoryAccess::success ||
-            scheduled_bus->write16(timer0 + 4U, irq_mode) != MemoryAccess::success ||
-            reference_bus->write16(timer0 + 8U, 1U) != MemoryAccess::success ||
-            scheduled_bus->write16(timer0 + 8U, 1U) != MemoryAccess::success)
-            return fail(__LINE__);
+        reference_bus->interrupts().write_mask(timer_irq_mask);
+        scheduled_bus->interrupts().write_mask(timer_irq_mask);
+        for (const auto base : timer_bases) {
+            if (reference_bus->write16(base + 4U, timer_irq_mode) != MemoryAccess::success ||
+                scheduled_bus->write16(base + 4U, timer_irq_mode) != MemoryAccess::success ||
+                reference_bus->write16(base + 8U, 1U) != MemoryAccess::success ||
+                scheduled_bus->write16(base + 8U, 1U) != MemoryAccess::success)
+                return fail(__LINE__);
+        }
 
         std::uint32_t wait_cycles = 0U;
         while (!reference_bus->cpu_bus_available_for(pio_main_data, true) &&
@@ -2084,9 +2106,11 @@ auto test_mips_bus_execution() -> bool {
         if (!cpu_states_match() || !buses_match() ||
             !reference_cpu.has_pending_load() ||
             reference_cpu.pending_load_value() != 0x12345678U ||
-            (reference_bus->interrupts().status() & TimerController::irq_line_base) == 0U ||
-            !reference_bus->interrupts().pending() ||
-            (reference_cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U)
+            (reference_bus->interrupts().status() & timer_irq_mask) != timer_irq_mask ||
+            (scheduled_bus->interrupts().status() & timer_irq_mask) != timer_irq_mask ||
+            !reference_bus->interrupts().pending() || !scheduled_bus->interrupts().pending() ||
+            (reference_cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U ||
+            (scheduled_cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U)
             return fail(__LINE__);
 
         if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
