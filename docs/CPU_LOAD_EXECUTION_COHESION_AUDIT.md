@@ -37,6 +37,10 @@ The latest CI run for commit `a5d873105afcd3815df4b3dcdef0242831012a30` complete
 
 Workflow: https://github.com/azzouziouwais350-code/NEMESIS/actions/runs/51001409560
 
+## Current platform validation policy
+
+The required CI matrix is Linux and Windows only: GCC and Clang on Ubuntu, and MSVC on Windows. macOS/AppleClang validation is postponed until macOS support is resumed. Historical workflow results above remain evidence for the commits and toolchains tested at that time; they are not a requirement to keep macOS in the current matrix. This policy change does not alter CPU implementation requirements.
+
 ## Remaining integration gaps
 
 Unified storage ownership is not equivalent to live deferred-load execution. Existing interpreter adapters can still use the compatibility accessors, but the coordinator's lifecycle transitions are not yet orchestrated by the live interpreter. It is not yet a live RAM/scratchpad transaction engine and does not own DMA arbitration, shared-clock advancement, actual memory reads, MMIO side effects or architectural exception entry.
