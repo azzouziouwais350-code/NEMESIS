@@ -170,6 +170,74 @@ auto test_timer_controller() -> bool {
         if (value != expected) return false;
     }
 
+    // Explicit video events drive Timer 0 HBlank and Timer 1 VBlank
+    // synchronization independently. No synthetic scanline timing is used.
+    using nemesis::mips::VideoTimingEvent;
+    using nemesis::mips::VideoTimingEventKind;
+    for (std::uint32_t sync_mode = 0U; sync_mode < 4U; ++sync_mode) {
+        TimerController timer0_sync{};
+        InterruptController timer0_irq{};
+        const auto mode = static_cast<std::uint16_t>(
+            TimerController::mode_sync_enable | (sync_mode << 1U) |
+            (1U << 8U)); // Timer 0 counts explicit dot-clock pulses.
+        if (timer0_sync.write16(timer0 + 4U, mode) != MemoryAccess::success)
+            return false;
+        const auto send0 = [&](std::uint64_t cycle, VideoTimingEventKind kind) {
+            return timer0_sync.advance_video_event(VideoTimingEvent{cycle, kind}, timer0_irq);
+        };
+        if (!send0(1U, VideoTimingEventKind::dot_clock_pulse) ||
+            !send0(2U, VideoTimingEventKind::dot_clock_pulse) ||
+            !send0(3U, VideoTimingEventKind::hblank_enter) ||
+            !send0(4U, VideoTimingEventKind::dot_clock_pulse) ||
+            !send0(5U, VideoTimingEventKind::hblank_exit) ||
+            !send0(6U, VideoTimingEventKind::dot_clock_pulse) ||
+            timer0_sync.read16(timer0, value) != MemoryAccess::success)
+            return false;
+        const std::uint16_t expected0[4]{3U, 2U, 1U, 2U};
+        if (value != expected0[sync_mode]) return false;
+        // Out-of-order events are rejected without advancing the counter.
+        if (send0(5U, VideoTimingEventKind::dot_clock_pulse) ||
+            timer0_sync.read16(timer0, value) != MemoryAccess::success ||
+            value != expected0[sync_mode])
+            return false;
+    }
+
+    for (std::uint32_t sync_mode = 0U; sync_mode < 4U; ++sync_mode) {
+        TimerController timer1_sync{};
+        InterruptController timer1_irq{};
+        const auto mode = static_cast<std::uint16_t>(
+            TimerController::mode_sync_enable | (sync_mode << 1U) |
+            (1U << 8U)); // Timer 1 counts HBlank pulses, syncs to VBlank.
+        if (timer1_sync.write16(timer1 + 4U, mode) != MemoryAccess::success)
+            return false;
+        const auto send1 = [&](std::uint64_t cycle, VideoTimingEventKind kind) {
+            return timer1_sync.advance_video_event(VideoTimingEvent{cycle, kind}, timer1_irq);
+        };
+        if (!send1(1U, VideoTimingEventKind::hblank_clock_pulse) ||
+            !send1(2U, VideoTimingEventKind::hblank_clock_pulse) ||
+            !send1(3U, VideoTimingEventKind::vblank_enter) ||
+            !send1(4U, VideoTimingEventKind::hblank_clock_pulse) ||
+            !send1(5U, VideoTimingEventKind::vblank_exit) ||
+            !send1(6U, VideoTimingEventKind::hblank_clock_pulse) ||
+            timer1_sync.read16(timer1, value) != MemoryAccess::success)
+            return false;
+        const std::uint16_t expected1[4]{3U, 2U, 1U, 2U};
+        if (value != expected1[sync_mode]) return false;
+    }
+
+    // Equal master-cycle timestamps are accepted; caller order disambiguates
+    // multiple device events occurring at the same machine boundary.
+    TimerController tied_events{};
+    InterruptController tied_irq{};
+    if (tied_events.write16(timer0 + 4U,
+            static_cast<std::uint16_t>(1U << 8U)) != MemoryAccess::success ||
+        !tied_events.advance_video_event(
+            VideoTimingEvent{9U, VideoTimingEventKind::dot_clock_pulse}, tied_irq) ||
+        !tied_events.advance_video_event(
+            VideoTimingEvent{9U, VideoTimingEventKind::dot_clock_pulse}, tied_irq) ||
+        tied_events.read16(timer0, value) != MemoryAccess::success || value != 2U)
+        return false;
+
     timers.reset();
     return timers.read16(timer0, value) == MemoryAccess::success &&
         value == 0U;
