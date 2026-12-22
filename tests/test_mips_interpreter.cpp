@@ -694,6 +694,50 @@ auto test_mips_interpreter() -> bool {
             return false;
     }
 
+    // Production deferred-load adapter must apply W-buffer read ordering
+    // before sampling RAM, while retaining unrelated later queue entries.
+    {
+        nemesis::mips::PsxBus ordered_bus{};
+        CpuState ordered_cpu{};
+        constexpr std::uint32_t code = 0x80041000U;
+        constexpr std::uint32_t target = 0x80000180U;
+        constexpr std::uint32_t queued_value = 0xD00DFEEDU;
+        constexpr std::uint32_t unrelated_address = 0x00000300U;
+        if (!require(
+                ordered_bus.memory().write32(code, 0x8C220000U) ==
+                    nemesis::mips::MemoryAccess::success &&
+                ordered_bus.memory().write32(target, 0x11223344U) ==
+                    nemesis::mips::MemoryAccess::success,
+                "production W-buffer read-ordering fixture setup")) return false;
+        ordered_cpu.set_pc(code);
+        ordered_cpu.set_next_pc(code + 4U);
+        ordered_cpu.write_gpr(1U, target);
+        if (!require(
+                ordered_cpu.write_queue().enqueue(0x00000180U, queued_value) &&
+                ordered_cpu.write_queue().enqueue(
+                    unrelated_address, 0x55667788U) &&
+                ordered_cpu.write_queue().size() == 2U,
+                "production W-buffer queue fixture")) return false;
+        if (!require(
+                nemesis::mips::step_instruction(ordered_cpu, ordered_bus) ==
+                    StepResult::executed,
+                "production RAM load completes after W-buffer ordering")) return false;
+        std::uint32_t committed_value = 0U;
+        const auto* remaining = ordered_cpu.write_queue().front();
+        if (!require(
+                ordered_bus.read32(target, committed_value) ==
+                    nemesis::mips::MemoryAccess::success &&
+                committed_value == queued_value &&
+                ordered_cpu.has_pending_load() &&
+                ordered_cpu.pending_load_register() == 2U &&
+                ordered_cpu.pending_load_value() == queued_value &&
+                ordered_cpu.write_queue().size() == 1U &&
+                remaining != nullptr &&
+                remaining->address == unrelated_address,
+                "production W-buffer retires only through the read region"))
+            return false;
+    }
+
     // Every implemented load opcode also traverses the production
     // bus-backed interpreter path. Compare its immediate retirement against
     // the synchronous reference, including a prior delayed load and a delay
