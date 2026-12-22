@@ -357,7 +357,7 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         state.instruction.phase !=
             CpuInstructionContinuationPhase::ready_to_resume ||
         state.instruction.result_value != 0xFFFFFF80U ||
-        probe.reads != 1U ||
+        probe.reads != 2U ||
         !cpu_internal_memory_load_execution_is_coherent(state))
         return false;
 
