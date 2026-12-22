@@ -277,11 +277,30 @@ auto test_mips_exceptions() -> bool {
         0x98080002U  // LWR
     };
     for (const auto raw : load_opcodes) {
-        CpuInstructionContinuation load{};
         const auto immediate = static_cast<std::int32_t>(
             static_cast<std::int16_t>(raw & 0xFFFFU));
         const auto effective_address =
             0x3000U + static_cast<std::uint32_t>(immediate);
+
+        // A captured load may still stage a synchronous address exception
+        // before its transaction is suspended or sampled.
+        CpuInstructionContinuation captured_load{};
+        if (!capture_cpu_instruction_continuation(
+                decode(raw), base + 76U, base + 80U, false,
+                0x3000U, 0x11223344U, captured_load) ||
+            !stage_cpu_instruction_exception(
+                4U, false, 0U, 0U, effective_address, true,
+                captured_load) ||
+            captured_load.phase !=
+                CpuInstructionContinuationPhase::exception_pending ||
+            !captured_load.exception.valid ||
+            captured_load.exception.code != 4U ||
+            !captured_load.exception.bad_vaddr_valid ||
+            captured_load.exception.bad_vaddr != effective_address)
+            return fail(__LINE__);
+
+        // Once suspended, the same load must reject exception replacement.
+        CpuInstructionContinuation load{};
         if (!capture_cpu_instruction_continuation(
                 decode(raw), base + 76U, base + 80U, false,
                 0x3000U, 0x11223344U, load) ||
