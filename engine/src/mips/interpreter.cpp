@@ -329,19 +329,35 @@ private:
             else cause &= ~(1U << 10U);
             cpu.write_cop0(cop0_cause, cause);
         };
-        const auto step = step_cpu_internal_memory_load_execution(
-            this, internal_memory_grant_check, internal_memory_read_prepare,
-            internal_memory_sample, execution, bus_, cpu, scheduler_,
-            synchronize_interrupt_line);
-        if (step == CpuInternalMemoryStepResult::waiting)
-            return {true, StepResult::waiting, 0U};
-        if (step != CpuInternalMemoryStepResult::completed ||
-            !complete_cpu_internal_memory_load_execution(execution))
-            return {true, StepResult::unmapped_memory, 0U};
+        // A previous attempt may already have sampled and transformed the
+        // load but failed its guarded architectural commit because the caller
+        // changed CpuState while the continuation was suspended. In that case
+        // retain the sample and retry only the commit after state is restored.
+        if (execution.instruction.phase !=
+            CpuInstructionContinuationPhase::ready_to_resume) {
+            const auto step = step_cpu_internal_memory_load_execution(
+                this, internal_memory_grant_check, internal_memory_read_prepare,
+                internal_memory_sample, execution, bus_, cpu, scheduler_,
+                synchronize_interrupt_line);
+            if (step == CpuInternalMemoryStepResult::waiting)
+                return {true, StepResult::waiting, 0U};
+            if (step != CpuInternalMemoryStepResult::completed) {
+                // A failed prepare/sample/clock operation is terminal for this
+                // interpreter attempt. It is safe to abandon only before the
+                // sample; a sampled transaction must remain owned by the CPU.
+                if (cpu_internal_memory_load_execution_is_coherent(execution) &&
+                    !execution.instruction.sample_valid &&
+                    cancel_unstarted_cpu_internal_memory_load_execution(execution))
+                    return {true, StepResult::unmapped_memory, 0U};
+                return {true, StepResult::continuation_conflict, 0U};
+            }
+            if (!complete_cpu_internal_memory_load_execution(execution))
+                return {true, StepResult::continuation_conflict, 0U};
+        }
         const auto deferred_cycles = execution.deferred_instruction_cycles;
         CpuInternalMemoryLoadExecutionResult result{};
         if (!commit_cpu_internal_memory_load_execution(cpu, result, execution))
-            return {true, StepResult::unmapped_memory, 0U};
+            return {true, StepResult::continuation_conflict, 0U};
         return {true, StepResult::executed, deferred_cycles};
     }
 
@@ -1234,6 +1250,13 @@ auto step_instruction(CpuState& state, PsxBus& bus) noexcept -> StepResult {
     };
     const auto resumed = cpu_memory.resume_internal_memory_load(state);
     if (resumed.handled) {
+        if (resumed.result == StepResult::unmapped_memory) {
+            // The adapter only reports this after safely cancelling an
+            // unsampled internal transaction. Convert it through the same
+            // architectural data-bus exception path as a synchronous read.
+            raise_exception(state, ExceptionCode::data_bus_error);
+            return StepResult::exception_taken;
+        }
         if (resumed.deferred_cycles != 0U &&
             !scheduler.advance_cycles(
                 bus, state, resumed.deferred_cycles, synchronize_interrupt_line))
