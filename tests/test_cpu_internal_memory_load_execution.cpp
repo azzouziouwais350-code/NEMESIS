@@ -1,5 +1,8 @@
 #include <nemesis/mips/cpu_internal_memory_load_execution.hpp>
 #include <nemesis/mips/cpu_shared_clock_scheduler.hpp>
+#include <nemesis/mips/cpu_state.hpp>
+#include <nemesis/mips/cpu_write_buffer.hpp>
+#include <nemesis/mips/psx_bus.hpp>
 
 #include <cstdint>
 
@@ -12,6 +15,55 @@ struct LoadProbe final {
     std::uint32_t reads{};
     std::uint32_t value{};
 };
+
+struct LiveLoadProbe final {
+    nemesis::mips::PsxBus* bus{};
+    nemesis::mips::CpuState* cpu{};
+    nemesis::mips::CpuSharedClockScheduler* scheduler{};
+    std::uint32_t prepares{};
+    std::uint32_t grants{};
+    std::uint32_t reads{};
+};
+
+auto live_prepare_load(void* context,
+    const nemesis::mips::CpuInternalMemoryRequest& request) noexcept -> bool {
+    auto& probe = *static_cast<LiveLoadProbe*>(context);
+    ++probe.prepares;
+    nemesis::mips::CpuWriteBuffer write_buffer{
+        *probe.bus, *probe.cpu, *probe.scheduler};
+    return write_buffer.prepare_read_ordering(request.virtual_address) ==
+            nemesis::mips::MemoryAccess::success &&
+        !write_buffer.clock_failed();
+}
+
+auto live_grant_load(void* context, std::uint32_t address) noexcept -> bool {
+    auto& probe = *static_cast<LiveLoadProbe*>(context);
+    ++probe.grants;
+    return probe.bus->cpu_bus_available_for(address, true);
+}
+
+auto live_read_load(void* context,
+    const nemesis::mips::CpuInternalMemoryRequest& request,
+    std::uint32_t& value) noexcept -> bool {
+    auto& probe = *static_cast<LiveLoadProbe*>(context);
+    ++probe.reads;
+    if (request.transfer_bytes == 1U) {
+        std::uint8_t sample = 0U;
+        if (probe.bus->read8(request.virtual_address, sample) !=
+            nemesis::mips::MemoryAccess::success) return false;
+        value = sample;
+        return true;
+    }
+    if (request.transfer_bytes == 2U) {
+        std::uint16_t sample = 0U;
+        if (probe.bus->read16(request.virtual_address, sample) !=
+            nemesis::mips::MemoryAccess::success) return false;
+        value = sample;
+        return true;
+    }
+    return probe.bus->read32(request.virtual_address, value) ==
+        nemesis::mips::MemoryAccess::success;
+}
 
 struct LoadBus final {
     std::uint32_t cycles{};
@@ -213,6 +265,99 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         state.instruction.phase != CpuInstructionContinuationPhase::idle ||
         state.memory.phase != CpuInternalMemoryPhase::idle)
         return false;
+
+    // Exercise the composed instruction continuation against the live
+    // PSX DMA controller. The load remains suspended over six caller returns,
+    // then samples once when the controller grants the RAM bus.
+    {
+        PsxBus live_bus{};
+        CpuState live_cpu{};
+        CpuSharedClockScheduler live_scheduler{};
+        LiveLoadProbe live_probe{&live_bus, &live_cpu, &live_scheduler};
+        constexpr std::uint32_t ram_address = 0x80000180U;
+        constexpr std::uint32_t expected_value = 0xD00DFEEDU;
+        constexpr std::uint32_t dma_madr = 0x1F8010E0U;
+        constexpr std::uint32_t dma_bcr = 0x1F8010E4U;
+        constexpr std::uint32_t dma_chcr = 0x1F8010E8U;
+        constexpr std::uint32_t dma_dpcr = 0x1F8010F0U;
+        constexpr std::uint32_t otc_destination = 0x00003400U;
+        if (live_bus.write32(ram_address, expected_value) !=
+                MemoryAccess::success ||
+            live_bus.write32(dma_madr, otc_destination) != MemoryAccess::success ||
+            live_bus.write32(dma_bcr, 3U) != MemoryAccess::success ||
+            live_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success ||
+            live_bus.write32(dma_dpcr, 0x08000000U) != MemoryAccess::success ||
+            live_bus.cpu_bus_available())
+            return false;
+
+        DecodedInstruction live_instruction{};
+        live_instruction.raw = 0x8C220000U;
+        live_instruction.operation = Operation::lw;
+        live_instruction.rs = 1U;
+        live_instruction.rt = 2U;
+        CpuInternalMemoryLoadExecutionRequest live_request{};
+        live_request.instruction = live_instruction;
+        live_request.instruction_pc = 0x80006000U;
+        live_request.next_pc = 0x80006004U;
+        live_request.rs_value = ram_address;
+        live_request.rt_value = 0x12345678U;
+        live_request.architectural = {
+            live_request.instruction_pc, live_instruction.raw, ram_address,
+            live_request.rt_value, 2U, 4U, false,
+            live_request.next_pc, 0U, 0U, false, false
+        };
+        live_request.internal = {
+            ram_address, 4U, CpuInternalMemoryRegion::main_ram
+        };
+        CpuInternalMemoryLoadExecutionState live_state{};
+        if (!begin_cpu_internal_memory_load_execution(
+                live_request, live_state))
+            return false;
+
+        const auto synchronize_live_irq = [&]() noexcept {
+            constexpr std::size_t cause_register = 13U;
+            constexpr std::uint32_t cause_ip2 = 1U << 10U;
+            auto cause = live_cpu.read_cop0(cause_register);
+            if (live_bus.interrupts().pending()) cause |= cause_ip2;
+            else cause &= ~cause_ip2;
+            live_cpu.write_cop0(cause_register, cause);
+        };
+
+        std::uint32_t wait_steps = 0U;
+        auto live_step = CpuInternalMemoryStepResult::waiting;
+        while (live_step == CpuInternalMemoryStepResult::waiting &&
+               wait_steps < 12U) {
+            live_step = step_cpu_internal_memory_load_execution(
+                &live_probe, live_grant_load, live_prepare_load, live_read_load,
+                live_state, live_bus, live_cpu, live_scheduler,
+                synchronize_live_irq);
+            if (live_step == CpuInternalMemoryStepResult::waiting)
+                ++wait_steps;
+        }
+        if (live_step != CpuInternalMemoryStepResult::completed ||
+            wait_steps != 6U || live_probe.prepares != 1U ||
+            live_probe.grants != 7U || live_probe.reads != 1U ||
+            live_scheduler.ledger().total_cycles != 6U ||
+            live_scheduler.ledger().bus_cycles != 6U ||
+            live_scheduler.ledger().hilo_cycles != 6U ||
+            live_scheduler.ledger().irq_sync_points != 6U ||
+            !cpu_internal_memory_load_execution_is_coherent(live_state) ||
+            !complete_cpu_internal_memory_load_execution(live_state))
+            return false;
+
+        CpuInternalMemoryLoadExecutionResult live_result{};
+        std::uint32_t otc_word = 0U;
+        if (!consume_cpu_internal_memory_load_execution(
+                live_result, live_state) ||
+            live_result.result_value != expected_value ||
+            live_result.sampled_value != expected_value ||
+            live_result.instruction_pc != live_request.instruction_pc ||
+            live_probe.reads != 1U ||
+            live_bus.read32(otc_destination, otc_word) != MemoryAccess::success ||
+            otc_word != otc_destination - 4U ||
+            !retire_cpu_internal_memory_load_execution(live_state))
+            return false;
+    }
 
     return true;
 }
