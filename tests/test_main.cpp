@@ -27,6 +27,7 @@ auto test_mdec_controller() -> bool;
 auto test_psx_gpu() -> bool;
 auto test_timer_controller() -> bool;
 auto test_video_clock_bridge() -> bool;
+auto test_rational_phase_accumulator() -> bool;
 auto test_cue_sheet() -> bool;
 auto test_disc_image() -> bool;
 auto test_cdrom_controller() -> bool;
@@ -97,6 +98,8 @@ int main() {
     const bool timer_controller_ok = test_timer_controller();
     std::cerr << "[RUN] test_video_clock_bridge" << std::endl;
     const bool video_clock_bridge_ok = test_video_clock_bridge();
+    std::cerr << "[RUN] test_rational_phase_accumulator" << std::endl;
+    const bool rational_phase_accumulator_ok = test_rational_phase_accumulator();
     std::cerr << "[RUN] test_cue_sheet" << std::endl;
     const bool cue_sheet_ok = test_cue_sheet();
     std::cerr << "[RUN] test_disc_image" << std::endl;
@@ -151,6 +154,7 @@ int main() {
     if (!psx_gpu_ok) std::cerr << "[FAIL] PS1 GPU test\n"; else std::cout << "[PASS] PS1 GPU test\n";
     if (!timer_controller_ok) std::cerr << "[FAIL] PS1 timer controller test\n"; else std::cout << "[PASS] PS1 timer controller test\n";
     if (!video_clock_bridge_ok) std::cerr << "[FAIL] PS1 video clock bridge test\n"; else std::cout << "[PASS] PS1 video clock bridge test\n";
+    if (!rational_phase_accumulator_ok) std::cerr << "[FAIL] rational raster phase accumulator test\n"; else std::cout << "[PASS] rational raster phase accumulator test\n";
     if (!cue_sheet_ok) std::cerr << "[FAIL] CUE sheet parser test\n"; else std::cout << "[PASS] CUE sheet parser test\n";
     if (!disc_image_ok) std::cerr << "[FAIL] CUE/BIN sector reader test\n"; else std::cout << "[PASS] CUE/BIN sector reader test\n";
     if (!cdrom_controller_ok) std::cerr << "[FAIL] CD-ROM controller test\n"; else std::cout << "[PASS] CD-ROM controller test\n";
@@ -170,6 +174,6 @@ int main() {
         mips_control_flow_ok && mips_basic_blocks_ok && external_bus_transaction_ok && cpu_internal_memory_transaction_ok && cpu_internal_memory_cycle_driver_ok && cpu_internal_memory_load_execution_ok && mips_interpreter_ok &&
         mips_memory_ok && psx_exe_loader_ok && mips_exceptions_ok &&
         interrupt_controller_ok && sio0_ok && sio1_ok && memory_card_storage_ok && psx_bus_ok && mips_bus_execution_ok &&
-        dma_controller_ok && mdec_controller_ok && psx_gpu_ok && timer_controller_ok && video_clock_bridge_ok && cue_sheet_ok &&
+        dma_controller_ok && mdec_controller_ok && psx_gpu_ok && timer_controller_ok && video_clock_bridge_ok && rational_phase_accumulator_ok && cue_sheet_ok &&
         disc_image_ok && cdrom_controller_ok && cdrom_sector_stream_ok && disc_image_track_source_ok && xa_adpcm_decoder_ok && spu_cd_audio_input_ok && spu_adpcm_decoder_ok && spu_adsr_ok && spu_ram_ok && spu_voice_registers_ok && spu_voice_playback_ok && spu_voice_playback_bank_ok && spu_register_file_ok && spu_reverb_ok) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
