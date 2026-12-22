@@ -406,12 +406,16 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         // Enable the CPU's PSX IRQ input. The DMA interrupt is expected to
         // arrive during the suspended load, but may be taken only at the
         // following instruction boundary.
-        live_cpu.set_pc(0x80006000U);
-        live_cpu.set_next_pc(0x80006004U);
+        // Model the load as a branch-delay-slot instruction. Its captured
+        // next_pc is the branch target, which must become the next interrupt
+        // boundary after the load retires.
+        live_cpu.set_pc(0x80006004U);
+        live_cpu.set_next_pc(0x80006100U);
+        live_cpu.set_in_delay_slot(true);
         live_cpu.write_cop0(12U, (1U << 10U) | 1U);
         live_cpu.write_gpr(1U, ram_address);
         live_cpu.write_gpr(2U, 0x12345678U);
-        if (live_bus.write32(0x80006004U, 0U) != MemoryAccess::success)
+        if (live_bus.write32(0x80006100U, 0U) != MemoryAccess::success)
             return false;
 
         DecodedInstruction live_instruction{};
@@ -421,14 +425,15 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         live_instruction.rt = 2U;
         CpuInternalMemoryLoadExecutionRequest live_request{};
         live_request.instruction = live_instruction;
-        live_request.instruction_pc = 0x80006000U;
-        live_request.next_pc = 0x80006004U;
+        live_request.instruction_pc = 0x80006004U;
+        live_request.next_pc = 0x80006100U;
+        live_request.in_delay_slot = true;
         live_request.rs_value = ram_address;
         live_request.rt_value = 0x12345678U;
         live_request.architectural = {
             live_request.instruction_pc, live_instruction.raw, ram_address,
             live_request.rt_value, 2U, 4U, false,
-            live_request.next_pc, 0U, 0U, false, false
+            live_request.next_pc, 0U, 0U, true, false
         };
         live_request.internal = {
             ram_address, 4U, CpuInternalMemoryRegion::main_ram
@@ -487,7 +492,7 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         // still retires once; the interrupt is recognized before the next
         // instruction, with EPC pointing at that next instruction.
         if (step_instruction(live_cpu, live_bus) != StepResult::exception_taken ||
-            live_cpu.read_cop0(14U) != 0x80006004U ||
+            live_cpu.read_cop0(14U) != 0x80006100U ||
             (live_cpu.read_cop0(13U) & 0x7CU) != 0U ||
             (live_cpu.read_cop0(13U) & (1U << 31U)) != 0U ||
             live_cpu.pc() != 0x80000080U ||
