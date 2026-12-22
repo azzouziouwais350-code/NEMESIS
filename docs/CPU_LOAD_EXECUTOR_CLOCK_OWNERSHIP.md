@@ -99,38 +99,56 @@ No production executor is enabled by this note. The immediate implementation pre
 
 ## Persistent continuation cohesion audit
 
-The current branch already stores three separate, dormant continuation objects in `CpuState`:
+The current branch now has one composite deferred-load owner in
+`CpuState`: `CpuLoadExecutionState`. Its `instruction` member owns the
+`CpuInstructionContinuation`, and its `dispatch` member owns the paired
+`CpuMemoryLoadState`, `CpuLoadTransactionState`, and external-bus session.
 
-- `CpuMemoryLoadState`: decoded load request, prior destination value, pending architectural load metadata, and sampled result/fault.
-- `CpuLoadTransactionState`: virtual/physical address, width, destination metadata and exactly-once bus sample state.
-- `CpuInstructionContinuation`: decoded instruction, PC/next-PC, operands, delay-slot flag, effective address, staged architectural effects and exception snapshot.
+The legacy accessors `cpu_memory_load()`, `cpu_load_transaction()`, and
+`instruction_continuation()` are compatibility views into that composite
+storage. They are not independent owners. `CpuState::reset()` clears the
+composite as a whole. Alias-identity and reset tests verify this ownership
+relationship.
 
-This is useful groundwork, but these objects do not yet form one atomic live operation. Their phase transitions and cancellation APIs are independent. In particular, `CpuState::cancel_cpu_load()`, `cancel_cpu_memory_load()` and `cancel_instruction_continuation()` can each clear only one layer. `CpuState::reset()` does clear all three, but there is no corresponding atomic begin/suspend/sample/complete/cancel operation for normal execution.
+The composite lifecycle helpers validate identity and legal phase combinations
+for issued, granted, sampled, completed, and consumed states. Negative tests
+reject mismatched phases and incomplete consumed state. This closes the former
+split-ownership problem, but it does not make the coordinator a live bus
+executor: the interpreter still performs synchronous reads and does not
+orchestrate these transitions.
 
-The existing tests exercise the data models independently and verify reset persistence. They do not prove that the three state machines can never become mismatched during an integrated interpreter instruction.
+### Remaining live integration requirements
 
-### Required cohesive lifecycle
+1. **One live DMA authority:** the existing `DmaController` remains the only
+   source of CPU grant and wait eligibility. The isolated
+   `ExternalBusArbiterState` must not become a second runtime arbiter.
+2. **One cycle owner:** the bus/peripheral, HI/LO and IRQ paths must advance
+   exactly once per elapsed cycle. The current adapter has eager wait and
+   W-buffer retirement clocks while the outer instruction wrapper advances
+   deferred instruction clocks; these categories must be unified before a
+   resumable instruction can span calls.
+3. **Exactly-once sampling:** issue and wait must not call `PsxBus::read*`.
+   One side-effect-free RAM/scratchpad sample must be captured at a qualified
+   point and retained across resume. MMIO remains synchronous until read width,
+   strobe assembly and side effects are characterized.
+4. **Architectural retirement:** preserve captured PC/next-PC, delay-slot
+   metadata, source operands, old RT for LWL/LWR, prior pending-load state and
+   the existing one-instruction load delay. Publish architectural effects once.
+5. **DMA/W-buffer ordering:** preserve FIFO retirement, the verified
+   64-byte read hazard, DMA startup/yield behavior and all existing bus
+   arbitration boundaries. DMA visibility of unretired CPU W-buffer stores
+   remains unresolved and must not be guessed.
+6. **Exceptions and interrupts:** define legal pre-sample cancellation and
+   post-sample completion behavior. A successful sample cannot be discarded
+   and retried. Preserve EPC/BD and interrupt recognition boundaries.
+7. **Differential proof:** compare the future RAM/scratchpad executor against
+   the synchronous reference path for loads, merge loads, stalls, interrupts,
+   exceptions and DMA contention.
 
-The runtime integration should expose one owner for the composite operation, with guarded transitions:
+### Current decision
 
-1. **Begin:** capture the decoded instruction, PC/next-PC, delay-slot state, source operands, old RT, prior architectural pending-load slot, effective address and transfer width. Reject the operation without mutating any component if any validation fails.
-2. **Wait:** retain one request identity while the live `DmaController` determines CPU eligibility. The transaction must not manufacture a parallel grant.
-3. **Sample:** accept exactly one value from an allowed RAM/scratchpad read. The composite operation records that the irreversible read has happened before it can be resumed.
-4. **Complete:** transform the captured sample using the captured operation/address/old RT, stage the architectural delayed-load effect and PC effects, and publish them exactly once.
-5. **Cancel/fault:** transition every component together. A pre-sample cancellation may abandon the request; a post-sample cancellation must not permit the read to be repeated. Fault metadata and the architectural pending-load rules must remain consistent.
-
-### State invariants
-
-- All active layers refer to the same instruction PC, virtual address, destination and transfer width.
-- The bus transaction cannot be `sampled` unless the memory-load request and instruction continuation are active for the same operation.
-- The instruction continuation cannot publish effects until the memory-load result has been transformed from the retained sample.
-- The old RT value and previous pending-load slot are immutable snapshots for the duration of the instruction.
-- A successful bus sample is monotonic: no retry, cancellation or exception path may turn it back into an unsampled request.
-- A single owner advances all three phases and the shared cycle scheduler; helper objects remain data-only.
-- Reset clears the entire composite state, write-queue state and any scheduler continuation consistently.
-
-### Integration gate
-
-Before adding a live RAM/scratchpad read path, add tests that deliberately attempt every partial transition: begin only one layer, mismatch addresses/width/destination, cancel only one layer, duplicate sample, complete before sample, resume after reset, and fault before versus after sampling. Each invalid transition must leave all component states unchanged or move the entire composite to one explicitly defined terminal state.
-
-**Decision:** do not wire the three existing helpers into `step_instruction_impl` independently. First give them a single composite lifecycle and cycle-accounting owner. The synchronous interpreter remains the production path until those invariants and the four-platform CI matrix pass.
+Keep the synchronous interpreter as the production path. The composite state
+owner and lifecycle phase checks are verified foundations, not proof of
+suspend/resume execution. Do not connect `CpuLoadExecutionState` to
+`step_instruction_impl` until the live bus coordinator, cycle ownership,
+sampling edge and differential regressions are implemented and validated.
