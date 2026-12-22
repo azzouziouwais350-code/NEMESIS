@@ -285,6 +285,42 @@ Sources reviewed:
 - https://psx.wiki/hardware/gpu/video-timing/
 - https://psx-spx.consoledev.net/graphicsprocessingunitgpu/
 
+## Additional hardware timing measurements reviewed
+
+The PSX-Wiki hardware-test pages provide more useful bounds for a future
+raster producer, while still not defining a deterministic reset phase:
+
+- The display-timing test reports successive IRQ0 events about 566,140 CPU
+  cycles apart (approximately ±200), independent of horizontal resolution.
+  With 263 NTSC non-interlaced lines, this is a frame-level constraint, not
+  proof that every line has an identical duration.
+- The same test measures sixteen HBlank intervals at approximately 34,445
+  CPU cycles in repeated samples, with reported samples ranging from 34,418
+  to 34,445 cycles. The reported average is about 2,152.8 CPU cycles per
+  line. These are measurements from a specific SCPH-5501 test setup and
+  should not be promoted to a universal exact line period.
+- The Timer Sync and SIO0 test observes Timer 1 HBlank counts changing at
+  intervals of roughly 2,128–2,176 CPU cycles around IRQ0. This variation
+  reinforces that a fixed rounded CPU-cycle interval would not reproduce
+  the observed event stream.
+- The root-counter tests report 263 Timer 1 HBlank counts between NTSC
+  non-interlaced frame boundaries. This confirms the scanline count for
+  that mode, but does not locate the individual internal HBlank edges.
+
+These measurements can constrain a later calibrated model and regression
+fixtures. They do not establish PAL per-line phase, the first HBlank after
+reset, the exact fractional period sequence, or the internal VBlank edge
+relative to IRQ0. Therefore no default line-period constant or HBlank /
+VBlank producer is added in this step.
+
+Sources reviewed:
+- PSX-Wiki Display Timing and GPUSTAT:
+  https://psx.wiki/tests/display-timing/
+- PSX-Wiki Timer Sync and SIO0 Timing:
+  https://psx.wiki/tests/timer-sync-sio0-timing/
+- PSX-Wiki Root Counter Clocks and Sync Modes:
+  https://psx.wiki/tests/timers-ps1-tests/
+
 [R] The next raster model should use a measured/rational line-period accumulator
 and independently qualified HBlank/VBlank phase transitions. Until those
 phase measurements exist, generating blanking edges from display ranges or
