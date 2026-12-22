@@ -7,6 +7,7 @@ add_executable(nemesis_tests
     test_instruction_cache.cpp
     test_mips_decoder.cpp
     test_external_bus_transaction.cpp
+    test_cpu_internal_memory_transaction.cpp
     test_mips_control_flow.cpp
     test_mips_basic_blocks.cpp
     test_mips_interpreter.cpp
