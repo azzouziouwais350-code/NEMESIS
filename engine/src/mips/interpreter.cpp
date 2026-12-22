@@ -185,10 +185,25 @@ public:
             ? drain_all() : drain_through(address);
     }
 
+    [[nodiscard]] auto read_bus_available(std::uint32_t address) const noexcept
+        -> bool {
+        // Scratchpad is CPU-private and does not participate in external DMA
+        // arbitration. All other reads use the bus controller's grant view.
+        return is_scratchpad_instruction_address(address) ||
+            bus_.cpu_bus_available_for(address, true);
+    }
+
+    auto advance_read_wait_cycle() const noexcept -> bool {
+        advance_shared_cycle();
+        return !clock_failed_;
+    }
+
     auto wait_for_read_bus(std::uint32_t address) const noexcept
         -> MemoryAccess {
-        wait_for_bus(address, true);
-        return clock_failed_ ? MemoryAccess::unmapped : MemoryAccess::success;
+        while (!read_bus_available(address)) {
+            if (!advance_read_wait_cycle()) return MemoryAccess::unmapped;
+        }
+        return MemoryAccess::success;
     }
 
 private:
