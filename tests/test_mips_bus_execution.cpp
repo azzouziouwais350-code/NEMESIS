@@ -4438,5 +4438,98 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+    // Production deferred-load fault injection: the CPU suspends an LW in a
+    // branch delay slot while DMA4 owns RAM. Once DMA grants the bus, the
+    // PsxBus RAM-read hook rejects the actual data sample. The interpreter
+    // must cancel the still-unsampled transaction and take a DBE with BD/EPC.
+    {
+        constexpr std::uint32_t fault_code = 0x800B0000U;
+        constexpr std::uint32_t fault_code_uncached = 0xA00B0000U;
+        constexpr std::uint32_t fault_data = 0x00006000U;
+        constexpr std::uint32_t fault_branch = 0x10000001U; // BEQ r0,r0,+1
+        constexpr std::uint32_t fault_delay_load = i_type(0x23U, 1U, 2U, 0U);
+        struct FaultProbe final {
+            std::uint32_t address{};
+            std::uint32_t calls{};
+        } probe{0x80006000U, 0U};
+
+        auto fault_bus_storage = std::make_unique<PsxBus>();
+        PsxBus& fault_bus = *fault_bus_storage;
+        CpuState fault_cpu{};
+        if (fault_bus.write32(fault_code_uncached, fault_branch) !=
+                MemoryAccess::success ||
+            fault_bus.write32(fault_code_uncached + 4U, fault_delay_load) !=
+                MemoryAccess::success ||
+            fault_bus.write32(fault_code_uncached + 8U, 0U) !=
+                MemoryAccess::success ||
+            fault_bus.write32(fault_data, 0x89ABCDEFU) != MemoryAccess::success ||
+            fault_bus.write16(spu_tsa, 2U) != MemoryAccess::success ||
+            fault_bus.write16(spu_ramctl, 0x0004U) != MemoryAccess::success ||
+            fault_bus.write16(spu_cnt, 0x0020U) != MemoryAccess::success ||
+            fault_bus.write32(0x1F8010F0U, 1U << 19U) != MemoryAccess::success ||
+            fault_bus.write32(spu_dma_madr, fault_data) != MemoryAccess::success ||
+            fault_bus.write32(spu_dma_bcr, 0x00020001U) != MemoryAccess::success)
+            return fail(__LINE__);
+
+        fault_cpu.set_pc(fault_code);
+        fault_cpu.set_next_pc(fault_code + 4U);
+        fault_cpu.write_gpr(1U, probe.address);
+        if (step_instruction(fault_cpu, fault_bus) != StepResult::executed ||
+            !fault_cpu.in_delay_slot() || fault_cpu.pc() != fault_code + 4U)
+            return fail(__LINE__);
+
+        fault_bus.set_memory_read_fault_injector_for_testing(
+            &probe,
+            [](void* context, std::uint32_t address,
+               std::uint8_t width) noexcept -> bool {
+                auto& state = *static_cast<FaultProbe*>(context);
+                if (address != state.address || width != 4U) return false;
+                ++state.calls;
+                return true;
+            });
+        if (fault_bus.write32(spu_dma_chcr, 0x01000201U) != MemoryAccess::success)
+            return fail(__LINE__);
+        fault_bus.advance_cpu_cycles(1U);
+        if (!fault_bus.dma_bus_owned()) return fail(__LINE__);
+
+        const auto cycles_before_load = fault_cpu.cpu_shared_clock_scheduler()
+            .ledger().total_cycles;
+        auto fault_result = step_instruction(fault_cpu, fault_bus);
+        std::uint32_t wait_cycles = 0U;
+        while (fault_result == StepResult::waiting && wait_cycles < 4096U) {
+            if (!fault_cpu.in_delay_slot() ||
+                fault_cpu.pc() != fault_code + 4U ||
+                fault_cpu.read_gpr(2U) != 0U ||
+                fault_cpu.has_pending_load())
+                return fail(__LINE__);
+            ++wait_cycles;
+            fault_result = step_instruction(fault_cpu, fault_bus);
+        }
+        const auto cause = fault_cpu.read_cop0(cop0_cause);
+        const auto execution = fault_cpu.cpu_internal_memory_load_execution();
+        if (fault_result != StepResult::exception_taken || wait_cycles == 0U ||
+            probe.calls != 1U ||
+            fault_cpu.read_cop0(cop0_epc) != fault_code ||
+            (cause & cop0_cause_branch_delay) == 0U ||
+            ((cause >> 2U) & 0x1FU) !=
+                static_cast<std::uint32_t>(ExceptionCode::data_bus_error) ||
+            fault_cpu.pc() != 0x80000080U ||
+            fault_cpu.next_pc() != 0x80000084U ||
+            fault_cpu.in_delay_slot() ||
+            fault_cpu.read_gpr(2U) != 0U || fault_cpu.has_pending_load() ||
+            execution.instruction.phase != CpuInstructionContinuationPhase::idle ||
+            execution.memory.phase != CpuInternalMemoryPhase::idle ||
+            execution.instruction.sample_valid ||
+            fault_cpu.cpu_shared_clock_scheduler().ledger().total_cycles !=
+                cycles_before_load + wait_cycles)
+            return fail(__LINE__);
+
+        fault_bus.set_memory_read_fault_injector_for_testing(nullptr, nullptr);
+        std::uint32_t original_data = 0U;
+        if (fault_bus.read32(fault_data, original_data) != MemoryAccess::success ||
+            original_data != 0x89ABCDEFU)
+            return fail(__LINE__);
+    }
+
     return true;
 }
