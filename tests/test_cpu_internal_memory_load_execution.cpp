@@ -390,6 +390,17 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         constexpr std::uint32_t dma_dicr = 0x1F8010F4U;
         constexpr std::uint32_t irq_mask = 0x1F801074U;
         constexpr std::uint32_t otc_destination = 0x00003400U;
+        PsxBus reference_bus{};
+        if (reference_bus.write16(timer0 + 8U, 3U) != MemoryAccess::success ||
+            reference_bus.write16(timer0 + 4U,
+                TimerController::mode_reset_at_target |
+                TimerController::mode_irq_target |
+                TimerController::mode_irq_repeat) != MemoryAccess::success ||
+            reference_bus.write16(irq_mask,
+                static_cast<std::uint16_t>(timer_irq)) != MemoryAccess::success)
+            return false;
+        reference_bus.advance_cpu_cycles(6U);
+
         if (live_bus.write32(ram_address, expected_value) !=
                 MemoryAccess::success ||
             live_bus.write32(dma_madr, otc_destination) != MemoryAccess::success ||
@@ -586,6 +597,12 @@ auto test_cpu_internal_memory_load_execution() -> bool {
             (live_bus.interrupts().status() & timer_irq) == 0U ||
             !interrupt_pending(live_cpu) ||
             live_bus.read16(timer0, timer_counter) != MemoryAccess::success ||
+            timer_counter != 0U ||
+            reference_bus.interrupts().status() !=
+                live_bus.interrupts().status() ||
+            reference_bus.interrupts().pending() !=
+                live_bus.interrupts().pending() ||
+            reference_bus.read16(timer0, timer_counter) != MemoryAccess::success ||
             timer_counter != 0U ||
             !complete_cpu_internal_memory_load_execution(state))
             return false;
