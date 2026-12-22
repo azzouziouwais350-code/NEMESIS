@@ -43,6 +43,8 @@ endif()
 if(NEMESIS_BUILD_TESTS)
     include(CTest)
     if(BUILD_TESTING)
+        # Deterministic bus fault injection is available only in test builds.
+        target_compile_definitions(nemesis_core PUBLIC NEMESIS_ENABLE_TEST_HOOKS=1)
         add_subdirectory(tests)
     endif()
 endif()
