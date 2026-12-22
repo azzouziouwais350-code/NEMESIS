@@ -19,7 +19,11 @@ enum class StepResult : unsigned char {
     exception_taken,
     // A bus-backed RAM load is suspended; call step_instruction again with
     // the same CpuState and PsxBus to resume the captured instruction.
-    waiting
+    waiting,
+    // A sampled load could not retire because the live CPU state no longer
+    // matches its captured instruction snapshot. Restore that state and retry,
+    // or reset the CPU; the retained sample must not be replayed.
+    continuation_conflict
 };
 
 // Executes one already-fetched instruction. This overload has no guest bus;
