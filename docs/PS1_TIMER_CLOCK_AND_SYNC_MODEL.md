@@ -136,6 +136,39 @@ is fixed for the lifetime of an instance; the exact hardware phase behavior
 when software changes GP1(08h) mid-frame remains unqualified. The caller must
 reconfigure at a controlled boundary until that behavior is characterized.
 
+
+## Shared CPU/GPU master timebase
+
+[V] `PsxMasterTimebase` introduces a single integer timestamp domain for
+CPU-cycle boundaries and GPU dot-clock edges. It uses the same reduced
+frequency ratios as `PsxVideoClockBridge`, expressed as integer master ticks:
+
+| Physical region | One CPU cycle | One GPU oscillator cycle |
+|---|---:|---:|
+| NTSC | 715,909 ticks | 451,584 ticks |
+| PAL | 709,379 ticks | 451,584 ticks |
+
+A dot-clock edge is spaced by the GP1-derived divider multiplied by 451,584
+ticks. Advancing by CPU cycles returns the exact interval
+`(begin_tick, end_tick]`, including the number and timestamps of the first
+and last dot edges in that interval. The interval convention prevents an edge
+at a boundary from being counted twice. Chunking tests compare both regions
+against a single batched advancement.
+
+The timeline uses checked integer arithmetic and leaves both its state and
+the output slice unchanged on invalid configuration or overflow. Its origin
+is a deterministic model phase at tick zero; it is **not** a measurement of
+the physical CPU/GPU phase after console reset. The dot divider is fixed for
+the lifetime of the instance.
+
+[H] This is a common timestamp representation and interval counter, not yet
+the integrated machine scheduler. It does not enumerate every intermediate
+edge as a callback, deliver Timer 0 interrupts at those timestamps, establish
+the reset phase, or interleave CPU bus/DMA/IRQ activity. The existing
+`VideoTimingEvent::master_cycle` remains unchanged; do not reinterpret that
+field as master ticks until a separately reviewed migration preserves all
+current callers and ordering guarantees.
+
 ## Required next integration
 
 The event consumer and Timer 0/1 synchronization state machines are now
