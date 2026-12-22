@@ -11,7 +11,7 @@ auto test_timer_controller() -> bool {
 
     const auto fail = [](int line) noexcept {
         std::fprintf(stderr, "[FAIL] timer controller assertion at line %d\\n", line);
-        return fail(__LINE__);
+        return false;
     };
 
     constexpr std::uint32_t timer0 = TimerController::base_address;
