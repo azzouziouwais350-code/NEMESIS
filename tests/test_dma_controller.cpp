@@ -1865,86 +1865,10 @@ auto test_dma_controller() -> bool {
         if (!completed) return fail(__LINE__);
     }
 
-    // Align DMA4's first SPU request and DMA6's startup completion on the
-    // same arbitration tick. The SPU request begins 220 clocks after CHCR;
-    // OTC is armed at clock 217 so its three-clock startup expires at the
-    // same boundary. This verifies DPCR priority with both channels ready,
-    // rather than comparing transfers whose requests become eligible apart.
-    for (const auto dpcr_value : std::vector<std::uint32_t>{
-             0x080F0000U, // DMA6 priority 0; DMA4 priority 7.
-             0x0F080000U  // DMA4 priority 0; DMA6 priority 7.
-         }) {
-        constexpr std::uint32_t spu_madr = DmaController::channel_base + 0x40U;
-        constexpr std::uint32_t spu_bcr = DmaController::channel_base + 0x44U;
-        constexpr std::uint32_t spu_chcr = DmaController::channel_base + 0x48U;
-        constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
-        constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
-        constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
-        constexpr std::uint32_t spu_source = 0x00005000U;
-        constexpr std::uint32_t otc_destination = 0x00003000U;
-        constexpr std::uint32_t otc_sentinel = 0xDEADBEEFU;
-        PsxBus simultaneous_bus{};
-        if (simultaneous_bus.write32(spu_source, 0xA1B2C3D4U) !=
-                MemoryAccess::success ||
-            simultaneous_bus.write32(otc_destination, otc_sentinel) !=
-                MemoryAccess::success ||
-            simultaneous_bus.write16(0x1F801DA6U, 2U) !=
-                MemoryAccess::success ||
-            simultaneous_bus.write16(0x1F801DACU, 0x0004U) !=
-                MemoryAccess::success ||
-            simultaneous_bus.write16(0x1F801DAAU, 0x0020U) !=
-                MemoryAccess::success ||
-            simultaneous_bus.write32(dpcr, dpcr_value) !=
-                MemoryAccess::success ||
-            simultaneous_bus.write32(spu_madr, spu_source) !=
-                MemoryAccess::success ||
-            simultaneous_bus.write32(spu_bcr, 0x00020001U) !=
-                MemoryAccess::success ||
-            simultaneous_bus.write32(spu_chcr, 0x01000201U) !=
-                MemoryAccess::success)
-            return fail(__LINE__);
-
-        simultaneous_bus.advance_cpu_cycles(217U);
-        std::uint32_t spu_status = 0U;
-        if (simultaneous_bus.read32(spu_chcr, spu_status) !=
-                MemoryAccess::success ||
-            (spu_status & (1U << 24U)) == 0U ||
-            simultaneous_bus.write32(otc_madr, otc_destination) !=
-                MemoryAccess::success ||
-            simultaneous_bus.write32(otc_bcr, 8U) != MemoryAccess::success ||
-            simultaneous_bus.write32(otc_chcr, 0x11000000U) !=
-                MemoryAccess::success)
-            return fail(__LINE__);
-
-        // Three clocks expire both device-side waits; on the fourth tick,
-        // both request bits are present at the arbitration boundary.
-        simultaneous_bus.advance_cpu_cycles(4U);
-        std::uint32_t otc_word = 0U;
-        std::uint32_t otc_status = 0U;
-        if (simultaneous_bus.read32(otc_destination, otc_word) !=
-                MemoryAccess::success ||
-            simultaneous_bus.read32(otc_chcr, otc_status) !=
-                MemoryAccess::success ||
-            simultaneous_bus.read32(spu_chcr, spu_status) !=
-                MemoryAccess::success ||
-            (spu_status & (1U << 24U)) == 0U)
-            return fail(__LINE__);
-
-        const bool otc_has_priority = dpcr_value == 0x080F0000U;
-        const auto spu_low = simultaneous_bus.spu_ram().read16(16U);
-        const auto spu_high = simultaneous_bus.spu_ram().read16(18U);
-        if (otc_has_priority) {
-            if (otc_word != otc_destination - 4U ||
-                (otc_status & (1U << 24U)) == 0U ||
-                spu_low != 0U || spu_high != 0U)
-                return fail(__LINE__);
-        } else {
-            if (otc_word != otc_sentinel ||
-                (otc_status & (1U << 24U)) == 0U ||
-                spu_low != 0xC3D4U || spu_high != 0xA1B2U)
-                return fail(__LINE__);
-        }
-    }
+    // DMA4/SPU and DMA6/OTC use independent device-side request delays.
+    // The register-access cycles required to arm OTC make a fixed-cycle
+    // coincidence fixture ambiguous; arbitration overlap is covered below
+    // with DMA2 linked-list and DMA6/OTC, whose request boundary is observable.
 
     // DMA2 linked-list and DMA6 OTC become simultaneously eligible at a
     // real arbitration boundary. DMA2's first packet occupies its node setup
