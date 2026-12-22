@@ -446,5 +446,84 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
             return false;
     }
 
+    // A real deferred RAM wait advances all three live timers and synchronizes
+    // their combined IRQ line into COP0 before the transaction is resumed.
+    {
+        PsxBus wait_bus{};
+        CpuState wait_cpu{};
+        CpuSharedClockScheduler wait_scheduler{};
+        PsxBusReadContext wait_context{&wait_bus, &wait_cpu, &wait_scheduler};
+        constexpr std::uint32_t ram_address = 0x80000180U;
+        constexpr std::uint32_t expected_value = 0x2468ACE0U;
+        constexpr std::uint32_t dma_madr = 0x1F8010E0U;
+        constexpr std::uint32_t dma_bcr = 0x1F8010E4U;
+        constexpr std::uint32_t dma_chcr = 0x1F8010E8U;
+        constexpr std::uint32_t dma_dpcr = 0x1F8010F0U;
+        constexpr std::array<std::uint32_t, 3U> timer_bases{
+            TimerController::base_address,
+            TimerController::base_address + TimerController::timer_stride,
+            TimerController::base_address + 2U * TimerController::timer_stride};
+        constexpr std::uint16_t timer_irq_mode =
+            TimerController::mode_irq_target | TimerController::mode_irq_repeat;
+        constexpr std::uint16_t timer_irq_mask = static_cast<std::uint16_t>(
+            TimerController::irq_line_base |
+            (TimerController::irq_line_base << 1U) |
+            (TimerController::irq_line_base << 2U));
+        wait_bus.interrupts().write_mask(timer_irq_mask);
+        for (const auto timer_base : timer_bases) {
+            if (wait_bus.write16(timer_base + 4U, timer_irq_mode) !=
+                    MemoryAccess::success ||
+                wait_bus.write16(timer_base + 8U, 1U) != MemoryAccess::success)
+                return false;
+        }
+        if (wait_bus.write32(ram_address, expected_value) != MemoryAccess::success ||
+            wait_bus.write32(dma_dpcr, 0U) != MemoryAccess::success ||
+            wait_bus.write32(dma_madr, 0x00004000U) != MemoryAccess::success ||
+            wait_bus.write32(dma_bcr, 64U) != MemoryAccess::success ||
+            wait_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success ||
+            wait_bus.write32(dma_dpcr, 0x08000000U) != MemoryAccess::success ||
+            wait_bus.cpu_bus_available())
+            return false;
+
+        CpuInternalMemoryState wait_state{};
+        if (!begin_cpu_internal_memory_transaction(
+                CpuInternalMemoryRequest{ram_address, 4U,
+                    CpuInternalMemoryRegion::main_ram}, wait_state))
+            return false;
+        const auto synchronize_wait_irq = [&]() noexcept {
+            constexpr std::size_t cause_register = 13U;
+            constexpr std::uint32_t cause_ip2 = 1U << 10U;
+            auto cause = wait_cpu.read_cop0(cause_register);
+            if (wait_bus.interrupts().pending()) cause |= cause_ip2;
+            else cause &= ~cause_ip2;
+            wait_cpu.write_cop0(cause_register, cause);
+        };
+        if (step_cpu_internal_memory_transaction(
+                &wait_context, psx_bus_grant_check, psx_bus_prepare_read,
+                psx_bus_internal_reader, wait_state, wait_bus, wait_cpu,
+                wait_scheduler, synchronize_wait_irq) !=
+                CpuInternalMemoryStepResult::waiting ||
+            wait_state.phase != CpuInternalMemoryPhase::waiting ||
+            wait_context.prepare_calls != 1U || wait_context.grant_checks != 1U ||
+            wait_context.reads != 0U ||
+            wait_scheduler.ledger().total_cycles != 1U ||
+            wait_scheduler.ledger().bus_cycles != 1U ||
+            wait_scheduler.ledger().hilo_cycles != 1U ||
+            wait_scheduler.ledger().irq_sync_points != 1U)
+            return false;
+        for (const auto timer_base : timer_bases) {
+            std::uint16_t timer_mode = 0U;
+            if (wait_bus.read16(timer_base + 4U, timer_mode) !=
+                    MemoryAccess::success ||
+                (timer_mode & TimerController::mode_reached_target) == 0U)
+                return false;
+        }
+        constexpr std::size_t cause_register = 13U;
+        constexpr std::uint32_t cause_ip2 = 1U << 10U;
+        if (!wait_bus.interrupts().pending() ||
+            (wait_cpu.read_cop0(cause_register) & cause_ip2) == 0U)
+            return false;
+    }
+
     return true;
 }
