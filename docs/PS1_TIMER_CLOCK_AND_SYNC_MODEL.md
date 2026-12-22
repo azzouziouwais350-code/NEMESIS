@@ -332,3 +332,26 @@ Sources reviewed:
 - PSX-SPX timer behavior:
   https://psx-spx.consoledev.net/ps1/system/timers/
 
+
+
+## Configurable rational raster phase accumulator
+
+[V] `RationalPhaseAccumulator` now provides a small, hardware-neutral
+primitive for counting periodic raster-domain edges from an explicitly
+supplied rational period and initial phase. It uses integer arithmetic,
+retains the fractional remainder across calls, and is invariant to how an
+elapsed interval is chunked. Invalid parameters and arithmetic overflow leave
+both the accumulator phase and output count unchanged.
+
+The regression uses a synthetic period of 34061/10 input units to verify
+fractional accumulation without per-line rounding drift, batched-versus-
+chunked equivalence, explicit initial phase/reset, and failure atomicity.
+This value is a test vector only; it is not selected as a PS1 NTSC or PAL
+profile.
+
+[H] The primitive returns edge counts, not individual edge timestamps. It
+does not generate HBlank/VBlank transitions, field boundaries, GPU IRQ0, or
+Timer 1 pulses, and it is not connected to the machine scheduler. A future
+timestamped raster source must add exact edge-position enumeration and a
+calibrated profile with measured period and phase before any hardware timing
+claim is made.
