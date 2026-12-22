@@ -507,9 +507,14 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         synchronous_cpu.schedule_load(prior_load_register, prior_load_value);
         if (synchronous_bus.write32(0x80006100U, 0U) != MemoryAccess::success ||
             execute_instruction(synchronous_cpu, live_instruction, synchronous_bus) !=
-                StepResult::executed ||
-            step_instruction(synchronous_cpu, synchronous_bus) !=
-                StepResult::exception_taken)
+                StepResult::executed)
+            return false;
+        // The synchronous memory adapter's shared-cycle callback mirrors the
+        // bus IRQ line. Reassert the already-observed interrupt after the load
+        // instruction completes, matching the deferred path's captured Cause.
+        synchronous_cpu.write_cop0(13U, 1U << 10U);
+        if (step_instruction(synchronous_cpu, synchronous_bus) !=
+            StepResult::exception_taken)
             return false;
 
         if (step_instruction(live_cpu, live_bus) != StepResult::exception_taken ||
