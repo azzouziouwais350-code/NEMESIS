@@ -74,7 +74,7 @@ struct PsxBusReadContext final {
 
 auto psx_bus_prepare_read(
     void* context,
-    const nemesis::mips::CpuInternalMemoryRequest&) noexcept -> bool {
+    const nemesis::mips::CpuInternalMemoryRequest& request) noexcept -> bool {
     auto& probe = *static_cast<PsxBusReadContext*>(context);
     ++probe.prepare_calls;
     nemesis::mips::CpuWriteBuffer write_buffer{
@@ -362,7 +362,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
             MemoryAccess::success) return false;
         const auto prepares_before_scratchpad = real_context.prepare_calls;
         const auto grants_before_scratchpad = real_context.grant_checks;
-        const auto cycles_before_scratchpad = real_scheduler.ledger().total_cycles;
+        const auto real_cycles_before_scratchpad = real_scheduler.ledger().total_cycles;
         if (!begin_cpu_internal_memory_transaction(
                 CpuInternalMemoryRequest{scratchpad_address, 4U,
                     CpuInternalMemoryRegion::scratchpad}, real_state) ||
@@ -372,7 +372,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
                 synchronize_real_irq) != CpuInternalMemoryStepResult::completed ||
             real_context.prepare_calls != prepares_before_scratchpad + 1U ||
             real_context.grant_checks != grants_before_scratchpad ||
-            real_scheduler.ledger().total_cycles != cycles_before_scratchpad ||
+            real_scheduler.ledger().total_cycles != real_cycles_before_scratchpad ||
             !consume_cpu_internal_memory_transaction(result, real_state) ||
             result.value != scratchpad_value)
             return false;
