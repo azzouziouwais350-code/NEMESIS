@@ -362,7 +362,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
             std::uint16_t timer_mode = 0U;
             if (real_bus.read16(timer_base + 4U, timer_mode) !=
                     MemoryAccess::success ||
-                (timer_mode & TimerController::mode_irq_reached) == 0U)
+                (timer_mode & TimerController::mode_reached_target) == 0U)
                 return false;
         }
         if (!real_bus.interrupts().pending() ||
