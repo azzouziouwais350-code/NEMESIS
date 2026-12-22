@@ -209,3 +209,25 @@ An interrupt-entry timing regression now compares an instruction-cache miss agai
 Phases A–D have now passed on the active Linux/Windows CI matrix (GCC, Clang, and MSVC), so the deferred-load interpreter integration gate is unblocked. This Phase D closeout does not perform that integration; it must be handled as a separately scoped next phase with its own design review and differential tests. AppleClang/macOS validation is deferred with the macOS platform target; portable code must remain viable, but AppleClang is not a current integration gate. The first deferred memory tier remains RAM/scratchpad only. The internal-memory mapping guard now has explicit negative controls for an MMIO register address mislabeled as either main RAM or scratchpad. The live transaction driver rejects both requests before W-buffer preparation, DMA grant checks, memory sampling, or clock advancement; the test verifies the transaction remains issued and all callback/ledger counters remain unchanged. This is an exclusion guarantee only: it does not characterize MMIO access widths or side effects, and the production interpreter continues to handle MMIO synchronously. Commit `0f71efd` adds the lifecycle-level rejection checks; it is included in the fully green branch-head workflow `51115831715`.
 
 MMIO reads remain synchronous until each device's access width and read-side effects are individually characterized.
+
+
+## Phase E — persistent internal-load foundation and production boundary
+
+Status: the persistent-state foundation is implemented on the feature branch. Commit `02dcd1bd8d1240e3038e7057fd5ebd520ce3c2ef` introduced a distinct `CpuInternalMemoryLoadExecutionState` owner in `CpuState`, persistent ownership of `CpuSharedClockScheduler`, reset coverage, and a bus-backed interpreter scheduler smoke test. Its CI workflow `51124867944` passed Ubuntu/GCC, Ubuntu/Clang, and Windows/MSVC.
+
+The current production interpreter still executes data loads synchronously. In particular, `CpuBusMemory::prepare_read` performs W-buffer ordering and then waits in a loop until the live bus grants the read. The internal transaction driver and load-execution coordinator are currently exercised as resumable components, but are not yet connected to `step_instruction_impl`. The existing `StepResult` also has no waiting/suspended outcome. Therefore this foundation must not be described as production deferred-load integration.
+
+### Required production integration contract
+
+1. At the start of a bus-backed interpreter step, detect a live internal-load continuation before fetching an instruction. Resume its captured instruction; never fetch or decode it again while suspended.
+2. On a fresh LB/LBU/LH/LHU/LW/LWL/LWR, validate alignment and the complete transfer range. Route only main RAM and valid scratchpad mappings through the internal transaction path. Keep MMIO, BIOS, and expansion accesses synchronous.
+3. Capture the decoded instruction, PC/next-PC, delay-slot flag, source/destination snapshots, and prior delayed-load pipeline entry exactly once.
+4. Perform W-buffer read ordering once. For main RAM, ask the existing live DMA grant policy on each resume. A denied grant advances exactly one shared clock cycle and returns a waiting result without changing architectural PC or delayed-load state. Valid scratchpad accesses bypass external DMA arbitration.
+5. On grant, sample the backing memory exactly once. Preserve the sample through subsequent calls, transform it with the shared load-transform routine, then use the guarded architectural commit path.
+6. Publish the prior delayed load and newly scheduled load, PC/next-PC, and delay-slot effects exactly once. Retire the continuation only after publication succeeds.
+7. Preserve the established exception/interrupt boundary: synchronous alignment and mapping faults are handled before issue; an in-flight load is not discarded or replaced by a newly fetched instruction while waiting. The exact interrupt policy at retirement must be covered by differential tests.
+8. Keep cycle accounting single-owner. Instruction-fetch/refill cycles, DMA wait cycles, W-buffer retirement cycles, and ordinary instruction cycles must each be charged once. Do not use the provisional `cpu_load_cycles()` value as an invented per-cycle sample schedule.
+
+### Acceptance evidence
+
+Before calling production integration complete, add live-interpreter tests for immediate completion and multi-call DMA suspension/resumption, all seven load opcodes, scratchpad bypass, W-buffer ordering, interrupt arrival while suspended, and exactly-once architectural retirement. Compare architectural state and peripheral/interrupt timing against the synchronous reference where the reference behavior is defined. Run the full Linux GCC/Clang and Windows MSVC CI matrix. Physical-console equivalence and uncharacterized MMIO sampling remain separate claims and must not be inferred from software-model tests.
