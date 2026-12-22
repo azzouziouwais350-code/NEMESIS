@@ -1384,15 +1384,25 @@ auto test_mips_bus_execution() -> bool {
         ++main_ram_wait_returns;
         main_ram_load_result = step_instruction(stall_cpu, stall_bus);
     }
+    const auto timer_read_after_wait = stall_bus.timers().read16(
+        dma_wait_timer0, timer_after_dma_wait);
     if (main_ram_load_result != StepResult::executed ||
         main_ram_wait_returns == 0U ||
         stall_cpu.read_gpr(2U) != 0xCAFEBABEU ||
         stall_cpu.read_gpr(7U) != 0xCAFEBABEU ||
         !stall_cpu.has_pending_load() || stall_bus.dma_bus_owned() ||
-        stall_bus.timers().read16(dma_wait_timer0, timer_after_dma_wait) !=
-            MemoryAccess::success ||
-        timer_after_dma_wait <= timer_before_dma_wait)
+        timer_read_after_wait != MemoryAccess::success ||
+        timer_after_dma_wait <= timer_before_dma_wait) {
+        std::fprintf(stderr,
+            "deferred DMA wait diagnostics: result=%u waits=%u r2=%08X r7=%08X pending=%u dma_owned=%u timer_before=%u timer_after=%u timer_read=%u\\n",
+            static_cast<unsigned>(main_ram_load_result), main_ram_wait_returns,
+            stall_cpu.read_gpr(2U), stall_cpu.read_gpr(7U),
+            static_cast<unsigned>(stall_cpu.has_pending_load()),
+            static_cast<unsigned>(stall_bus.dma_bus_owned()),
+            timer_before_dma_wait, timer_after_dma_wait,
+            static_cast<unsigned>(timer_read_after_wait));
         return fail(__LINE__);
+    }
     if ((stall_bus.interrupts().status() & TimerController::irq_line_base) == 0U)
         return fail(__LINE__);
     if (!stall_bus.interrupts().pending())
