@@ -156,7 +156,7 @@ int main() {
     if (!spu_register_file_ok) std::cerr << "[FAIL] SPU register file test\n"; else std::cout << "[PASS] SPU register file test\n";
     if (!spu_reverb_ok) std::cerr << "[FAIL] SPU reverb test\n"; else std::cout << "[PASS] SPU reverb test\n";
     return (version_ok && psx_exe_ok && cpu_state_ok && write_queue_ok && instruction_cache_ok && mips_decoder_ok &&
-        mips_control_flow_ok && mips_basic_blocks_ok && external_bus_transaction_ok && mips_interpreter_ok &&
+        mips_control_flow_ok && mips_basic_blocks_ok && external_bus_transaction_ok && cpu_internal_memory_transaction_ok && mips_interpreter_ok &&
         mips_memory_ok && psx_exe_loader_ok && mips_exceptions_ok &&
         interrupt_controller_ok && sio0_ok && sio1_ok && memory_card_storage_ok && psx_bus_ok && mips_bus_execution_ok &&
         dma_controller_ok && mdec_controller_ok && psx_gpu_ok && timer_controller_ok && cue_sheet_ok &&
