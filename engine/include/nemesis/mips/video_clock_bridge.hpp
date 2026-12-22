@@ -163,6 +163,7 @@ struct PsxMasterTimeSlice final {
     std::uint64_t dot_edge_count{};
     std::uint64_t first_dot_edge_tick{};
     std::uint64_t last_dot_edge_tick{};
+    std::uint64_t dot_period_ticks{};
 };
 
 class PsxMasterTimebase final {
@@ -227,6 +228,7 @@ public:
         slice.end_tick = now_ticks_ + delta_ticks;
 
         const auto period = dot_period_ticks();
+        slice.dot_period_ticks = period;
         const auto completed_periods = slice.begin_tick / period;
         if (completed_periods <
             std::numeric_limits<std::uint64_t>::max() / period) {
@@ -242,6 +244,44 @@ public:
 
         now_ticks_ = slice.end_tick;
         output = slice;
+        return true;
+    }
+
+    // Visits each dot-clock edge in the supplied slice in chronological
+    // order. The slice is validated before the first callback, so malformed
+    // or foreign slices cannot cause partial event delivery.
+    template <typename Callback>
+    [[nodiscard]] auto for_each_dot_edge(
+        const PsxMasterTimeSlice& slice,
+        Callback&& callback) const noexcept -> bool {
+        if (!valid() || slice.begin_tick > slice.end_tick ||
+            slice.dot_period_ticks != dot_period_ticks())
+            return false;
+        if (slice.dot_edge_count == 0U)
+            return slice.first_dot_edge_tick == 0U &&
+                slice.last_dot_edge_tick == 0U;
+        if (slice.first_dot_edge_tick <= slice.begin_tick ||
+            slice.first_dot_edge_tick > slice.end_tick ||
+            slice.last_dot_edge_tick < slice.first_dot_edge_tick ||
+            (slice.last_dot_edge_tick - slice.first_dot_edge_tick) %
+                slice.dot_period_ticks != 0U)
+            return false;
+        const auto expected_count =
+            (slice.end_tick - slice.first_dot_edge_tick) /
+                slice.dot_period_ticks + 1U;
+        if (expected_count != slice.dot_edge_count ||
+            slice.first_dot_edge_tick +
+                (slice.dot_edge_count - 1U) * slice.dot_period_ticks !=
+                    slice.last_dot_edge_tick)
+            return false;
+
+        auto edge_tick = slice.first_dot_edge_tick;
+        for (std::uint64_t index = 0U;
+             index < slice.dot_edge_count; ++index) {
+            if (!callback(edge_tick)) return false;
+            if (index + 1U < slice.dot_edge_count)
+                edge_tick += slice.dot_period_ticks;
+        }
         return true;
     }
 
