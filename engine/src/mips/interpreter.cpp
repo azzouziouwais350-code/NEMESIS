@@ -1,5 +1,6 @@
 #include <nemesis/mips/interpreter.hpp>
 #include <nemesis/mips/cpu_memory_load_transform.hpp>
+#include <nemesis/mips/cpu_internal_memory_load_execution.hpp>
 #include <nemesis/mips/guest_memory.hpp>
 #include <nemesis/mips/psx_bus.hpp>
 #include <nemesis/mips/exception.hpp>
@@ -1085,6 +1086,47 @@ auto step_instruction(CpuState& state, PsxBus& bus) noexcept -> StepResult {
         : scheduler.advance_bus_cycles(bus, timing.cycles, synchronize_interrupt_line);
     if (!advanced) return StepResult::unmapped_memory;
     return result;
+}
+
+
+auto commit_cpu_internal_memory_load_execution(
+    CpuState& cpu,
+    CpuInternalMemoryLoadExecutionResult& output,
+    CpuInternalMemoryLoadExecutionState& state) noexcept -> bool {
+    if (!cpu_internal_memory_load_execution_is_coherent(state) ||
+        state.result_consumed ||
+        state.instruction.phase !=
+            CpuInstructionContinuationPhase::ready_to_resume)
+        return false;
+
+    const auto& instruction = state.instruction;
+    const auto& architectural = state.architectural_request;
+    if (cpu.pc() != architectural.instruction_pc ||
+        cpu.next_pc() != architectural.next_pc ||
+        cpu.in_delay_slot() != architectural.in_delay_slot ||
+        cpu.read_gpr(instruction.instruction.rs) != instruction.rs_value ||
+        cpu.read_gpr(instruction.instruction.rt) !=
+            instruction.destination_value_before ||
+        cpu.has_pending_load() != architectural.pending_load_valid ||
+        cpu.pending_load_register() != architectural.pending_load_register ||
+        cpu.pending_load_value() != architectural.pending_load_value)
+        return false;
+
+    CpuInternalMemoryLoadExecutionResult result{};
+    if (!consume_cpu_internal_memory_load_execution(result, state))
+        return false;
+
+    // Preserve the synchronous interpreter's delayed-load retirement order.
+    cpu.set_pc(result.next_pc);
+    cpu.set_next_pc(result.next_pc + 4U);
+    cpu.set_in_delay_slot(false);
+    if (result.pending_load_valid)
+        cpu.write_gpr(result.pending_load_register, result.pending_load_value);
+    cpu.clear_pending_load();
+    cpu.schedule_load(result.destination_register, result.result_value);
+
+    output = result;
+    return retire_cpu_internal_memory_load_execution(state);
 }
 
 } // namespace nemesis::mips
