@@ -43,28 +43,39 @@ because its masked physical address falls inside the scratchpad range.
 1. applies W-buffer ordering before a read;
 2. drains the whole W-buffer for KSEG1 reads, otherwise drains through the
    newest queued store in the same 64-byte region;
-3. treats addresses recognized by
-   `is_scratchpad_instruction_address()` as CPU-private for read readiness;
+3. uses `GuestMemory::is_scratchpad_address()` for CPU-private read
+   readiness, so only mappings accepted by the data-memory map bypass DMA
+   arbitration;
 4. asks `PsxBus::cpu_bus_available_for(address, true)` for other reads;
 5. advances one shared clock cycle at a time while the read bus is unavailable;
 6. samples data synchronously through `PsxBus::read8/read16/read32`.
 
 The live DMA controller remains the authority for CPU bus availability.
 The new backend must query that policy; it must not create a second arbiter.
+The separate `is_scratchpad_instruction_address()` helper remains in the
+instruction-fetch path: scratchpad is data-only, so instruction fetches from
+its KUSEG/KSEG0/KSEG1 aliases are rejected as instruction bus errors. That
+instruction-fetch classification must not be reused for data-memory grants.
 
-### 2.3 Address-classification discrepancy to resolve
+### 2.3 Address-classification discrepancy — resolved for the synchronous path
 
-The interpreter helper `is_scratchpad_instruction_address()` canonicalizes
-both KSEG0 and KSEG1 and therefore recognizes a KSEG1 scratchpad mirror.
-However, `GuestMemory::translate()` explicitly rejects KSEG1 scratchpad
-accesses. `CpuBusMemory::read_bus_available()` currently uses the former
-helper to bypass bus waiting.
+The data-memory classifier is now `GuestMemory::is_scratchpad_address()`,
+which follows the same mapping rule as `GuestMemory::translate()`:
+KUSEG and KSEG0 scratchpad addresses are accepted, while KSEG1 scratchpad
+aliases are rejected. `CpuBusMemory::read_bus_available()` and the generic
+CPU bus-wait bypass both use this mapping-accurate classifier.
 
-This discrepancy is not proof that KSEG1 scratchpad is valid. Before an
-internal backend is enabled, introduce a shared, mapping-accurate data-memory
-classifier (or equivalent tests) and decide the behavior of an unmapped KSEG1
-scratchpad address without silently treating it as CPU-private memory. Do not
-change it as part of this design-only step.
+The branch also contains focused classifier assertions in
+`tests/test_mips_bus_execution.cpp` and a DMA4 regression for a cached KSEG0
+scratchpad alias. The latest regression commit is
+`9b28158663291dae3fc21bfdd880b0598627849c`; its Linux/GCC, Linux/Clang and
+Windows/MSVC build and test jobs all passed in workflow `51032599142`.
+
+This closes the previously documented classification discrepancy in the
+current synchronous interpreter. It does not create the internal transaction
+backend, and it does not yet prove that an invalid KSEG1 scratchpad load has
+the correct exception/arbitration behavior under active DMA. Keep that case
+in the backend's negative-path test matrix.
 
 ### 2.4 Timing is not yet a transaction schedule
 
@@ -175,8 +186,10 @@ forwarding rule.
 
 - Do not change `CpuLoadExecutionState` to pretend the external dispatcher is
   backend-neutral.
-- First add mapping-accurate classification and tests.
-- Then add a distinct internal-memory transaction state and pure lifecycle
+- Mapping-accurate scratchpad data classification is implemented in
+  the synchronous path and covered by classifier assertions plus the KSEG0
+  alias/DMA regression; keep invalid KSEG1 access as a negative-path test.
+- Next add a distinct internal-memory transaction state and pure lifecycle
   tests.
 - Then build a cycle driver that can be tested independently against the
   existing synchronous path.
