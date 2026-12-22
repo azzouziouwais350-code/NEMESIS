@@ -28,6 +28,17 @@ namespace nemesis::mips {
 // Unsupported register ranges return MemoryAccess::unmapped rather than fabricated values.
 class PsxBus final {
 public:
+    // Deterministic bus-read fault injection for interpreter recovery tests.
+    // Runtime code must leave this hook unset.
+    using MemoryReadFaultInjector = bool (*)(
+        void*, std::uint32_t, std::uint8_t) noexcept;
+
+    auto set_memory_read_fault_injector_for_testing(
+        void* context, MemoryReadFaultInjector injector) noexcept -> void {
+        memory_read_fault_context_ = context;
+        memory_read_fault_injector_ = injector;
+    }
+
     explicit PsxBus(GpuDmaSink* gpu_sink = nullptr)
         : dma_controller_(gpu_sink), gpu_sink_(gpu_sink),
           spu_playback_bank_(spu_ram_),
@@ -101,6 +112,8 @@ public:
             return sio1_controller_.read_data(value)
                 ? MemoryAccess::success : MemoryAccess::unmapped;
         if (is_io_physical(physical)) return MemoryAccess::unmapped;
+        if (should_inject_memory_read_failure(address, 1U))
+            return MemoryAccess::unmapped;
         return memory_.read8(address, value);
     }
 
@@ -141,6 +154,8 @@ public:
             physical < TimerController::base_address + 3U * TimerController::timer_stride)
             return timer_controller_.read16(physical, value);
         if (is_io_physical(physical)) return MemoryAccess::unmapped;
+        if (should_inject_memory_read_failure(address, 2U))
+            return MemoryAccess::unmapped;
         return memory_.read16(address, value);
     }
 
@@ -237,6 +252,8 @@ public:
             physical <= DmaController::dicr_address)
             return dma_controller_.read32(physical, value);
         if (is_io_physical(physical)) return MemoryAccess::unmapped;
+        if (should_inject_memory_read_failure(address, 4U))
+            return MemoryAccess::unmapped;
         return memory_.read32(address, value);
     }
 
@@ -730,6 +747,12 @@ public:
     }
 
 private:
+    [[nodiscard]] auto should_inject_memory_read_failure(
+        std::uint32_t address, std::uint8_t width) const noexcept -> bool {
+        return memory_read_fault_injector_ != nullptr &&
+            memory_read_fault_injector_(memory_read_fault_context_, address, width);
+    }
+
     // BIOS-normal configuration from the documented PS1 cache setup:
     // RAM | DS | IBLKSZ=1 (four words) | IS1 | RDPRI | NOPAD | BGNT | LDSCH.
     static constexpr std::uint32_t bcc_address = 0xFFFE0130U;
@@ -763,6 +786,8 @@ private:
     }
 
     GuestMemory memory_{};
+    void* memory_read_fault_context_{};
+    MemoryReadFaultInjector memory_read_fault_injector_{};
     InterruptController interrupt_controller_{};
     std::uint32_t bcc_{bcc_bios_normal};
     std::uint32_t dev0_base_{0x00000000U};
