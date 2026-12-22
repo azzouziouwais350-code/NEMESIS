@@ -121,3 +121,11 @@ Do not mark runtime load dispatch or load-shadow as complete until tests prove:
 This audit records verified implementation boundaries and defines the next
 safe integration sequence. It does not claim cycle accuracy, does not alter
 runtime behavior, and does not enable asynchronous loads.
+
+## Additional scope boundary — dispatcher is external-bus-specific
+
+The current type contract does not cover the proposed first RAM/scratchpad runtime tier. ExternalBusRegion is limited to BIOS ROM and expansion regions; begin_cpu_load_transaction_from_memory_request() requires an ExternalBusTransactionPlan; and CpuLoadDispatcherState stores an ExternalBusTransactionSession. These are not valid substitutes for an internal main-RAM or scratchpad transaction model.
+
+Do not pass RAM/scratchpad addresses through a guessed DEVn_DELAY/COM_DELAY waveform. The first live backend must model internal-memory access separately: scratchpad is CPU-private, while main RAM participates in the existing live DMA/bus ownership rules. The shared instruction continuation and architectural load-delay retirement can be reused, but the transaction backend must be distinct or explicitly abstracted before CpuLoadExecutionState is wired into the interpreter.
+
+The existing dispatcher remains a pure external-bus orchestration primitive. This finding changes no runtime behavior and does not close any Phase D gate.
