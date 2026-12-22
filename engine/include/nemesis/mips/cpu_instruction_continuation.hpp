@@ -307,7 +307,7 @@ struct CpuInstructionContinuation final {
         // Once a memory instruction is suspended, its transaction is in
         // flight. An exception must not replace it before or after sampling;
         // the transaction must finish and retire at its normal boundary.
-        (is_memory_access_operation(state.instruction.operation) &&
+        (is_load_operation(state.instruction.operation) &&
             state.phase != CpuInstructionContinuationPhase::captured) ||
         exception_code > 12U ||
         (exception_code != 0U && exception_code < 4U) ||
