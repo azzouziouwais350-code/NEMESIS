@@ -120,3 +120,27 @@ GitHub Actions workflow `51028096231` completed successfully for commit
 This validates the synchronous scratchpad alias and DMA regression only. It
 does not implement or validate a persistent deferred internal-memory backend,
 and it does not change the provisional RAM timing model.
+
+
+
+## Scratchpad data-mapping correction — Linux/Windows validation
+
+The synchronous CPU read-readiness and generic bus-wait bypass now use
+`GuestMemory::is_scratchpad_address()`, matching the data-memory translation
+rules: KUSEG and KSEG0 scratchpad mappings are private to the CPU, while KSEG1
+scratchpad aliases are not valid data-memory mappings. The older
+`is_scratchpad_instruction_address()` helper remains intentionally limited
+to instruction fetch, where every scratchpad alias must raise an instruction
+bus error because scratchpad is data-only.
+
+The focused assertions and cached KSEG0-alias/DMA4 regression are in
+`tests/test_mips_bus_execution.cpp`. Commit
+`9b28158663291dae3fc21bfdd880b0598627849c` was validated by workflow
+`51032599142`: Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC all completed
+configure, build and test successfully.
+
+This resolves the stale audit claim that the data-read path used the
+instruction-fetch classifier. It validates only the current synchronous
+classification and arbitration path; a persistent internal-memory
+transaction backend, invalid-KSEG1 active-DMA exception test, and deferred
+sample/retirement path remain unimplemented.
