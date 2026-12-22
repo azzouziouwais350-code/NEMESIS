@@ -606,3 +606,13 @@ a following main-RAM load waits for the current DMA block to release it. This
 supports the current synchronous-path distinction between CPU-private
 scratchpad and DMA-contended main RAM. It does not validate a deferred internal
 load backend or settle cross-master visibility of pending W-buffer stores.
+
+
+### CI evidence for internal-memory arbitration documentation
+
+GitHub Actions validated both latest documentation commits on the configured Linux/Windows matrix:
+
+- 51025962879, commit `3151498390cad726d958b8608fc98fd0a502b176`: Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC build and test steps succeeded.
+- 51025974521, commit `2ec41e98a7724d6a3aadc0f1f93dd0eb495eda78`: Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC build and test steps succeeded.
+
+This confirms the existing codebase passes CI after the audit updates. It does not claim that a deferred RAM/scratchpad transaction backend has been implemented.
