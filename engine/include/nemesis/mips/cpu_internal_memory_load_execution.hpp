@@ -74,6 +74,9 @@ struct CpuInternalMemoryLoadExecutionResult final {
         instruction.in_delay_slot != architectural.in_delay_slot ||
         !instruction.effective_address_valid ||
         instruction.effective_address != architectural.virtual_address ||
+        instruction.rs_value +
+            static_cast<std::uint32_t>(instruction.instruction.immediate) !=
+            instruction.effective_address ||
         instruction.destination_register != architectural.destination_register ||
         instruction.destination_value_before !=
             architectural.destination_value_before ||
