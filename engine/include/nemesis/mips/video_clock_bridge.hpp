@@ -266,6 +266,13 @@ public:
             (slice.last_dot_edge_tick - slice.first_dot_edge_tick) %
                 slice.dot_period_ticks != 0U)
             return false;
+        const auto first_period = slice.begin_tick / slice.dot_period_ticks;
+        if (first_period >=
+                std::numeric_limits<std::uint64_t>::max() /
+                    slice.dot_period_ticks ||
+            slice.first_dot_edge_tick !=
+                (first_period + 1U) * slice.dot_period_ticks)
+            return false;
         const auto expected_count =
             (slice.end_tick - slice.first_dot_edge_tick) /
                 slice.dot_period_ticks + 1U;
