@@ -429,5 +429,44 @@ auto test_video_clock_bridge() -> bool {
             1U, nemesis::mips::VideoTimingEventKind::dot_clock_pulse}))
         return fail(__LINE__);
 
+    // End-to-end merged dispatch: every CPU boundary advances the system
+    // timer domain once, while each independently timestamped GPU edge
+    // advances Timer 0. Both domains share the same ordered event stream.
+    nemesis::mips::PsxBus merged_bus{};
+    constexpr std::uint32_t timer2 = timer0 + 2U *
+        nemesis::mips::TimerController::timer_stride;
+    if (merged_bus.write16(timer0 + 4U, 0x0100U) !=
+            nemesis::mips::MemoryAccess::success ||
+        merged_bus.write16(timer2 + 4U, 0x0000U) !=
+            nemesis::mips::MemoryAccess::success)
+        return fail(__LINE__);
+    PsxMasterTimebase merged_timebase{PsxVideoRegion::ntsc, 4U};
+    if (!merged_timebase.advance_cpu_cycles(10U, slice))
+        return fail(__LINE__);
+    std::uint64_t merged_cpu_events = 0U;
+    std::uint64_t merged_dot_events = 0U;
+    std::uint64_t merged_groups = 0U;
+    if (!merged_timebase.for_each_master_event(slice,
+            [&](const nemesis::mips::PsxMasterTimeEvent& event) noexcept {
+                if (!merged_bus.advance_master_time_event(event))
+                    return false;
+                if (event.cpu_cycle_boundary) ++merged_cpu_events;
+                if (event.dot_clock_edge) ++merged_dot_events;
+                ++merged_groups;
+                return true;
+            }) ||
+        merged_cpu_events != 10U ||
+        merged_dot_events != 3U ||
+        merged_groups != 13U)
+        return fail(__LINE__);
+    std::uint16_t timer2_count = 0U;
+    if (merged_bus.read16(timer0, timer_count) !=
+            nemesis::mips::MemoryAccess::success ||
+        timer_count != 3U ||
+        merged_bus.read16(timer2, timer2_count) !=
+            nemesis::mips::MemoryAccess::success ||
+        timer2_count != 10U)
+        return fail(__LINE__);
+
     return true;
 }
