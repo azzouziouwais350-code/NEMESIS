@@ -591,3 +591,8 @@ The broader Phase D gates remain open: measured load-shadow overlap,
 autonomous W-buffer retirement and its arbitration policy, DMA read visibility
 of pending CPU stores, and hardware-correlated timing across DMA chopping and
 instruction-fetch cases.
+
+
+## Current platform validation scope
+
+The main NEMESIS CI gate targets Linux and Windows: GCC and Clang on Ubuntu, plus MSVC on Windows. macOS/AppleClang has been removed from the required matrix and is postponed until macOS support is resumed. Historical workflow results recorded above remain historical evidence for the commits and toolchains tested at the time; they are not a requirement to keep macOS in the current matrix. This platform-scope change does not relax Phase D timing, DMA, lifecycle or differential-test requirements.
