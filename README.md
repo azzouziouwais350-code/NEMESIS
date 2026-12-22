@@ -52,7 +52,9 @@ This is a planned architecture, not a claim that every subsystem is implemented.
 
 The project has progressed beyond initial repository setup. The current engineering work is focused on the PlayStation CPU/runtime foundations, including MIPS R3000A execution support, shared-clock timing, bus arbitration, DMA behavior, write-buffer ordering, and deferred-load lifecycle infrastructure.
 
-Phase D (timing and differential regression work) remains in progress. Its completion still requires the outstanding evidence and regression gates documented under `docs/`; the existence of these foundations does not imply that the original game is fully reconstructed or playable. No complete native port or playable build is currently claimed.
+Phase D (shared-clock timing and bounded differential regression work) is complete on the active development branch within the explicitly documented regression scope. Linux GCC, Linux Clang and Windows MSVC build-and-test jobs passed for the final Phase D code state. This is not a claim of exhaustive physical-console equivalence; remaining hardware-characterization limits are recorded under `docs/`.
+
+The next engineering increment is the live CPU load-executor integration. The current interpreter still performs memory reads synchronously; the deferred-load lifecycle helpers are tested foundations, not an enabled production suspend/resume path. The RAM/scratchpad executor, single-owner cycle accounting, live DMA/W-buffer coordination and differential proof must be completed before that path can be enabled. No complete native port or playable build is currently claimed.
 
 The required desktop CI matrix currently validates Ubuntu with GCC and Clang, and Windows with MSVC. macOS validation is deferred.
 
