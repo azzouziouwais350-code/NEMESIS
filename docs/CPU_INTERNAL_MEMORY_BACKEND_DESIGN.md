@@ -294,6 +294,34 @@ Validation workflow `51041240089`: Ubuntu/GCC and Ubuntu/Clang build+test
 jobs passed. Windows/MSVC was still building at the time this note was added.
 macOS remains outside the current matrix.
 
+## 7.4 Guarded architectural commit for completed internal loads
+
+The coordinator now provides
+`commit_cpu_internal_memory_load_execution()`, which publishes a ready load
+into a live `CpuState` only if the captured execution context still matches:
+
+- current instruction PC, sequential/branch next PC and delay-slot flag;
+- source GPR and old destination GPR snapshots;
+- prior delayed-load validity, register and value.
+
+A mismatch returns without consuming the continuation or mutating the CPU.
+On a match, the helper follows the synchronous interpreter's delayed-load
+ordering: advance PC/next-PC, publish the previous pending load, clear the old
+pipeline entry, then schedule the newly completed load for the next instruction
+boundary. The result is transferred once and the continuation is retired.
+
+The differential harness now exercises this commit helper for all seven load
+operations. It also supplies a deliberately modified CPU snapshot and verifies
+that the commit is rejected while the continuation remains ready and
+unconsumed. The same test then commits against the matching CPU state and
+compares the complete GPR/PC/delay-slot/pending-load state against the
+synchronous interpreter.
+
+This helper is still a bounded load-retirement primitive, not production
+interpreter integration. It does not yet own interrupt/exception boundary
+selection or arbitrate whether an interrupt became architecturally serviceable
+during the suspended transaction.
+
 ## 8. Implementation gates and current decision
 
 - Do not change `CpuLoadExecutionState` to pretend the external dispatcher is
@@ -347,23 +375,27 @@ macOS remains outside the current matrix.
   returns, retained instruction/delay-slot/pending-load metadata, exactly-once
   sampling, shared load transformation semantics, one-shot result delivery
   and explicit retirement.
-- The coordinator still does not mutate `CpuState` or commit GPR, PC,
-  pending-load, exception or interrupt effects. It is not integrated into the
-  production interpreter; synchronous-vs-deferred architectural differential
-  equivalence remains an open gate.
+- The coordinator now has a guarded architectural commit helper for
+  completed loads. It validates the captured PC, source/destination snapshots,
+  delay-slot state and prior delayed-load entry before publishing the old
+  pending load, new pending load and sequential PC updates. Differential tests
+  cover all seven load operations and reject a mismatched live CPU snapshot
+  without consuming the continuation. It does not yet own exception/interrupt
+  boundary selection or production interpreter integration.
 - Only after W-buffer ordering and the remaining differential gates pass
   should the interpreter gain an explicit suspend/resume path.
 - Keep MMIO, BIOS/expansion timing and DMA/W-buffer cross-master visibility
   outside the first implementation slice.
 
 **Current verdict:** the internal transaction lifecycle primitive, one-step
-cycle driver and data-only persistent instruction continuation are implemented
-and tested. The synchronous interpreter and test adapters share the same
-W-buffer retirement policy, with live-bus regressions for DMA contention,
-64-byte FIFO ordering, KSEG1 full draining, scratchpad bypass and a load
-suspended across DMA waits. This still does not constitute production
-interpreter integration: architectural effect commit, exception/interrupt
-boundaries and synchronous-vs-deferred differential equivalence remain open.
-The RAM sample edge is still not hardware-qualified. Phase D remains open.
+cycle driver, persistent instruction continuation and guarded load-retirement
+helper are implemented and tested. Differential coverage compares all seven
+load operations with the synchronous interpreter, including delayed-load and
+delay-slot state, and verifies that a stale CPU snapshot cannot commit. Live
+bus tests cover DMA contention and W-buffer ordering. This is not yet
+cycle-by-cycle equivalence or production interpreter integration: interrupt/
+exception boundary selection and full DMA/peripheral differential traces
+remain open. The RAM sample edge is still not hardware-qualified. Phase D
+remains open.
 Linux/GCC, Linux/Clang and Windows/MSVC are the required validation matrix;
 macOS remains deferred without removing future portability.
