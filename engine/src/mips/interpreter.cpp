@@ -74,6 +74,7 @@ namespace {
 struct InternalLoadAttempt final {
     bool handled{};
     StepResult result{StepResult::executed};
+    std::uint32_t deferred_cycles{};
 };
 
 class CpuBusMemory final {
@@ -216,8 +217,8 @@ public:
     }
 
     auto begin_internal_memory_load(
-        CpuState& cpu, const DecodedInstruction& instruction) noexcept
-        -> InternalLoadAttempt {
+        CpuState& cpu, const DecodedInstruction& instruction,
+        std::uint32_t deferred_cycles) noexcept -> InternalLoadAttempt {
         const auto operation = instruction.operation;
         if (!is_load_operation(operation)) return {};
         const auto address = cpu.read_gpr(instruction.rs) +
@@ -260,7 +261,8 @@ public:
         request.internal = internal_request;
         auto& execution = cpu.cpu_internal_memory_load_execution();
         if (!begin_cpu_internal_memory_load_execution(request, execution))
-            return {true, StepResult::unmapped_memory};
+            return {true, StepResult::unmapped_memory, 0U};
+        execution.deferred_instruction_cycles = deferred_cycles;
         return advance_internal_memory_load(cpu);
     }
 
@@ -327,14 +329,15 @@ private:
             internal_memory_sample, execution, bus_, cpu, scheduler_,
             synchronize_interrupt_line);
         if (step == CpuInternalMemoryStepResult::waiting)
-            return {true, StepResult::waiting};
+            return {true, StepResult::waiting, 0U};
         if (step != CpuInternalMemoryStepResult::completed ||
             !complete_cpu_internal_memory_load_execution(execution))
-            return {true, StepResult::unmapped_memory};
+            return {true, StepResult::unmapped_memory, 0U};
+        const auto deferred_cycles = execution.deferred_instruction_cycles;
         CpuInternalMemoryLoadExecutionResult result{};
         if (!commit_cpu_internal_memory_load_execution(cpu, result, execution))
-            return {true, StepResult::unmapped_memory};
-        return {true, StepResult::executed};
+            return {true, StepResult::unmapped_memory, 0U};
+        return {true, StepResult::executed, deferred_cycles};
     }
 
     [[nodiscard]] static auto is_kseg1_address(std::uint32_t address) noexcept -> bool {
@@ -1134,14 +1137,15 @@ static auto step_instruction_impl(
     if (timing != nullptr) {
         if constexpr (requires(Memory& candidate, CpuState& cpu,
                 const DecodedInstruction& decoded) {
-            candidate.begin_internal_memory_load(cpu, decoded);
+            candidate.begin_internal_memory_load(cpu, decoded, std::uint32_t{});
         }) {
             if (is_load_operation(instruction.operation)) {
+                const auto deferred_cycles = instruction_cycles +
+                    (fetch_cycles - 1U) + hilo_stall_cycles;
                 const auto deferred = memory.begin_internal_memory_load(
-                    state, instruction);
+                    state, instruction, deferred_cycles);
                 if (deferred.handled) {
-                    timing->cycles = instruction_cycles + (fetch_cycles - 1U) +
-                        hilo_stall_cycles;
+                    timing->cycles = deferred.deferred_cycles;
                     timing->advance_hilo = true;
                     return deferred.result;
                 }
@@ -1217,16 +1221,22 @@ auto step_instruction(CpuState& state, PsxBus& bus) noexcept -> StepResult {
     // wait states, and HI/LO interlocks. Peripherals advance on the shared clock.
     auto& scheduler = state.cpu_shared_clock_scheduler();
     CpuBusMemory cpu_memory{bus, state, scheduler};
-    const auto resumed = cpu_memory.resume_internal_memory_load(state);
-    if (resumed.handled) return resumed.result;
-    CpuInstructionTiming timing{};
-    const auto result = step_instruction_impl(state, cpu_memory, &timing);
     const auto synchronize_interrupt_line = [&]() noexcept {
         auto current_cause = state.read_cop0(cop0_cause);
         if (bus.interrupts().pending()) current_cause |= (1U << 10U);
         else current_cause &= ~(1U << 10U);
         state.write_cop0(cop0_cause, current_cause);
     };
+    const auto resumed = cpu_memory.resume_internal_memory_load(state);
+    if (resumed.handled) {
+        if (resumed.deferred_cycles != 0U &&
+            !scheduler.advance_cycles(
+                bus, state, resumed.deferred_cycles, synchronize_interrupt_line))
+            return StepResult::unmapped_memory;
+        return resumed.result;
+    }
+    CpuInstructionTiming timing{};
+    const auto result = step_instruction_impl(state, cpu_memory, &timing);
     const auto advanced = timing.advance_hilo
         ? scheduler.advance_cycles(bus, state, timing.cycles, synchronize_interrupt_line)
         : scheduler.advance_bus_cycles(bus, timing.cycles, synchronize_interrupt_line);
