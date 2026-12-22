@@ -147,10 +147,21 @@ auto test_cpu_state() -> bool {
     clock_cpu.set_next_pc(0x80000004U);
     if (clock_bus.write32(0x80000000U, 0x24080001U) !=
             nemesis::mips::MemoryAccess::success ||
+        clock_bus.write32(0x80000004U, 0x25090002U) !=
+            nemesis::mips::MemoryAccess::success ||
         nemesis::mips::step_instruction(clock_cpu, clock_bus) !=
             nemesis::mips::StepResult::executed ||
-        clock_cpu.read_gpr(8U) != 1U ||
-        clock_cpu.cpu_shared_clock_scheduler().ledger().total_cycles == 0U)
+        clock_cpu.read_gpr(8U) != 1U)
+        return false;
+
+    const auto first_step_cycles =
+        clock_cpu.cpu_shared_clock_scheduler().ledger().total_cycles;
+    if (first_step_cycles == 0U ||
+        nemesis::mips::step_instruction(clock_cpu, clock_bus) !=
+            nemesis::mips::StepResult::executed ||
+        clock_cpu.read_gpr(9U) != 3U ||
+        clock_cpu.cpu_shared_clock_scheduler().ledger().total_cycles <=
+            first_step_cycles)
         return false;
 
     // Reset must clear the scheduler owned by the same CPU that advanced it.
