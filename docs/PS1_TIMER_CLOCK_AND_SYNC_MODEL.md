@@ -183,10 +183,13 @@ deliver the same boundary edge twice.
 `PsxBus::advance_video_timing_event_at_master_tick` route those exact
 timestamps to the existing timer event consumer. The legacy
 `VideoTimingEvent::master_cycle` API remains intact for compatibility.
-The two timestamp APIs have independent monotonicity trackers and must not be
-mixed on the same controller; a machine scheduler must select one domain.
-Equal timestamps are accepted in caller order, while decreasing timestamps
-are rejected without applying the event.
+The first accepted event selects the timestamp domain for that controller
+until reset. Mixing legacy master-cycle events and exact master-tick events is
+rejected, preventing two unrelated integer units from being compared or
+interleaved accidentally. Equal timestamps are accepted in caller order,
+while decreasing timestamps are rejected without applying the event.
+The dot-edge visitor also validates that a slice contains the earliest edge
+after its beginning, not merely a self-consistent subset of later edges.
 
 [V] A real-bus regression advances an NTSC divider-4 timebase over ten CPU
 cycles, enumerates three dot edges, and delivers them to Timer 0 at their
