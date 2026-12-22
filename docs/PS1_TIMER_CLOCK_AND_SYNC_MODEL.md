@@ -80,6 +80,29 @@ timing producer. The tests validate state transitions and event ordering, not
 real PS1 dot-clock frequency, scanline duration, HBlank/VBlank position, or
 GPU-to-timer phase accuracy.
 
+## Rational CPU-to-video clock bridge
+
+[V] `PsxVideoClockBridge` now converts elapsed R3000A CPU cycles into
+whole video-oscillator cycles with a retained rational remainder. It uses
+the reduced nominal ratios:
+
+- NTSC: 715909 / 451584 video cycles per CPU cycle
+  (53,693,175 Hz / 33,868,800 Hz).
+- PAL: 709379 / 451584 video cycles per CPU cycle
+  (53,203,425 Hz / 33,868,800 Hz).
+
+The conversion is chunking-invariant: splitting the same CPU interval across
+arbitrary calls produces the same total video cycles and residual phase as a
+single call. The bridge performs checked integer arithmetic and does not
+round the ratio per call.
+
+[H] This is a rational frequency bridge, not yet a complete GPU timing
+producer. It does not generate dot-clock pulses, scanline boundaries,
+HBlank/VBlank edges, interlace field transitions, or GPU IRQ0. It also does
+not establish the initial physical phase relationship between CPU and GPU.
+Those responsibilities remain with the future video raster/timing source and
+the common machine scheduler.
+
 ## Required next integration
 
 The event consumer and Timer 0/1 synchronization state machines are now
