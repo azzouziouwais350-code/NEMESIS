@@ -311,7 +311,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
                 CpuInternalMemoryRequest{scratchpad_address, 4U,
                     CpuInternalMemoryRegion::scratchpad}, real_state) ||
             step_cpu_internal_memory_transaction(
-                &real_context, psx_bus_grant_check, psx_bus_internal_reader,
+                &real_context, psx_bus_grant_check, psx_bus_prepare_read, psx_bus_internal_reader,
                 real_state, real_bus, real_cpu, real_scheduler,
                 synchronize_real_irq) != CpuInternalMemoryStepResult::completed ||
             real_context.prepare_calls != prepares_before_scratchpad + 1U ||
