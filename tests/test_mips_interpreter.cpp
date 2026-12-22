@@ -68,6 +68,44 @@ auto test_mips_interpreter() -> bool {
             return false;
     }
 
+    {
+        // A data-bus fault in a real bus-backed branch delay slot must retain
+        // the branch PC in EPC and set Cause.BD while entering the exception.
+        PsxBus bus{};
+        CpuState bus_exception_state{};
+        constexpr std::uint32_t branch_pc = 0x80010000U;
+        constexpr std::uint32_t delay_slot_pc = branch_pc + 4U;
+        if (!require(
+                bus.write32(branch_pc, 0x1000003FU) ==
+                    nemesis::mips::MemoryAccess::success &&
+                bus.write32(delay_slot_pc, 0x8C220000U) ==
+                    nemesis::mips::MemoryAccess::success,
+                "bus-backed data-bus exception fixture setup"))
+            return false;
+        bus_exception_state.set_pc(branch_pc);
+        bus_exception_state.set_next_pc(delay_slot_pc);
+        bus_exception_state.write_gpr(1U, 0x1F800400U);
+        if (!require(step_instruction(bus_exception_state, bus) ==
+                StepResult::executed &&
+                bus_exception_state.pc() == delay_slot_pc &&
+                bus_exception_state.in_delay_slot(),
+                "branch schedules bus-backed load delay slot"))
+            return false;
+        if (!require(step_instruction(bus_exception_state, bus) ==
+                StepResult::exception_taken &&
+                bus_exception_state.pc() == 0x80000080U &&
+                bus_exception_state.next_pc() == 0x80000084U &&
+                bus_exception_state.read_cop0(nemesis::mips::cop0_epc) == branch_pc &&
+                (bus_exception_state.read_cop0(nemesis::mips::cop0_cause) &
+                    nemesis::mips::cop0_cause_branch_delay) != 0U &&
+                (bus_exception_state.read_cop0(nemesis::mips::cop0_cause) & 0x7CU) ==
+                    (static_cast<std::uint32_t>(
+                        nemesis::mips::ExceptionCode::data_bus_error) << 2U) &&
+                !bus_exception_state.in_delay_slot(),
+                "bus-backed data-bus exception preserves delay-slot EPC and BD"))
+            return false;
+    }
+
     CpuState state{};
     state.set_pc(0x80010000U);
     state.set_next_pc(0x80010004U);
