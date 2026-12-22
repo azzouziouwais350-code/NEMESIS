@@ -372,7 +372,7 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         result.pending_load_register != 3U ||
         result.pending_load_value != 0x55667788U ||
         result.destination_register != 2U ||
-        probe.reads != 1U ||
+        probe.reads != 2U ||
         !cpu_internal_memory_load_execution_is_coherent(state))
         return false;
 
