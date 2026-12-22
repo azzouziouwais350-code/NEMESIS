@@ -1361,8 +1361,22 @@ auto test_mips_bus_execution() -> bool {
     if (stall_bus.write16(dma_wait_timer0 + 4U, timer_irq_mode) != MemoryAccess::success ||
         stall_bus.write16(dma_wait_timer0 + 8U, 1U) != MemoryAccess::success ||
         stall_bus.timers().read16(dma_wait_timer0, timer_before_dma_wait) !=
-            MemoryAccess::success ||
-        step_instruction(stall_cpu, stall_bus) != StepResult::executed ||
+            MemoryAccess::success)
+        return fail(__LINE__);
+    auto main_ram_load_result = step_instruction(stall_cpu, stall_bus);
+    std::uint32_t main_ram_wait_returns = 0U;
+    while (main_ram_load_result == StepResult::waiting &&
+           main_ram_wait_returns < 128U) {
+        if (stall_cpu.read_gpr(7U) != 0U ||
+            stall_cpu.pending_load_register() != 7U ||
+            stall_cpu.pending_load_value() != 0xCAFEBABEU ||
+            stall_cpu.read_gpr(2U) != 0xCAFEBABEU)
+            return fail(__LINE__);
+        ++main_ram_wait_returns;
+        main_ram_load_result = step_instruction(stall_cpu, stall_bus);
+    }
+    if (main_ram_load_result != StepResult::executed ||
+        main_ram_wait_returns == 0U ||
         stall_cpu.read_gpr(2U) != 0xCAFEBABEU ||
         stall_cpu.read_gpr(7U) != 0xCAFEBABEU ||
         !stall_cpu.has_pending_load() || stall_bus.dma_bus_owned() ||
