@@ -1911,7 +1911,7 @@ auto test_dma_controller() -> bool {
             (spu_status & (1U << 24U)) == 0U ||
             simultaneous_bus.write32(otc_madr, otc_destination) !=
                 MemoryAccess::success ||
-            simultaneous_bus.write32(otc_bcr, 4U) != MemoryAccess::success ||
+            simultaneous_bus.write32(otc_bcr, 8U) != MemoryAccess::success ||
             simultaneous_bus.write32(otc_chcr, 0x11000000U) !=
                 MemoryAccess::success)
             return fail(__LINE__);
