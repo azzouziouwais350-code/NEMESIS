@@ -6,6 +6,24 @@
 auto test_cpu_state() -> bool {
     nemesis::mips::CpuState state{};
 
+    // The compatibility accessors must alias the single composite owner,
+    // rather than maintaining independent copies of deferred-load state.
+    auto& load_execution = state.cpu_load_execution();
+    if (&state.cpu_load_transaction() != &load_execution.dispatch.bus ||
+        &state.cpu_memory_load() != &load_execution.dispatch.memory ||
+        &state.instruction_continuation() != &load_execution.instruction ||
+        state.cpu_load_execution().result_consumed)
+        return false;
+
+    const auto& const_state = state;
+    if (&const_state.cpu_load_transaction() !=
+            &const_state.cpu_load_execution().dispatch.bus ||
+        &const_state.cpu_memory_load() !=
+            &const_state.cpu_load_execution().dispatch.memory ||
+        &const_state.instruction_continuation() !=
+            &const_state.cpu_load_execution().instruction)
+        return false;
+
     for (std::size_t i = 0; i < nemesis::mips::gpr_count; ++i) {
         if (state.read_gpr(i) != 0U) {
             return false;
@@ -90,6 +108,13 @@ auto test_cpu_state() -> bool {
         state.cpu_load_transaction().phase == nemesis::mips::CpuLoadTransactionPhase::idle &&
         !state.cpu_load_transaction().sample_valid &&
         state.cpu_memory_load().phase ==
-            nemesis::mips::CpuMemoryOperationPhase::idle;
+            nemesis::mips::CpuMemoryOperationPhase::idle &&
+        state.cpu_load_execution().instruction.phase ==
+            nemesis::mips::CpuInstructionContinuationPhase::idle &&
+        state.cpu_load_execution().dispatch.bus.phase ==
+            nemesis::mips::CpuLoadTransactionPhase::idle &&
+        state.cpu_load_execution().dispatch.memory.phase ==
+            nemesis::mips::CpuMemoryOperationPhase::idle &&
+        !state.cpu_load_execution().result_consumed;
 
 }
