@@ -322,6 +322,30 @@ interpreter integration. It does not yet own interrupt/exception boundary
 selection or arbitrate whether an interrupt became architecturally serviceable
 during the suspended transaction.
 
+### 7.5 DMA interrupt arrival during a suspended internal load (test-only)
+
+The live PsxBus regression now enables the DMA6 DICR channel interrupt,
+DICR master interrupt, the PSX IRQ3 mask and the CPU COP0 IE/IM2 bits before
+starting the DMA6 OTC transfer. The internal RAM load is then held across the
+controller's six blocked CPU cycles.
+
+The shared-cycle callback synchronizes the live interrupt-controller output
+to COP0 Cause.IP2 on every blocked cycle. Once DMA releases the bus, the
+deferred load samples exactly once and its guarded commit publishes the
+architectural delayed-load/PC effects. The test then calls the ordinary
+step_instruction() entry point for the following instruction and verifies
+that the pending interrupt is taken there, with EPC equal to that next
+instruction address, ExcCode=interrupt, BD clear and the expected exception
+vector/status stack.
+
+This establishes a narrow boundary rule for the prototype: an interrupt that
+becomes pending while the current load is suspended is reflected in Cause.IP2
+but does not discard or restart that in-flight instruction. It is recognized
+at the next normal instruction boundary after the load retires. This is a
+live DMA-IRQ regression, not a full synchronous-vs-deferred peripheral trace
+comparison; timer-generated IRQ timing, all exception classes, and a
+hardware-qualified RAM sample edge remain open.
+
 ## 8. Implementation gates and current decision
 
 - Do not change `CpuLoadExecutionState` to pretend the external dispatcher is
@@ -380,8 +404,8 @@ during the suspended transaction.
   delay-slot state and prior delayed-load entry before publishing the old
   pending load, new pending load and sequential PC updates. Differential tests
   cover all seven load operations and reject a mismatched live CPU snapshot
-  without consuming the continuation. It does not yet own exception/interrupt
-  boundary selection or production interpreter integration.
+  without consuming the continuation. It now has a test-only live DMA-IRQ boundary regression, but does not own
+  production exception/interrupt dispatch or interpreter integration.
 - Only after W-buffer ordering and the remaining differential gates pass
   should the interpreter gain an explicit suspend/resume path.
 - Keep MMIO, BIOS/expansion timing and DMA/W-buffer cross-master visibility
@@ -393,9 +417,9 @@ helper are implemented and tested. Differential coverage compares all seven
 load operations with the synchronous interpreter, including delayed-load and
 delay-slot state, and verifies that a stale CPU snapshot cannot commit. Live
 bus tests cover DMA contention and W-buffer ordering. This is not yet
-cycle-by-cycle equivalence or production interpreter integration: interrupt/
-exception boundary selection and full DMA/peripheral differential traces
-remain open. The RAM sample edge is still not hardware-qualified. Phase D
+cycle-by-cycle equivalence or production interpreter integration: timer IRQ
+traces, all exception classes, full DMA/peripheral differential traces and
+a hardware-qualified RAM sample edge remain open. The RAM sample edge is still not hardware-qualified. Phase D
 remains open.
 Linux/GCC, Linux/Clang and Windows/MSVC are the required validation matrix;
 macOS remains deferred without removing future portability.
