@@ -189,7 +189,14 @@ auto test_mips_bus_execution() -> bool {
     // controller, not only synthetic scheduler endpoints. HI/LO remains
     // untouched while each peripheral/IRQ boundary matches direct bus time.
     {
-        constexpr std::uint32_t timer0 = TimerController::base_address;
+        constexpr std::array<std::uint32_t, 3U> timer_bases{
+            TimerController::base_address,
+            TimerController::base_address + TimerController::timer_stride,
+            TimerController::base_address + 2U * TimerController::timer_stride};
+        constexpr std::uint16_t timer_irq_mask =
+            static_cast<std::uint16_t>(TimerController::irq_line_base |
+                (TimerController::irq_line_base << 1U) |
+                (TimerController::irq_line_base << 2U));
         // PsxBus owns sizeable device memories; keep both fixtures off the
         // Windows runner's limited test-thread stack.
         auto direct_bus = std::make_unique<PsxBus>();
@@ -197,13 +204,15 @@ auto test_mips_bus_execution() -> bool {
         CpuState scheduled_cpu{};
         constexpr std::uint16_t timer_mode =
             TimerController::mode_irq_target | TimerController::mode_irq_repeat;
-        direct_bus->interrupts().write_mask(TimerController::irq_line_base);
-        scheduled_bus->interrupts().write_mask(TimerController::irq_line_base);
-        if (direct_bus->write16(timer0 + 4U, timer_mode) != MemoryAccess::success ||
-            scheduled_bus->write16(timer0 + 4U, timer_mode) != MemoryAccess::success ||
-            direct_bus->write16(timer0 + 8U, 5U) != MemoryAccess::success ||
-            scheduled_bus->write16(timer0 + 8U, 5U) != MemoryAccess::success)
-            return fail(__LINE__);
+        direct_bus->interrupts().write_mask(timer_irq_mask);
+        scheduled_bus->interrupts().write_mask(timer_irq_mask);
+        for (const auto timer_base : timer_bases) {
+            if (direct_bus->write16(timer_base + 4U, timer_mode) != MemoryAccess::success ||
+                scheduled_bus->write16(timer_base + 4U, timer_mode) != MemoryAccess::success ||
+                direct_bus->write16(timer_base + 8U, 5U) != MemoryAccess::success ||
+                scheduled_bus->write16(timer_base + 8U, 5U) != MemoryAccess::success)
+                return fail(__LINE__);
+        }
 
         CpuSharedClockScheduler scheduler{};
         std::uint32_t irq_sync_points = 0U;
@@ -223,16 +232,19 @@ auto test_mips_bus_execution() -> bool {
                 : scheduler.advance_cycles(*scheduled_bus, scheduled_cpu, 1U, synchronize);
             if (!advanced) return fail(__LINE__);
 
-            std::uint16_t direct_counter = 0U;
-            std::uint16_t scheduled_counter = 0U;
-            std::uint16_t direct_mode = 0U;
-            std::uint16_t scheduled_mode = 0U;
-            if (direct_bus->read16(timer0, direct_counter) != MemoryAccess::success ||
-                scheduled_bus->read16(timer0, scheduled_counter) != MemoryAccess::success ||
-                direct_bus->read16(timer0 + 4U, direct_mode) != MemoryAccess::success ||
-                scheduled_bus->read16(timer0 + 4U, scheduled_mode) != MemoryAccess::success ||
-                direct_counter != scheduled_counter || direct_mode != scheduled_mode ||
-                direct_bus->interrupts().status() != scheduled_bus->interrupts().status() ||
+            for (const auto timer_base : timer_bases) {
+                std::uint16_t direct_counter = 0U;
+                std::uint16_t scheduled_counter = 0U;
+                std::uint16_t direct_mode = 0U;
+                std::uint16_t scheduled_mode = 0U;
+                if (direct_bus->read16(timer_base, direct_counter) != MemoryAccess::success ||
+                    scheduled_bus->read16(timer_base, scheduled_counter) != MemoryAccess::success ||
+                    direct_bus->read16(timer_base + 4U, direct_mode) != MemoryAccess::success ||
+                    scheduled_bus->read16(timer_base + 4U, scheduled_mode) != MemoryAccess::success ||
+                    direct_counter != scheduled_counter || direct_mode != scheduled_mode)
+                    return fail(__LINE__);
+            }
+            if (direct_bus->interrupts().status() != scheduled_bus->interrupts().status() ||
                 direct_bus->interrupts().pending() != scheduled_bus->interrupts().pending() ||
                 (((scheduled_cpu.read_cop0(cop0_cause) & (1U << 10U)) != 0U) !=
                     scheduled_bus->interrupts().pending()) ||
@@ -243,10 +255,13 @@ auto test_mips_bus_execution() -> bool {
                 scheduler.ledger().irq_sync_points != cycle + 1U)
                 return fail(__LINE__);
         }
-        std::uint16_t final_counter = 0U;
-        if (direct_bus->read16(timer0, final_counter) != MemoryAccess::success ||
-            final_counter != 7U ||
-            (direct_bus->interrupts().status() & TimerController::irq_line_base) == 0U ||
+        for (const auto timer_base : timer_bases) {
+            std::uint16_t final_counter = 0U;
+            if (direct_bus->read16(timer_base, final_counter) != MemoryAccess::success ||
+                final_counter != 7U)
+                return fail(__LINE__);
+        }
+        if ((direct_bus->interrupts().status() & timer_irq_mask) != timer_irq_mask ||
             !direct_bus->interrupts().pending() ||
             (scheduled_cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U)
             return fail(__LINE__);
