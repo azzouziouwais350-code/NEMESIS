@@ -199,5 +199,100 @@ auto test_video_clock_bridge() -> bool {
         invalid_dot_clock.oscillator_phase() != 0U)
         return fail(__LINE__);
 
+
+    // CPU and GPU edges share one exact integer timeline. Dot edges are
+    // reported with timestamps inside each CPU interval, not rounded to its end.
+    using nemesis::mips::PsxMasterTimebase;
+    using nemesis::mips::PsxMasterTimeSlice;
+    PsxMasterTimebase ntsc_master{PsxVideoRegion::ntsc, 4U};
+    PsxMasterTimeSlice slice{};
+    if (!ntsc_master.advance_cpu_cycles(2U, slice) ||
+        slice.begin_tick != 0U ||
+        slice.end_tick != 1'431'818U ||
+        slice.dot_edge_count != 0U ||
+        ntsc_master.now_ticks() != slice.end_tick)
+        return fail(__LINE__);
+    if (!ntsc_master.advance_cpu_cycles(1U, slice) ||
+        slice.begin_tick != 1'431'818U ||
+        slice.end_tick != 2'147'727U ||
+        slice.dot_edge_count != 1U ||
+        slice.first_dot_edge_tick != 1'806'336U ||
+        slice.last_dot_edge_tick != 1'806'336U)
+        return fail(__LINE__);
+
+    // Splitting the same CPU interval must preserve the exact dot-edge count,
+    // first/last timestamps, and final master tick for both physical regions.
+    PsxMasterTimebase ntsc_master_batch{PsxVideoRegion::ntsc, 8U};
+    PsxMasterTimebase ntsc_master_split{PsxVideoRegion::ntsc, 8U};
+    PsxMasterTimeSlice batch_slice{};
+    PsxMasterTimeSlice split_slice{};
+    if (!ntsc_master_batch.advance_cpu_cycles(
+            total_cpu_cycles, batch_slice))
+        return fail(__LINE__);
+    std::uint64_t split_edges = 0U;
+    std::uint64_t split_first_edge = 0U;
+    std::uint64_t split_last_edge = 0U;
+    for (const auto chunk : chunks) {
+        if (!ntsc_master_split.advance_cpu_cycles(chunk, split_slice))
+            return fail(__LINE__);
+        if (split_slice.dot_edge_count != 0U) {
+            if (split_first_edge == 0U)
+                split_first_edge = split_slice.first_dot_edge_tick;
+            split_last_edge = split_slice.last_dot_edge_tick;
+        }
+        split_edges += split_slice.dot_edge_count;
+    }
+    if (split_edges != batch_slice.dot_edge_count ||
+        split_first_edge != batch_slice.first_dot_edge_tick ||
+        split_last_edge != batch_slice.last_dot_edge_tick ||
+        ntsc_master_split.now_ticks() != batch_slice.end_tick)
+        return fail(__LINE__);
+
+    PsxMasterTimebase pal_master_batch{PsxVideoRegion::pal, 7U};
+    PsxMasterTimebase pal_master_split{PsxVideoRegion::pal, 7U};
+    PsxMasterTimeSlice pal_batch_slice{};
+    if (!pal_master_batch.advance_cpu_cycles(
+            total_cpu_cycles, pal_batch_slice))
+        return fail(__LINE__);
+    split_edges = 0U;
+    split_first_edge = 0U;
+    split_last_edge = 0U;
+    for (const auto chunk : chunks) {
+        if (!pal_master_split.advance_cpu_cycles(chunk, split_slice))
+            return fail(__LINE__);
+        if (split_slice.dot_edge_count != 0U) {
+            if (split_first_edge == 0U)
+                split_first_edge = split_slice.first_dot_edge_tick;
+            split_last_edge = split_slice.last_dot_edge_tick;
+        }
+        split_edges += split_slice.dot_edge_count;
+    }
+    if (split_edges != pal_batch_slice.dot_edge_count ||
+        split_first_edge != pal_batch_slice.first_dot_edge_tick ||
+        split_last_edge != pal_batch_slice.last_dot_edge_tick ||
+        pal_master_split.now_ticks() != pal_batch_slice.end_tick)
+        return fail(__LINE__);
+
+    // Invalid configurations and arithmetic overflow are atomic: neither
+    // the timeline nor the caller's output slice is modified.
+    PsxMasterTimebase invalid_master{PsxVideoRegion::ntsc, 6U};
+    slice = {11U, 22U, 33U, 44U, 55U};
+    if (invalid_master.advance_cpu_cycles(1U, slice) ||
+        invalid_master.now_ticks() != 0U ||
+        slice.begin_tick != 11U || slice.end_tick != 22U ||
+        slice.dot_edge_count != 33U ||
+        slice.first_dot_edge_tick != 44U ||
+        slice.last_dot_edge_tick != 55U)
+        return fail(__LINE__);
+    PsxMasterTimebase overflow_master{PsxVideoRegion::ntsc, 8U};
+    if (overflow_master.advance_cpu_cycles(
+            std::numeric_limits<std::uint64_t>::max(), slice) ||
+        overflow_master.now_ticks() != 0U ||
+        slice.begin_tick != 11U || slice.end_tick != 22U)
+        return fail(__LINE__);
+    ntsc_master_batch.reset();
+    if (ntsc_master_batch.now_ticks() != 0U)
+        return fail(__LINE__);
+
     return true;
 }
