@@ -12,6 +12,16 @@
 
 namespace nemesis::mips {
 
+// Display-mode fields relevant to the GPU dot-clock input. The output standard
+// selected in GP1(08h) is not the physical console oscillator region.
+struct PsxGpuVideoMode final {
+    std::uint16_t horizontal_resolution{256U};
+    std::uint8_t dot_clock_divider{10U};
+    bool pal_output{};
+    bool interlaced{};
+    bool high_vertical_resolution{};
+};
+
 // 1 MiB PS1 console VRAM, exposed as 1024 x 512 16-bit pixels.
 // Coordinates wrap at the physical VRAM edges.
 class GpuVram final {
@@ -458,6 +468,50 @@ public:
 
     [[nodiscard]] auto vram() noexcept -> GpuVram& { return vram_; }
     [[nodiscard]] auto vram() const noexcept -> const GpuVram& { return vram_; }
+
+    [[nodiscard]] auto video_mode() const noexcept -> PsxGpuVideoMode {
+        const auto horizontal_code =
+            static_cast<std::uint8_t>(display_mode_ & 0x3U);
+        const bool extended_368 =
+            (display_mode_ & (1U << 6U)) != 0U;
+
+        std::uint16_t horizontal_resolution = 256U;
+        std::uint8_t dot_clock_divider = 10U;
+        if (extended_368) {
+            horizontal_resolution = 368U;
+            dot_clock_divider = 7U;
+        } else {
+            switch (horizontal_code) {
+            case 0U:
+                horizontal_resolution = 256U;
+                dot_clock_divider = 10U;
+                break;
+            case 1U:
+                horizontal_resolution = 320U;
+                dot_clock_divider = 8U;
+                break;
+            case 2U:
+                horizontal_resolution = 512U;
+                dot_clock_divider = 5U;
+                break;
+            case 3U:
+                horizontal_resolution = 640U;
+                dot_clock_divider = 4U;
+                break;
+            default:
+                break;
+            }
+        }
+
+        return {
+            horizontal_resolution,
+            dot_clock_divider,
+            (display_mode_ & (1U << 3U)) != 0U,
+            (display_mode_ & (1U << 5U)) != 0U,
+            (display_mode_ & (1U << 2U)) != 0U,
+        };
+    }
+
 
     [[nodiscard]] auto drawing_environment(std::uint8_t opcode) const noexcept
         -> std::uint32_t {
