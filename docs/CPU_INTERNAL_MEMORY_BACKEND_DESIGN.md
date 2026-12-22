@@ -258,6 +258,8 @@ The dedicated test
 - signed-byte transformation and LWR merge transformation;
 - one-shot result consumption and explicit retirement;
 - cancellation before sampling;
+- rejection of misaligned `LH`/`LW` requests before transaction issue, leaving
+  the internal transaction and continuation idle with no sample;
 - a real `PsxBus` DMA6 OTC contention case with six waiting cycles, seven
   grant checks, one read and exact shared-clock ledger accounting.
 
