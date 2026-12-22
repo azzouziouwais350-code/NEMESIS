@@ -12,6 +12,7 @@ namespace {
 
 struct LoadProbe final {
     bool grant{};
+    bool reader_succeeds{true};
     std::uint32_t prepares{};
     std::uint32_t grants{};
     std::uint32_t reads{};
@@ -98,6 +99,7 @@ auto read_load(void* context,
     std::uint32_t& value) noexcept -> bool {
     auto& probe = *static_cast<LoadProbe*>(context);
     ++probe.reads;
+    if (!probe.reader_succeeds) return false;
     value = probe.value;
     return true;
 }
@@ -317,9 +319,26 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         !cpu_internal_memory_load_execution_is_coherent(state))
         return false;
 
-    // Resume after the caller has yielded control. The original decoded
-    // instruction, branch-delay metadata and destination snapshot survive.
+    // Once DMA grants the bus, a side-effect-free RAM reader failure
+    // leaves the transaction granted and retryable. It must not re-run
+    // W-buffer preparation, query arbitration again, or advance clocks.
     probe.grant = true;
+    probe.reader_succeeds = false;
+    if (step_cpu_internal_memory_load_execution(
+            &probe, grant_load, prepare_load, read_load, state,
+            bus, cpu, scheduler, synchronize) !=
+            CpuInternalMemoryStepResult::sample_failed ||
+        state.instruction.phase != CpuInstructionContinuationPhase::suspended ||
+        state.instruction.sample_valid || state.instruction.result_valid ||
+        state.memory.phase != CpuInternalMemoryPhase::granted ||
+        probe.prepares != 1U || probe.grants != 2U || probe.reads != 1U ||
+        scheduler.ledger().total_cycles != 1U ||
+        !cpu_internal_memory_load_execution_is_coherent(state))
+        return false;
+
+    // Retry the same granted transaction. The original decoded instruction,
+    // branch-delay metadata and destination snapshot survive unchanged.
+    probe.reader_succeeds = true;
     if (step_cpu_internal_memory_load_execution(
             &probe, grant_load, prepare_load, read_load, state,
             bus, cpu, scheduler, synchronize) !=
@@ -327,7 +346,7 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         state.instruction.phase != CpuInstructionContinuationPhase::suspended ||
         !state.instruction.sample_valid ||
         state.instruction.sampled_value != 0x80U ||
-        probe.prepares != 1U || probe.grants != 2U || probe.reads != 1U ||
+        probe.prepares != 1U || probe.grants != 2U || probe.reads != 2U ||
         scheduler.ledger().total_cycles != 1U ||
         !cpu_internal_memory_load_execution_is_coherent(state))
         return false;
