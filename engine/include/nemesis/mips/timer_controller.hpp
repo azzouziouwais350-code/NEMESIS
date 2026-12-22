@@ -168,6 +168,30 @@ public:
         return true;
     }
 
+    // Consumes one grouped event from PsxMasterTimebase. CPU boundaries
+    // advance the system and system/8 timer domains exactly once; a coincident
+    // GPU edge advances the dot domain in the same timestamp group.
+    // Timer sources are mutually exclusive per counter, so this does not
+    // invent a cross-domain priority. The CPU samples interrupts after the
+    // complete group has been applied by the machine scheduler.
+    [[nodiscard]] auto advance_master_time_event(
+        std::uint64_t master_tick,
+        bool cpu_cycle_boundary,
+        bool dot_clock_edge,
+        InterruptController& interrupts) noexcept -> bool {
+        if ((!cpu_cycle_boundary && !dot_clock_edge) ||
+            has_video_event_ ||
+            (has_master_tick_event_ && master_tick < last_master_tick_))
+            return false;
+        if (cpu_cycle_boundary)
+            advance_cpu_cycles(1U, interrupts);
+        if (dot_clock_edge)
+            advance(TimerClock::dot, 1U, interrupts);
+        last_master_tick_ = master_tick;
+        has_master_tick_event_ = true;
+        return true;
+    }
+
     auto advance_cpu_cycles(std::uint32_t cycles,
                             InterruptController& interrupts) noexcept -> void {
         advance(TimerClock::system, cycles, interrupts);
