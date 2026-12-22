@@ -7,6 +7,7 @@ auto test_write_queue() -> bool;
 auto test_instruction_cache() -> bool;
 auto test_mips_decoder() -> bool;
 auto test_external_bus_transaction() -> bool;
+auto test_cpu_internal_memory_transaction() -> bool;
 auto test_mips_control_flow() -> bool;
 auto test_mips_basic_blocks() -> bool;
 auto test_mips_interpreter() -> bool;
@@ -53,6 +54,8 @@ int main() {
     const bool mips_decoder_ok = test_mips_decoder();
     std::cerr << "[RUN] test_external_bus_transaction" << std::endl;
     const bool external_bus_transaction_ok = test_external_bus_transaction();
+    std::cerr << "[RUN] test_cpu_internal_memory_transaction" << std::endl;
+    const bool cpu_internal_memory_transaction_ok = test_cpu_internal_memory_transaction();
     std::cerr << "[RUN] test_mips_control_flow" << std::endl;
     const bool mips_control_flow_ok = test_mips_control_flow();
     std::cerr << "[RUN] test_mips_basic_blocks" << std::endl;
