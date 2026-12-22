@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 
 namespace {
 
@@ -522,6 +523,171 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
         constexpr std::uint32_t cause_ip2 = 1U << 10U;
         if (!wait_bus.interrupts().pending() ||
             (wait_cpu.read_cop0(cause_register) & cause_ip2) == 0U)
+            return false;
+    }
+
+    // Differential oracle: the live deferred RAM wait must expose the same
+    // DMA6 OTC, timer, RAM and IRQ state as a synchronous bus advanced by the
+    // exact same number of clocks. Compare every wait boundary, not just the
+    // final load value. This remains a driver-level test, not interpreter
+    // integration.
+    {
+        auto reference_bus = std::make_unique<PsxBus>();
+        auto deferred_bus = std::make_unique<PsxBus>();
+        CpuState reference_cpu{};
+        CpuState deferred_cpu{};
+        CpuSharedClockScheduler deferred_scheduler{};
+        PsxBusReadContext deferred_context{
+            deferred_bus.get(), &deferred_cpu, &deferred_scheduler};
+        constexpr std::uint32_t ram_address = 0x80000180U;
+        constexpr std::uint32_t expected_value = 0x6A09E667U;
+        constexpr std::uint32_t dma_madr = 0x1F8010E0U;
+        constexpr std::uint32_t dma_bcr = 0x1F8010E4U;
+        constexpr std::uint32_t dma_chcr = 0x1F8010E8U;
+        constexpr std::uint32_t dma_dpcr = 0x1F8010F0U;
+        constexpr std::uint32_t dma_dicr = 0x1F8010F4U;
+        constexpr std::array<std::uint32_t, 3U> timer_bases{
+            TimerController::base_address,
+            TimerController::base_address + TimerController::timer_stride,
+            TimerController::base_address + 2U * TimerController::timer_stride};
+        constexpr std::uint16_t timer_irq_mode =
+            TimerController::mode_irq_target | TimerController::mode_irq_repeat;
+        constexpr std::uint16_t timer_irq_mask = static_cast<std::uint16_t>(
+            TimerController::irq_line_base |
+            (TimerController::irq_line_base << 1U) |
+            (TimerController::irq_line_base << 2U));
+        constexpr std::uint32_t cause_register = 13U;
+        constexpr std::uint32_t cause_ip2 = 1U << 10U;
+
+        reference_bus->interrupts().write_mask(timer_irq_mask);
+        deferred_bus->interrupts().write_mask(timer_irq_mask);
+        for (const auto timer_base : timer_bases) {
+            for (auto* target : {reference_bus.get(), deferred_bus.get()}) {
+                if (target->write16(timer_base + 4U, timer_irq_mode) !=
+                        MemoryAccess::success ||
+                    target->write16(timer_base + 8U, 3U) != MemoryAccess::success)
+                    return false;
+            }
+        }
+        for (auto* target : {reference_bus.get(), deferred_bus.get()}) {
+            if (target->write32(ram_address, expected_value) != MemoryAccess::success ||
+                target->write32(dma_dpcr, 0U) != MemoryAccess::success ||
+                target->write32(dma_madr, 0x00004000U) != MemoryAccess::success ||
+                target->write32(dma_bcr, 64U) != MemoryAccess::success ||
+                target->write32(dma_chcr, 0x11000000U) != MemoryAccess::success ||
+                target->write32(dma_dpcr, 0x08000000U) != MemoryAccess::success ||
+                target->cpu_bus_available())
+                return false;
+        }
+
+        CpuInternalMemoryState deferred_state{};
+        if (!begin_cpu_internal_memory_transaction(
+                CpuInternalMemoryRequest{ram_address, 4U,
+                    CpuInternalMemoryRegion::main_ram}, deferred_state))
+            return false;
+
+        const auto synchronize_deferred_irq = [&]() noexcept {
+            auto cause = deferred_cpu.read_cop0(cause_register);
+            if (deferred_bus->interrupts().pending()) cause |= cause_ip2;
+            else cause &= ~cause_ip2;
+            deferred_cpu.write_cop0(cause_register, cause);
+        };
+        const auto synchronize_reference_irq = [&]() noexcept {
+            auto cause = reference_cpu.read_cop0(cause_register);
+            if (reference_bus->interrupts().pending()) cause |= cause_ip2;
+            else cause &= ~cause_ip2;
+            reference_cpu.write_cop0(cause_register, cause);
+        };
+
+        const auto states_match = [&]() noexcept {
+            if (reference_bus->interrupts().status() != deferred_bus->interrupts().status() ||
+                reference_bus->interrupts().pending() != deferred_bus->interrupts().pending() ||
+                reference_bus->cpu_bus_available() != deferred_bus->cpu_bus_available() ||
+                ((reference_cpu.read_cop0(cause_register) & cause_ip2) !=
+                    (deferred_cpu.read_cop0(cause_register) & cause_ip2)))
+                return false;
+
+            for (const auto timer_base : timer_bases) {
+                std::uint16_t reference_counter = 0U;
+                std::uint16_t deferred_counter = 0U;
+                std::uint16_t reference_mode = 0U;
+                std::uint16_t deferred_mode = 0U;
+                if (reference_bus->read16(timer_base, reference_counter) != MemoryAccess::success ||
+                    deferred_bus->read16(timer_base, deferred_counter) != MemoryAccess::success ||
+                    reference_bus->read16(timer_base + 4U, reference_mode) != MemoryAccess::success ||
+                    deferred_bus->read16(timer_base + 4U, deferred_mode) != MemoryAccess::success ||
+                    reference_counter != deferred_counter || reference_mode != deferred_mode)
+                    return false;
+            }
+
+            constexpr std::array<std::uint32_t, 5U> dma_registers{
+                dma_madr, dma_bcr, dma_chcr, dma_dpcr, dma_dicr};
+            for (const auto address : dma_registers) {
+                std::uint32_t reference_value = 0U;
+                std::uint32_t deferred_value = 0U;
+                if (reference_bus->read32(address, reference_value) != MemoryAccess::success ||
+                    deferred_bus->read32(address, deferred_value) != MemoryAccess::success ||
+                    reference_value != deferred_value)
+                    return false;
+            }
+
+            std::uint32_t reference_ram = 0U;
+            std::uint32_t deferred_ram = 0U;
+            if (reference_bus->read32(ram_address, reference_ram) != MemoryAccess::success ||
+                deferred_bus->read32(ram_address, deferred_ram) != MemoryAccess::success ||
+                reference_ram != deferred_ram || reference_ram != expected_value)
+                return false;
+
+            for (std::uint32_t word = 0U; word < 64U; ++word) {
+                const auto address = 0x00004000U - word * 4U;
+                std::uint32_t reference_word = 0U;
+                std::uint32_t deferred_word = 0U;
+                if (reference_bus->read32(address, reference_word) != MemoryAccess::success ||
+                    deferred_bus->read32(address, deferred_word) != MemoryAccess::success ||
+                    reference_word != deferred_word)
+                    return false;
+            }
+            return true;
+        };
+
+        std::uint32_t wait_cycles = 0U;
+        bool completed = false;
+        for (std::uint32_t attempt = 0U; attempt < 512U; ++attempt) {
+            const auto step = step_cpu_internal_memory_transaction(
+                &deferred_context, psx_bus_grant_check, psx_bus_prepare_read,
+                psx_bus_internal_reader, deferred_state, *deferred_bus,
+                deferred_cpu, deferred_scheduler, synchronize_deferred_irq);
+            if (step == CpuInternalMemoryStepResult::waiting) {
+                if (deferred_state.phase != CpuInternalMemoryPhase::waiting ||
+                    deferred_context.reads != 0U)
+                    return false;
+                reference_bus->advance_cpu_cycles(1U);
+                synchronize_reference_irq();
+                ++wait_cycles;
+            } else if (step == CpuInternalMemoryStepResult::completed) {
+                if (deferred_state.phase != CpuInternalMemoryPhase::completed ||
+                    deferred_context.reads != 1U)
+                    return false;
+                completed = true;
+            } else {
+                return false;
+            }
+
+            if (!states_match()) return false;
+            if (completed) break;
+        }
+
+        if (!completed || wait_cycles == 0U ||
+            deferred_scheduler.ledger().total_cycles != wait_cycles ||
+            deferred_scheduler.ledger().bus_cycles != wait_cycles ||
+            deferred_scheduler.ledger().hilo_cycles != wait_cycles ||
+            deferred_scheduler.ledger().irq_sync_points != wait_cycles)
+            return false;
+
+        CpuInternalMemoryResult deferred_result{};
+        if (!consume_cpu_internal_memory_transaction(deferred_result, deferred_state) ||
+            deferred_result.value != expected_value ||
+            deferred_result.request.virtual_address != ram_address)
             return false;
     }
 
