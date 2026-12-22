@@ -89,7 +89,7 @@ The synchronous `CpuBusMemory` adapter now exposes the read-preparation boundari
 - `advance_read_wait_cycle()` advances exactly one shared clock cycle and reports scheduler failure.
 - `wait_for_read_bus(address)` preserves the old synchronous behavior by polling availability and advancing one shared cycle per unavailable result.
 
-The public synchronous read methods still run ordering first, then the wait loop, then the actual `PsxBus::read*` call. Therefore the refactor does not yet defer the data sample, does not create a persistent transaction across calls, and does not change MMIO policy. It provides a cycle-steppable wait boundary only. The new path remains unvalidated until CI for commit `e61418315a6ad7f2a9100e108401547f3b8cabde` completes and focused regression coverage is added.
+The public synchronous read methods still run ordering first, then the wait loop, then the actual `PsxBus::read*` call. Therefore the refactor does not yet defer the data sample, does not create a persistent transaction across calls, and does not change MMIO policy. It provides a cycle-steppable wait boundary only. CI for commit `e61418315a6ad7f2a9100e108401547f3b8cabde` completed successfully across the configured toolchain matrix (workflow `51013035891`). This validates the read-wait boundary refactor and existing regression suite; it does not establish a persistent deferred transaction or prove live suspend/resume behavior. Focused regression coverage for a true deferred read is still required.
 
 ### Safe integration boundary
 
