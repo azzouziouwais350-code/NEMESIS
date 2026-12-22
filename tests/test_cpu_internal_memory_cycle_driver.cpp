@@ -230,6 +230,16 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
     // shared wait cycle. KSEG1 aliases and cross-boundary requests fail closed.
     const CpuInternalMemoryRequest scratchpad_request{
         0x9F800040U, 2U, CpuInternalMemoryRegion::scratchpad};
+    const CpuInternalMemoryRequest kuseg_scratchpad_alias{
+        0x1F800040U, 2U, CpuInternalMemoryRegion::scratchpad};
+    const CpuInternalMemoryRequest kuseg_ram_alias{
+        0x00000020U, 4U, CpuInternalMemoryRegion::main_ram};
+    const CpuInternalMemoryRequest mirrored_ram_alias{
+        0x00600020U, 4U, CpuInternalMemoryRegion::main_ram};
+    if (!cpu_internal_memory_request_matches_mapping(kuseg_scratchpad_alias) ||
+        !cpu_internal_memory_request_matches_mapping(kuseg_ram_alias) ||
+        !cpu_internal_memory_request_matches_mapping(mirrored_ram_alias))
+        return false;
     const auto checks_before_scratchpad = probe.grant_checks;
     const auto cycles_before_scratchpad = scheduler.ledger().total_cycles;
     if (!begin_cpu_internal_memory_transaction(scratchpad_request, state) ||
