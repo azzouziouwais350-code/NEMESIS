@@ -328,6 +328,18 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t sio1_baud = 0x1F80105EU;
         constexpr std::uint32_t sio1_status = 0x1F801054U;
         constexpr std::uint32_t cd_base = CdromController::base_address;
+        // Split each elapsed peripheral window across the two scheduler paths:
+        // bus-only startup clocks and ordinary shared clocks. Both paths must
+        // advance devices identically; only ordinary clocks age HI/LO.
+        const auto advance_mixed_clock = [](PsxBus& target, CpuState& cpu,
+                                            CpuSharedClockScheduler& clock,
+                                            std::uint32_t cycles) noexcept {
+            const auto bus_only_cycles = cycles < 3U ? cycles : 3U;
+            return clock.advance_bus_cycles(target, bus_only_cycles,
+                       []() noexcept {}) &&
+                clock.advance_cycles(target, cpu, cycles - bus_only_cycles,
+                    []() noexcept {});
+        };
 
         auto direct_sio0_storage = std::make_unique<PsxBus>();
 
@@ -351,7 +363,7 @@ auto test_mips_bus_execution() -> bool {
                 if (target.write8(sio0_data, tx[i]) != MemoryAccess::success)
                     return false;
                 if (clock == nullptr) target.advance_cpu_cycles(2000U);
-                else if (!clock->advance_cycles(target, cpu, 2000U, []() noexcept {}))
+                else if (!advance_mixed_clock(target, cpu, *clock, 2000U))
                     return false;
                 if (target.read8(sio0_data, received[i]) != MemoryAccess::success)
                     return false;
@@ -374,7 +386,10 @@ auto test_mips_bus_execution() -> bool {
             direct_status != scheduled_status ||
             direct_sio0.interrupts().status() != scheduled_sio0.interrupts().status() ||
             direct_sio0.interrupts().pending() != scheduled_sio0.interrupts().pending() ||
-            sio0_scheduler.ledger().total_cycles != 10000U)
+            sio0_scheduler.ledger().total_cycles != 10000U ||
+            sio0_scheduler.ledger().bus_cycles != 10000U ||
+            sio0_scheduler.ledger().hilo_cycles != 9985U ||
+            sio0_scheduler.ledger().irq_sync_points != 10000U)
             return fail(__LINE__);
 
         auto direct_sio1_storage = std::make_unique<PsxBus>();
@@ -397,14 +412,14 @@ auto test_mips_bus_execution() -> bool {
         if (!setup_sio1(direct_sio1) || !setup_sio1(scheduled_sio1))
             return fail(__LINE__);
         direct_sio1.advance_cpu_cycles(5000U);
-        if (!sio1_scheduler.advance_cycles(
-                scheduled_sio1, sio1_cpu, 5000U, []() noexcept {}) ||
+        if (!advance_mixed_clock(
+                scheduled_sio1, sio1_cpu, sio1_scheduler, 5000U) ||
             direct_sio1.write16(sio1_mode, 0x004EU) != MemoryAccess::success ||
             scheduled_sio1.write16(sio1_mode, 0x004EU) != MemoryAccess::success)
             return fail(__LINE__);
         direct_sio1.advance_cpu_cycles(2880U);
-        if (!sio1_scheduler.advance_cycles(
-                scheduled_sio1, sio1_cpu, 2880U, []() noexcept {}) ||
+        if (!advance_mixed_clock(
+                scheduled_sio1, sio1_cpu, sio1_scheduler, 2880U) ||
             !direct_sio1.sio1().pop_transmitted(direct_tx) ||
             !scheduled_sio1.sio1().pop_transmitted(scheduled_tx) ||
             direct_tx != scheduled_tx || direct_tx != 0xA4U ||
@@ -413,7 +428,10 @@ auto test_mips_bus_execution() -> bool {
             direct_status != scheduled_status ||
             direct_sio1.interrupts().status() != scheduled_sio1.interrupts().status() ||
             direct_sio1.interrupts().pending() != scheduled_sio1.interrupts().pending() ||
-            sio1_scheduler.ledger().total_cycles != 7880U)
+            sio1_scheduler.ledger().total_cycles != 7880U ||
+            sio1_scheduler.ledger().bus_cycles != 7880U ||
+            sio1_scheduler.ledger().hilo_cycles != 7874U ||
+            sio1_scheduler.ledger().irq_sync_points != 7880U)
             return fail(__LINE__);
 
         CacheFlushSectorSource direct_source{};
@@ -444,9 +462,9 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
         direct_cd.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
         CpuSharedClockScheduler cd_scheduler{};
-        if (!cd_scheduler.advance_cycles(
-                scheduled_cd, cd_cpu, CdromController::normal_sector_period_cycles,
-                []() noexcept {}))
+        if (!advance_mixed_clock(
+                scheduled_cd, cd_cpu, cd_scheduler,
+                CdromController::normal_sector_period_cycles))
             return fail(__LINE__);
         std::uint8_t direct_cd_status = 0U;
         std::uint8_t scheduled_cd_status = 0U;
@@ -455,7 +473,12 @@ auto test_mips_bus_execution() -> bool {
             direct_cd_status != scheduled_cd_status ||
             direct_cd.interrupts().status() != scheduled_cd.interrupts().status() ||
             direct_cd.interrupts().pending() != scheduled_cd.interrupts().pending() ||
-            cd_scheduler.ledger().total_cycles != CdromController::normal_sector_period_cycles)
+            cd_scheduler.ledger().total_cycles != CdromController::normal_sector_period_cycles ||
+            cd_scheduler.ledger().bus_cycles != CdromController::normal_sector_period_cycles ||
+            cd_scheduler.ledger().hilo_cycles !=
+                CdromController::normal_sector_period_cycles - 3U ||
+            cd_scheduler.ledger().irq_sync_points !=
+                CdromController::normal_sector_period_cycles)
             return fail(__LINE__);
 
         // Run all three serial/storage peripherals concurrently on one bus.
@@ -504,8 +527,8 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::array<std::uint8_t, 5U> pad_tx{{0x01U, 0x42U, 0U, 0U, 0U}};
         for (std::size_t i = 0U; i < direct_pad_rx.size(); ++i) {
             direct_mixed->advance_cpu_cycles(2000U);
-            if (!mixed_scheduler.advance_cycles(
-                    *scheduled_mixed, mixed_cpu, 2000U, []() noexcept {}) ||
+            if (!advance_mixed_clock(
+                    *scheduled_mixed, mixed_cpu, mixed_scheduler, 2000U) ||
                 direct_mixed->read8(sio0_data, direct_pad_rx[i]) != MemoryAccess::success ||
                 scheduled_mixed->read8(sio0_data, scheduled_pad_rx[i]) !=
                     MemoryAccess::success)
@@ -545,7 +568,7 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
         if (mixed_scheduler.ledger().total_cycles != 10000U ||
             mixed_scheduler.ledger().bus_cycles != 10000U ||
-            mixed_scheduler.ledger().hilo_cycles != 10000U ||
+            mixed_scheduler.ledger().hilo_cycles != 9985U ||
             mixed_scheduler.ledger().irq_sync_points != 10000U)
             return fail(__LINE__);
     }
