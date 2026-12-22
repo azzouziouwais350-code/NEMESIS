@@ -249,3 +249,33 @@ References:
   https://psx.wiki/hardware/gpu/video-timing/
 - PSX Wiki hardware test for timer synchronization:
   https://psx.wiki/tests/timer-sync-sio0-timing/
+
+
+## Hardware evidence reviewed for raster timing
+
+The following observations are useful constraints, but they do not determine
+the absolute phase of each internal blanking edge:
+
+- The PSX-Wiki root-counter test reports 263 Timer 1 HBlank counts over an
+  NTSC non-interlaced frame. A separate timing test reports HBlank changes
+  roughly every 2128–2176 CPU cycles on an SCPH-5501.
+- The timer tests also show Timer 0's dot-clock count and HBlank-gated count
+  varying with horizontal resolution, which supports keeping the dot clock
+  and HBlank as separate event streams.
+- GPU timing references list approximately 3413.6 video cycles per NTSC
+  scanline and 3406.1 per PAL scanline. The fractional values and explicit
+  warning that output blanking differs from internal timer/interrupt signals
+  mean these values must not be rounded into a fixed per-line event period.
+- Timer 1's HBlank input continues during VBlank. Its HBlank count input and
+  VBlank synchronization gate therefore remain separate signals.
+
+Sources reviewed:
+- https://psx.wiki/tests/timers-ps1-tests/
+- https://psx.wiki/tests/timer-sync-sio0-timing/
+- https://psx.wiki/hardware/gpu/video-timing/
+- https://psx-spx.consoledev.net/graphicsprocessingunitgpu/
+
+[R] The next raster model should use a measured/rational line-period accumulator
+and independently qualified HBlank/VBlank phase transitions. Until those
+phase measurements exist, generating blanking edges from display ranges or
+from a rounded fixed scanline length would be an unsupported approximation.
