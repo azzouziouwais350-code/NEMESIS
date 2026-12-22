@@ -97,6 +97,27 @@ auto test_mips_bus_execution() -> bool {
         return false;
     };
     using namespace nemesis::mips;
+    // The data-memory classifier must match GuestMemory::translate exactly:
+    // KUSEG and KSEG0 scratchpad are valid, while KSEG1 is not.
+    if (!GuestMemory::is_scratchpad_address(0x1F800100U) ||
+        !GuestMemory::is_scratchpad_address(0x9F800100U) ||
+        GuestMemory::is_scratchpad_address(0xBF800100U) ||
+        GuestMemory::is_scratchpad_address(0x1F800400U) ||
+        GuestMemory::is_scratchpad_address(0x9F801000U) ||
+        GuestMemory::is_scratchpad_address(0xDF800100U) ||
+        !GuestMemory::is_main_ram_address(0x00000000U) ||
+        !GuestMemory::is_main_ram_address(0x80200000U) ||
+        !GuestMemory::is_main_ram_address(0xA0400000U))
+        return fail(__LINE__);
+
+    GuestMemory mapping_probe{};
+    std::uint32_t mapped_value = 0U;
+    if (mapping_probe.write32(0x1F800100U, 0x1234ABCDU) != MemoryAccess::success ||
+        mapping_probe.read32(0x9F800100U, mapped_value) != MemoryAccess::success ||
+        mapped_value != 0x1234ABCDU ||
+        mapping_probe.read32(0xBF800100U, mapped_value) != MemoryAccess::unmapped)
+        return fail(__LINE__);
+
     constexpr std::uint32_t code = 0x80010000U;
     constexpr std::uint32_t i_stat = 0x1F801070U;
     constexpr std::uint32_t i_mask = 0x1F801074U;
