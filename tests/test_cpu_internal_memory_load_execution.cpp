@@ -177,25 +177,20 @@ auto differential_load_case(
         return false;
 
     CpuInternalMemoryLoadExecutionResult result{};
-    if (!consume_cpu_internal_memory_load_execution(result, execution) ||
+    CpuState mismatched_cpu = deferred;
+    mismatched_cpu.write_gpr(1U, base + 4U);
+    if (commit_cpu_internal_memory_load_execution(
+            mismatched_cpu, result, execution) ||
+        !cpu_internal_memory_load_execution_is_coherent(execution) ||
+        execution.instruction.phase !=
+            CpuInstructionContinuationPhase::ready_to_resume ||
+        !commit_cpu_internal_memory_load_execution(deferred, result, execution) ||
         result.instruction_pc != pc || result.instruction_word != raw ||
         result.effective_address != address ||
         result.destination_register != 2U ||
         result.result_value != synchronous.pending_load_value() ||
-        !retire_cpu_internal_memory_load_execution(execution))
+        execution.instruction.phase != CpuInstructionContinuationPhase::idle)
         return false;
-
-    // Apply the explicitly staged retirement contract to the deferred CPU:
-    // advance the sequential PC, commit the previous delayed load, then
-    // schedule this instruction's newly loaded value.
-    deferred.set_pc(result.next_pc);
-    deferred.set_next_pc(result.next_pc + 4U);
-    deferred.set_in_delay_slot(false);
-    if (result.pending_load_valid)
-        deferred.write_gpr(result.pending_load_register,
-            result.pending_load_value);
-    deferred.clear_pending_load();
-    deferred.schedule_load(result.destination_register, result.result_value);
 
     if (deferred.pc() != synchronous.pc() ||
         deferred.next_pc() != synchronous.next_pc() ||
