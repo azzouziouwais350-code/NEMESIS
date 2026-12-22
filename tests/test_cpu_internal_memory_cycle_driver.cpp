@@ -284,6 +284,26 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
             return false;
     }
 
+    // Corrupt lifecycle metadata is rejected before preparation, arbitration,
+    // clock advancement or memory sampling.
+    {
+        CpuInternalMemoryState malformed{};
+        malformed.phase = CpuInternalMemoryPhase::granted;
+        malformed.request = ram_request;
+        malformed.sample_valid = true;
+        const auto prepares = probe.prepare_calls;
+        const auto grants = probe.grant_checks;
+        const auto reads = probe.reads;
+        const auto cycles = scheduler.ledger().total_cycles;
+        if (step_cpu_internal_memory_transaction(
+                &probe, check_internal_memory_grant, prepare_internal_memory_read,
+                read_internal_memory, malformed, bus, cpu, scheduler, synchronize) !=
+                CpuInternalMemoryStepResult::invalid_request ||
+            probe.prepare_calls != prepares || probe.grant_checks != grants ||
+            probe.reads != reads || scheduler.ledger().total_cycles != cycles)
+            return false;
+    }
+
     // A RAM transaction cannot run without an explicit existing-arbiter
     // callback; it must not silently become an unconditional grant.
     if (!begin_cpu_internal_memory_transaction(ram_request, state) ||
