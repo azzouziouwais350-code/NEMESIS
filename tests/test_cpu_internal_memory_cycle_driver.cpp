@@ -280,7 +280,24 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
         constexpr std::uint32_t dma_chcr = 0x1F8010E8U;
         constexpr std::uint32_t dma_dpcr = 0x1F8010F0U;
         constexpr std::uint32_t otc_destination = 0x00003000U;
+        constexpr std::array<std::uint32_t, 3U> timer_bases{
+            TimerController::base_address,
+            TimerController::base_address + TimerController::timer_stride,
+            TimerController::base_address + 2U * TimerController::timer_stride};
+        constexpr std::uint16_t timer_irq_mode =
+            TimerController::mode_irq_target | TimerController::mode_irq_repeat;
+        constexpr std::uint16_t timer_irq_mask = static_cast<std::uint16_t>(
+            TimerController::irq_line_base |
+            (TimerController::irq_line_base << 1U) |
+            (TimerController::irq_line_base << 2U));
 
+        real_bus.interrupts().write_mask(timer_irq_mask);
+        for (const auto timer_base : timer_bases) {
+            if (real_bus.write16(timer_base + 4U, timer_irq_mode) !=
+                    MemoryAccess::success ||
+                real_bus.write16(timer_base + 8U, 1U) != MemoryAccess::success)
+                return false;
+        }
         if (real_bus.write32(ram_address, expected_value) !=
                 MemoryAccess::success ||
             real_bus.write32(dma_madr, otc_destination) != MemoryAccess::success ||
@@ -334,6 +351,22 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
             real_scheduler.ledger().bus_cycles != 9U ||
             real_scheduler.ledger().hilo_cycles != 9U ||
             real_scheduler.ledger().irq_sync_points != 9U)
+            return false;
+
+        // The live Timer 0/1/2 counters must continue through the eager
+        // DMA/W-buffer preparation clocks. Their IRQ lines are synchronized
+        // into COP0 Cause.IP2 by the same scheduler before the RAM sample.
+        constexpr std::size_t cause_register = 13U;
+        constexpr std::uint32_t cause_ip2 = 1U << 10U;
+        for (const auto timer_base : timer_bases) {
+            std::uint16_t timer_mode = 0U;
+            if (real_bus.read16(timer_base + 4U, timer_mode) !=
+                    MemoryAccess::success ||
+                (timer_mode & TimerController::mode_irq_reached) == 0U)
+                return false;
+        }
+        if (!real_bus.interrupts().pending() ||
+            (real_cpu.read_cop0(cause_register) & cause_ip2) == 0U)
             return false;
 
         std::uint32_t committed_first = 0U;
