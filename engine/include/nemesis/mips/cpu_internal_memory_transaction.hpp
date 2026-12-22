@@ -42,7 +42,8 @@ struct CpuInternalMemoryResult final {
 
 [[nodiscard]] constexpr auto cpu_internal_memory_request_is_valid(
     const CpuInternalMemoryRequest& request) noexcept -> bool {
-    return request.region != CpuInternalMemoryRegion::none &&
+    return (request.region == CpuInternalMemoryRegion::main_ram ||
+            request.region == CpuInternalMemoryRegion::scratchpad) &&
         (request.transfer_bytes == 1U || request.transfer_bytes == 2U ||
          request.transfer_bytes == 4U);
 }
