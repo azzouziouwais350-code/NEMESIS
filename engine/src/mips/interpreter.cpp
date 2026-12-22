@@ -4,6 +4,7 @@
 #include <nemesis/mips/psx_bus.hpp>
 #include <nemesis/mips/exception.hpp>
 #include <nemesis/mips/cpu_shared_clock_scheduler.hpp>
+#include <nemesis/mips/cpu_write_buffer.hpp>
 
 #include <bit>
 #include <cstdint>
@@ -181,8 +182,10 @@ public:
     // separate so a cycle driver can own the subsequent arbitration wait.
     auto prepare_read_ordering(std::uint32_t address) const noexcept
         -> MemoryAccess {
-        return is_kseg1_address(address)
-            ? drain_all() : drain_through(address);
+        CpuWriteBuffer write_buffer{bus_, state_, scheduler_};
+        const auto result = write_buffer.prepare_read_ordering(address);
+        if (write_buffer.clock_failed()) clock_failed_ = true;
+        return result;
     }
 
     [[nodiscard]] auto read_bus_available(std::uint32_t address) const noexcept
@@ -272,37 +275,24 @@ private:
     }
 
     auto retire_one() const noexcept -> MemoryAccess {
-        const auto* pending = state_.write_queue().front();
-        if (pending == nullptr) return MemoryAccess::success;
-        wait_for_bus(pending->address);
-        if (clock_failed_) return MemoryAccess::unmapped;
-        const auto result = bus_.retire_cpu_write(*pending);
-        if (result != MemoryAccess::success) return result;
-        CpuWriteQueueEntry retired{};
-        (void)state_.write_queue().pop(retired);
-        // A retired W-buffer word consumes one external-bus clock. Peripheral
-        // and DMA time advance only after the RAM write has become visible.
-        advance_shared_cycle();
-        if (clock_failed_) return MemoryAccess::unmapped;
-        return MemoryAccess::success;
+        CpuWriteBuffer write_buffer{bus_, state_, scheduler_};
+        const auto result = write_buffer.retire_one();
+        if (write_buffer.clock_failed()) clock_failed_ = true;
+        return result;
     }
 
     auto drain_all() const noexcept -> MemoryAccess {
-        while (!state_.write_queue().empty()) {
-            const auto result = retire_one();
-            if (result != MemoryAccess::success) return result;
-        }
-        return MemoryAccess::success;
+        CpuWriteBuffer write_buffer{bus_, state_, scheduler_};
+        const auto result = write_buffer.drain_all();
+        if (write_buffer.clock_failed()) clock_failed_ = true;
+        return result;
     }
 
     auto drain_through(std::uint32_t address) const noexcept -> MemoryAccess {
-        const auto count = state_.write_queue().entries_through_64_byte_region(
-            canonical_ram_address(address));
-        for (std::size_t i = 0U; i < count; ++i) {
-            const auto result = retire_one();
-            if (result != MemoryAccess::success) return result;
-        }
-        return MemoryAccess::success;
+        CpuWriteBuffer write_buffer{bus_, state_, scheduler_};
+        const auto result = write_buffer.drain_through(address);
+        if (write_buffer.clock_failed()) clock_failed_ = true;
+        return result;
     }
 
     auto prepare_read(std::uint32_t address) const noexcept -> MemoryAccess {
