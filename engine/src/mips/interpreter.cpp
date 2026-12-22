@@ -345,11 +345,11 @@ private:
                 // A failed prepare/sample/clock operation is terminal for this
                 // interpreter attempt. It is safe to abandon only before the
                 // sample; a sampled transaction must remain owned by the CPU.
+                const auto deferred_cycles = execution.deferred_instruction_cycles;
                 if (cpu_internal_memory_load_execution_is_coherent(execution) &&
                     !execution.instruction.sample_valid &&
                     cancel_unstarted_cpu_internal_memory_load_execution(execution))
-                    return {true, StepResult::unmapped_memory,
-                        execution.deferred_instruction_cycles};
+                    return {true, StepResult::unmapped_memory, deferred_cycles};
                 return {true, StepResult::continuation_conflict, 0U};
             }
             if (!complete_cpu_internal_memory_load_execution(execution))
