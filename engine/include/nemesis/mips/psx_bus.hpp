@@ -7,6 +7,7 @@
 #include <nemesis/mips/dma_controller.hpp>
 #include <nemesis/mips/mdec_controller.hpp>
 #include <nemesis/mips/psx_gpu.hpp>
+#include <nemesis/mips/video_clock_bridge.hpp>
 #include <nemesis/mips/timer_controller.hpp>
 #include <nemesis/mips/cdrom_controller.hpp>
 #include <nemesis/mips/spu_register_file.hpp>
@@ -607,6 +608,16 @@ public:
         VideoTimingEventKind kind) noexcept -> bool {
         return timer_controller_.advance_video_event_at_master_tick(
             master_tick, kind, interrupt_controller_);
+    }
+
+    // Dispatches one chronological CPU/GPU event group from the shared
+    // master timebase. Coincident CPU and dot events are applied together
+    // before the CPU's next interrupt sample.
+    [[nodiscard]] auto advance_master_time_event(
+        const PsxMasterTimeEvent& event) noexcept -> bool {
+        return timer_controller_.advance_master_time_event(
+            event.master_tick, event.cpu_cycle_boundary,
+            event.dot_clock_edge, interrupt_controller_);
     }
 
     [[nodiscard]] auto timers() noexcept -> TimerController& {
