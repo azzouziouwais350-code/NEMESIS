@@ -58,10 +58,18 @@ are implemented in `timer_controller.hpp`.
 Timer 2's system/8 result is tested for chunking invariance, and all four
 Timer 2 synchronization modes are covered.
 
-[H] The current Timer 0/1 synchronization behavior is deliberately
-conservative: with synchronization enabled, counting is paused. The model
-does not yet receive HBlank/VBlank phase and edge information, so modes 0-3
-cannot be represented faithfully.
+[V] `TimerController::advance_video_event` consumes explicit dot-clock,
+HBlank-clock, HBlank-edge, and VBlank-edge events with monotonic master-cycle
+timestamps. It rejects events older than the last accepted timestamp while
+allowing equal timestamps in caller-defined order. Timer 0 synchronization
+uses HBlank phase; Timer 1 synchronization uses VBlank phase even when its
+count source is HBlank. All four Timer 0 and Timer 1 sync modes have focused
+state-machine tests.
+
+[H] The event consumer is not yet connected to a hardware-qualified GPU/video
+timing producer. The tests validate state transitions and event ordering, not
+real PS1 dot-clock frequency, scanline duration, HBlank/VBlank position, or
+GPU-to-timer phase accuracy.
 
 ## Required next integration
 
