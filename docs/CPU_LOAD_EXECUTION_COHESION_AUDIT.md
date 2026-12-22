@@ -104,3 +104,11 @@ Before enabling that path, add tests that independently prove: (a) instruction i
 ### Review verdict
 
 The unified state owner and pure lifecycle coordinator are suitable foundations, but the live interpreter needs an explicit suspend/resume boundary and a bus-cycle driver before they can safely be used. No runtime integration is approved by this review. Phase D remains open.
+
+## Backend scope correction — internal memory versus external device bus
+
+A type-level review found that the current deferred dispatcher is specifically an **external-device-bus** model, not a generic RAM transaction engine. ExternalBusRegion enumerates BIOS ROM and expansion regions only, and begin_cpu_load_transaction_from_memory_request() requires an ExternalBusTransactionPlan. CpuLoadDispatcherState also owns an ExternalBusTransactionSession. None of these types currently represents a main-RAM or scratchpad transaction.
+
+The first proposed runtime tier (main RAM and scratchpad) therefore needs a distinct internal-memory transaction backend. Do not feed RAM/scratchpad requests through the external DEVn_DELAY/COM_DELAY waveform. Keep scratchpad CPU-private, and route main-RAM bus contention through the existing live DMA ownership policy. The common instruction continuation and architectural retirement rules can be shared, but transaction timing and ownership must be backend-specific.
+
+This is an additional integration gap beyond the previously listed lifecycle, clock, DMA and differential requirements. It is a design correction only: no runtime path was changed and no new hardware timing behavior is claimed.
