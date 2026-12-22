@@ -1374,6 +1374,7 @@ auto test_mips_bus_execution() -> bool {
         return fail(__LINE__);
     auto main_ram_load_result = step_instruction(stall_cpu, stall_bus);
     std::uint32_t main_ram_wait_returns = 0U;
+    bool retirement_conflict_recovered = false;
     while (main_ram_load_result == StepResult::waiting &&
            main_ram_wait_returns < 4096U) {
         if (stall_cpu.read_gpr(7U) != 0U ||
@@ -1382,11 +1383,37 @@ auto test_mips_bus_execution() -> bool {
             stall_cpu.read_gpr(2U) != 0xCAFEBABEU)
             return fail(__LINE__);
         ++main_ram_wait_returns;
-        main_ram_load_result = step_instruction(stall_cpu, stall_bus);
+        if (!stall_bus.dma_bus_owned() && !retirement_conflict_recovered) {
+            // Deliberately perturb the architectural PC after the DMA grant
+            // becomes available. The read may be sampled, but guarded commit
+            // must refuse to publish it against a mismatched CPU snapshot.
+            const auto captured_pc = stall_cpu.pc();
+            stall_cpu.set_pc(captured_pc + 4U);
+            if (step_instruction(stall_cpu, stall_bus) !=
+                    StepResult::continuation_conflict ||
+                stall_cpu.pc() != captured_pc + 4U ||
+                stall_cpu.cpu_internal_memory_load_execution().instruction.phase !=
+                    CpuInstructionContinuationPhase::ready_to_resume ||
+                stall_cpu.cpu_internal_memory_load_execution().memory.phase !=
+                    CpuInternalMemoryPhase::completed ||
+                !stall_cpu.cpu_internal_memory_load_execution().memory.sample_valid)
+                return fail(__LINE__);
+
+            // Restoring the captured CPU context must retry only retirement;
+            // the already sampled RAM value must not be fetched again.
+            stall_cpu.set_pc(captured_pc);
+            main_ram_load_result = step_instruction(stall_cpu, stall_bus);
+            if (main_ram_load_result != StepResult::executed)
+                return fail(__LINE__);
+            retirement_conflict_recovered = true;
+        } else {
+            main_ram_load_result = step_instruction(stall_cpu, stall_bus);
+        }
     }
     const auto timer_read_after_wait = stall_bus.timers().read16(
         dma_wait_timer0, timer_after_dma_wait);
     if (main_ram_load_result != StepResult::executed ||
+        !retirement_conflict_recovered ||
         main_ram_wait_returns == 0U ||
         stall_cpu.read_gpr(2U) != 0xCAFEBABEU ||
         stall_cpu.read_gpr(7U) != 0xCAFEBABEU ||
