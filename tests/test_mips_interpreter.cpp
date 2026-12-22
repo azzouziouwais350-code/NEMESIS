@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
+#include <memory>
 
 auto test_mips_interpreter() -> bool {
     using nemesis::mips::CpuState;
@@ -71,12 +72,12 @@ auto test_mips_interpreter() -> bool {
     {
         // A data-bus fault in a real bus-backed branch delay slot must retain
         // the branch PC in EPC and set Cause.BD while entering the exception.
-        PsxBus bus{};
+        auto bus = std::make_unique<PsxBus>();
         CpuState bus_exception_state{};
         constexpr std::uint32_t branch_pc = 0x80010000U;
         constexpr std::uint32_t delay_slot_pc = branch_pc + 4U;
         if (!require(
-                bus.write32(branch_pc, 0x1000003FU) ==
+                bus->write32(branch_pc, 0x1000003FU) ==
                     nemesis::mips::MemoryAccess::success &&
                 bus.write32(delay_slot_pc, 0x8C220000U) ==
                     nemesis::mips::MemoryAccess::success,
@@ -85,7 +86,7 @@ auto test_mips_interpreter() -> bool {
         bus_exception_state.set_pc(branch_pc);
         bus_exception_state.set_next_pc(delay_slot_pc);
         bus_exception_state.write_gpr(1U, 0x1F800400U);
-        if (!require(step_instruction(bus_exception_state, bus) ==
+        if (!require(step_instruction(bus_exception_state, *bus) ==
                 StepResult::executed &&
                 bus_exception_state.pc() == delay_slot_pc &&
                 bus_exception_state.in_delay_slot(),
