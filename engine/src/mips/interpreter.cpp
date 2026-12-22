@@ -1071,7 +1071,7 @@ auto step_instruction(CpuState& state, PsxBus& bus) noexcept -> StepResult {
 
     // Elapsed time includes instruction-cache refill latency, modeled memory
     // wait states, and HI/LO interlocks. Peripherals advance on the shared clock.
-    CpuSharedClockScheduler scheduler{};
+    auto& scheduler = state.cpu_shared_clock_scheduler();
     CpuBusMemory cpu_memory{bus, state, scheduler};
     CpuInstructionTiming timing{};
     const auto result = step_instruction_impl(state, cpu_memory, &timing);
