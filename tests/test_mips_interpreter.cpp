@@ -888,9 +888,12 @@ auto test_mips_interpreter() -> bool {
         for (const auto& test_case : cases) {
             // Exercise every load encoding against both main RAM and scratchpad.
             // The LWR case already uses the scratchpad alias as its primary base.
-            for (const auto base : {test_case.base, 0x9F800100U}) {
-                if (base == test_case.base && test_case.base == 0x9F800100U)
+            const std::array<std::uint32_t, 2U> bases{
+                test_case.base, 0x9F800100U};
+            for (std::size_t base_index = 0U; base_index < bases.size(); ++base_index) {
+                if (base_index != 0U && bases[base_index] == bases[0U])
                     continue;
+                const auto base = bases[base_index];
                 nemesis::mips::PsxBus scheduled_bus{};
                 nemesis::mips::PsxBus reference_bus{};
                 CpuState scheduled_cpu{};
