@@ -123,7 +123,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
     using namespace nemesis::mips;
     const auto fail_at = [](int line) noexcept -> bool {
         std::fprintf(stderr, "internal-memory cycle-driver failure at line %d\\n", line);
-        return fail_at(__LINE__);
+        return false;
     };
 
     DriverProbe probe{};
