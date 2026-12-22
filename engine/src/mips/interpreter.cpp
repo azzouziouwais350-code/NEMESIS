@@ -220,6 +220,13 @@ private:
             ? address & 0x1FFFFFFFU : address;
     }
 
+    [[nodiscard]] static auto canonical_ram_address(std::uint32_t address) noexcept
+        -> std::uint32_t {
+        const auto physical = physical_address(address);
+        return GuestMemory::is_main_ram_address(address)
+            ? physical & 0x001FFFFFU : physical;
+    }
+
     [[nodiscard]] static auto is_dma_start_register(std::uint32_t address) noexcept
         -> bool {
         const auto physical = physical_address(address);
