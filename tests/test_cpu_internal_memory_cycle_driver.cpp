@@ -264,7 +264,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
         // an older interleaved store in another region; the fourth is newer
         // and unrelated, so it must remain queued after the read preparation.
         auto& write_queue = real_cpu.write_queue();
-        if (!write_queue.enqueue(0x00000100U, 0x11111111U) ||
+        if (!write_queue.enqueue(0x00000104U, 0x11111111U) ||
             !write_queue.enqueue(0x00000140U, 0x22222222U) ||
             !write_queue.enqueue(0x00000130U, 0x33333333U) ||
             !write_queue.enqueue(0x00000200U, 0x44444444U) ||
@@ -308,7 +308,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
         std::uint32_t committed_first = 0U;
         std::uint32_t committed_interleaved = 0U;
         std::uint32_t committed_last_conflict = 0U;
-        if (real_bus.read32(0x00000100U, committed_first) != MemoryAccess::success ||
+        if (real_bus.read32(0x00000104U, committed_first) != MemoryAccess::success ||
             real_bus.read32(0x00000140U, committed_interleaved) != MemoryAccess::success ||
             real_bus.read32(0x00000130U, committed_last_conflict) != MemoryAccess::success ||
             committed_first != 0x11111111U ||
