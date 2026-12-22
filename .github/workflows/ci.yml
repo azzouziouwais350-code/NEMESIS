@@ -51,3 +51,9 @@ jobs:
 
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Configure production build (tests disabled)
+        run: cmake -S . -B build-no-tests -DNEMESIS_BUILD_TESTS=OFF -DBUILD_TESTING=OFF
+
+      - name: Build production configuration
+        run: cmake --build build-no-tests --config Release --parallel
