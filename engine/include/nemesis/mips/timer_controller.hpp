@@ -144,7 +144,8 @@ public:
     [[nodiscard]] auto advance_video_event(
         const VideoTimingEvent& event,
         InterruptController& interrupts) noexcept -> bool {
-        if (has_video_event_ && event.master_cycle < last_video_event_cycle_)
+        if (has_master_tick_event_ ||
+            (has_video_event_ && event.master_cycle < last_video_event_cycle_))
             return false;
         if (!apply_video_event(event.kind, interrupts)) return false;
         last_video_event_cycle_ = event.master_cycle;
@@ -158,7 +159,8 @@ public:
         std::uint64_t master_tick,
         VideoTimingEventKind kind,
         InterruptController& interrupts) noexcept -> bool {
-        if (has_master_tick_event_ && master_tick < last_master_tick_)
+        if (has_video_event_ ||
+            (has_master_tick_event_ && master_tick < last_master_tick_))
             return false;
         if (!apply_video_event(kind, interrupts)) return false;
         last_master_tick_ = master_tick;
