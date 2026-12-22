@@ -322,6 +322,27 @@ interpreter integration. It does not yet own interrupt/exception boundary
 selection or arbitrate whether an interrupt became architecturally serviceable
 during the suspended transaction.
 
+### 7.6 Timer 0 interrupt arrival during a suspended internal load (test-only)
+
+A second live-bus regression configures Timer 0 to reset at target 3 and
+request its repeat IRQ on each target event. DMA6 OTC holds the main-RAM load
+for six shared CPU cycles. The timer therefore reaches its target twice while
+the load is suspended; the test checks IRQ4 in I_STAT, the synchronized
+COP0 Cause.IP2 state, and the timer counter after the six cycles.
+
+A separate reference PsxBus is configured with the same Timer 0 registers and
+advanced by the same six system cycles without the deferred-load coordinator.
+The test compares its timer IRQ status/pending state and counter against the
+live DMA-contended bus. It then verifies that the load retires once and that
+the timer interrupt is recognized at the following ordinary instruction
+boundary, with EPC and exception state checked.
+
+This is a focused differential check of the existing Timer 0 system-clock
+model under a known six-cycle interval. It does not qualify timer hardware
+frequency, dot-clock/HBlank source timing, synchronization modes, every timer
+IRQ mode, or every exception boundary. It is not a full peripheral trace
+comparison and does not authorize production interpreter integration.
+
 ### 7.5 DMA interrupt arrival during a suspended internal load (test-only)
 
 The live PsxBus regression now enables the DMA6 DICR channel interrupt,
@@ -418,8 +439,7 @@ helper are implemented and tested. Differential coverage compares all seven
 load operations with the synchronous interpreter, including delayed-load and
 delay-slot state, and verifies that a stale CPU snapshot cannot commit. Live
 bus tests cover DMA contention and W-buffer ordering. This is not yet
-cycle-by-cycle equivalence or production interpreter integration: timer IRQ
-traces, all exception classes, full DMA/peripheral differential traces and
-a hardware-qualified RAM sample edge remain open. Phase D remains open.
+cycle-by-cycle equivalence or production interpreter integration: other timer clock domains/modes, all exception classes, full DMA/peripheral
+differential traces and a hardware-qualified RAM sample edge remain open. Phase D remains open.
 Linux/GCC, Linux/Clang and Windows/MSVC are the required validation matrix;
 macOS remains deferred without removing future portability.
