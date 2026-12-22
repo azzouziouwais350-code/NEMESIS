@@ -225,9 +225,13 @@ validation matrix.
   retry after a side-effect-free reader failure, cancellation boundaries and
   invalid transitions. The test is registered in the main test executable.
 - A resumable internal-memory cycle driver is now implemented in
-  `cpu_internal_memory_cycle_driver.hpp`. Each call performs at most one
-  arbitration check and, when RAM is blocked, advances exactly one shared
-  cycle before returning `waiting`; the next call re-queries the grant policy.
+  `cpu_internal_memory_cycle_driver.hpp`. Each transaction has an explicit
+  `read_ordering_prepared` state. The driver invokes a caller-supplied
+  `CpuInternalMemoryReadPrepare` callback once before its first arbitration
+  check; successful preparation is retained across waits and sample retries.
+  A failed preparation leaves the flag clear so the callback can resume its
+  FIFO-drain work. Each blocked RAM step then advances exactly one shared
+  cycle and the next call re-queries the grant policy.
 - The driver requires an explicit grant callback for RAM and never invents a
   grant. Valid scratchpad requests bypass DMA only after every transferred
   byte passes the data-memory mapping check. KSEG1 scratchpad aliases and
@@ -237,8 +241,9 @@ validation matrix.
   advance time; this retry contract is safe only for the side-effect-free
   internal-memory reader.
 - Synthetic tests cover blocked-cycle ordering (bus/peripherals, HI/LO, IRQ),
-  one-cycle-at-a-time suspension, grant re-evaluation, exactly-once sampling,
-  retry after reader failure, scratchpad DMA bypass, and invalid mappings.
+  one-cycle-at-a-time suspension, grant re-evaluation, exactly-once ordering
+  preparation, exactly-once sampling, retry after reader failure, scratchpad
+  DMA bypass, and invalid mappings.
   These synthetic tests alone do not prove live DMA behavior or differential equivalence.
 - A test-only adapter now exercises the driver with a real `PsxBus`,
   `CpuState` and shared scheduler. It delegates RAM grants to
