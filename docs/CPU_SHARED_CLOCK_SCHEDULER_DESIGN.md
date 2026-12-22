@@ -1,6 +1,6 @@
 # CPU Shared Clock Scheduler — Design and Integration Contract
 
-Status: Phases A–D are complete within the bounded regression scope documented below. Phase E now has an initial production RAM/scratchpad load path integrated into the bus-backed interpreter. The path uses the persistent CPU continuation, the live DMA grant policy, W-buffer read ordering, and the shared scheduler; it returns a resumable `StepResult::waiting` rather than blocking the interpreter while main RAM is unavailable. The current branch-head CI run `51150354794` has passed Build and Test on Ubuntu/GCC and Ubuntu/Clang; Windows/MSVC is still in progress at the time of this update. The current required platform matrix is Linux GCC/Clang and Windows MSVC; macOS/AppleClang validation is deferred.
+Status: Phases A–D are complete within the bounded regression scope documented below. Phase E now has an initial production RAM/scratchpad load path integrated into the bus-backed interpreter. The path uses the persistent CPU continuation, the live DMA grant policy, W-buffer read ordering, and the shared scheduler; it returns a resumable `StepResult::waiting` rather than blocking the interpreter while main RAM is unavailable. The latest branch-head CI workflow `51154226779` completed successfully: Build and Test passed on Ubuntu/GCC, Ubuntu/Clang, and Windows/MSVC. The required desktop matrix is fully green for this commit; macOS/AppleClang remains deferred. The current required platform matrix is Linux GCC/Clang and Windows MSVC; macOS/AppleClang validation is deferred.
 
 
 ## Scope
