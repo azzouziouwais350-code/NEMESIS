@@ -108,3 +108,25 @@ Do not enable the new path until all gates pass:
 | G. Platform CI | GCC, Clang, AppleClang and MSVC pass; runtime comparison against the synchronous path shows no regressions. |
 
 Until all gates pass, keep the current synchronous interpreter as the production path. The current pure dispatcher tests validate state-machine helpers only, not the live CPU bus executor.
+
+## 2A. Scope correction — internal RAM is not the external device bus
+
+A source audit of the actual request types exposes an architectural boundary that must be explicit before implementation:
+
+- ExternalBusRegion contains only bios_rom, expansion_1, expansion_2, expansion_3 and unknown.
+- ExternalBusTransactionRequest and its timing profile describe the DEVn_DELAY/COM_DELAY-controlled external device bus.
+- begin_cpu_load_transaction_from_memory_request() requires a matching ExternalBusTransactionPlan; it therefore cannot represent a main-RAM or scratchpad transaction as currently defined.
+- CpuLoadDispatcherState owns an ExternalBusTransactionSession, so it is not a generic internal-memory transaction coordinator.
+
+Consequently, the existing external waveform must not be used as a fabricated timing model for main RAM or scratchpad. The earlier phrase first integration slice: ordinary RAM is a target scope, not a statement that the current external dispatcher already supports that target.
+
+**Required architecture correction:** keep two transaction backends behind one CPU-load lifecycle/retirement contract:
+
+1. **Internal memory backend:** main RAM and scratchpad, with their own access/grant/latency semantics and explicit CPU/DMA interaction. Scratchpad remains CPU-private; main RAM must use the live bus/DMA ownership policy. Do not derive either timing from DEVn_DELAY/COM_DELAY.
+2. **External device backend:** BIOS and expansion regions, using the existing external transaction plan and waveform only after its timing and sample semantics are validated.
+
+The common load continuation may retain decoded instruction identity, architectural operands, destination/merge state, sampled value and retirement state. It must not hard-code an external waveform session as the only possible memory transaction representation. A backend-neutral transaction interface or a separate internal transaction state is required; choose one explicitly before changing CpuLoadExecutionState or CpuLoadDispatcherState.
+
+For the first runtime prototype, implement only the internal RAM/scratchpad backend. Keep BIOS/expansion on the existing synchronous path until their external timing and multi-strobe side effects are separately qualified. MMIO remains synchronous. The synchronous interpreter remains the reference path.
+
+This correction supersedes any reading of the earlier design text that implied the existing external dispatcher could directly execute RAM/scratchpad loads.
