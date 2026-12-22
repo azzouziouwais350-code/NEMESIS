@@ -3780,6 +3780,15 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t ordering_code_uncached = 0xA00E0000U;
         constexpr std::uint32_t ordering_data = 0x0000D000U;
         constexpr std::uint32_t timer0 = TimerController::base_address;
+        constexpr std::array<std::uint32_t, 3U> timer_bases{
+            timer0, timer0 + TimerController::timer_stride,
+            timer0 + 2U * TimerController::timer_stride};
+        constexpr std::uint16_t timer_irq_mode =
+            TimerController::mode_irq_target | TimerController::mode_irq_repeat;
+        constexpr std::uint16_t timer_irq_mask = static_cast<std::uint16_t>(
+            TimerController::irq_line_base |
+            (TimerController::irq_line_base << 1U) |
+            (TimerController::irq_line_base << 2U));
         auto first_bus = std::make_unique<PsxBus>();
         auto last_bus = std::make_unique<PsxBus>();
         CpuState first_cpu{};
@@ -3803,8 +3812,13 @@ auto test_mips_bus_execution() -> bool {
                         MemoryAccess::success)
                     return false;
             }
-            return target.timers().write16(timer0 + 4U, 0U) ==
-                MemoryAccess::success;
+            target.interrupts().write_mask(timer_irq_mask);
+            for (const auto base : timer_bases) {
+                if (target.write16(base + 4U, timer_irq_mode) != MemoryAccess::success ||
+                    target.write16(base + 8U, 1U) != MemoryAccess::success)
+                    return false;
+            }
+            return true;
         };
         if (!configure(*first_bus, false) || !configure(*last_bus, true))
             return fail(__LINE__);
@@ -3861,11 +3875,22 @@ auto test_mips_bus_execution() -> bool {
             first_cpu.write_queue().size() != 2U ||
             last_cpu.write_queue().size() != 0U)
             return fail(__LINE__);
-        std::uint16_t first_cycles = 0U;
-        std::uint16_t last_cycles = 0U;
-        if (first_bus->timers().read16(timer0, first_cycles) != MemoryAccess::success ||
-            last_bus->timers().read16(timer0, last_cycles) != MemoryAccess::success ||
-            static_cast<std::uint16_t>(last_cycles - first_cycles) != 2U)
+        for (const auto base : timer_bases) {
+            std::uint16_t first_cycles = 0U, last_cycles = 0U;
+            std::uint16_t first_mode = 0U, last_mode = 0U;
+            if (first_bus->timers().read16(base, first_cycles) != MemoryAccess::success ||
+                last_bus->timers().read16(base, last_cycles) != MemoryAccess::success ||
+                first_bus->timers().read16(base + 4U, first_mode) != MemoryAccess::success ||
+                last_bus->timers().read16(base + 4U, last_mode) != MemoryAccess::success ||
+                static_cast<std::uint16_t>(last_cycles - first_cycles) != 2U ||
+                first_mode != last_mode)
+                return fail(__LINE__);
+        }
+        if ((first_bus->interrupts().status() & timer_irq_mask) != timer_irq_mask ||
+            (last_bus->interrupts().status() & timer_irq_mask) != timer_irq_mask ||
+            !first_bus->interrupts().pending() || !last_bus->interrupts().pending() ||
+            (first_cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U ||
+            (last_cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U)
             return fail(__LINE__);
     }
 
