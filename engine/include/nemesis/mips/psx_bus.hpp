@@ -591,6 +591,14 @@ public:
         timer_controller_.advance(clock, pulses, interrupt_controller_);
     }
 
+    // Video timing producers deliver already-ordered GPU-domain events here.
+    // The bus owns the timer and interrupt devices, so callers never need
+    // direct access to either device to propagate GPU clock/blanking signals.
+    [[nodiscard]] auto advance_video_timing_event(
+        const VideoTimingEvent& event) noexcept -> bool {
+        return timer_controller_.advance_video_event(event, interrupt_controller_);
+    }
+
     [[nodiscard]] auto timers() noexcept -> TimerController& {
         return timer_controller_;
     }
