@@ -1,7 +1,6 @@
 # CPU Shared Clock Scheduler — Design and Integration Contract
 
-Status: Phases A–D are complete within the bounded regression scope documented below. Phase E now has an initial production RAM/scratchpad load path integrated into the bus-backed interpreter. The path uses the persistent CPU continuation, the live DMA grant policy, W-buffer read ordering, and the shared scheduler; it returns a resumable `StepResult::waiting` rather than blocking the interpreter while main RAM is unavailable. The documentation-only branch-head commit `b1d1510f80b37c7f53a4b047967ea1a1a54c4c0b` was validated by CI workflow `51155121594`: Build and Test passed on Ubuntu/GCC, Ubuntu/Clang, and Windows/MSVC. A new production regression now covers a KSEG1 LW draining all four queued W-buffer entries before sampling; its latest code commit is `7ca28817b60a2a20e731bfc952ddf2fc3d8b3216`, and validation is pending. The required desktop matrix is fully green for this commit; macOS/AppleClang remains deferred. The current required platform matrix is Linux GCC/Clang and Windows MSVC; macOS/AppleClang validation is deferred.
-
+Status: Phases A–D are complete within the bounded regression scope documented below. Phase E has a production RAM/scratchpad deferred-load path integrated into the bus-backed interpreter. The path uses the persistent CPU continuation, live DMA grant policy, W-buffer read ordering, and shared scheduler; it returns a resumable `StepResult::waiting` while main RAM is unavailable. The latest validated code commit is `cfbb6fad7082e2cfc03173fdff2f589a9c9efc51`; workflow `51159924203` passed Build and Test on Ubuntu/GCC, Ubuntu/Clang, and Windows/MSVC. Production regressions cover all seven implemented load opcodes, DMA6 suspension/resumption, W-buffer FIFO read ordering and KSEG1 full-drain behavior, Timer 0 IRQ synchronization during a live wait, interrupt acceptance after load retirement, and retry after a side-effect-free sample callback failure. The current required platform matrix is Linux GCC/Clang and Windows MSVC; macOS/AppleClang validation remains deferred. Phase E remains in progress: terminal error/recovery semantics and broader device/hardware characterization are not complete.
 
 ## Scope
 
@@ -236,14 +235,16 @@ The `GuestMemory` interpreter overload remains synchronous and is retained as a 
 - Existing DMA0/MDEC, DMA2/GPU, DMA5/PIO, DMA6/OTC and W-buffer tests exercise the shared wait/ordering paths. These remain bounded software-model fixtures, not exhaustive hardware timing traces.
 - The isolated-cache guard preserves the pre-existing `Status.IsC` behavior rather than routing those accesses through RAM.
 
-For commit `4cf4f32e6e949124cd931f7994052de5f55e338a`, workflow `51150354794` has passed Build and Test on Ubuntu/GCC and Ubuntu/Clang. Windows/MSVC was still running when this section was written; the final branch-head matrix must be checked before calling this increment validated on all required platforms.
+The production regression set was extended after the initial integration: KSEG1 reads now have an explicit four-entry W-buffer full-drain test; a live DMA4/SPU wait checks Timer 0 Cause.IP2 synchronization and verifies that the pending interrupt is accepted only after the suspended load retires; and the coordinator test covers retry after a sample callback reports failure without side effects. The last case validates the coordinator's retry contract only—it does not simulate a failing mapped `PsxBus` read in the production interpreter. The code commit `cfbb6fad7082e2cfc03173fdff2f589a9c9efc51` passed workflow `51159924203` on all required platforms (Ubuntu/GCC, Ubuntu/Clang, Windows/MSVC).
 
 ### Remaining Phase E gates and scope limits
 
-- Complete the Linux GCC/Clang and Windows MSVC CI gate for the current branch head.
+- Re-run the Linux GCC/Clang and Windows MSVC CI gate after each subsequent code or documentation commit; the latest validated code commit is recorded above.
 - Extend production-path differential coverage to more DMA modes, transfer geometries, competing channels, and exact wait/retirement boundaries. Existing device-specific Phase D oracles do not constitute a Cartesian proof across all devices and timing paths.
 - Continue testing W-buffer read ordering under additional queue states and DMA interactions. No claim is made that DMA observes pending CPU W-buffer stores in uncharacterized cases.
-- Characterize error and cancellation boundaries for unexpected bus/sample failures while a production continuation is active. A sampled request must never be silently discarded or replayed.
+- Define and test terminal error/recovery semantics for the production continuation. The coordinator can retain a granted-but-unsampled transaction after a side-effect-free reader failure and retry it, but the live interpreter currently maps non-wait/non-completed transaction outcomes and guarded-commit failures to `StepResult::unmapped_memory`. A failed retirement can therefore leave continuation state active; this path needs an explicit policy and focused regression before being treated as closed.
+- Preserve the exactly-once sample invariant. A sampled request must never be silently discarded or replayed; cancellation remains valid only before sampling.
+- Keep MMIO reads synchronous until each device's access width and read-side effects are characterized.
 - Keep MMIO reads synchronous until each device's access width and read-side effects are characterized.
 - Do not infer physical-console equivalence from the software-model fixtures. Exact bus sample schedules, raster phase, peripheral waveform details, and untested DMA combinations remain separate hardware-characterization work.
 
