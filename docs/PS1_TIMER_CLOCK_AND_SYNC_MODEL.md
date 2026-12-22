@@ -355,3 +355,22 @@ Timer 1 pulses, and it is not connected to the machine scheduler. A future
 timestamped raster source must add exact edge-position enumeration and a
 calibrated profile with measured period and phase before any hardware timing
 claim is made.
+
+
+### Rationally timestamped raster edges
+
+[V] `RationalRasterEventSource` extends the generic phase accumulator with
+exact event positions on an integer-tick timeline. Each callback receives an
+integer tick plus a fractional numerator and denominator, so a period such as
+5/2 ticks emits positions 2+1/2, 5, 7+1/2, and 10 without rounding the
+fractional edges onto CPU boundaries. The source accepts an explicit initial
+phase and timeline origin, preserves phase across arbitrary call chunking,
+and validates interval/timestamp overflow before invoking callbacks.
+
+The source is still hardware-neutral. Its rational sub-tick positions are not
+yet consumed by `PsxBus` or `TimerController`, whose current timestamp API
+uses integer master ticks. No HBlank, VBlank, field, or GPU IRQ0 profile is
+selected, and no NTSC/PAL raster behavior is claimed. Integrating a calibrated
+raster profile requires evidence for both its rational period and reset phase,
+plus an explicit policy for mapping fractional event positions into the
+machine's master-time domain.
