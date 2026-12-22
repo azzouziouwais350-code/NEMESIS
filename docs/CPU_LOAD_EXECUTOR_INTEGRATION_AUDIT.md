@@ -68,3 +68,11 @@ from a DMA-available boolean. It must coordinate, in one owner:
   finalized and that exceptions cannot silently discard the device-side read.
 - Existing interpreter, bus, DMA, and load-delay suites remain green on all
   supported CI toolchains.
+
+## Internal-memory backend requirement
+
+The current dispatcher and transaction plan are external-device-bus-specific: the region enum covers BIOS ROM and expansion regions, and the dispatcher requires an ExternalBusTransactionPlan plus an ExternalBusTransactionSession. They cannot directly represent the proposed first runtime tier of main RAM and scratchpad.
+
+The internal-memory prototype must therefore use a separate transaction backend (or a deliberately backend-neutral transaction abstraction) rather than applying DEVn_DELAY/COM_DELAY timing to RAM. Scratchpad accesses remain CPU-private; main-RAM access must respect the live DMA controller and the existing W-buffer ordering rules. The common instruction continuation, exactly-once sample latch and architectural retirement contract may be shared.
+
+Keep BIOS/expansion and MMIO on the synchronous path for this first slice. Do not enable a deferred path until the internal backend has independent cycle-level tests and differential results against the synchronous interpreter.
