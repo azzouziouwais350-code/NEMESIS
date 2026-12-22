@@ -19,8 +19,12 @@ The selected source is encoded by MODE bits 8-9. Timer 0 maps source values
 and 1/3 to HBlank. Timer 2 maps 0/1 to system clock and 2/3 to system/8.
 
 The implementation receives dot-clock and HBlank pulses from an external
-machine/video timing source. It must not synthesize these pulses from CPU
-cycles or assume a fixed number of pixels per line without a GPU timing model.
+machine/video timing source. Timer 1's HBlank input is a scanline-rate signal
+(one pulse per line), including during vertical blanking. Dot-clock pulses
+continue during horizontal and vertical blanking. The source must preserve
+fractional dots per scanline rather than rounding each line independently.
+It must not synthesize these signals from CPU cycles or assume a fixed number
+of pixels per line without a region- and mode-aware GPU timing model.
 
 ## Synchronization modes
 
@@ -60,11 +64,11 @@ Timer 2 synchronization modes are covered.
 
 [V] `TimerController::advance_video_event` consumes explicit dot-clock,
 HBlank-clock, HBlank-edge, and VBlank-edge events with monotonic master-cycle
-timestamps. It rejects events older than the last accepted timestamp while
-allowing equal timestamps in caller-defined order. Timer 0 synchronization
-uses HBlank phase; Timer 1 synchronization uses VBlank phase even when its
-count source is HBlank. All four Timer 0 and Timer 1 sync modes have focused
-state-machine tests.
+timestamps. It rejects out-of-order events and duplicate blanking edges,
+while allowing equal timestamps in caller-defined order. Timer 0
+synchronization uses HBlank phase; Timer 1 synchronization uses VBlank phase
+even when its count source is HBlank. All four Timer 0 and Timer 1 sync modes
+have focused state-machine tests, including duplicate-edge rejection.
 
 [H] The event consumer is not yet connected to a hardware-qualified GPU/video
 timing producer. The tests validate state transitions and event ordering, not
@@ -73,18 +77,39 @@ GPU-to-timer phase accuracy.
 
 ## Required next integration
 
-Before implementing Timer 0/1 synchronization modes, introduce an explicit
-video-timing event interface that reports at least:
-- HBlank entry/exit;
-- VBlank entry/exit;
-- ordering relative to dot-clock and system-clock pulses;
-- deterministic event timestamps or cycle positions.
+The event consumer and Timer 0/1 synchronization state machines are now
+implemented. The remaining work is a timing producer and a shared machine
+scheduler that can interleave CPU cycles with the GPU video clock without
+losing fractional phase.
 
-Then implement each synchronization mode as a state machine and test it
-against the documented hardware cases. Do not equate Timer 1's HBlank count
-source with its VBlank synchronization source. Keep Timer 0/1 sync modes
-unqualified until the video timing source exists.
+The producer must account for the console's physical video-clock region,
+selected output mode, horizontal resolution, interlace/field behavior, and
+the fractional dot count per scanline. Published references list 3406 video
+cycles per PAL scanline and 3413 per NTSC scanline, with 314/263 scanlines per
+non-interlaced field; these values include blanking periods. Dot-clock
+divisors depend on horizontal resolution (10, 8, 7, 5, or 4 for 256, 320,
+368, 512, or 640 pixels). Timer 1's HBlank input advances once per scanline,
+including during VBlank. These are source facts, not yet a complete timing
+implementation.
 
-The existing Timer 0 test that expects no progress while sync is enabled
-is a guard for the current conservative behavior, not a claim that all
-hardware synchronization modes pause the counter.
+Do not infer the timer's HBlank/VBlank gate edges directly from GP1 display
+range registers: the video-output blanking intervals and the internal timer
+signals are not guaranteed to be identical. In particular, Timer 1's HBlank
+count source and VBlank synchronization gate are distinct signals.
+
+A common event timebase must represent GPU edges that occur between CPU
+cycles. The current integer timestamp is only an event-ordering contract; it
+is not yet proof that the independent CPU and GPU clocks are phase-accurately
+synchronized. Keep real-hardware timing accuracy unqualified until the
+producer, timebase, and IRQ0/VBlank behavior are validated against hardware
+measurements.
+
+References:
+- PSX-SPX timer synchronization and counter behavior:
+  https://psx-spx.consoledev.net/ps1/system/timers/
+- PSX-SPX GPU timing and dot-clock divisors:
+  https://psx-spx.consoledev.net/graphicsprocessingunitgpu/
+- PSX Wiki GPU video timing:
+  https://psx.wiki/hardware/gpu/video-timing/
+- PSX Wiki hardware test for timer synchronization:
+  https://psx.wiki/tests/timer-sync-sio0-timing/
