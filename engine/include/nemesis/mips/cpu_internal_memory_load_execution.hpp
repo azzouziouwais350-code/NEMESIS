@@ -87,6 +87,13 @@ struct CpuInternalMemoryLoadExecutionResult final {
             architectural.pending_load_register == 0U))
         return false;
 
+    if (state.result_consumed) {
+        return instruction.phase ==
+                CpuInstructionContinuationPhase::ready_to_resume &&
+            instruction.result_valid && instruction.sample_valid &&
+            memory.phase == CpuInternalMemoryPhase::idle;
+    }
+
     const auto expected_internal_address =
         instruction.instruction.operation == Operation::lwl ||
         instruction.instruction.operation == Operation::lwr
@@ -96,13 +103,6 @@ struct CpuInternalMemoryLoadExecutionResult final {
         memory.request.transfer_bytes != architectural.transfer_bytes ||
         !cpu_internal_memory_request_matches_mapping(memory.request))
         return false;
-
-    if (state.result_consumed) {
-        return instruction.phase ==
-                CpuInstructionContinuationPhase::ready_to_resume &&
-            instruction.result_valid && instruction.sample_valid &&
-            memory.phase == CpuInternalMemoryPhase::idle;
-    }
 
     const bool waiting = instruction.phase ==
             CpuInstructionContinuationPhase::suspended &&
