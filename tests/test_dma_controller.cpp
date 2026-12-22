@@ -1911,7 +1911,7 @@ auto test_dma_controller() -> bool {
             (spu_status & (1U << 24U)) == 0U ||
             simultaneous_bus.write32(otc_madr, otc_destination) !=
                 MemoryAccess::success ||
-            simultaneous_bus.write32(otc_bcr, 1U) != MemoryAccess::success ||
+            simultaneous_bus.write32(otc_bcr, 4U) != MemoryAccess::success ||
             simultaneous_bus.write32(otc_chcr, 0x11000000U) !=
                 MemoryAccess::success)
             return fail(__LINE__);
@@ -1935,7 +1935,7 @@ auto test_dma_controller() -> bool {
         const auto spu_high = simultaneous_bus.spu_ram().read16(18U);
         if (otc_has_priority) {
             if (otc_word != otc_destination - 4U ||
-                (otc_status & (1U << 24U)) != 0U ||
+                (otc_status & (1U << 24U)) == 0U ||
                 spu_low != 0U || spu_high != 0U)
                 return fail(__LINE__);
         } else {
