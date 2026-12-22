@@ -1,4 +1,5 @@
 #include <nemesis/mips/video_clock_bridge.hpp>
+#include <nemesis/mips/psx_gpu.hpp>
 
 #include <cstdint>
 #include <cstdio>
@@ -84,6 +85,97 @@ auto test_video_clock_bridge() -> bool {
     // plus a retained negative-free remainder; reset returns to phase zero.
     ntsc_split.reset();
     if (ntsc_split.phase_numerator() != 0U) return fail(__LINE__);
+
+
+    // The dot-clock divider is selected by GP1(08h), not by the output
+    // horizontal display range. Verify every documented horizontal mode.
+    using nemesis::mips::PsxGpu;
+    constexpr std::array<std::uint32_t, 5U> display_modes{
+        0x08000000U, 0x08000001U, 0x08000002U,
+        0x08000003U, 0x08000040U};
+    constexpr std::array<std::uint16_t, 5U> resolutions{
+        256U, 320U, 512U, 640U, 368U};
+    constexpr std::array<std::uint8_t, 5U> dividers{
+        10U, 8U, 5U, 4U, 7U};
+    PsxGpu gpu{};
+    for (std::size_t i = 0U; i < display_modes.size(); ++i) {
+        if (gpu.write_gp1(display_modes[i]) !=
+            nemesis::mips::MemoryAccess::success)
+            return fail(__LINE__);
+        const auto mode = gpu.video_mode();
+        if (mode.horizontal_resolution != resolutions[i] ||
+            mode.dot_clock_divider != dividers[i])
+            return fail(__LINE__);
+    }
+    if (gpu.write_gp1(0x0800006CU) !=
+            nemesis::mips::MemoryAccess::success)
+        return fail(__LINE__);
+    const auto extended_mode = gpu.video_mode();
+    if (extended_mode.horizontal_resolution != 368U ||
+        extended_mode.dot_clock_divider != 7U ||
+        !extended_mode.pal_output || !extended_mode.interlaced ||
+        !extended_mode.high_vertical_resolution)
+        return fail(__LINE__);
+
+    // A one-second CPU interval produces the exact nominal dot count and
+    // retained divider phase for each supported horizontal resolution.
+    for (const auto divider : dividers) {
+        PsxGpuDotClock dot_clock{PsxVideoRegion::ntsc, divider};
+        if (!dot_clock.advance_cpu_cycles(
+                PsxVideoClockBridge::cpu_clock_hz, output) ||
+            output != PsxVideoClockBridge::ntsc_video_clock_hz / divider ||
+            dot_clock.video_phase() !=
+                PsxVideoClockBridge::ntsc_video_clock_hz % divider)
+            return fail(__LINE__);
+    }
+
+    // PAL and NTSC dot-clock conversion must remain invariant under arbitrary
+    // CPU-cycle chunking, including both independent fractional phases.
+    PsxGpuDotClock ntsc_dot_batched{PsxVideoRegion::ntsc, 8U};
+    PsxGpuDotClock ntsc_dot_split{PsxVideoRegion::ntsc, 8U};
+    std::uint64_t ntsc_dot_total = 0U;
+    std::uint64_t ntsc_dot_split_total = 0U;
+    if (!ntsc_dot_batched.advance_cpu_cycles(
+            total_cpu_cycles, ntsc_dot_total))
+        return fail(__LINE__);
+    for (const auto chunk : chunks) {
+        if (!ntsc_dot_split.advance_cpu_cycles(chunk, output))
+            return fail(__LINE__);
+        ntsc_dot_split_total += output;
+    }
+    if (ntsc_dot_total != ntsc_dot_split_total ||
+        ntsc_dot_batched.video_phase() != ntsc_dot_split.video_phase() ||
+        ntsc_dot_batched.oscillator_phase() !=
+            ntsc_dot_split.oscillator_phase())
+        return fail(__LINE__);
+
+    PsxGpuDotClock pal_dot_batched{PsxVideoRegion::pal, 7U};
+    PsxGpuDotClock pal_dot_split{PsxVideoRegion::pal, 7U};
+    std::uint64_t pal_dot_total = 0U;
+    std::uint64_t pal_dot_split_total = 0U;
+    if (!pal_dot_batched.advance_cpu_cycles(
+            total_cpu_cycles, pal_dot_total))
+        return fail(__LINE__);
+    for (const auto chunk : chunks) {
+        if (!pal_dot_split.advance_cpu_cycles(chunk, output))
+            return fail(__LINE__);
+        pal_dot_split_total += output;
+    }
+    if (pal_dot_total != pal_dot_split_total ||
+        pal_dot_batched.video_phase() != pal_dot_split.video_phase() ||
+        pal_dot_batched.oscillator_phase() !=
+            pal_dot_split.oscillator_phase())
+        return fail(__LINE__);
+
+    PsxGpuDotClock invalid_dot_clock{PsxVideoRegion::ntsc, 6U};
+    output = 0xA5A5U;
+    if (invalid_dot_clock.advance_cpu_cycles(1U, output) ||
+        output != 0xA5A5U)
+        return fail(__LINE__);
+    invalid_dot_clock.reset();
+    if (invalid_dot_clock.video_phase() != 0U ||
+        invalid_dot_clock.oscillator_phase() != 0U)
+        return fail(__LINE__);
 
     return true;
 }
