@@ -242,6 +242,28 @@ auto test_mips_exceptions() -> bool {
             sampled_before.instruction.raw)
         return fail(__LINE__);
 
+    // Once a memory instruction is suspended, even before its read sample,
+    // exception staging cannot replace the in-flight transaction.
+    CpuInstructionContinuation unsampled_load_continuation{};
+    if (!capture_cpu_instruction_continuation(
+            decode(0x8D080000U), base + 68U, base + 72U, false,
+            0x3000U, 0x11223344U, unsampled_load_continuation) ||
+        !suspend_cpu_instruction_continuation(
+            unsampled_load_continuation, 0x3000U))
+        return fail(__LINE__);
+    const auto unsampled_before = unsampled_load_continuation;
+    if (stage_cpu_instruction_exception(
+            0U, true, 0x00000401U, 0x00000400U,
+            0U, false, unsampled_load_continuation) ||
+        unsampled_load_continuation.phase !=
+            CpuInstructionContinuationPhase::suspended ||
+        unsampled_load_continuation.sample_valid ||
+        unsampled_load_continuation.exception.valid ||
+        unsampled_load_continuation.instruction.raw !=
+            unsampled_before.instruction.raw ||
+        unsampled_load_continuation.effective_address != 0x3000U)
+        return fail(__LINE__);
+
     // A transformed/ready load is equally non-cancellable by exception
     // staging: its result remains available for one-shot architectural commit.
     if (!prepare_cpu_instruction_resume(
