@@ -71,6 +71,11 @@ namespace {
     }
 }
 
+struct InternalLoadAttempt final {
+    bool handled{};
+    StepResult result{StepResult::executed};
+};
+
 class CpuBusMemory final {
 public:
     CpuBusMemory(
@@ -210,7 +215,128 @@ public:
         return MemoryAccess::success;
     }
 
+    auto begin_internal_memory_load(
+        CpuState& cpu, const DecodedInstruction& instruction) noexcept
+        -> InternalLoadAttempt {
+        const auto operation = instruction.operation;
+        if (!is_load_operation(operation)) return {};
+        const auto address = cpu.read_gpr(instruction.rs) +
+            static_cast<std::uint32_t>(instruction.immediate);
+        if ((cpu.read_cop0(cop0_status) & cop0_status_ku_current) != 0U &&
+            address > 0x7FFFFFFFU)
+            return {};
+        if (((operation == Operation::lh || operation == Operation::lhu) &&
+                (address & 1U) != 0U) ||
+            (operation == Operation::lw && (address & 3U) != 0U))
+            return {};
+
+        const auto width = cpu_internal_memory_load_width(operation);
+        const bool merge = operation == Operation::lwl || operation == Operation::lwr;
+        const auto internal_address = merge ? address & ~3U : address;
+        const auto region = GuestMemory::is_main_ram_address(internal_address)
+            ? CpuInternalMemoryRegion::main_ram
+            : GuestMemory::is_scratchpad_address(internal_address)
+                ? CpuInternalMemoryRegion::scratchpad
+                : CpuInternalMemoryRegion::none;
+        const CpuInternalMemoryRequest internal_request{
+            internal_address, width, region};
+        if (region == CpuInternalMemoryRegion::none ||
+            !cpu_internal_memory_request_matches_mapping(internal_request))
+            return {};
+
+        CpuInternalMemoryLoadExecutionRequest request{};
+        request.instruction = instruction;
+        request.instruction_pc = cpu.pc();
+        request.next_pc = cpu.next_pc();
+        request.in_delay_slot = cpu.in_delay_slot();
+        request.rs_value = cpu.read_gpr(instruction.rs);
+        request.rt_value = cpu.read_gpr(instruction.rt);
+        request.architectural = {
+            request.instruction_pc, instruction.raw, address,
+            request.rt_value, instruction.rt, width, merge,
+            request.next_pc, cpu.pending_load_value(),
+            cpu.pending_load_register(), cpu.has_pending_load(),
+            request.in_delay_slot};
+        request.internal = internal_request;
+        auto& execution = cpu.cpu_internal_memory_load_execution();
+        if (!begin_cpu_internal_memory_load_execution(request, execution))
+            return {true, StepResult::unmapped_memory};
+        return advance_internal_memory_load(cpu);
+    }
+
+    auto resume_internal_memory_load(CpuState& cpu) noexcept
+        -> InternalLoadAttempt {
+        const auto& execution = cpu.cpu_internal_memory_load_execution();
+        if (execution.instruction.phase == CpuInstructionContinuationPhase::idle &&
+            execution.memory.phase == CpuInternalMemoryPhase::idle)
+            return {};
+        return advance_internal_memory_load(cpu);
+    }
+
 private:
+    static auto internal_memory_grant_check(
+        void* context, std::uint32_t address) noexcept -> bool {
+        return static_cast<CpuBusMemory*>(context)->read_bus_available(address);
+    }
+
+    static auto internal_memory_read_prepare(
+        void* context, const CpuInternalMemoryRequest& request) noexcept -> bool {
+        auto& memory = *static_cast<CpuBusMemory*>(context);
+        return memory.prepare_read_ordering(request.virtual_address) ==
+            MemoryAccess::success;
+    }
+
+    static auto internal_memory_sample(
+        void* context, const CpuInternalMemoryRequest& request,
+        std::uint32_t& value) noexcept -> bool {
+        auto& memory = *static_cast<CpuBusMemory*>(context);
+        switch (request.transfer_bytes) {
+        case 1U: {
+            std::uint8_t sample = 0U;
+            if (memory.bus_.read8(request.virtual_address, sample) !=
+                MemoryAccess::success) return false;
+            value = sample;
+            return true;
+        }
+        case 2U: {
+            std::uint16_t sample = 0U;
+            if (memory.bus_.read16(request.virtual_address, sample) !=
+                MemoryAccess::success) return false;
+            value = sample;
+            return true;
+        }
+        case 4U:
+            return memory.bus_.read32(request.virtual_address, value) ==
+                MemoryAccess::success;
+        default:
+            return false;
+        }
+    }
+
+    auto advance_internal_memory_load(CpuState& cpu) noexcept
+        -> InternalLoadAttempt {
+        auto& execution = cpu.cpu_internal_memory_load_execution();
+        const auto synchronize_interrupt_line = [this, &cpu]() noexcept {
+            auto cause = cpu.read_cop0(cop0_cause);
+            if (bus_.interrupts().pending()) cause |= (1U << 10U);
+            else cause &= ~(1U << 10U);
+            cpu.write_cop0(cop0_cause, cause);
+        };
+        const auto step = step_cpu_internal_memory_load_execution(
+            this, internal_memory_grant_check, internal_memory_read_prepare,
+            internal_memory_sample, execution, bus_, cpu, scheduler_,
+            synchronize_interrupt_line);
+        if (step == CpuInternalMemoryStepResult::waiting)
+            return {true, StepResult::waiting};
+        if (step != CpuInternalMemoryStepResult::completed ||
+            !complete_cpu_internal_memory_load_execution(execution))
+            return {true, StepResult::unmapped_memory};
+        CpuInternalMemoryLoadExecutionResult result{};
+        if (!commit_cpu_internal_memory_load_execution(cpu, result, execution))
+            return {true, StepResult::unmapped_memory};
+        return {true, StepResult::executed};
+    }
+
     [[nodiscard]] static auto is_kseg1_address(std::uint32_t address) noexcept -> bool {
         return address >= 0xA0000000U && address <= 0xBFFFFFFFU;
     }
@@ -1005,6 +1131,24 @@ static auto step_instruction_impl(
         }
     }
 
+    if (timing != nullptr) {
+        if constexpr (requires(Memory& candidate, CpuState& cpu,
+                const DecodedInstruction& decoded) {
+            candidate.begin_internal_memory_load(cpu, decoded);
+        }) {
+            if (is_load_operation(instruction.operation)) {
+                const auto deferred = memory.begin_internal_memory_load(
+                    state, instruction);
+                if (deferred.handled) {
+                    timing->cycles = instruction_cycles + (fetch_cycles - 1U) +
+                        hilo_stall_cycles;
+                    timing->advance_hilo = true;
+                    return deferred.result;
+                }
+            }
+        }
+    }
+
     auto result = execute_instruction_impl(state, instruction, &memory, true);
     if (result != StepResult::executed) instruction_cycles = 1U;
     instruction_cycles += (fetch_cycles - 1U) +
@@ -1073,6 +1217,8 @@ auto step_instruction(CpuState& state, PsxBus& bus) noexcept -> StepResult {
     // wait states, and HI/LO interlocks. Peripherals advance on the shared clock.
     auto& scheduler = state.cpu_shared_clock_scheduler();
     CpuBusMemory cpu_memory{bus, state, scheduler};
+    const auto resumed = cpu_memory.resume_internal_memory_load(state);
+    if (resumed.handled) return resumed.result;
     CpuInstructionTiming timing{};
     const auto result = step_instruction_impl(state, cpu_memory, &timing);
     const auto synchronize_interrupt_line = [&]() noexcept {
