@@ -9,6 +9,7 @@
 #include <limits>
 
 auto test_video_clock_bridge() -> bool {
+    using nemesis::mips::PsxGpuDotClock;
     using nemesis::mips::PsxVideoClockBridge;
     using nemesis::mips::PsxVideoRegion;
 
