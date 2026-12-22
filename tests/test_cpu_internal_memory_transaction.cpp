@@ -118,6 +118,22 @@ auto test_cpu_internal_memory_transaction() -> bool {
         return false;
 
     // Invalid requests and illegal lifecycle transitions are rejected.
+    CpuInternalMemoryState malformed_state{};
+    malformed_state.phase = CpuInternalMemoryPhase::granted;
+    malformed_state.request = ram_request;
+    malformed_state.sample_valid = true;
+    if (cpu_internal_memory_state_is_coherent(malformed_state) ||
+        grant_cpu_internal_memory_transaction(malformed_state) ||
+        sample_cpu_internal_memory_transaction(
+            &probe, read_internal_memory, malformed_state))
+        return false;
+
+    CpuInternalMemoryState invalid_phase_state{};
+    invalid_phase_state.phase = static_cast<CpuInternalMemoryPhase>(0xFFU);
+    if (cpu_internal_memory_state_is_coherent(invalid_phase_state) ||
+        begin_cpu_internal_memory_transaction(ram_request, invalid_phase_state))
+        return false;
+
     const CpuInternalMemoryRequest invalid_region{
         0x1F800000U, 4U, CpuInternalMemoryRegion::none};
     const CpuInternalMemoryRequest unknown_region{
