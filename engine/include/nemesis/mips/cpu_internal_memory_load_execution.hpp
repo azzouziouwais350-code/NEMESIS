@@ -16,6 +16,9 @@ struct CpuInternalMemoryLoadExecutionState final {
     CpuInstructionContinuation instruction{};
     CpuMemoryLoadRequest architectural_request{};
     CpuInternalMemoryState memory{};
+    // Fetch/base instruction cycles are charged only when the suspended load
+    // retires, never while the CPU is still waiting for a DMA bus grant.
+    std::uint32_t deferred_instruction_cycles{};
     bool result_consumed{};
 };
 
