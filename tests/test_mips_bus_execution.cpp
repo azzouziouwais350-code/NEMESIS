@@ -4521,7 +4521,8 @@ auto test_mips_bus_execution() -> bool {
             execution.memory.phase != CpuInternalMemoryPhase::idle ||
             execution.instruction.sample_valid ||
             fault_cpu.cpu_shared_clock_scheduler().ledger().total_cycles !=
-                cycles_before_load + wait_cycles + 1U)
+                cycles_before_load + wait_cycles +
+                    fault_bus.cpu_load_cycles(probe.address))
             return fail(__LINE__);
 
         fault_bus.set_memory_read_fault_injector_for_testing(nullptr, nullptr);
