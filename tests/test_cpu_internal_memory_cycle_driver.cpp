@@ -11,6 +11,7 @@ namespace {
 struct DriverProbe final {
     bool bus_available{};
     bool reader_succeeds{true};
+    bool preparation_succeeds{true};
     std::uint32_t prepare_calls{};
     std::uint32_t grant_checks{};
     std::uint32_t reads{};
@@ -26,8 +27,9 @@ struct DriverProbe final {
 auto prepare_internal_memory_read(
     void* context,
     const nemesis::mips::CpuInternalMemoryRequest&) noexcept -> bool {
-    ++static_cast<DriverProbe*>(context)->prepare_calls;
-    return true;
+    auto& probe = *static_cast<DriverProbe*>(context);
+    ++probe.prepare_calls;
+    return probe.preparation_succeeds;
 }
 
 auto check_internal_memory_grant(
@@ -164,6 +166,36 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
     if (!consume_cpu_internal_memory_transaction(result, state) ||
         result.value != (probe.value ^ ram_request.virtual_address) ||
         result.request.region != CpuInternalMemoryRegion::main_ram)
+        return false;
+
+    // A preparation callback may make partial ordering progress and fail.
+    // The transaction must remain issued, retry preparation, and never query
+    // the bus grant or sample until preparation succeeds.
+    if (!begin_cpu_internal_memory_transaction(ram_request, state))
+        return false;
+    probe.preparation_succeeds = false;
+    const auto prepares_before_prepare_failure = probe.prepare_calls;
+    const auto grants_before_prepare_failure = probe.grant_checks;
+    const auto reads_before_prepare_failure = probe.reads;
+    if (step_cpu_internal_memory_transaction(
+            &probe, check_internal_memory_grant, prepare_internal_memory_read,
+            read_internal_memory, state, bus, cpu, scheduler, synchronize) !=
+            CpuInternalMemoryStepResult::preparation_failed ||
+        state.phase != CpuInternalMemoryPhase::issued ||
+        state.read_ordering_prepared ||
+        probe.prepare_calls != prepares_before_prepare_failure + 1U ||
+        probe.grant_checks != grants_before_prepare_failure ||
+        probe.reads != reads_before_prepare_failure)
+        return false;
+    probe.preparation_succeeds = true;
+    if (step_cpu_internal_memory_transaction(
+            &probe, check_internal_memory_grant, prepare_internal_memory_read,
+            read_internal_memory, state, bus, cpu, scheduler, synchronize) !=
+            CpuInternalMemoryStepResult::completed ||
+        probe.prepare_calls != prepares_before_prepare_failure + 2U ||
+        probe.grant_checks != grants_before_prepare_failure + 1U ||
+        probe.reads != reads_before_prepare_failure + 1U ||
+        !consume_cpu_internal_memory_transaction(result, state))
         return false;
 
     // Once granted, a side-effect-free reader failure can be retried without
