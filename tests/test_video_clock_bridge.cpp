@@ -1,5 +1,6 @@
 #include <nemesis/mips/video_clock_bridge.hpp>
 #include <nemesis/mips/psx_gpu.hpp>
+#include <nemesis/mips/psx_bus.hpp>
 
 #include <cstdint>
 #include <cstdio>
@@ -165,6 +166,24 @@ auto test_video_clock_bridge() -> bool {
         pal_dot_batched.video_phase() != pal_dot_split.video_phase() ||
         pal_dot_batched.oscillator_phase() !=
             pal_dot_split.oscillator_phase())
+        return fail(__LINE__);
+
+    // Route a generated dot-pulse batch through the CPU-visible PS1 bus
+    // into Timer 0. This validates pulse accounting, not sub-cycle ordering.
+    nemesis::mips::PsxBus bus{};
+    if (bus.write16(nemesis::mips::TimerController::base_address + 4U,
+                    0x0100U) != nemesis::mips::MemoryAccess::success)
+        return fail(__LINE__);
+    PsxGpuDotClock bus_dot_clock{PsxVideoRegion::ntsc, 8U};
+    std::uint64_t bus_dot_pulses = 0U;
+    if (!bus_dot_clock.advance_cpu_cycles(1'000U, bus_dot_pulses))
+        return fail(__LINE__);
+    bus.advance_timer_clock(nemesis::mips::TimerClock::dot,
+                            static_cast<std::uint32_t>(bus_dot_pulses));
+    std::uint16_t timer0_count = 0U;
+    if (bus.read16(nemesis::mips::TimerController::base_address,
+                   timer0_count) != nemesis::mips::MemoryAccess::success ||
+        timer0_count != bus_dot_pulses)
         return fail(__LINE__);
 
     PsxGpuDotClock invalid_dot_clock{PsxVideoRegion::ntsc, 6U};
