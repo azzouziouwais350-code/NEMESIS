@@ -246,6 +246,16 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         state.instruction.sample_valid)
         return false;
 
+    // The coordinator must reject malformed nested transaction metadata,
+    // even when its own instruction phase still looks like a valid wait.
+    auto corrupt_sample_flag = state;
+    corrupt_sample_flag.memory.sample_valid = true;
+    auto corrupt_unsampled_value = state;
+    corrupt_unsampled_value.memory.sampled_value = 0x12345678U;
+    if (cpu_internal_memory_load_execution_is_coherent(corrupt_sample_flag) ||
+        cpu_internal_memory_load_execution_is_coherent(corrupt_unsampled_value))
+        return false;
+
     LoadProbe probe{};
     probe.value = 0x80U;
     LoadBus bus{};
