@@ -596,3 +596,13 @@ instruction-fetch cases.
 ## Current platform validation scope
 
 The main NEMESIS CI gate targets Linux and Windows: GCC and Clang on Ubuntu, plus MSVC on Windows. macOS/AppleClang has been removed from the required matrix and is postponed until macOS support is resumed. Historical workflow results recorded above remain historical evidence for the commits and toolchains tested at the time; they are not a requirement to keep macOS in the current matrix. This platform-scope change does not relax Phase D timing, DMA, lifecycle or differential-test requirements.
+
+
+### Internal-memory arbitration regression coverage
+
+The DMA4 CPU-wait regression in `tests/test_mips_bus_execution.cpp` verifies
+that a cached scratchpad load can execute while DMA owns the shared bus, while
+a following main-RAM load waits for the current DMA block to release it. This
+supports the current synchronous-path distinction between CPU-private
+scratchpad and DMA-contended main RAM. It does not validate a deferred internal
+load backend or settle cross-master visibility of pending W-buffer stores.
