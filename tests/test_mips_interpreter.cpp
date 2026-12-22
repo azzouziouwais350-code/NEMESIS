@@ -694,15 +694,21 @@ auto test_mips_interpreter() -> bool {
             return false;
     }
 
-    // Production deferred-load adapter must apply W-buffer read ordering
-    // before sampling RAM, while retaining unrelated later queue entries.
+    // Production deferred-load adapter must retire the FIFO prefix through
+    // the newest store in the read's 64-byte region, including older stores
+    // from intervening regions, while leaving later unrelated stores queued.
     {
         nemesis::mips::PsxBus ordered_bus{};
         CpuState ordered_cpu{};
         constexpr std::uint32_t code = 0x80041000U;
         constexpr std::uint32_t target = 0x80000180U;
         constexpr std::uint32_t queued_value = 0xD00DFEEDU;
-        constexpr std::uint32_t unrelated_address = 0x00000300U;
+        constexpr std::uint32_t same_region_address = 0x000001A0U;
+        constexpr std::uint32_t intervening_address = 0x00000300U;
+        constexpr std::uint32_t trailing_address = 0x00000400U;
+        constexpr std::uint32_t same_region_value = 0xA1B2C3D4U;
+        constexpr std::uint32_t intervening_value = 0x55667788U;
+        constexpr std::uint32_t trailing_value = 0xCAFEBABEU;
         if (!require(
                 ordered_bus.memory().write32(code, 0x8C220000U) ==
                     nemesis::mips::MemoryAccess::success &&
@@ -715,26 +721,38 @@ auto test_mips_interpreter() -> bool {
         if (!require(
                 ordered_cpu.write_queue().enqueue(0x00000180U, queued_value) &&
                 ordered_cpu.write_queue().enqueue(
-                    unrelated_address, 0x55667788U) &&
-                ordered_cpu.write_queue().size() == 2U,
-                "production W-buffer queue fixture")) return false;
+                    intervening_address, intervening_value) &&
+                ordered_cpu.write_queue().enqueue(
+                    same_region_address, same_region_value) &&
+                ordered_cpu.write_queue().enqueue(
+                    trailing_address, trailing_value) &&
+                ordered_cpu.write_queue().size() == 4U,
+                "production W-buffer FIFO-prefix fixture")) return false;
         if (!require(
                 nemesis::mips::step_instruction(ordered_cpu, ordered_bus) ==
                     StepResult::executed,
                 "production RAM load completes after W-buffer ordering")) return false;
         std::uint32_t committed_value = 0U;
+        std::uint32_t intervening_committed = 0U;
+        std::uint32_t same_region_committed = 0U;
         const auto* remaining = ordered_cpu.write_queue().front();
         if (!require(
                 ordered_bus.read32(target, committed_value) ==
                     nemesis::mips::MemoryAccess::success &&
+                ordered_bus.read32(intervening_address, intervening_committed) ==
+                    nemesis::mips::MemoryAccess::success &&
+                ordered_bus.read32(same_region_address, same_region_committed) ==
+                    nemesis::mips::MemoryAccess::success &&
                 committed_value == queued_value &&
+                intervening_committed == intervening_value &&
+                same_region_committed == same_region_value &&
                 ordered_cpu.has_pending_load() &&
                 ordered_cpu.pending_load_register() == 2U &&
                 ordered_cpu.pending_load_value() == queued_value &&
                 ordered_cpu.write_queue().size() == 1U &&
                 remaining != nullptr &&
-                remaining->address == unrelated_address,
-                "production W-buffer retires only through the read region"))
+                remaining->address == trailing_address,
+                "production W-buffer retires exact FIFO prefix through region"))
             return false;
     }
 
