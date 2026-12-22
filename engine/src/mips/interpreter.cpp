@@ -1255,11 +1255,11 @@ auto step_instruction(CpuState& state, PsxBus& bus) noexcept -> StepResult {
             // The adapter only reports this after safely cancelling an
             // unsampled internal transaction. Convert it through the same
             // architectural data-bus exception path as a synchronous read.
-            raise_exception(state, ExceptionCode::data_bus_error);
             if (resumed.deferred_cycles != 0U &&
                 !scheduler.advance_cycles(
                     bus, state, resumed.deferred_cycles, synchronize_interrupt_line))
                 return StepResult::unmapped_memory;
+            raise_exception(state, ExceptionCode::data_bus_error);
             return StepResult::exception_taken;
         }
         if (resumed.deferred_cycles != 0U &&
