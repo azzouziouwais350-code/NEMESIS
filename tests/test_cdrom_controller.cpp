@@ -1005,11 +1005,20 @@ auto test_cdrom_controller() -> bool {
         }
         std::uint32_t final_chcr = 0U;
         std::uint32_t final_dicr = 0U;
+        std::uint32_t first_word = 0U, second_word = 0U;
         if (direct_bus.read32(dma3_chcr, final_chcr) != MemoryAccess::success ||
             direct_bus.read32(dma_dicr_address, final_dicr) != MemoryAccess::success ||
+            direct_bus.read32(destination, first_word) != MemoryAccess::success ||
+            direct_bus.read32(destination + 4U, second_word) != MemoryAccess::success ||
             (final_chcr & (1U << 24U)) != 0U ||
             (final_dicr & ((1U << 27U) | (1U << 31U))) !=
                 ((1U << 27U) | (1U << 31U)) ||
+            first_word != 0x96969696U || second_word != 0x96969696U ||
+            (direct_bus.interrupts().status() & timer_irq_mask) != timer_irq_mask ||
+            (scheduled_bus.interrupts().status() & timer_irq_mask) != timer_irq_mask ||
+            !direct_bus.interrupts().pending() || !scheduled_bus.interrupts().pending() ||
+            (direct_cpu.read_cop0(13U) & cause_ip2) == 0U ||
+            (scheduled_cpu.read_cop0(13U) & cause_ip2) == 0U ||
             direct_bus.cdrom().dma_data_available() != 2040U ||
             scheduler.ledger().total_cycles !=
                 2U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word ||
