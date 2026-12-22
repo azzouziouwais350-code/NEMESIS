@@ -4,7 +4,6 @@
 #include <nemesis/mips/psx_bus.hpp>
 
 #include <array>
-#include <cstdio>
 #include <cstdint>
 
 namespace {
@@ -121,11 +120,6 @@ auto psx_bus_internal_reader(
 
 auto test_cpu_internal_memory_cycle_driver() -> bool {
     using namespace nemesis::mips;
-    const auto fail_at = [](int line) noexcept -> bool {
-        std::fprintf(stderr, "internal-memory cycle-driver failure at line %d\\n", line);
-        return false;
-    };
-
     DriverProbe probe{};
     DriverBus bus{&probe};
     DriverCpu cpu{&probe};
@@ -136,7 +130,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
     const CpuInternalMemoryRequest ram_request{
         0x80000020U, 4U, CpuInternalMemoryRegion::main_ram};
     if (!begin_cpu_internal_memory_transaction(ram_request, state))
-        return fail_at(__LINE__);
+        return false;
 
     // A denied RAM grant advances exactly one shared cycle and suspends.
     if (step_cpu_internal_memory_transaction(
@@ -152,7 +146,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
         scheduler.ledger().bus_cycles != 1U ||
         scheduler.ledger().hilo_cycles != 1U ||
         scheduler.ledger().irq_sync_points != 1U)
-        return fail_at(__LINE__);
+        return false;
 
     // Eligibility is re-evaluated at the next call; the granted read samples
     // once and does not advance another cycle.
@@ -164,18 +158,18 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
         state.phase != CpuInternalMemoryPhase::completed ||
         probe.prepare_calls != 1U || probe.grant_checks != 2U || probe.reads != 1U ||
         probe.event_count != 3U)
-        return fail_at(__LINE__);
+        return false;
 
     CpuInternalMemoryResult result{};
     if (!consume_cpu_internal_memory_transaction(result, state) ||
         result.value != (probe.value ^ ram_request.virtual_address) ||
         result.request.region != CpuInternalMemoryRegion::main_ram)
-        return fail_at(__LINE__);
+        return false;
 
     // Once granted, a side-effect-free reader failure can be retried without
     // querying arbitration again or advancing the shared clock.
     if (!begin_cpu_internal_memory_transaction(ram_request, state))
-        return fail_at(__LINE__);
+        return false;
     probe.reader_succeeds = false;
     const auto prepares_before_failure = probe.prepare_calls;
     const auto checks_before_failure = probe.grant_checks;
@@ -188,7 +182,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
         probe.prepare_calls != prepares_before_failure + 1U ||
         probe.grant_checks != checks_before_failure + 1U ||
         scheduler.ledger().total_cycles != cycles_before_failure)
-        return fail_at(__LINE__);
+        return false;
     probe.reader_succeeds = true;
     if (step_cpu_internal_memory_transaction(
             &probe, check_internal_memory_grant, prepare_internal_memory_read, read_internal_memory,
@@ -197,7 +191,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
         probe.prepare_calls != prepares_before_failure + 1U ||
         probe.grant_checks != checks_before_failure + 1U ||
         !consume_cpu_internal_memory_transaction(result, state))
-        return fail_at(__LINE__);
+        return false;
 
     // Valid scratchpad mappings are CPU-private: no DMA grant query and no
     // shared wait cycle. KSEG1 aliases and cross-boundary requests fail closed.
@@ -213,7 +207,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
         probe.grant_checks != checks_before_scratchpad ||
         scheduler.ledger().total_cycles != cycles_before_scratchpad ||
         !consume_cpu_internal_memory_transaction(result, state))
-        return fail_at(__LINE__);
+        return false;
 
     const CpuInternalMemoryRequest invalid_kseg1_scratchpad{
         0xBF800040U, 4U, CpuInternalMemoryRegion::scratchpad};
@@ -227,7 +221,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
         cpu_internal_memory_request_matches_mapping(
             CpuInternalMemoryRequest{0x80000000U, 4U,
                 CpuInternalMemoryRegion::scratchpad}))
-        return fail_at(__LINE__);
+        return false;
 
     // A RAM transaction cannot run without an explicit existing-arbiter
     // callback; it must not silently become an unconditional grant.
@@ -236,7 +230,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
             &probe, nullptr, prepare_internal_memory_read, read_internal_memory, state,
             bus, cpu, scheduler, synchronize) !=
             CpuInternalMemoryStepResult::invalid_request)
-        return fail_at(__LINE__);
+        return false;
 
     // Exercise the same driver against the real PSX bus and memory map.
     // DMA6 OTC occupies the bus while the RAM transaction advances one
@@ -262,7 +256,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
             real_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success ||
             real_bus.write32(dma_dpcr, 0x08000000U) != MemoryAccess::success ||
             real_bus.cpu_bus_available())
-            return fail_at(__LINE__);
+            return false;
 
         // Four pending CPU stores model a full W-buffer during DMA. The first
         // and third stores share the requested 64-byte region; the second is
@@ -274,13 +268,13 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
             !write_queue.enqueue(0x00000130U, 0x33333333U) ||
             !write_queue.enqueue(0x00000200U, 0x44444444U) ||
             write_queue.size() != CpuWriteQueue::capacity)
-            return fail_at(__LINE__);
+            return false;
 
         CpuInternalMemoryState real_state{};
         const CpuInternalMemoryRequest real_request{
             ram_address, 4U, CpuInternalMemoryRegion::main_ram};
         if (!begin_cpu_internal_memory_transaction(real_request, real_state))
-            return fail_at(__LINE__);
+            return false;
 
         const auto synchronize_real_irq = [&]() noexcept {
             constexpr std::size_t cause_register = 13U;
@@ -308,7 +302,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
             real_scheduler.ledger().bus_cycles != 9U ||
             real_scheduler.ledger().hilo_cycles != 9U ||
             real_scheduler.ledger().irq_sync_points != 9U)
-            return fail_at(__LINE__);
+            return false;
 
         std::uint32_t committed_first = 0U;
         std::uint32_t committed_interleaved = 0U;
@@ -319,50 +313,33 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
             committed_first != 0x11111111U ||
             committed_interleaved != 0x22222222U ||
             committed_last_conflict != 0x33333333U)
-            return fail_at(__LINE__);
+            return false;
 
         if (!consume_cpu_internal_memory_transaction(result, real_state) ||
             result.value != expected_value ||
             result.request.virtual_address != ram_address)
-            return fail_at(__LINE__);
+            return false;
 
         // KSEG1 reads retain the legacy full-W-buffer drain rule, including
         // stores in unrelated 64-byte regions.
         if (!write_queue.enqueue(0x00000300U, 0x55555555U) ||
             !write_queue.enqueue(0x00000500U, 0x66666666U))
-            return fail_at(__LINE__);
+            return false;
         const auto cycles_before_kseg1 = real_scheduler.ledger().total_cycles;
         if (!begin_cpu_internal_memory_transaction(
                 CpuInternalMemoryRequest{0xA0000100U, 4U,
                     CpuInternalMemoryRegion::main_ram}, real_state))
-            return fail_at(__LINE__);
+            return false;
         const auto kseg1_step = step_cpu_internal_memory_transaction(
             &real_context, psx_bus_grant_check, psx_bus_prepare_read,
             psx_bus_internal_reader, real_state, real_bus, real_cpu,
             real_scheduler, synchronize_real_irq);
-        if (kseg1_step != CpuInternalMemoryStepResult::completed) {
-            std::fprintf(stderr, "KSEG1 step result=%u phase=%u\\n",
-                static_cast<unsigned>(kseg1_step),
-                static_cast<unsigned>(real_state.phase));
-            return fail_at(__LINE__);
-        }
-        if (write_queue.size() != 0U) {
-            std::fprintf(stderr, "KSEG1 queue size=%zu\\n", write_queue.size());
-            return fail_at(__LINE__);
-        }
-        if (real_scheduler.ledger().total_cycles != cycles_before_kseg1 + 3U) {
-            std::fprintf(stderr, "KSEG1 cycles before=%llu after=%llu\\n",
-                static_cast<unsigned long long>(cycles_before_kseg1),
-                static_cast<unsigned long long>(real_scheduler.ledger().total_cycles));
-            return fail_at(__LINE__);
-        }
-        if (!consume_cpu_internal_memory_transaction(result, real_state))
-            return fail_at(__LINE__);
-        if (result.value != expected_value) {
-            std::fprintf(stderr, "KSEG1 value=%08x expected=%08x\\n",
-                result.value, expected_value);
-            return fail_at(__LINE__);
-        }
+        if (kseg1_step != CpuInternalMemoryStepResult::completed ||
+            write_queue.size() != 0U ||
+            real_scheduler.ledger().total_cycles != cycles_before_kseg1 + 3U ||
+            !consume_cpu_internal_memory_transaction(result, real_state) ||
+            result.value != expected_value)
+            return false;
 
         std::uint32_t kseg1_first = 0U;
         std::uint32_t kseg1_second = 0U;
@@ -372,20 +349,20 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
             real_bus.read32(0x00000200U, kseg1_older_unrelated) != MemoryAccess::success ||
             kseg1_first != 0x55555555U || kseg1_second != 0x66666666U ||
             kseg1_older_unrelated != 0x44444444U)
-            return fail_at(__LINE__);
+            return false;
 
         std::uint32_t otc_word = 0U;
         if (real_bus.read32(otc_destination, otc_word) !=
                 MemoryAccess::success ||
             otc_word != otc_destination - 4U)
-            return fail_at(__LINE__);
+            return false;
 
         // A real scratchpad read uses GuestMemory's accepted KSEG0 mapping
         // and does not consult the DMA grant callback.
         constexpr std::uint32_t scratchpad_address = 0x9F800080U;
         constexpr std::uint32_t scratchpad_value = 0xA55A1234U;
         if (real_bus.write32(scratchpad_address, scratchpad_value) !=
-            MemoryAccess::success) return fail_at(__LINE__);
+            MemoryAccess::success) return false;
         const auto prepares_before_scratchpad = real_context.prepare_calls;
         const auto grants_before_scratchpad = real_context.grant_checks;
         const auto real_cycles_before_scratchpad = real_scheduler.ledger().total_cycles;
@@ -401,7 +378,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
             real_scheduler.ledger().total_cycles != real_cycles_before_scratchpad ||
             !consume_cpu_internal_memory_transaction(result, real_state) ||
             result.value != scratchpad_value)
-            return fail_at(__LINE__);
+            return false;
     }
 
     return true;
