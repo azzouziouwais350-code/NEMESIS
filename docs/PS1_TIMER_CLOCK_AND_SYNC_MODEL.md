@@ -103,6 +103,39 @@ not establish the initial physical phase relationship between CPU and GPU.
 Those responsibilities remain with the future video raster/timing source and
 the common machine scheduler.
 
+## GP1 display mode and dot-clock pulse generation
+
+[V] `PsxGpu::video_mode()` now decodes the horizontal mode selected by
+GP1(08h), exposing the nominal horizontal resolution and dot-clock divider:
+
+| GP1(08h) horizontal mode | Resolution | Video-clock divisor |
+|---|---:|---:|
+| HDS=0, HDS2=0 | 256 | 10 |
+| HDS=1, HDS2=0 | 320 | 8 |
+| HDS=2, HDS2=0 | 512 | 5 |
+| HDS=3, HDS2=0 | 640 | 4 |
+| HDS2=1 | 368 | 7 |
+
+It also exposes the selected PAL/NTSC output bit, interlace bit, and
+high-vertical-resolution bit. The PAL/NTSC output bit is not used to select
+the physical oscillator: that remains an explicit console-region input to
+`PsxVideoClockBridge`.
+
+[V] `PsxGpuDotClock` composes the rational CPU-to-video oscillator bridge
+with one fixed GP1-derived divider. It preserves both fractional phases and
+returns an exact count of dot-clock pulses for an elapsed CPU-cycle interval.
+The count is chunking-invariant and can be routed to Timer 0 when the machine
+scheduler establishes the corresponding event boundary. Tests cover every
+documented divider, PAL/NTSC ratios, chunked advancement, mode decoding, and
+a count-level Timer 0 bus integration.
+
+[H] This component does not assign timestamps to individual dot-clock edges.
+It therefore does not yet solve sub-CPU-cycle event ordering, HBlank/VBlank
+edges, scanline timing, interlace field progression, or GPU IRQ0. Its divider
+is fixed for the lifetime of an instance; the exact hardware phase behavior
+when software changes GP1(08h) mid-frame remains unqualified. The caller must
+reconfigure at a controlled boundary until that behavior is characterized.
+
 ## Required next integration
 
 The event consumer and Timer 0/1 synchronization state machines are now
