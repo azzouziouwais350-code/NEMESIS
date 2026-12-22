@@ -252,8 +252,14 @@ auto test_cpu_internal_memory_load_execution() -> bool {
     corrupt_sample_flag.memory.sample_valid = true;
     auto corrupt_unsampled_value = state;
     corrupt_unsampled_value.memory.sampled_value = 0x12345678U;
+    auto corrupt_source_snapshot = state;
+    corrupt_source_snapshot.instruction.rs_value += 4U;
+    auto corrupt_immediate = state;
+    corrupt_immediate.instruction.instruction.immediate = 4;
     if (cpu_internal_memory_load_execution_is_coherent(corrupt_sample_flag) ||
-        cpu_internal_memory_load_execution_is_coherent(corrupt_unsampled_value))
+        cpu_internal_memory_load_execution_is_coherent(corrupt_unsampled_value) ||
+        cpu_internal_memory_load_execution_is_coherent(corrupt_source_snapshot) ||
+        cpu_internal_memory_load_execution_is_coherent(corrupt_immediate))
         return false;
 
     LoadProbe probe{};
