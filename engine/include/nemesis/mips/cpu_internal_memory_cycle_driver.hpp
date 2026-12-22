@@ -12,11 +12,14 @@ enum class CpuInternalMemoryStepResult : std::uint8_t {
     waiting,
     completed,
     invalid_request,
+    preparation_failed,
     sample_failed,
     clock_failed
 };
 
 using CpuInternalMemoryGrantCheck = bool (*)(void*, std::uint32_t) noexcept;
+using CpuInternalMemoryReadPrepare = bool (*)(
+    void*, const CpuInternalMemoryRequest&) noexcept;
 
 // Validate every byte against the same GuestMemory mapping. This rejects
 // cross-region accesses and, importantly, KSEG1 scratchpad aliases.
@@ -49,6 +52,7 @@ template <typename Bus, typename Cpu, typename Scheduler, typename InterruptSync
 [[nodiscard]] inline auto step_cpu_internal_memory_transaction(
     void* context,
     CpuInternalMemoryGrantCheck grant_check,
+    CpuInternalMemoryReadPrepare prepare_read,
     CpuInternalMemorySampleReader reader,
     CpuInternalMemoryState& state,
     Bus& bus,
@@ -63,6 +67,17 @@ template <typename Bus, typename Cpu, typename Scheduler, typename InterruptSync
         !cpu_internal_memory_request_matches_mapping(state.request) ||
         reader == nullptr)
         return CpuInternalMemoryStepResult::invalid_request;
+
+    // W-buffer ordering is a separate, once-per-transaction preparation step.
+    // The callback may make partial FIFO progress before reporting failure, so
+    // it must be safe to retry by draining whatever remains.
+    if (!state.read_ordering_prepared) {
+        if (prepare_read == nullptr)
+            return CpuInternalMemoryStepResult::invalid_request;
+        if (!prepare_read(context, state.request))
+            return CpuInternalMemoryStepResult::preparation_failed;
+        state.read_ordering_prepared = true;
+    }
 
     if (phase != CpuInternalMemoryPhase::granted) {
         if (state.request.region == CpuInternalMemoryRegion::main_ram) {
