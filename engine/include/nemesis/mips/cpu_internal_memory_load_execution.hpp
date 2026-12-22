@@ -167,6 +167,9 @@ struct CpuInternalMemoryLoadExecutionResult final {
         architectural.pending_load_register >= 32U ||
         (architectural.pending_load_valid &&
             architectural.pending_load_register == 0U) ||
+        (!architectural.pending_load_valid &&
+            (architectural.pending_load_register != 0U ||
+             architectural.pending_load_value != 0U)) ||
         request.internal.virtual_address != expected_internal_address ||
         request.internal.transfer_bytes != expected_width ||
         !cpu_internal_memory_request_matches_mapping(request.internal) ||
