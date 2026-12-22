@@ -219,6 +219,51 @@ Validation: workflow `51037855632` passed build and test jobs on Ubuntu/GCC,
 Ubuntu/Clang and Windows/MSVC. macOS is intentionally outside the current
 validation matrix.
 
+## 7.2 Persistent internal-memory instruction continuation (test-only)
+
+A separate data-only coordinator now composes
+`CpuInternalMemoryState` with `CpuInstructionContinuation` in
+`cpu_internal_memory_load_execution.hpp`. It is deliberately separate from
+`CpuLoadExecutionState`: that existing composite remains the external-bus
+load owner and must not be made to pretend that RAM uses DEVn/COM timing.
+
+The coordinator captures and validates:
+
+- decoded load identity and raw instruction word;
+- instruction PC, next PC and branch-delay-slot metadata;
+- source-register snapshot, old destination value and destination register;
+- the pending architectural load value/register carried into the resumed step;
+- the original effective address, internal-memory region and transfer width.
+
+Each call to `step_cpu_internal_memory_load_execution()` performs at most one
+cycle-driver step. A blocked RAM request returns with the instruction still
+suspended; the caller can yield and resume later using the same state object.
+After a successful memory sample, the raw value is copied into the instruction
+continuation exactly once. Completion uses the existing pure
+`transform_cpu_memory_load()` function for sign extension, zero extension and
+LWL/LWR merge semantics. The resulting instruction context becomes
+`ready_to_resume`; consumption is one-shot and retirement is an explicit
+caller acknowledgement after architectural effects have been committed.
+
+The coordinator does not mutate `CpuState`, commit GPR/PC/pending-load effects,
+fetch/decode instructions, or decide exception/interrupt boundaries. Its state
+is not yet owned by the production interpreter. It is a tested suspend/resume
+primitive, not live interpreter integration.
+
+The dedicated test
+`tests/test_cpu_internal_memory_load_execution.cpp` covers:
+- RAM wait, caller suspension, later grant and single sample;
+- retained PC/next-PC and delay-slot metadata;
+- prior pending-load metadata and destination snapshot;
+- signed-byte transformation and LWR merge transformation;
+- one-shot result consumption and explicit retirement;
+- cancellation before sampling;
+- a real `PsxBus` DMA6 OTC contention case with six waiting cycles, seven
+  grant checks, one read and exact shared-clock ledger accounting.
+
+Validation: workflow `51039458230` passed build and test jobs on Ubuntu/GCC,
+Ubuntu/Clang and Windows/MSVC. macOS remains outside the current matrix.
+
 ## 8. Implementation gates and current decision
 
 - Do not change `CpuLoadExecutionState` to pretend the external dispatcher is
@@ -261,29 +306,34 @@ validation matrix.
   preparation, exactly-once sampling, retry after reader failure, scratchpad
   DMA bypass, and invalid mappings.
   These synthetic tests alone do not prove live DMA behavior or differential equivalence.
-- A test-only adapter now exercises the driver with a real `PsxBus`,
+- A test-only adapter exercises the driver with a real `PsxBus`,
   `CpuState` and shared scheduler. It delegates RAM grants to
   `PsxBus::cpu_bus_available_for()` and samples through `PsxBus::read*()`;
   the DMA6 OTC regression verifies six blocked cycles, seven grant checks,
   one read, DMA progress, and a valid KSEG0 scratchpad bypass.
-- The real W-buffer preparation policy is now shared with the synchronous
-  interpreter and exercised by the test adapter, including 64-byte FIFO
-  conflicts and KSEG1 full draining. The adapter is still not production
-  interpreter integration and does not yet exercise persistent instruction
-  suspension or synchronous-vs-deferred architectural differential equivalence.
+- A separate data-only internal-load coordinator now composes the internal
+  transaction with the captured MIPS instruction continuation. Synthetic
+  tests and a live `PsxBus` DMA6 regression verify suspension across caller
+  returns, retained instruction/delay-slot/pending-load metadata, exactly-once
+  sampling, shared load transformation semantics, one-shot result delivery
+  and explicit retirement.
+- The coordinator still does not mutate `CpuState` or commit GPR, PC,
+  pending-load, exception or interrupt effects. It is not integrated into the
+  production interpreter; synchronous-vs-deferred architectural differential
+  equivalence remains an open gate.
 - Only after W-buffer ordering and the remaining differential gates pass
   should the interpreter gain an explicit suspend/resume path.
 - Keep MMIO, BIOS/expansion timing and DMA/W-buffer cross-master visibility
   outside the first implementation slice.
 
-**Current verdict:** the internal transaction lifecycle primitive and
-separate one-step cycle driver are implemented. The synchronous interpreter
-and test adapter now share the same W-buffer retirement policy, with live-bus
-regressions for DMA contention, 64-byte FIFO ordering, KSEG1 full draining and
-the valid KSEG0 scratchpad bypass. The cycle driver still uses test-only
-callbacks; this does not constitute production interpreter integration or
-establish a hardware-qualified RAM sample edge. Persistent instruction
-suspension and synchronous-vs-deferred architectural differential equivalence
-remain open gates. Phase D remains open. Linux/GCC, Linux/Clang and
-Windows/MSVC are the required validation matrix; macOS remains deferred
-without removing future portability.
+**Current verdict:** the internal transaction lifecycle primitive, one-step
+cycle driver and data-only persistent instruction continuation are implemented
+and tested. The synchronous interpreter and test adapters share the same
+W-buffer retirement policy, with live-bus regressions for DMA contention,
+64-byte FIFO ordering, KSEG1 full draining, scratchpad bypass and a load
+suspended across DMA waits. This still does not constitute production
+interpreter integration: architectural effect commit, exception/interrupt
+boundaries and synchronous-vs-deferred differential equivalence remain open.
+The RAM sample edge is still not hardware-qualified. Phase D remains open.
+Linux/GCC, Linux/Clang and Windows/MSVC are the required validation matrix;
+macOS remains deferred without removing future portability.
