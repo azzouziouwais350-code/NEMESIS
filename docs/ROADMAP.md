@@ -36,6 +36,7 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [x] Initial guest RAM/scratchpad, bus, interrupt controller and DMA foundations.
 - [x] Initial GPU VRAM, GP0/GP1, textured/untextured primitives and blend paths.
 - [x] Initial three-channel timer register model.
+- [x] Build the region-aware rational CPU-to-video oscillator bridge, GP1-derived dot-clock divider conversion, and shared integer CPU/GPU event timebase. Preserve fractional phase across chunked advancement and enumerate timestamped dot edges without rounding them to CPU boundaries. This is a timing foundation only; it does not generate calibrated HBlank/VBlank/raster events or GPU IRQ0. See `docs/PS1_TIMER_CLOCK_AND_SYNC_MODEL.md`.
 - [ ] GPU timing, FIFO behavior, scanout and host presentation.
 - [x] Initial XA/CD-input path, SPU ADPCM decoder, 512 KiB sound RAM, 24-voice register bank/playback coordinator with integrated ADSR Release and ENVX sample-pull updates, partial voice/KON/KOFF/ENDX register decoder, normal-mode manual SPU RAM transfer FIFO, and initial bidirectional DMA4 SPU block transfers connected to the PS1 bus.
 - [ ] Complete SPU register/MMIO map, hardware-validated ADSR timing, DMA4 timing/backpressure and IRQ sources.
