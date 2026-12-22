@@ -169,6 +169,37 @@ the reset phase, or interleave CPU bus/DMA/IRQ activity. The existing
 field as master ticks until a separately reviewed migration preserves all
 current callers and ordering guarantees.
 
+
+## Timestamped dot-edge delivery to Timer 0
+
+[V] `PsxMasterTimeSlice` now carries the dot period as well as the first,
+last, and total dot-edge information for a CPU-cycle interval.
+`PsxMasterTimebase::for_each_dot_edge` validates the slice before invoking
+its callback, then enumerates every edge in ascending master-tick order.
+The interval remains `(begin_tick, end_tick]`, so adjacent slices cannot
+deliver the same boundary edge twice.
+
+[V] `TimerController::advance_video_event_at_master_tick` and the matching
+`PsxBus::advance_video_timing_event_at_master_tick` route those exact
+timestamps to the existing timer event consumer. The legacy
+`VideoTimingEvent::master_cycle` API remains intact for compatibility.
+The two timestamp APIs have independent monotonicity trackers and must not be
+mixed on the same controller; a machine scheduler must select one domain.
+Equal timestamps are accepted in caller order, while decreasing timestamps
+are rejected without applying the event.
+
+[V] A real-bus regression advances an NTSC divider-4 timebase over ten CPU
+cycles, enumerates three dot edges, and delivers them to Timer 0 at their
+individual timestamps. It verifies the target IRQ, rejects an out-of-order
+event without changing the counter, and accepts a second event at an equal
+timestamp.
+
+[H] This proves deterministic timestamp generation and delivery into Timer 0,
+not the physical reset phase or the correctness of the first edge relative
+to a real console. It also does not yet interleave each dot edge with CPU
+instruction execution, DMA bus grants, system-clock timer pulses, or IRQ
+sampling. HBlank/VBlank production and GPU IRQ0 remain unimplemented.
+
 ## Required next integration
 
 The event consumer and Timer 0/1 synchronization state machines are now
