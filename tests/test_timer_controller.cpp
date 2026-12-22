@@ -10,7 +10,7 @@ auto test_timer_controller() -> bool {
     using nemesis::mips::TimerController;
 
     const auto fail = [](int line) noexcept {
-        std::fprintf(stderr, "[FAIL] timer controller assertion at line %d\\n", line);
+        std::fprintf(stderr, "[FAIL] timer controller assertion at line %d\n", line);
         return false;
     };
 
