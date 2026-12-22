@@ -164,6 +164,16 @@ struct PsxMasterTimeSlice final {
     std::uint64_t first_dot_edge_tick{};
     std::uint64_t last_dot_edge_tick{};
     std::uint64_t dot_period_ticks{};
+    std::uint64_t cpu_cycle_ticks{};
+};
+
+// A timestamp group may contain a CPU boundary, a GPU dot edge, or both.
+// Coincident clocks are deliberately grouped; this type does not impose
+// hardware ordering between simultaneous CPU and GPU actions.
+struct PsxMasterTimeEvent final {
+    std::uint64_t master_tick{};
+    bool cpu_cycle_boundary{};
+    bool dot_clock_edge{};
 };
 
 class PsxMasterTimebase final {
@@ -226,6 +236,7 @@ public:
         PsxMasterTimeSlice slice{};
         slice.begin_tick = now_ticks_;
         slice.end_tick = now_ticks_ + delta_ticks;
+        slice.cpu_cycle_ticks = ticks_per_cpu_cycle;
 
         const auto period = dot_period_ticks();
         slice.dot_period_ticks = period;
@@ -288,6 +299,74 @@ public:
             if (!callback(edge_tick)) return false;
             if (index + 1U < slice.dot_edge_count)
                 edge_tick += slice.dot_period_ticks;
+        }
+        return true;
+    }
+
+    // Merges CPU-cycle boundaries and GPU dot edges in chronological
+    // order. Simultaneous events are reported as one group so the machine
+    // scheduler can apply its separately validated tie-breaking policy.
+    template <typename Callback>
+    [[nodiscard]] auto for_each_master_event(
+        const PsxMasterTimeSlice& slice,
+        Callback&& callback) const noexcept -> bool {
+        if (!valid() || slice.begin_tick > slice.end_tick ||
+            slice.dot_period_ticks != dot_period_ticks() ||
+            slice.cpu_cycle_ticks != cpu_cycle_ticks())
+            return false;
+        const auto elapsed = slice.end_tick - slice.begin_tick;
+        if (elapsed % slice.cpu_cycle_ticks != 0U) return false;
+        const auto cpu_count = elapsed / slice.cpu_cycle_ticks;
+
+        if (slice.dot_edge_count == 0U) {
+            if (slice.first_dot_edge_tick != 0U ||
+                slice.last_dot_edge_tick != 0U)
+                return false;
+        } else {
+            if (slice.first_dot_edge_tick <= slice.begin_tick ||
+                slice.first_dot_edge_tick > slice.end_tick ||
+                slice.last_dot_edge_tick < slice.first_dot_edge_tick ||
+                (slice.last_dot_edge_tick - slice.first_dot_edge_tick) %
+                    slice.dot_period_ticks != 0U)
+                return false;
+            const auto first_period =
+                slice.begin_tick / slice.dot_period_ticks;
+            if (first_period >=
+                    std::numeric_limits<std::uint64_t>::max() /
+                        slice.dot_period_ticks ||
+                slice.first_dot_edge_tick !=
+                    (first_period + 1U) * slice.dot_period_ticks)
+                return false;
+            const auto expected_dot_count =
+                (slice.end_tick - slice.first_dot_edge_tick) /
+                    slice.dot_period_ticks + 1U;
+            if (expected_dot_count != slice.dot_edge_count ||
+                slice.first_dot_edge_tick +
+                    (slice.dot_edge_count - 1U) * slice.dot_period_ticks !=
+                        slice.last_dot_edge_tick)
+                return false;
+        }
+
+        std::uint64_t cpu_index = 0U;
+        std::uint64_t dot_index = 0U;
+        while (cpu_index < cpu_count || dot_index < slice.dot_edge_count) {
+            const bool has_cpu = cpu_index < cpu_count;
+            const bool has_dot = dot_index < slice.dot_edge_count;
+            const auto cpu_tick = has_cpu
+                ? slice.begin_tick + (cpu_index + 1U) * slice.cpu_cycle_ticks
+                : std::numeric_limits<std::uint64_t>::max();
+            const auto dot_tick = has_dot
+                ? slice.first_dot_edge_tick +
+                    dot_index * slice.dot_period_ticks
+                : std::numeric_limits<std::uint64_t>::max();
+            const auto event_tick = cpu_tick < dot_tick ? cpu_tick : dot_tick;
+            const bool cpu_event = has_cpu && cpu_tick == event_tick;
+            const bool dot_event = has_dot && dot_tick == event_tick;
+            if (!callback(PsxMasterTimeEvent{
+                    event_tick, cpu_event, dot_event}))
+                return false;
+            if (cpu_event) ++cpu_index;
+            if (dot_event) ++dot_index;
         }
         return true;
     }
