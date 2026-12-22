@@ -484,3 +484,78 @@ cycle-by-cycle equivalence or production interpreter integration: other timer cl
 differential traces and a hardware-qualified RAM sample edge remain open. Phase D remains open.
 Linux/GCC, Linux/Clang and Windows/MSVC are the required validation matrix;
 macOS remains deferred without removing future portability.
+
+## 9. Phase E production-interpreter integration checkpoint
+
+The active branch now contains two additional production foundations:
+
+- `CpuState` owns a persistent `CpuInternalMemoryLoadExecutionState` that
+  is distinct from the external-bus `CpuLoadExecutionState`. Reset clears
+  this internal continuation.
+- `CpuState` owns a persistent `CpuSharedClockScheduler`, and
+  `step_instruction(CpuState&, PsxBus&)` now uses that scheduler rather than
+  constructing a fresh scheduler for each instruction call.
+
+A focused CPU-state regression checks that the internal and external load
+owners are distinct, that the internal continuation can retain an issued RAM
+load, and that reset clears the internal state and scheduler ledger. A
+production-entry-point smoke regression executes an ADDIU instruction through
+`step_instruction(CpuState&, PsxBus&)` and verifies that the persistent
+scheduler ledger advances.
+
+The latest foundation commit at this checkpoint is
+`02dcd1bd8d1240e3038e7057fd5ebd520ce3c2ef`. GitHub Actions workflow
+`51124867944` completed successfully for Ubuntu/GCC, Ubuntu/Clang and
+Windows/MSVC. These tests validate persistent ownership and scheduler reuse;
+they do not validate deferred loads through the production interpreter.
+
+### Remaining implementation boundary
+
+The production interpreter still calls the synchronous
+`execute_instruction_impl()` load path. `CpuBusMemory::wait_for_read_bus()`
+continues to block in a loop, and `step_instruction_impl()` fetches and
+decodes from the live PC on each invocation. The internal cycle driver and
+load coordinator are not called by that production path.
+
+The next code change must therefore be a single coherent interpreter state
+transition, not an isolated `StepResult::waiting` enum addition:
+
+1. At the start of the PS1 bus step, detect a non-idle internal-load
+   continuation and resume it without instruction fetch or decode.
+2. On a fresh decoded LB/LBU/LH/LHU/LW/LWL/LWR, validate alignment and map
+   the complete access to main RAM or valid scratchpad before starting the
+   internal transaction. Keep MMIO, BIOS and expansion accesses on the
+   synchronous path.
+3. Capture the decoded instruction, PC/next-PC, delay-slot flag, source and
+   destination snapshots, and prior pending-load pipeline entry exactly once.
+4. Apply W-buffer read ordering once, query the existing DMA grant policy for
+   RAM, and advance exactly one persistent shared-clock cycle per denied
+   grant. Return a waiting result without committing PC or pending-load state.
+5. On grant, read the internal RAM/scratchpad value once, retain it across
+   calls, transform it with `transform_cpu_memory_load()`, and invoke the
+   guarded architectural commit only after the continuation is ready.
+6. Retire the continuation and return executed only after the pending-load
+   pipeline and PC/delay-slot effects have been published exactly once.
+7. Keep exception/interrupt handling at the documented post-retirement
+   boundary for an in-flight load. Preserve the existing synchronous exception
+   behavior for faults detected before transaction issue.
+
+The implementation must also account for instruction-fetch cycles and
+load-cycle baselines: the new transaction driver must own only the cycles it
+actually advances, and the outer stepper must not advance those cycles again.
+The current fixed `cpu_load_cycles()` values are not a qualified RAM sample
+waveform and must not be used to invent one.
+
+### Phase E status at this checkpoint
+
+- Persistent internal-load owner in `CpuState`: implemented.
+- Persistent shared scheduler in `CpuState` and production bus-step reuse:
+  implemented.
+- Production resumable RAM/scratchpad load dispatch and resume: not yet
+  implemented.
+- Non-blocking `StepResult` contract and no-refetch resume path: not yet
+  implemented.
+- Full production-path differential tests and CI: pending.
+
+Do not mark Phase E complete until the last four runtime/test gates are
+implemented and validated on the required Linux/Windows matrix.
