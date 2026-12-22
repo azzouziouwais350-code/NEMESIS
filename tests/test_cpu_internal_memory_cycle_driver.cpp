@@ -1,5 +1,6 @@
 #include <nemesis/mips/cpu_internal_memory_cycle_driver.hpp>
 #include <nemesis/mips/cpu_state.hpp>
+#include <nemesis/mips/cpu_write_buffer.hpp>
 #include <nemesis/mips/psx_bus.hpp>
 
 #include <array>
@@ -64,6 +65,8 @@ struct DriverCpu final {
 
 struct PsxBusReadContext final {
     nemesis::mips::PsxBus* bus{};
+    nemesis::mips::CpuState* state{};
+    nemesis::mips::CpuSharedClockScheduler* scheduler{};
     std::uint32_t prepare_calls{};
     std::uint32_t grant_checks{};
     std::uint32_t reads{};
@@ -72,8 +75,13 @@ struct PsxBusReadContext final {
 auto psx_bus_prepare_read(
     void* context,
     const nemesis::mips::CpuInternalMemoryRequest&) noexcept -> bool {
-    ++static_cast<PsxBusReadContext*>(context)->prepare_calls;
-    return true;
+    auto& probe = *static_cast<PsxBusReadContext*>(context);
+    ++probe.prepare_calls;
+    nemesis::mips::CpuWriteBuffer write_buffer{
+        *probe.bus, *probe.state, *probe.scheduler};
+    return write_buffer.prepare_read_ordering(
+        request.virtual_address) == nemesis::mips::MemoryAccess::success &&
+        !write_buffer.clock_failed();
 }
 
 auto psx_bus_grant_check(void* context, std::uint32_t address) noexcept -> bool {
@@ -233,7 +241,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
         PsxBus real_bus{};
         CpuState real_cpu{};
         CpuSharedClockScheduler real_scheduler{};
-        PsxBusReadContext real_context{&real_bus};
+        PsxBusReadContext real_context{&real_bus, &real_cpu, &real_scheduler};
         constexpr std::uint32_t ram_address = 0x80000100U;
         constexpr std::uint32_t expected_value = 0xC001D00DU;
         constexpr std::uint32_t dma_madr = 0x1F8010E0U;
@@ -251,6 +259,18 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
             real_bus.cpu_bus_available())
             return false;
 
+        // Four pending CPU stores model a full W-buffer during DMA. The first
+        // and third stores share the requested 64-byte region; the second is
+        // an older interleaved store in another region; the fourth is newer
+        // and unrelated, so it must remain queued after the read preparation.
+        auto& write_queue = real_cpu.write_queue();
+        if (!write_queue.enqueue(0x00000100U, 0x11111111U) ||
+            !write_queue.enqueue(0x00000140U, 0x22222222U) ||
+            !write_queue.enqueue(0x00000130U, 0x33333333U) ||
+            !write_queue.enqueue(0x00000200U, 0x44444444U) ||
+            write_queue.size() != CpuWriteQueue::capacity)
+            return false;
+
         CpuInternalMemoryState real_state{};
         const CpuInternalMemoryRequest real_request{
             ram_address, 4U, CpuInternalMemoryRegion::main_ram};
@@ -266,25 +286,34 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
             real_cpu.write_cop0(cause_register, cause);
         };
 
-        std::uint32_t wait_steps = 0U;
-        auto step_result = CpuInternalMemoryStepResult::waiting;
-        while (step_result == CpuInternalMemoryStepResult::waiting &&
-               wait_steps < 12U) {
-            step_result = step_cpu_internal_memory_transaction(
-                &real_context, psx_bus_grant_check, psx_bus_prepare_read, psx_bus_internal_reader,
-                real_state, real_bus, real_cpu, real_scheduler,
-                synchronize_real_irq);
-            if (step_result == CpuInternalMemoryStepResult::waiting)
-                ++wait_steps;
-        }
+        auto step_result = step_cpu_internal_memory_transaction(
+            &real_context, psx_bus_grant_check, psx_bus_prepare_read,
+            psx_bus_internal_reader, real_state, real_bus, real_cpu,
+            real_scheduler, synchronize_real_irq);
 
+        // W-buffer preparation owns the DMA wait and three FIFO retirements:
+        // six DMA wait cycles plus one retirement cycle for each committed
+        // entry. The driver's later RAM grant check therefore sees the bus free.
         if (step_result != CpuInternalMemoryStepResult::completed ||
-            wait_steps != 6U || real_context.prepare_calls != 1U || real_context.grant_checks != 7U ||
-            real_context.reads != 1U ||
-            real_scheduler.ledger().total_cycles != 6U ||
-            real_scheduler.ledger().bus_cycles != 6U ||
-            real_scheduler.ledger().hilo_cycles != 6U ||
-            real_scheduler.ledger().irq_sync_points != 6U)
+            real_context.prepare_calls != 1U || real_context.grant_checks != 1U ||
+            real_context.reads != 1U || write_queue.size() != 1U ||
+            write_queue.front() == nullptr ||
+            write_queue.front()->address != 0x00000200U ||
+            real_scheduler.ledger().total_cycles != 9U ||
+            real_scheduler.ledger().bus_cycles != 9U ||
+            real_scheduler.ledger().hilo_cycles != 9U ||
+            real_scheduler.ledger().irq_sync_points != 9U)
+            return false;
+
+        std::uint32_t committed_first = 0U;
+        std::uint32_t committed_interleaved = 0U;
+        std::uint32_t committed_last_conflict = 0U;
+        if (real_bus.read32(0x00000100U, committed_first) != MemoryAccess::success ||
+            real_bus.read32(0x00000140U, committed_interleaved) != MemoryAccess::success ||
+            real_bus.read32(0x00000130U, committed_last_conflict) != MemoryAccess::success ||
+            committed_first != 0x11111111U ||
+            committed_interleaved != 0x22222222U ||
+            committed_last_conflict != 0x33333333U)
             return false;
 
         if (!consume_cpu_internal_memory_transaction(result, real_state) ||
