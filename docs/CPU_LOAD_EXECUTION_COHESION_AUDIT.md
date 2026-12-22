@@ -1,10 +1,14 @@
 # CPU load execution cohesion audit
 
-Status: source-level lifecycle validation. The coordinator remains a pure helper and is not integrated into the live interpreter or `CpuState`. This document does not enable deferred execution or change runtime behavior.
+Status: lifecycle validation and unified CPU-state ownership are verified. The coordinator is not yet orchestrated by the live interpreter; this document does not enable deferred execution or change memory-access runtime behavior.
 
 ## Verified current state
 
 The deferred-load support includes a composite `CpuLoadExecutionState` over the instruction continuation and the memory/bus dispatch state. It provides lifecycle operations for begin, start, sample, advance, complete, consume, retire, cancel and reset.
+
+`CpuState` now owns exactly one `CpuLoadExecutionState` storage member for this deferred-load lifecycle. The legacy accessors `cpu_load_transaction()`, `cpu_memory_load()` and `instruction_continuation()` remain available as compatibility views into the corresponding subobjects of that composite state; they do not own separate storage. The new `cpu_load_execution()` accessor exposes the composite directly. Reset clears the composite owner.
+
+The ownership regression in `tests/test_cpu_state.cpp` verifies that mutable and const legacy accessors refer to the same subobjects as the composite accessor, and that reset returns the lifecycle state to its idle/default condition.
 
 The coordinator validates request identity across participating state: operation, raw instruction, instruction PC/next PC, effective address, destination, merge semantics and transfer width. The lifecycle validator additionally enforces legal phase combinations rather than accepting identity-matched but phase-inconsistent objects.
 
@@ -20,24 +24,26 @@ Consumed state is checked as a distinct terminal lifecycle state, not forced thr
 
 ## Validation evidence
 
-The lifecycle tests in `tests/test_external_bus_transaction.cpp` verify coherence at begin, start/grant, sample, complete, pre-retirement and consume boundaries. They also mutate the state into an invalid combination (bus sampled while memory remains issued) and verify that the coherence validator rejects it.
+The lifecycle tests in `tests/test_external_bus_transaction.cpp` verify coherence at begin, start/grant, sample, complete, pre-retirement and consume boundaries. They also mutate the state into invalid phase combinations and verify that the coherence validator rejects them.
 
-The latest CI run for commit `33635f68b3b552525d9bb8d71087017733ec816b` completed successfully on all four configured toolchains:
+The ownership tests in `tests/test_cpu_state.cpp` verify alias identity for both mutable and const accessors, plus reset behavior.
+
+The latest CI run for commit `a5d873105afcd3815df4b3dcdef0242831012a30` completed successfully on all four configured toolchains:
 
 - GCC: configure, build and tests passed.
 - Clang: configure, build and tests passed.
 - MSVC: configure, build and tests passed.
 - AppleClang: configure, build and tests passed.
 
-Workflow: https://github.com/azzouziouwais350-code/NEMESIS/actions/runs/50911847968
+Workflow: https://github.com/azzouziouwais350-code/NEMESIS/actions/runs/51001409560
 
 ## Remaining integration gaps
 
-This coordinator is an external-bus waveform/lifecycle helper, not yet a live RAM/scratchpad transaction engine. It does not own DMA arbitration, shared-clock advancement, actual memory reads, MMIO side effects or architectural exception entry.
+Unified storage ownership is not equivalent to live deferred-load execution. Existing interpreter adapters can still use the compatibility accessors, but the coordinator's lifecycle transitions are not yet orchestrated by the live interpreter. It is not yet a live RAM/scratchpad transaction engine and does not own DMA arbitration, shared-clock advancement, actual memory reads, MMIO side effects or architectural exception entry.
 
 Before live interpreter integration, the following must be separately designed and validated:
 
-1. **Live state ownership:** define how the coordinator is persisted by the CPU without duplicating or desynchronizing existing continuation state.
+1. **Live lifecycle orchestration:** define exactly where interpreter issue, grant, sample, completion, consume and retirement transitions occur, without duplicating or desynchronizing continuation state.
 2. **DMA grant ownership:** `DmaController` remains the sole authority for bus grants and CPU wait eligibility. The coordinator must not create a second arbiter.
 3. **Shared clock:** integrate bus/peripheral, HI/LO and IRQ synchronization exactly once per cycle, preserving bus/peripherals → HI/LO → IRQ order. Do not mix eager and deferred advancement or double-count cycles.
 4. **Memory transaction semantics:** first deferred tier remains main RAM and scratchpad only. MMIO stays synchronous until access widths and read side effects are characterized.
@@ -47,4 +53,4 @@ Before live interpreter integration, the following must be separately designed a
 
 ## Integration decision
 
-Keep the synchronous interpreter as the production path. Do not connect `CpuLoadExecutionState` to `step_instruction_impl` yet. The lifecycle phase validator and its tests are verified, but Phase D remains open until the shared-clock, DMA, memory-transaction and differential integration gates are met.
+Keep the synchronous interpreter as the production path. Do not connect `CpuLoadExecutionState` to `step_instruction_impl` yet. Unified ownership and lifecycle phase validation are verified, but Phase D remains open until live lifecycle orchestration, shared-clock, DMA, memory-transaction and differential integration gates are met.
