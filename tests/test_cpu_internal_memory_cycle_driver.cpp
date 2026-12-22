@@ -248,9 +248,15 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
         0x1F8003FFU, 2U, CpuInternalMemoryRegion::scratchpad};
     const CpuInternalMemoryRequest crossing_ram{
         0x007FFFFFU, 2U, CpuInternalMemoryRegion::main_ram};
+    const CpuInternalMemoryRequest mmio_as_ram{
+        0x1F801810U, 4U, CpuInternalMemoryRegion::main_ram};
+    const CpuInternalMemoryRequest mmio_as_scratchpad{
+        0x1F801810U, 4U, CpuInternalMemoryRegion::scratchpad};
     if (cpu_internal_memory_request_matches_mapping(invalid_kseg1_scratchpad) ||
         cpu_internal_memory_request_matches_mapping(crossing_scratchpad) ||
         cpu_internal_memory_request_matches_mapping(crossing_ram) ||
+        cpu_internal_memory_request_matches_mapping(mmio_as_ram) ||
+        cpu_internal_memory_request_matches_mapping(mmio_as_scratchpad) ||
         cpu_internal_memory_request_matches_mapping(
             CpuInternalMemoryRequest{0x80000000U, 4U,
                 CpuInternalMemoryRegion::scratchpad}))
