@@ -90,7 +90,7 @@ Do not infer that every address in main RAM or scratchpad is automatically ready
 | Exactly once | A successful sample survives resume and cannot trigger a second memory callback. |
 | Exceptions | Pre-sample faults do not manufacture a sample; post-sample paths do not silently discard the result. |
 | Differential behavior | Synchronous and executor modes agree on architectural state and memory for deterministic RAM-only instruction traces. |
-| CI | GCC, Clang, AppleClang and MSVC pass all existing and new tests. |
+| CI | GCC and Clang on Ubuntu, plus MSVC on Windows, pass all existing and new tests. AppleClang/macOS validation is deferred until macOS support is resumed. |
 
 ## Current decision
 
