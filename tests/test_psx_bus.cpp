@@ -498,6 +498,46 @@ auto test_psx_bus() -> bool {
     if (bus.read32(0x1F801100U, word) != MemoryAccess::unmapped) return false;
     if (bus.read32(0xBFC00000U, word) != MemoryAccess::unmapped) return false;
 
+    // GPU-domain timing events reach the timer and IRQ devices through
+    // the same bus that owns the CPU-visible MMIO registers.
+    PsxBus timing_bus{};
+    constexpr std::uint32_t timer0_base =
+        nemesis::mips::TimerController::base_address;
+    constexpr std::uint32_t timer1_base =
+        timer0_base + nemesis::mips::TimerController::timer_stride;
+    constexpr std::uint32_t timer_target_irq =
+        nemesis::mips::TimerController::mode_irq_target |
+        nemesis::mips::TimerController::mode_irq_repeat | (1U << 8U);
+    if (timing_bus.write16(timer0_base + 8U, 1U) != MemoryAccess::success ||
+        timing_bus.write16(timer0_base + 4U, timer_target_irq) != MemoryAccess::success ||
+        !timing_bus.advance_video_timing_event({
+            1U, nemesis::mips::VideoTimingEventKind::dot_clock_pulse}) ||
+        timing_bus.read16(timer0_base, half) != MemoryAccess::success ||
+        half != 1U ||
+        timing_bus.read32(0x1F801070U, word) != MemoryAccess::success ||
+        (word & (1U << 4U)) == 0U)
+        return false;
+
+    // Timer 1's HBlank clock remains distinct from its VBlank sync gate.
+    const auto timer1_sync_mode3 = static_cast<std::uint16_t>(
+        nemesis::mips::TimerController::mode_sync_enable | (3U << 1U) |
+        (1U << 8U));
+    if (timing_bus.write16(timer1_base + 4U, timer1_sync_mode3) !=
+            MemoryAccess::success ||
+        !timing_bus.advance_video_timing_event({
+            2U, nemesis::mips::VideoTimingEventKind::hblank_clock_pulse}) ||
+        timing_bus.read16(timer1_base, half) != MemoryAccess::success ||
+        half != 0U ||
+        !timing_bus.advance_video_timing_event({
+            3U, nemesis::mips::VideoTimingEventKind::vblank_enter}) ||
+        !timing_bus.advance_video_timing_event({
+            4U, nemesis::mips::VideoTimingEventKind::hblank_clock_pulse}) ||
+        timing_bus.read16(timer1_base, half) != MemoryAccess::success ||
+        half != 1U ||
+        !timing_bus.advance_video_timing_event({
+            5U, nemesis::mips::VideoTimingEventKind::vblank_exit}))
+        return false;
+
     bus.reset_devices();
     return bus.read16(0x1F801070U, half) == MemoryAccess::success &&
         half == 0U && !bus.interrupts().pending();
