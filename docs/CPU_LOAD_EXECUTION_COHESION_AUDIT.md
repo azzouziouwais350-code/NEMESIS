@@ -112,3 +112,26 @@ A type-level review found that the current deferred dispatcher is specifically a
 The first proposed runtime tier (main RAM and scratchpad) therefore needs a distinct internal-memory transaction backend. Do not feed RAM/scratchpad requests through the external DEVn_DELAY/COM_DELAY waveform. Keep scratchpad CPU-private, and route main-RAM bus contention through the existing live DMA ownership policy. The common instruction continuation and architectural retirement rules can be shared, but transaction timing and ownership must be backend-specific.
 
 This is an additional integration gap beyond the previously listed lifecycle, clock, DMA and differential requirements. It is a design correction only: no runtime path was changed and no new hardware timing behavior is claimed.
+## Internal-memory backend design record
+
+The design-only boundary and acceptance sequence are now recorded in
+`docs/CPU_INTERNAL_MEMORY_BACKEND_DESIGN.md`. It keeps main RAM/scratchpad
+transactions separate from the external BIOS/expansion waveform and defines
+the required address, arbitration, W-buffer, shared-clock, exactly-once sample
+and differential-test gates.
+
+The source review also identified one address-classification discrepancy
+that must be resolved before runtime integration: the interpreter's
+`is_scratchpad_instruction_address()` recognizes a KSEG1 scratchpad mirror
+after physical masking, while `GuestMemory::translate()` explicitly rejects
+KSEG1 scratchpad accesses. The existing private-bus bypass uses the former
+helper. This review does not change runtime behavior; the mapping-accurate
+classifier and focused tests are a prerequisite for the internal backend.
+
+No RAM latency waveform has been added. `PsxBus::cpu_load_cycles()` remains an
+instruction-level provisional baseline, not a qualified sample schedule.
+MMIO remains synchronous, DMA remains the sole bus-grant authority, and
+cross-master visibility of W-buffer entries remains unresolved.
+
+The design record is documentation only. The live interpreter still uses the
+synchronous path and Phase D remains open.
