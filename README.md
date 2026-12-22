@@ -69,3 +69,5 @@ This license does not relicense third-party dependencies or grant rights to the 
 ## Disclaimer
 
 NEMESIS is an independent fan research project and is not affiliated with, endorsed by, or sponsored by Capcom. All third-party names and marks belong to their respective owners.
+
+A bus-backed delay-slot regression now exercises an unmapped RAM/scratchpad address through the synchronous fallback and verifies the resulting data-bus exception metadata: the exception vector, branch EPC, `Cause.BD`, and exception code. The fixture uses heap-backed `PsxBus` storage to keep the Windows test stack bounded. Commit `f8f9235adda07bb540497f85cab59ae1edbefc74` passed workflow `51164623400` (Ubuntu/GCC, Ubuntu/Clang, Windows/MSVC). This test validates the unmapped synchronous-fallback exception path; it does not inject a failure into an already-issued production deferred RAM transaction. That production pre-sample fault-injection gate remains open.
