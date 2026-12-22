@@ -448,7 +448,7 @@ auto test_video_clock_bridge() -> bool {
     std::uint64_t merged_groups = 0U;
     if (!merged_timebase.for_each_master_event(slice,
             [&](const nemesis::mips::PsxMasterTimeEvent& event) noexcept {
-                if (!merged_bus.advance_master_time_event(event))
+                if (!merged_bus.advance_timer_master_time_event(event))
                     return false;
                 if (event.cpu_cycle_boundary) ++merged_cpu_events;
                 if (event.dot_clock_edge) ++merged_dot_events;
@@ -466,6 +466,35 @@ auto test_video_clock_bridge() -> bool {
         merged_bus.read16(timer2, timer2_count) !=
             nemesis::mips::MemoryAccess::success ||
         timer2_count != 10U)
+        return fail(__LINE__);
+
+    // A CPU boundary and GPU dot edge at the same timestamp are dispatched
+    // as one group. Both independently selected timer domains advance once.
+    PsxMasterTimebase tie_dispatch_timebase{PsxVideoRegion::ntsc, 4U};
+    if (!tie_dispatch_timebase.advance_cpu_cycles(1'806'335U, slice) ||
+        !tie_dispatch_timebase.advance_cpu_cycles(1U, slice) ||
+        slice.dot_edge_count != 1U ||
+        slice.first_dot_edge_tick != slice.end_tick)
+        return fail(__LINE__);
+    nemesis::mips::PsxBus tie_dispatch_bus{};
+    if (tie_dispatch_bus.write16(timer0 + 4U, 0x0100U) !=
+            nemesis::mips::MemoryAccess::success ||
+        tie_dispatch_bus.write16(timer2 + 4U, 0x0000U) !=
+            nemesis::mips::MemoryAccess::success)
+        return fail(__LINE__);
+    std::uint64_t tie_dispatch_groups = 0U;
+    if (!tie_dispatch_timebase.for_each_master_event(slice,
+            [&](const nemesis::mips::PsxMasterTimeEvent& event) noexcept {
+                ++tie_dispatch_groups;
+                return event.cpu_cycle_boundary && event.dot_clock_edge &&
+                    tie_dispatch_bus.advance_timer_master_time_event(event);
+            }) || tie_dispatch_groups != 1U ||
+        tie_dispatch_bus.read16(timer0, timer_count) !=
+            nemesis::mips::MemoryAccess::success ||
+        timer_count != 1U ||
+        tie_dispatch_bus.read16(timer2, timer2_count) !=
+            nemesis::mips::MemoryAccess::success ||
+        timer2_count != 1U)
         return fail(__LINE__);
 
     return true;
