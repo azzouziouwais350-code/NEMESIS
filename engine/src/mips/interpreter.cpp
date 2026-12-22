@@ -176,6 +176,21 @@ public:
         return bus_.cpu_load_cycles(address);
     }
 
+    // Explicit read preparation stages for the future resumable RAM path.
+    // Ordering remains a synchronous W-buffer operation; bus waiting is kept
+    // separate so a cycle driver can own the subsequent arbitration wait.
+    auto prepare_read_ordering(std::uint32_t address) const noexcept
+        -> MemoryAccess {
+        return is_kseg1_address(address)
+            ? drain_all() : drain_through(address);
+    }
+
+    auto wait_for_read_bus(std::uint32_t address) const noexcept
+        -> MemoryAccess {
+        wait_for_bus(address, true);
+        return clock_failed_ ? MemoryAccess::unmapped : MemoryAccess::success;
+    }
+
 private:
     [[nodiscard]] static auto is_kseg1_address(std::uint32_t address) noexcept -> bool {
         return address >= 0xA0000000U && address <= 0xBFFFFFFFU;
@@ -276,11 +291,9 @@ private:
     }
 
     auto prepare_read(std::uint32_t address) const noexcept -> MemoryAccess {
-        const auto result = is_kseg1_address(address)
-            ? drain_all() : drain_through(address);
-        if (result != MemoryAccess::success) return result;
-        wait_for_bus(address, true);
-        return clock_failed_ ? MemoryAccess::unmapped : MemoryAccess::success;
+        const auto ordering = prepare_read_ordering(address);
+        if (ordering != MemoryAccess::success) return ordering;
+        return wait_for_read_bus(address);
     }
 
     auto prepare_write(std::uint32_t address) const noexcept -> MemoryAccess {
