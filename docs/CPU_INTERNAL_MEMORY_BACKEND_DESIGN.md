@@ -406,7 +406,8 @@ hardware-qualified RAM sample edge remain open.
   internal-memory reader.
 - Synthetic tests cover blocked-cycle ordering (bus/peripherals, HI/LO, IRQ),
   one-cycle-at-a-time suspension, grant re-evaluation, exactly-once ordering
-  preparation, exactly-once sampling, retry after reader failure, scratchpad
+  preparation, preparation failure followed by retry before arbitration or
+  sampling, exactly-once sampling, retry after reader failure, scratchpad
   DMA bypass, and invalid mappings.
   These synthetic tests alone do not prove live DMA behavior or differential equivalence.
 - A test-only adapter exercises the driver with a real `PsxBus`,
