@@ -102,3 +102,21 @@ The internal-memory arbitration audit update and its follow-up bus-timing eviden
 - Workflow 51025974521 (commit `2ec41e98a7724d6a3aadc0f1f93dd0eb495eda78`): Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC all completed successfully, including build and test steps.
 
 These runs validate the repository state and test suite for the documentation changes; they do not constitute implementation or validation of a deferred internal-memory transaction backend.
+## KSEG0 scratchpad alias during DMA — Linux/Windows validation
+
+The DMA4 internal-memory regression was extended to exercise a cached KSEG0
+alias of the 1 KiB scratchpad while DMA owns the shared bus. The CPU load from
+the alias completes without waiting for DMA, and the following main-RAM loads
+retain their original instruction sequence and still wait for the DMA release.
+The test also checks the delayed-load result from the alias access.
+
+GitHub Actions workflow `51028096231` completed successfully for commit
+`3db4178174d31515ffaa287a7fce9071252d5148`:
+
+- Ubuntu/GCC — configure, build and tests passed.
+- Ubuntu/Clang — configure, build and tests passed.
+- Windows/MSVC — configure, build and tests passed.
+
+This validates the synchronous scratchpad alias and DMA regression only. It
+does not implement or validate a persistent deferred internal-memory backend,
+and it does not change the provisional RAM timing model.
