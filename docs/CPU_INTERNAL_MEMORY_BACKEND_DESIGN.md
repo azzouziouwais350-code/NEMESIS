@@ -215,9 +215,9 @@ production interpreter integration and does not yet exercise a persistent
 suspended instruction or synchronous-vs-deferred architectural differential
 equivalence.
 
-Validation: workflow `51037855632` passed build and test jobs on Ubuntu/GCC
-and Ubuntu/Clang; Windows/MSVC was still running when this note was prepared.
-macOS is intentionally outside the current validation matrix.
+Validation: workflow `51037855632` passed build and test jobs on Ubuntu/GCC,
+Ubuntu/Clang and Windows/MSVC. macOS is intentionally outside the current
+validation matrix.
 
 ## 8. Implementation gates and current decision
 
