@@ -348,7 +348,8 @@ private:
                 if (cpu_internal_memory_load_execution_is_coherent(execution) &&
                     !execution.instruction.sample_valid &&
                     cancel_unstarted_cpu_internal_memory_load_execution(execution))
-                    return {true, StepResult::unmapped_memory, 0U};
+                    return {true, StepResult::unmapped_memory,
+                        execution.deferred_instruction_cycles};
                 return {true, StepResult::continuation_conflict, 0U};
             }
             if (!complete_cpu_internal_memory_load_execution(execution))
@@ -1255,6 +1256,10 @@ auto step_instruction(CpuState& state, PsxBus& bus) noexcept -> StepResult {
             // unsampled internal transaction. Convert it through the same
             // architectural data-bus exception path as a synchronous read.
             raise_exception(state, ExceptionCode::data_bus_error);
+            if (resumed.deferred_cycles != 0U &&
+                !scheduler.advance_cycles(
+                    bus, state, resumed.deferred_cycles, synchronize_interrupt_line))
+                return StepResult::unmapped_memory;
             return StepResult::exception_taken;
         }
         if (resumed.deferred_cycles != 0U &&
