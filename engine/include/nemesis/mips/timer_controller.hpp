@@ -215,9 +215,11 @@ private:
 
     [[nodiscard]] auto timer_can_advance(
         std::size_t timer, const TimerState& state) const noexcept -> bool {
-        if (timer >= 2U || (state.mode & mode_sync_enable) == 0U)
+        if ((state.mode & mode_sync_enable) == 0U)
             return true;
         const auto sync_mode = static_cast<std::uint32_t>((state.mode >> 1U) & 3U);
+        if (timer >= 2U)
+            return sync_mode == 1U || sync_mode == 2U;
         const bool blanking = timer == 0U ? hblank_active_ : vblank_active_;
         switch (sync_mode) {
         case 0U: return !blanking;
