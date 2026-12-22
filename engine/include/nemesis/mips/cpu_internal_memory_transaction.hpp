@@ -19,7 +19,6 @@ enum class CpuInternalMemoryPhase : std::uint8_t {
     granted,
     sampled,
     completed,
-    faulted
 };
 
 struct CpuInternalMemoryRequest final {
@@ -78,8 +77,8 @@ struct CpuInternalMemoryResult final {
     return true;
 }
 
-using CpuInternalMemorySampleReader = auto (*)(
-    void*, const CpuInternalMemoryRequest&, std::uint32_t&) noexcept -> bool;
+using CpuInternalMemorySampleReader = bool (*)(
+    void*, const CpuInternalMemoryRequest&, std::uint32_t&) noexcept;
 
 // The callback is invoked at most once. On callback failure, the transaction
 // remains granted and can be retried only if the reader contract guarantees
