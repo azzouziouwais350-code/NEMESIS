@@ -110,7 +110,7 @@ HI/LO operation completion ordering must match the current synchronous interpret
 
 ### Phase D — differential and timing regression
 
-Status: Phase D remains active and is not an integration gate pass. The validated regression set currently contains:
+Status: Phase D's bounded differential/timing regression matrix is implemented; final acceptance is conditional on the current branch-head Linux/Windows CI run. The matrix covers CPU architectural state and timing, direct-versus-scheduled peripheral clocks, SIO0/SIO1/CD-ROM, Timer 0/1/2, W-buffer queue semantics, and device-specific differential oracles for DMA channels 0–6. It validates the software-model fixtures described below, not every possible hardware transfer geometry or a physical-console trace. The validated regression set contains:
 
 - Architectural oracle: identical RAM-only instruction streams run through synchronous `GuestMemory` and live `PsxBus` execution. Per-step comparisons cover GPRs, COP0, HI/LO, PC/next-PC, branch-delay state, pending-load state, and RAM. A second differential case compares unaligned-LW AdEL Cause, BadVAddr, Status, EPC, and exception-vector state.
 - HI/LO architectural oracle extension: the reference and scheduled paths execute MULTU/MFLO/DIVU/MFLO and compare `hilo_busy_cycles()` at each instruction boundary, then verify the resulting GPR, HI, and LO values. Workflow run `50665006199` completed successfully on GCC, Clang, MSVC, and AppleClang.
@@ -178,12 +178,12 @@ The DMA0/MDEC scheduled-interpreter versus synchronous-reference CPU-wait oracle
 
 The current set is materially broader, but it is still not a complete per-subsystem timing ledger or a proof of full device-state equivalence.
 
-The following remain explicit differential or integration checks, rather than claims that the current regression set is complete:
+The following are retained as explicit scope limits and follow-up hardware-characterization work; Phase D does not claim these untested combinations are validated:
 
-- Broader DMA-owned bus-wait differential coverage across additional DMA modes and grant boundaries, including complete device-visible state beyond the currently compared DMA4/SPU and DMA2/GPU paths, Timer 0, RAM, interrupt, and bus-eligibility fields;
-- W-buffer read-after-write ordering and queue-drain behavior under scheduler timing across additional access patterns; the FIFO-prefix, DMA6-blocked drain, ring wrap-around, and overlapping-byte dependent-read cases are now covered, but broader access combinations remain open;
-- IRQ assertion and Cause.IP2 synchronization at additional distinct wait and MMIO boundaries; the DMA4/SPU, DMA0/MDEC, DMA5/PIO, GPU DMA2, DMA6/OTC deferred-RAM, and W-buffer FIFO-prefix fixtures now observe all three timers and their IRQ lines where the fixture supports the live CPU comparison. Other wait classes and MMIO access widths/read-side effects remain open;
-- Complete device-visible state comparison across every DMA mode and every mixed eager-wait/deferred-instruction combination. Representative live interpreter oracles now compare all three timers, DMA state, bus eligibility, RAM/device payload, interrupt state, and Cause.IP2 for DMA0/MDEC, DMA4/SPU, DMA5/PIO, and GPU DMA2. The DMA6 deferred-transaction oracle additionally compares every wait boundary and continues through bus-only plus ordinary scheduler clocks, but it remains driver-level rather than production-interpreter integration.
+- Exhaustive per-mode DMA wait differentials across every transfer direction, block geometry, packet length, competing-channel pair, and grant boundary. Phase D now has device-specific differential coverage across DMA0–DMA6, including live CPU-wait oracles for DMA0/MDEC, DMA2/GPU, DMA4/SPU, and DMA5/PIO, a deferred-driver oracle for DMA6/OTC, and dedicated scheduler differentials for DMA1/MDEC and DMA3/CD-ROM. Untested geometries and contention permutations remain hardware-characterization work;
+- Additional W-buffer access combinations beyond the validated FIFO-prefix read drains, DMA6-blocked drain, ring wrap-around, overlapping-byte dependent reads, exception retention, and exact retirement-cycle measurements;
+- Additional IRQ/Cause.IP2 boundaries outside the tested DMA0/MDEC, DMA2/GPU, DMA4/SPU, DMA5/PIO, DMA6/OTC, DMA3/CD-ROM, and W-buffer fixtures. MMIO is explicitly rejected by the deferred internal-memory driver and remains on the synchronous path; its access-width and read-side-effect characterization is intentionally not claimed here;
+- A Cartesian, every-combination device-state differential across all DMA channels, CPU wait patterns, and eager/deferred timing combinations. The accepted Phase D matrix uses bounded representative oracles; the DMA6 deferred-transaction comparison remains driver-level rather than production-interpreter integration.
 
 HI/LO latency and MFHI/MFLO interlock are already covered by the architectural timing oracle and the live interpreter regressions listed above. Load-delay and branch-delay behavior are also covered by the RAM-only differential stream and the branch-delay AdEL oracle. Those existing tests remain regression coverage, not a substitute for the remaining device-state comparisons.
 
