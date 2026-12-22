@@ -3,6 +3,7 @@
 #include <nemesis/mips/guest_memory.hpp>
 #include <nemesis/mips/interpreter.hpp>
 
+#include <array>
 #include <cstdint>
 #include <iostream>
 
@@ -263,6 +264,31 @@ auto test_mips_exceptions() -> bool {
             unsampled_before.instruction.raw ||
         unsampled_load_continuation.effective_address != 0x3000U)
         return fail(__LINE__);
+
+    // The in-flight guard applies to every load encoding, including
+    // byte/halfword loads and the unaligned merge operations.
+    constexpr std::array<std::uint32_t, 7U> load_opcodes{
+        0x80080001U, // LB
+        0x90080002U, // LBU
+        0x84080002U, // LH
+        0x94080000U, // LHU
+        0x8C080000U, // LW
+        0x88080001U, // LWL
+        0x98080002U  // LWR
+    };
+    for (const auto raw : load_opcodes) {
+        CpuInstructionContinuation load{};
+        if (!capture_cpu_instruction_continuation(
+                decode(raw), base + 76U, base + 80U, false,
+                0x3000U, 0x11223344U, load) ||
+            !suspend_cpu_instruction_continuation(load, 0x3000U) ||
+            stage_cpu_instruction_exception(
+                0U, true, 0x00000401U, 0x00000400U,
+                0U, false, load) ||
+            load.phase != CpuInstructionContinuationPhase::suspended ||
+            load.exception.valid)
+            return fail(__LINE__);
+    }
 
     // A transformed/ready load is equally non-cancellable by exception
     // staging: its result remains available for one-shot architectural commit.
