@@ -616,3 +616,18 @@ GitHub Actions validated both latest documentation commits on the configured Lin
 - 51025974521, commit `2ec41e98a7724d6a3aadc0f1f93dd0eb495eda78`: Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC build and test steps succeeded.
 
 This confirms the existing codebase passes CI after the audit updates. It does not claim that a deferred RAM/scratchpad transaction backend has been implemented.
+### KSEG0 scratchpad alias under DMA — Linux/Windows CI
+
+The DMA4 CPU-wait regression now also checks a cached KSEG0 alias into the
+1 KiB scratchpad while DMA owns the shared bus. The scratchpad load completes
+without waiting for DMA, while the subsequent main-RAM load remains subject to
+the live DMA CPU-wait policy. The instruction sequence was corrected to retain
+the original RAM-load coverage after adding the alias case.
+
+Workflow `51028096231` validated commit
+`3db4178174d31515ffaa287a7fce9071252d5148` successfully on Ubuntu/GCC,
+Ubuntu/Clang and Windows/MSVC, including configure, build and tests.
+
+This is synchronous-path arbitration coverage. It does not qualify the
+provisional RAM load-cycle count, establish deferred sampling, or resolve
+DMA visibility of pending CPU W-buffer stores.
