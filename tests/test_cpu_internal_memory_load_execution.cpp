@@ -262,6 +262,27 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         cpu_internal_memory_load_execution_is_coherent(corrupt_immediate))
         return false;
 
+    // An absent prior load must carry the canonical cleared metadata;
+    // stale register/value fields would make guarded CPU retirement ambiguous.
+    auto stale_pending_register = state;
+    stale_pending_register.architectural_request.pending_load_valid = false;
+    auto stale_pending_value = state;
+    stale_pending_value.architectural_request.pending_load_valid = false;
+    stale_pending_value.architectural_request.pending_load_register = 0U;
+    stale_pending_value.architectural_request.pending_load_value = 0x12345678U;
+    if (cpu_internal_memory_load_execution_is_coherent(stale_pending_register) ||
+        cpu_internal_memory_load_execution_is_coherent(stale_pending_value))
+        return false;
+
+    auto malformed_pending_request = request;
+    malformed_pending_request.architectural.pending_load_valid = false;
+    CpuInternalMemoryLoadExecutionState rejected_pending_state{};
+    if (begin_cpu_internal_memory_load_execution(
+            malformed_pending_request, rejected_pending_state) ||
+        rejected_pending_state.instruction.phase !=
+            CpuInstructionContinuationPhase::idle)
+        return false;
+
     LoadProbe probe{};
     probe.value = 0x80U;
     LoadBus bus{};
