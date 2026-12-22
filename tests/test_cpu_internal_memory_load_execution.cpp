@@ -114,7 +114,7 @@ auto differential_load_case(
     constexpr std::uint32_t prior_load = 0x13579BDFU;
     constexpr std::uint32_t prior_load_register = 6U;
     constexpr std::uint32_t memory_word = 0x80F17E2DU;
-    constexpr std::uint32_t raw =
+    const std::uint32_t raw =
         (opcode << 26U) | (1U << 21U) | (2U << 16U) | offset;
 
     const auto decoded = decode(raw);
