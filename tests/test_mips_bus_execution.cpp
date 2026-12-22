@@ -1409,6 +1409,21 @@ auto test_mips_bus_execution() -> bool {
         return fail(__LINE__);
     if ((stall_cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U)
         return fail(__LINE__);
+
+    // Probe the next architectural boundary on a copy: an enabled Timer 0
+    // interrupt must be accepted only after the suspended LW has retired.
+    // The production CPU remains untouched for the DMA4 continuation below.
+    auto interrupt_probe_cpu = stall_cpu;
+    interrupt_probe_cpu.write_cop0(cop0_status, 0x00000401U);
+    if (step_instruction(interrupt_probe_cpu, stall_bus) !=
+            StepResult::exception_taken ||
+        interrupt_probe_cpu.read_cop0(cop0_epc) != stall_code + 16U ||
+        (interrupt_probe_cpu.read_cop0(cop0_cause) & 0x7CU) != 0U ||
+        (interrupt_probe_cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U ||
+        interrupt_probe_cpu.pc() != 0x80000080U ||
+        interrupt_probe_cpu.next_pc() != 0x80000084U)
+        return fail(__LINE__);
+
     if (stall_bus.read32(spu_dma_chcr, dma_status) != MemoryAccess::success ||
         (dma_status & (1U << 24U)) == 0U ||
         stall_bus.read32(spu_dma_bcr, dma_status) != MemoryAccess::success ||
