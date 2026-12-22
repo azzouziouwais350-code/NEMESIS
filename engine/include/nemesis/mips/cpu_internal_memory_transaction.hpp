@@ -48,10 +48,37 @@ struct CpuInternalMemoryResult final {
          request.transfer_bytes == 4U);
 }
 
+[[nodiscard]] constexpr auto cpu_internal_memory_state_is_coherent(
+    const CpuInternalMemoryState& state) noexcept -> bool {
+    if (state.phase == CpuInternalMemoryPhase::idle) {
+        return state.request.virtual_address == 0U &&
+            state.request.transfer_bytes == 0U &&
+            state.request.region == CpuInternalMemoryRegion::none &&
+            state.sampled_value == 0U && !state.sample_valid &&
+            !state.read_ordering_prepared;
+    }
+
+    if (!cpu_internal_memory_request_is_valid(state.request)) return false;
+
+    switch (state.phase) {
+    case CpuInternalMemoryPhase::issued:
+    case CpuInternalMemoryPhase::waiting:
+    case CpuInternalMemoryPhase::granted:
+        return state.sampled_value == 0U && !state.sample_valid;
+    case CpuInternalMemoryPhase::sampled:
+    case CpuInternalMemoryPhase::completed:
+        return state.sample_valid;
+    case CpuInternalMemoryPhase::idle:
+        return false;
+    }
+    return false;
+}
+
 [[nodiscard]] constexpr auto begin_cpu_internal_memory_transaction(
     const CpuInternalMemoryRequest& request,
     CpuInternalMemoryState& state) noexcept -> bool {
-    if (state.phase != CpuInternalMemoryPhase::idle ||
+    if (!cpu_internal_memory_state_is_coherent(state) ||
+        state.phase != CpuInternalMemoryPhase::idle ||
         !cpu_internal_memory_request_is_valid(request))
         return false;
     CpuInternalMemoryState next{};
@@ -63,7 +90,8 @@ struct CpuInternalMemoryResult final {
 
 [[nodiscard]] constexpr auto mark_cpu_internal_memory_waiting(
     CpuInternalMemoryState& state) noexcept -> bool {
-    if (state.phase != CpuInternalMemoryPhase::issued) return false;
+    if (!cpu_internal_memory_state_is_coherent(state) ||
+        state.phase != CpuInternalMemoryPhase::issued) return false;
     state.phase = CpuInternalMemoryPhase::waiting;
     return true;
 }
@@ -72,8 +100,9 @@ struct CpuInternalMemoryResult final {
 // may advance waiting -> granted only after its address-aware grant check.
 [[nodiscard]] constexpr auto grant_cpu_internal_memory_transaction(
     CpuInternalMemoryState& state) noexcept -> bool {
-    if (state.phase != CpuInternalMemoryPhase::issued &&
-        state.phase != CpuInternalMemoryPhase::waiting)
+    if (!cpu_internal_memory_state_is_coherent(state) ||
+        (state.phase != CpuInternalMemoryPhase::issued &&
+         state.phase != CpuInternalMemoryPhase::waiting))
         return false;
     state.phase = CpuInternalMemoryPhase::granted;
     return true;
@@ -90,8 +119,8 @@ using CpuInternalMemorySampleReader = bool (*)(
     void* context,
     CpuInternalMemorySampleReader reader,
     CpuInternalMemoryState& state) noexcept -> bool {
-    if (reader == nullptr || state.phase != CpuInternalMemoryPhase::granted ||
-        state.sample_valid)
+    if (reader == nullptr || !cpu_internal_memory_state_is_coherent(state) ||
+        state.phase != CpuInternalMemoryPhase::granted || state.sample_valid)
         return false;
     std::uint32_t value = 0U;
     if (!reader(context, state.request, value)) return false;
@@ -103,8 +132,8 @@ using CpuInternalMemorySampleReader = bool (*)(
 
 [[nodiscard]] constexpr auto complete_cpu_internal_memory_transaction(
     CpuInternalMemoryState& state) noexcept -> bool {
-    if (state.phase != CpuInternalMemoryPhase::sampled ||
-        !state.sample_valid)
+    if (!cpu_internal_memory_state_is_coherent(state) ||
+        state.phase != CpuInternalMemoryPhase::sampled || !state.sample_valid)
         return false;
     state.phase = CpuInternalMemoryPhase::completed;
     return true;
@@ -113,8 +142,8 @@ using CpuInternalMemorySampleReader = bool (*)(
 [[nodiscard]] constexpr auto consume_cpu_internal_memory_transaction(
     CpuInternalMemoryResult& output,
     CpuInternalMemoryState& state) noexcept -> bool {
-    if (state.phase != CpuInternalMemoryPhase::completed ||
-        !state.sample_valid)
+    if (!cpu_internal_memory_state_is_coherent(state) ||
+        state.phase != CpuInternalMemoryPhase::completed || !state.sample_valid)
         return false;
     output = {state.request, state.sampled_value};
     state = {};
@@ -125,9 +154,10 @@ using CpuInternalMemorySampleReader = bool (*)(
 // must be completed/consumed or superseded by an explicit architectural reset.
 [[nodiscard]] constexpr auto cancel_unstarted_cpu_internal_memory_transaction(
     CpuInternalMemoryState& state) noexcept -> bool {
-    if (state.phase != CpuInternalMemoryPhase::issued &&
-        state.phase != CpuInternalMemoryPhase::waiting &&
-        state.phase != CpuInternalMemoryPhase::granted)
+    if (!cpu_internal_memory_state_is_coherent(state) ||
+        (state.phase != CpuInternalMemoryPhase::issued &&
+         state.phase != CpuInternalMemoryPhase::waiting &&
+         state.phase != CpuInternalMemoryPhase::granted))
         return false;
     if (state.sample_valid) return false;
     state = {};
