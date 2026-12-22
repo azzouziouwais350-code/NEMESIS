@@ -197,6 +197,14 @@ individual timestamps. It verifies the target IRQ, rejects an out-of-order
 event without changing the counter, and accepts a second event at an equal
 timestamp.
 
+[V] `PsxMasterTimebase::for_each_master_event` additionally merges the CPU
+cycle boundaries and GPU dot edges from a time slice into one chronological
+stream. When both clocks land on the same integer tick, it emits one grouped
+event with both flags set. It intentionally does not choose whether CPU-side
+or GPU-side device effects happen first at that shared timestamp. Tests cover
+a dot edge between CPU boundaries and a deliberately constructed exact
+coincidence of the NTSC CPU clock and divider-4 dot clock.
+
 [H] This proves deterministic timestamp generation and delivery into Timer 0,
 not the physical reset phase or the correctness of the first edge relative
 to a real console. It also does not yet interleave each dot edge with CPU
