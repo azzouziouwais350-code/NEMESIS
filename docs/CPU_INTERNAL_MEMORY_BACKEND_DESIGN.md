@@ -404,8 +404,9 @@ hardware-qualified RAM sample edge remain open.
   delay-slot state and prior delayed-load entry before publishing the old
   pending load, new pending load and sequential PC updates. Differential tests
   cover all seven load operations and reject a mismatched live CPU snapshot
-  without consuming the continuation. It now has a test-only live DMA-IRQ boundary regression, but does not own
-  production exception/interrupt dispatch or interpreter integration.
+  without consuming the continuation. It now has a test-only live DMA-IRQ
+  boundary regression, but it does not own production exception/interrupt
+  dispatch or interpreter integration.
 - Only after W-buffer ordering and the remaining differential gates pass
   should the interpreter gain an explicit suspend/resume path.
 - Keep MMIO, BIOS/expansion timing and DMA/W-buffer cross-master visibility
@@ -419,7 +420,6 @@ delay-slot state, and verifies that a stale CPU snapshot cannot commit. Live
 bus tests cover DMA contention and W-buffer ordering. This is not yet
 cycle-by-cycle equivalence or production interpreter integration: timer IRQ
 traces, all exception classes, full DMA/peripheral differential traces and
-a hardware-qualified RAM sample edge remain open. The RAM sample edge is still not hardware-qualified. Phase D
-remains open.
+a hardware-qualified RAM sample edge remain open. Phase D remains open.
 Linux/GCC, Linux/Clang and Windows/MSVC are the required validation matrix;
 macOS remains deferred without removing future portability.
