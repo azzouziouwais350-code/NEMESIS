@@ -460,10 +460,12 @@ peripheral differential traces, and a hardware-qualified RAM sample edge.
   pending load, new pending load and sequential PC updates. Differential tests
   cover all seven load operations and reject a mismatched live CPU snapshot
   without consuming the continuation. Exception staging now rejects a
-  continuation after its load sample or transformed result is valid, so an
-  irreversible read cannot be silently discarded by a later staged exception;
-  the sampled load must retire before the interrupt is taken at the next
-  instruction boundary. Tests cover both sampled and ready-to-resume states.
+  memory continuation once it has entered the suspended/in-flight phase,
+  including before the RAM sample. This prevents an interrupt or later
+  exception from replacing an issued transaction. After sampling, the same
+  rule preserves the irreversible read and its result until normal retirement;
+  the interrupt is taken at the next instruction boundary. Tests cover
+  unsampled suspended, sampled suspended and ready-to-resume load states.
   It also has a test-only live DMA-IRQ boundary regression, but it does not
   own production exception/interrupt dispatch or interpreter integration.
 - Only after W-buffer ordering and the remaining differential gates pass
