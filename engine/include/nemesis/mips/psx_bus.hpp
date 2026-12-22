@@ -613,7 +613,7 @@ public:
     // Dispatches one chronological CPU/GPU event group from the shared
     // master timebase. Coincident CPU and dot events are applied together
     // before the CPU's next interrupt sample.
-    [[nodiscard]] auto advance_master_time_event(
+    [[nodiscard]] auto advance_timer_master_time_event(
         const PsxMasterTimeEvent& event) noexcept -> bool {
         return timer_controller_.advance_master_time_event(
             event.master_tick, event.cpu_cycle_boundary,
