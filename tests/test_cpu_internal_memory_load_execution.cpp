@@ -1,4 +1,5 @@
 #include <nemesis/mips/cpu_internal_memory_load_execution.hpp>
+#include <nemesis/mips/exception.hpp>
 #include <nemesis/mips/interpreter.hpp>
 #include <nemesis/mips/cpu_shared_clock_scheduler.hpp>
 #include <nemesis/mips/cpu_state.hpp>
