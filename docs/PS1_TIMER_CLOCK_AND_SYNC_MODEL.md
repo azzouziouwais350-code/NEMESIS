@@ -70,6 +70,11 @@ synchronization uses HBlank phase; Timer 1 synchronization uses VBlank phase
 even when its count source is HBlank. All four Timer 0 and Timer 1 sync modes
 have focused state-machine tests, including duplicate-edge rejection.
 
+[V] `PsxBus::advance_video_timing_event` forwards these events through the
+bus-owned TimerController and InterruptController. Integration tests exercise
+Timer 0 dot-clock target IRQ delivery and Timer 1 HBlank counting gated by
+VBlank synchronization through the CPU-visible bus layer.
+
 [H] The event consumer is not yet connected to a hardware-qualified GPU/video
 timing producer. The tests validate state transitions and event ordering, not
 real PS1 dot-clock frequency, scanline duration, HBlank/VBlank position, or
