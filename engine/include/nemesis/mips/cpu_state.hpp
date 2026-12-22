@@ -1,8 +1,6 @@
 #pragma once
 
-#include <nemesis/mips/cpu_load_transaction.hpp>
-#include <nemesis/mips/cpu_instruction_continuation.hpp>
-#include <nemesis/mips/cpu_memory_operation.hpp>
+#include <nemesis/mips/cpu_load_execution.hpp>
 #include <nemesis/mips/instruction_cache.hpp>
 #include <nemesis/mips/write_queue.hpp>
 
@@ -29,9 +27,7 @@ public:
         next_pc_ = 0U;
         in_delay_slot_ = false;
         clear_pending_load();
-        cpu_load_transaction_ = {};
-        cpu_memory_load_ = {};
-        instruction_continuation_ = {};
+        cpu_load_execution_ = {};
         instruction_cache_.reset();
         write_queue_.clear();
         instruction_cache_refill_words_ = 4U;
@@ -59,51 +55,60 @@ public:
         }
     }
 
-    // External load-transaction state persists across interpreter adapter
-    // instances. It is intentionally separate from the architectural
-    // one-instruction pending-load register above.
+    // One persistent owner contains the deferred instruction continuation,
+    // memory operation, external-bus transaction and bus session. The
+    // component accessors below are compatibility views into this object;
+    // they do not own independent state.
+    [[nodiscard]] auto cpu_load_execution() noexcept -> CpuLoadExecutionState& {
+        return cpu_load_execution_;
+    }
+
+    [[nodiscard]] auto cpu_load_execution() const noexcept
+        -> const CpuLoadExecutionState& {
+        return cpu_load_execution_;
+    }
+
     [[nodiscard]] auto cpu_load_transaction() noexcept
         -> CpuLoadTransactionState& {
-        return cpu_load_transaction_;
+        return cpu_load_execution_.dispatch.bus;
     }
 
     [[nodiscard]] auto cpu_load_transaction() const noexcept
         -> const CpuLoadTransactionState& {
-        return cpu_load_transaction_;
+        return cpu_load_execution_.dispatch.bus;
     }
 
     auto cancel_cpu_load() noexcept -> bool {
-        return cancel_cpu_load_transaction(cpu_load_transaction_);
+        return cancel_cpu_load_transaction(cpu_load_execution_.dispatch.bus);
     }
 
-    // Suspended memory-operation context is persistent CPU state, distinct
-    // from the external bus waveform and architectural delayed-load register.
     [[nodiscard]] auto cpu_memory_load() noexcept -> CpuMemoryLoadState& {
-        return cpu_memory_load_;
+        return cpu_load_execution_.dispatch.memory;
     }
 
     [[nodiscard]] auto cpu_memory_load() const noexcept
         -> const CpuMemoryLoadState& {
-        return cpu_memory_load_;
+        return cpu_load_execution_.dispatch.memory;
     }
 
     auto cancel_cpu_memory_load() noexcept -> bool {
-        return nemesis::mips::cancel_cpu_memory_load(cpu_memory_load_);
+        return nemesis::mips::cancel_cpu_memory_load(
+            cpu_load_execution_.dispatch.memory);
     }
 
-    // Persistent decoded-instruction context for future resumable execution.
     [[nodiscard]] auto instruction_continuation() noexcept
         -> CpuInstructionContinuation& {
-        return instruction_continuation_;
+        return cpu_load_execution_.instruction;
     }
 
     [[nodiscard]] auto instruction_continuation() const noexcept
         -> const CpuInstructionContinuation& {
-        return instruction_continuation_;
+        return cpu_load_execution_.instruction;
     }
 
     auto cancel_instruction_continuation() noexcept -> bool {
-        return cancel_cpu_instruction_continuation(instruction_continuation_);
+        return cancel_cpu_instruction_continuation(
+            cpu_load_execution_.instruction);
     }
 
     // The W-buffer is CPU state and therefore persists across interpreter
@@ -213,9 +218,7 @@ private:
     bool pending_load_valid_{};
     std::uint8_t pending_load_register_{};
     std::uint32_t pending_load_value_{};
-    CpuLoadTransactionState cpu_load_transaction_{};
-    CpuMemoryLoadState cpu_memory_load_{};
-    CpuInstructionContinuation instruction_continuation_{};
+    CpuLoadExecutionState cpu_load_execution_{};
     InstructionCache instruction_cache_{};
     CpuWriteQueue write_queue_{};
     std::size_t instruction_cache_refill_words_{4U};
