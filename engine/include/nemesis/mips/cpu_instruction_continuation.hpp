@@ -304,6 +304,9 @@ struct CpuInstructionContinuation final {
     CpuInstructionContinuation& state) noexcept -> bool {
     if (state.phase == CpuInstructionContinuationPhase::idle ||
         state.phase == CpuInstructionContinuationPhase::exception_pending ||
+        // A sampled load is an irreversible read. Its continuation must reach
+        // normal retirement before an interrupt/exception can supersede it.
+        state.sample_valid || state.result_valid ||
         exception_code > 12U ||
         (exception_code != 0U && exception_code < 4U) ||
         (interrupt != (exception_code == 0U)))
