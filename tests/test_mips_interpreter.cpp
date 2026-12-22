@@ -886,68 +886,74 @@ auto test_mips_interpreter() -> bool {
         constexpr std::uint32_t prior_load = 0xAABBCCDDU;
         constexpr std::uint32_t destination_before = 0x55667788U;
         for (const auto& test_case : cases) {
-            nemesis::mips::PsxBus scheduled_bus{};
-            nemesis::mips::PsxBus reference_bus{};
-            CpuState scheduled_cpu{};
-            CpuState reference_cpu{};
-            const auto address = test_case.base + test_case.expected_offset;
-            const auto next_pc = test_case.delay_slot ? 0x8000A000U : code + 4U;
-            if (!require(
-                    scheduled_bus.write32(code, test_case.instruction) ==
-                        nemesis::mips::MemoryAccess::success &&
-                    reference_bus.write32(code, test_case.instruction) ==
-                        nemesis::mips::MemoryAccess::success &&
-                    scheduled_bus.write32(test_case.base, word) ==
-                        nemesis::mips::MemoryAccess::success &&
-                    reference_bus.write32(test_case.base, word) ==
-                        nemesis::mips::MemoryAccess::success,
-                    "production load opcode fixture setup")) return false;
-            for (auto* cpu : {&scheduled_cpu, &reference_cpu}) {
-                cpu->set_pc(code);
-                cpu->set_next_pc(next_pc);
-                cpu->set_in_delay_slot(test_case.delay_slot);
-                cpu->write_gpr(1U, test_case.base);
-                cpu->write_gpr(2U, destination_before);
-                cpu->schedule_load(7U, prior_load);
+            // Exercise every load encoding against both main RAM and scratchpad.
+            // The LWR case already uses the scratchpad alias as its primary base.
+            for (const auto base : {test_case.base, 0x9F800100U}) {
+                if (base == test_case.base && test_case.base == 0x9F800100U)
+                    continue;
+                nemesis::mips::PsxBus scheduled_bus{};
+                nemesis::mips::PsxBus reference_bus{};
+                CpuState scheduled_cpu{};
+                CpuState reference_cpu{};
+                const auto address = base + test_case.expected_offset;
+                const auto next_pc = test_case.delay_slot ? 0x8000A000U : code + 4U;
+                if (!require(
+                        scheduled_bus.write32(code, test_case.instruction) ==
+                            nemesis::mips::MemoryAccess::success &&
+                        reference_bus.write32(code, test_case.instruction) ==
+                            nemesis::mips::MemoryAccess::success &&
+                        scheduled_bus.write32(base, word) ==
+                            nemesis::mips::MemoryAccess::success &&
+                        reference_bus.write32(base, word) ==
+                            nemesis::mips::MemoryAccess::success,
+                        "production load opcode fixture setup")) return false;
+                for (auto* cpu : {&scheduled_cpu, &reference_cpu}) {
+                    cpu->set_pc(code);
+                    cpu->set_next_pc(next_pc);
+                    cpu->set_in_delay_slot(test_case.delay_slot);
+                    cpu->write_gpr(1U, base);
+                    cpu->write_gpr(2U, destination_before);
+                    cpu->schedule_load(7U, prior_load);
+                }
+                const auto decoded = decode(test_case.instruction);
+                if (!require(
+                        nemesis::mips::step_instruction(scheduled_cpu, scheduled_bus) ==
+                            StepResult::executed &&
+                        execute_instruction(reference_cpu, decoded, reference_bus) ==
+                            StepResult::executed,
+                        "production load opcode executes")) return false;
+                const auto expected_cycles = reference_bus.cpu_load_cycles(address);
+                reference_bus.advance_cpu_cycles(expected_cycles);
+                if (!require(
+                        scheduled_cpu.pc() == reference_cpu.pc() &&
+                        scheduled_cpu.next_pc() == reference_cpu.next_pc() &&
+                        scheduled_cpu.in_delay_slot() == reference_cpu.in_delay_slot() &&
+                        scheduled_cpu.has_pending_load() == reference_cpu.has_pending_load() &&
+                        scheduled_cpu.pending_load_register() ==
+                            reference_cpu.pending_load_register() &&
+                        scheduled_cpu.pending_load_value() == reference_cpu.pending_load_value() &&
+                        scheduled_cpu.read_gpr(7U) == prior_load &&
+                        scheduled_cpu.pending_load_register() == 2U &&
+                        scheduled_cpu.cpu_internal_memory_load_execution().instruction.phase ==
+                            nemesis::mips::CpuInstructionContinuationPhase::idle &&
+                        scheduled_cpu.cpu_shared_clock_scheduler().ledger().total_cycles ==
+                            expected_cycles,
+                        "production load retirement matches synchronous pipeline"))
+                    return false;
+                for (std::uint32_t reg = 0U; reg < 32U; ++reg) {
+                    if (!require(scheduled_cpu.read_gpr(reg) == reference_cpu.read_gpr(reg),
+                            "production load GPR differential")) return false;
+                }
+                std::uint16_t scheduled_timer = 0U;
+                std::uint16_t reference_timer = 0U;
+                if (!require(
+                        scheduled_bus.read16(0x1F801100U, scheduled_timer) ==
+                            nemesis::mips::MemoryAccess::success &&
+                        reference_bus.read16(0x1F801100U, reference_timer) ==
+                            nemesis::mips::MemoryAccess::success &&
+                        scheduled_timer == reference_timer,
+                        "production load shared-clock differential")) return false;
             }
-            const auto decoded = decode(test_case.instruction);
-            if (!require(
-                    nemesis::mips::step_instruction(scheduled_cpu, scheduled_bus) ==
-                        StepResult::executed &&
-                    execute_instruction(reference_cpu, decoded, reference_bus) ==
-                        StepResult::executed,
-                    "production load opcode executes")) return false;
-            const auto expected_cycles = reference_bus.cpu_load_cycles(address);
-            reference_bus.advance_cpu_cycles(expected_cycles);
-            if (!require(
-                    scheduled_cpu.pc() == reference_cpu.pc() &&
-                    scheduled_cpu.next_pc() == reference_cpu.next_pc() &&
-                    scheduled_cpu.in_delay_slot() == reference_cpu.in_delay_slot() &&
-                    scheduled_cpu.has_pending_load() == reference_cpu.has_pending_load() &&
-                    scheduled_cpu.pending_load_register() ==
-                        reference_cpu.pending_load_register() &&
-                    scheduled_cpu.pending_load_value() == reference_cpu.pending_load_value() &&
-                    scheduled_cpu.read_gpr(7U) == prior_load &&
-                    scheduled_cpu.pending_load_register() == 2U &&
-                    scheduled_cpu.cpu_internal_memory_load_execution().instruction.phase ==
-                        nemesis::mips::CpuInstructionContinuationPhase::idle &&
-                    scheduled_cpu.cpu_shared_clock_scheduler().ledger().total_cycles ==
-                        expected_cycles,
-                    "production load retirement matches synchronous pipeline"))
-                return false;
-            for (std::uint32_t reg = 0U; reg < 32U; ++reg) {
-                if (!require(scheduled_cpu.read_gpr(reg) == reference_cpu.read_gpr(reg),
-                        "production load GPR differential")) return false;
-            }
-            std::uint16_t scheduled_timer = 0U;
-            std::uint16_t reference_timer = 0U;
-            if (!require(
-                    scheduled_bus.read16(0x1F801100U, scheduled_timer) ==
-                        nemesis::mips::MemoryAccess::success &&
-                    reference_bus.read16(0x1F801100U, reference_timer) ==
-                        nemesis::mips::MemoryAccess::success &&
-                    scheduled_timer == reference_timer,
-                    "production load shared-clock differential")) return false;
         }
     }
 
