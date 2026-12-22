@@ -10,6 +10,16 @@ NEMESIS investigates a native implementation of the original PlayStation release
 
 The goal is not to wrap an emulator. The project aims to reconstruct the required runtime systems and translate supported MIPS code into host-native code where technically and legally appropriate.
 
+## Platform targets
+
+The initial desktop targets are **Linux and Windows**:
+
+- **Linux:** Ubuntu is the primary reference distribution; other mainstream Linux distributions are intended where their toolchains and system dependencies are compatible. GCC and Clang are covered by the main CI matrix.
+- **Windows:** MSVC is covered by the main CI matrix.
+- **macOS:** support is postponed to a later stage. macOS is not part of the current required CI gate; its platform work and AppleClang validation will be reintroduced when macOS support is scheduled.
+
+Platform-neutral interfaces should remain portable. Deferring macOS validation is a prioritization decision, not a decision to make the architecture Linux/Windows-only.
+
 ## Planned architecture
 
 | Component | Responsibility |
