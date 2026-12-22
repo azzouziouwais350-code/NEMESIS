@@ -304,9 +304,11 @@ struct CpuInstructionContinuation final {
     CpuInstructionContinuation& state) noexcept -> bool {
     if (state.phase == CpuInstructionContinuationPhase::idle ||
         state.phase == CpuInstructionContinuationPhase::exception_pending ||
-        // A sampled load is an irreversible read. Its continuation must reach
-        // normal retirement before an interrupt/exception can supersede it.
-        state.sample_valid ||
+        // Once a memory instruction is suspended, its transaction is in
+        // flight. An exception must not replace it before or after sampling;
+        // the transaction must finish and retire at its normal boundary.
+        (is_memory_access_operation(state.instruction.operation) &&
+            state.phase != CpuInstructionContinuationPhase::captured) ||
         exception_code > 12U ||
         (exception_code != 0U && exception_code < 4U) ||
         (interrupt != (exception_code == 0U)))
