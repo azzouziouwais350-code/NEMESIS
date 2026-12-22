@@ -76,3 +76,19 @@ The current dispatcher and transaction plan are external-device-bus-specific: th
 The internal-memory prototype must therefore use a separate transaction backend (or a deliberately backend-neutral transaction abstraction) rather than applying DEVn_DELAY/COM_DELAY timing to RAM. Scratchpad accesses remain CPU-private; main-RAM access must respect the live DMA controller and the existing W-buffer ordering rules. The common instruction continuation, exactly-once sample latch and architectural retirement contract may be shared.
 
 Keep BIOS/expansion and MMIO on the synchronous path for this first slice. Do not enable a deferred path until the internal backend has independent cycle-level tests and differential results against the synchronous interpreter.
+
+
+## Existing internal-memory arbitration regression
+
+The current synchronous interpreter already has a focused integration regression in
+`tests/test_mips_bus_execution.cpp` (the DMA4 CPU-wait section around lines
+1194–1285): while DMA4 owns the shared bus, a cached CPU load from the 1 KiB
+scratchpad completes without waiting for DMA ownership, while a subsequent
+main-RAM load waits until the DMA block releases the bus. The test also checks
+that the delayed-load state and timer progression remain coherent across the
+wait.
+
+This is evidence for the existing synchronous path's scratchpad-versus-RAM
+arbitration boundary. It is **not** evidence that a persistent internal-memory
+transaction backend exists, nor does it validate deferred sample/retirement,
+per-cycle RAM latency, or DMA visibility of pending W-buffer entries.
