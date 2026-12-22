@@ -50,9 +50,11 @@ This is a planned architecture, not a claim that every subsystem is implemented.
 
 ## Current status
 
-The repository is at its initial setup stage. No playable build or complete native port is claimed.
+The project has progressed beyond initial repository setup. The current engineering work is focused on the PlayStation CPU/runtime foundations, including MIPS R3000A execution support, shared-clock timing, bus arbitration, DMA behavior, write-buffer ordering, and deferred-load lifecycle infrastructure.
 
-Build instructions will be added when the initial CMake project and its dependencies are in place.
+Phase D (timing and differential regression work) remains in progress. Its completion still requires the outstanding evidence and regression gates documented under `docs/`; the existence of these foundations does not imply that the original game is fully reconstructed or playable. No complete native port or playable build is currently claimed.
+
+The required desktop CI matrix currently validates Ubuntu with GCC and Clang, and Windows with MSVC. macOS validation is deferred.
 
 ## Licensing
 
