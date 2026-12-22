@@ -689,6 +689,32 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
             deferred_result.value != expected_value ||
             deferred_result.request.virtual_address != ram_address)
             return false;
+
+        // Continue from the completed deferred wait through a mixed cycle
+        // budget: bus-only clocks model a newly-started HI/LO operation,
+        // followed by ordinary instruction clocks. The direct reference
+        // advances the same live devices without using the scheduler.
+        if (!deferred_scheduler.advance_bus_cycles(
+                *deferred_bus, deferred_cpu, 3U, synchronize_deferred_irq))
+            return false;
+        reference_bus->advance_cpu_cycles(3U);
+        synchronize_reference_irq();
+        if (!states_match()) return false;
+
+        if (!deferred_scheduler.advance_cycles(
+                *deferred_bus, deferred_cpu, 4U, synchronize_deferred_irq))
+            return false;
+        reference_bus->advance_cpu_cycles(4U);
+        reference_cpu.advance_hilo_cycles(4U);
+        synchronize_reference_irq();
+        if (!states_match()) return false;
+
+        const auto& mixed_ledger = deferred_scheduler.ledger();
+        if (mixed_ledger.total_cycles != wait_cycles + 7U ||
+            mixed_ledger.bus_cycles != wait_cycles + 7U ||
+            mixed_ledger.hilo_cycles != wait_cycles + 4U ||
+            mixed_ledger.irq_sync_points != wait_cycles + 7U)
+            return false;
     }
 
     return true;
