@@ -509,10 +509,11 @@ auto test_cpu_internal_memory_load_execution() -> bool {
             execute_instruction(synchronous_cpu, live_instruction, synchronous_bus) !=
                 StepResult::executed)
             return false;
-        // The synchronous memory adapter's shared-cycle callback mirrors the
-        // bus IRQ line. Reassert the already-observed interrupt after the load
-        // instruction completes, matching the deferred path's captured Cause.
-        synchronous_cpu.write_cop0(13U, 1U << 10U);
+        // Raise the same DMA IRQ through the reference bus controller.
+        // This lets step_instruction perform its normal Cause.IP2
+        // synchronization instead of relying on a synthetic COP0-only bit.
+        synchronous_bus.interrupts().request(1U << 3U);
+        synchronous_bus.interrupts().write_mask(1U << 3U);
         if (step_instruction(synchronous_cpu, synchronous_bus) !=
             StepResult::exception_taken)
             return false;
