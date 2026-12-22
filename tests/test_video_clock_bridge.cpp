@@ -355,5 +355,25 @@ auto test_video_clock_bridge() -> bool {
         timer_count != 4U)
         return fail(__LINE__);
 
+    // A forged slice that skips its first edge is rejected before callbacks.
+    auto malformed_slice = slice;
+    malformed_slice.first_dot_edge_tick += malformed_slice.dot_period_ticks;
+    std::uint64_t malformed_callbacks = 0U;
+    if (timer_master.for_each_dot_edge(malformed_slice,
+            [&](std::uint64_t) noexcept {
+                ++malformed_callbacks;
+                return true;
+            }) || malformed_callbacks != 0U)
+        return fail(__LINE__);
+
+    // A controller cannot silently mix legacy master-cycle timestamps with
+    // the exact master-tick domain after the latter has been selected.
+    if (master_tick_bus.advance_video_timing_event({
+            10U, nemesis::mips::VideoTimingEventKind::dot_clock_pulse}) ||
+        master_tick_bus.read16(timer0, timer_count) !=
+            nemesis::mips::MemoryAccess::success ||
+        timer_count != 4U)
+        return fail(__LINE__);
+
     return true;
 }
