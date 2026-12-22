@@ -690,6 +690,37 @@ auto test_cpu_internal_memory_load_execution() -> bool {
             return false;
     }
 
+    // Misaligned LH/LW requests are synchronous address-error candidates:
+    // they must be rejected before an internal transaction is issued, with
+    // no sampled data, bus grant, or architectural state mutation.
+    for (const auto operation : {Operation::lh, Operation::lw}) {
+        CpuInternalMemoryLoadExecutionRequest invalid{};
+        invalid.instruction.operation = operation;
+        invalid.instruction.rs = 1U;
+        invalid.instruction.rt = 2U;
+        invalid.instruction.raw = operation == Operation::lh
+            ? 0x84220001U : 0x8C220001U;
+        invalid.instruction_pc = 0x80008000U;
+        invalid.next_pc = 0x80008004U;
+        invalid.rs_value = 0x80000100U;
+        invalid.rt_value = 0xAABBCCDDU;
+        const auto width = cpu_internal_memory_load_width(operation);
+        invalid.architectural = {
+            invalid.instruction_pc, invalid.instruction.raw,
+            invalid.rs_value + 1U, invalid.rt_value, 2U, width, false,
+            invalid.next_pc, 0U, 0U, false, false
+        };
+        invalid.internal = {
+            invalid.rs_value + 1U, width, CpuInternalMemoryRegion::main_ram
+        };
+        CpuInternalMemoryLoadExecutionState rejected{};
+        if (begin_cpu_internal_memory_load_execution(invalid, rejected) ||
+            rejected.instruction.phase != CpuInstructionContinuationPhase::idle ||
+            rejected.memory.phase != CpuInternalMemoryPhase::idle ||
+            rejected.memory.sample_valid || rejected.result_consumed)
+            return false;
+    }
+
     // Differentially compare staged internal-memory retirement against
     // the production synchronous interpreter for every implemented load
     // opcode, including all byte offsets relevant to merge operations.
