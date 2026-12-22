@@ -69,3 +69,7 @@ PSX-SPX describes the corresponding fixed-point operation as `(sum + 0x0FFF) / 0
 Evidence:
 - PSX-SPX MDEC IDCT description: https://psx-spx.consoledev.net/macroblockdecodermdec/
 - DuckStation MDEC implementation (independent emulator implementation, not hardware evidence): https://github.com/stenzek/duckstation/blob/master/src/core/mdec.cpp
+
+## CI verification — 2026-12-22
+
+[V] The current branch head containing this audit update passed GitHub Actions workflow `51180434963` on Ubuntu/GCC, Ubuntu/Clang, and Windows/MSVC. Each environment completed configure, build, and tests, followed by a separate production configuration with tests disabled and a successful production build. This validates compilation and the repository's software regression suite for that commit; it does not resolve the IDCT signed-rounding ambiguity or establish physical MDEC hardware equivalence.
