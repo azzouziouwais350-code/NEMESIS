@@ -2,6 +2,8 @@
 #include <nemesis/mips/psx_gpu.hpp>
 #include <nemesis/mips/psx_bus.hpp>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <limits>
