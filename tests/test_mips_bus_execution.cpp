@@ -1418,6 +1418,15 @@ auto test_mips_bus_execution() -> bool {
         constexpr std::uint32_t dma_bcr = DmaController::channel_base + 0x44U;
         constexpr std::uint32_t dma_chcr = DmaController::channel_base + 0x48U;
         constexpr std::uint32_t timer0 = TimerController::base_address;
+        constexpr std::array<std::uint32_t, 3U> timer_bases{
+            timer0, timer0 + TimerController::timer_stride,
+            timer0 + 2U * TimerController::timer_stride};
+        constexpr std::uint16_t timer_irq_mask = static_cast<std::uint16_t>(
+            TimerController::irq_line_base |
+            (TimerController::irq_line_base << 1U) |
+            (TimerController::irq_line_base << 2U));
+        constexpr std::uint16_t timer_irq_mode =
+            TimerController::mode_irq_target | TimerController::mode_irq_repeat;
         constexpr std::uint32_t lw_scratch = i_type(0x23U, 1U, 2U, 0U);
         constexpr std::uint32_t lw_main = i_type(0x23U, 4U, 3U, 0U);
         auto reference_bus = std::make_unique<PsxBus>();
@@ -1487,6 +1496,22 @@ auto test_mips_bus_execution() -> bool {
         if (!reference_bus->dma_bus_owned() || !scheduled_bus->dma_bus_owned())
             return fail(__LINE__);
 
+        reference_bus->interrupts().write_mask(timer_irq_mask);
+        scheduled_bus->interrupts().write_mask(timer_irq_mask);
+        for (const auto base : timer_bases) {
+            if (reference_bus->write16(base + 4U, timer_irq_mode) != MemoryAccess::success ||
+                scheduled_bus->write16(base + 4U, timer_irq_mode) != MemoryAccess::success ||
+                reference_bus->write16(base + 8U, 1U) != MemoryAccess::success ||
+                scheduled_bus->write16(base + 8U, 1U) != MemoryAccess::success)
+                return fail(__LINE__);
+        }
+        const auto synchronize_reference_irq = [&]() noexcept {
+            auto cause = reference_cpu.read_cop0(cop0_cause);
+            if (reference_bus->interrupts().pending()) cause |= (1U << 10U);
+            else cause &= ~(1U << 10U);
+            reference_cpu.write_cop0(cop0_cause, cause);
+        };
+
         const auto cpu_states_match = [&]() {
             if (reference_cpu.pc() != scheduled_cpu.pc() ||
                 reference_cpu.next_pc() != scheduled_cpu.next_pc() ||
@@ -1514,29 +1539,41 @@ auto test_mips_bus_execution() -> bool {
             std::uint32_t sch_bcr = 0U;
             std::uint32_t ref_chcr = 0U;
             std::uint32_t sch_chcr = 0U;
-            std::uint16_t ref_timer = 0U;
-            std::uint16_t sch_timer = 0U;
             std::uint32_t ref_ram = 0U;
             std::uint32_t sch_ram = 0U;
-            return reference_bus->read32(dma_madr, ref_madr) == MemoryAccess::success &&
-                scheduled_bus->read32(dma_madr, sch_madr) == MemoryAccess::success &&
-                reference_bus->read32(dma_bcr, ref_bcr) == MemoryAccess::success &&
-                scheduled_bus->read32(dma_bcr, sch_bcr) == MemoryAccess::success &&
-                reference_bus->read32(dma_chcr, ref_chcr) == MemoryAccess::success &&
-                scheduled_bus->read32(dma_chcr, sch_chcr) == MemoryAccess::success &&
-                reference_bus->timers().read16(timer0, ref_timer) == MemoryAccess::success &&
-                scheduled_bus->timers().read16(timer0, sch_timer) == MemoryAccess::success &&
-                reference_bus->read32(main_ram_data, ref_ram) == MemoryAccess::success &&
-                scheduled_bus->read32(main_ram_data, sch_ram) == MemoryAccess::success &&
-                ref_madr == sch_madr && ref_bcr == sch_bcr && ref_chcr == sch_chcr &&
-                ref_timer == sch_timer && ref_ram == sch_ram &&
-                reference_bus->dma_bus_owned() == scheduled_bus->dma_bus_owned() &&
-                reference_bus->cpu_bus_available_for(main_ram_data, true) ==
-                    scheduled_bus->cpu_bus_available_for(main_ram_data, true) &&
-                reference_bus->interrupts().status() == scheduled_bus->interrupts().status() &&
-                reference_bus->interrupts().pending() == scheduled_bus->interrupts().pending() &&
-                reference_bus->spu_ram().read16(16U) == scheduled_bus->spu_ram().read16(16U) &&
-                reference_bus->spu_ram().read16(18U) == scheduled_bus->spu_ram().read16(18U);
+            if (reference_bus->read32(dma_madr, ref_madr) != MemoryAccess::success ||
+                scheduled_bus->read32(dma_madr, sch_madr) != MemoryAccess::success ||
+                reference_bus->read32(dma_bcr, ref_bcr) != MemoryAccess::success ||
+                scheduled_bus->read32(dma_bcr, sch_bcr) != MemoryAccess::success ||
+                reference_bus->read32(dma_chcr, ref_chcr) != MemoryAccess::success ||
+                scheduled_bus->read32(dma_chcr, sch_chcr) != MemoryAccess::success ||
+                reference_bus->read32(main_ram_data, ref_ram) != MemoryAccess::success ||
+                scheduled_bus->read32(main_ram_data, sch_ram) != MemoryAccess::success ||
+                ref_madr != sch_madr || ref_bcr != sch_bcr || ref_chcr != sch_chcr ||
+                ref_ram != sch_ram ||
+                reference_bus->dma_bus_owned() != scheduled_bus->dma_bus_owned() ||
+                reference_bus->cpu_bus_available_for(main_ram_data, true) !=
+                    scheduled_bus->cpu_bus_available_for(main_ram_data, true) ||
+                reference_bus->interrupts().status() != scheduled_bus->interrupts().status() ||
+                reference_bus->interrupts().pending() != scheduled_bus->interrupts().pending() ||
+                reference_bus->spu_ram().read16(16U) != scheduled_bus->spu_ram().read16(16U) ||
+                reference_bus->spu_ram().read16(18U) != scheduled_bus->spu_ram().read16(18U))
+                return false;
+            for (const auto base : timer_bases) {
+                std::uint16_t ref_counter = 0U, sch_counter = 0U;
+                std::uint16_t ref_mode = 0U, sch_mode = 0U;
+                if (reference_bus->timers().read16(base, ref_counter) !=
+                        MemoryAccess::success ||
+                    scheduled_bus->timers().read16(base, sch_counter) !=
+                        MemoryAccess::success ||
+                    reference_bus->timers().read16(base + 4U, ref_mode) !=
+                        MemoryAccess::success ||
+                    scheduled_bus->timers().read16(base + 4U, sch_mode) !=
+                        MemoryAccess::success ||
+                    ref_counter != sch_counter || ref_mode != sch_mode)
+                    return false;
+            }
+            return true;
         };
         if (!cpu_states_match() || !buses_match()) return fail(__LINE__);
 
@@ -1547,6 +1584,7 @@ auto test_mips_bus_execution() -> bool {
                 *reference_bus) != StepResult::executed)
             return fail(__LINE__);
         reference_bus->advance_cpu_cycles(scratch_cycles);
+        synchronize_reference_irq();
         if (!cpu_states_match() || !buses_match() ||
             reference_cpu.pending_load_value() != 0xCAFEBABEU)
             return fail(__LINE__);
@@ -1557,6 +1595,7 @@ auto test_mips_bus_execution() -> bool {
         while (!reference_bus->cpu_bus_available_for(main_ram_data, true) &&
                reference_wait_cycles < 4096U) {
             reference_bus->advance_cpu_cycles(1U);
+            synchronize_reference_irq();
             ++reference_wait_cycles;
         }
         if (reference_wait_cycles == 0U ||
@@ -1568,7 +1607,13 @@ auto test_mips_bus_execution() -> bool {
                 *reference_bus) != StepResult::executed)
             return fail(__LINE__);
         reference_bus->advance_cpu_cycles(main_load_cycles);
+        synchronize_reference_irq();
         if (!cpu_states_match() || !buses_match() ||
+            (reference_bus->interrupts().status() & timer_irq_mask) != timer_irq_mask ||
+            (scheduled_bus->interrupts().status() & timer_irq_mask) != timer_irq_mask ||
+            !reference_bus->interrupts().pending() || !scheduled_bus->interrupts().pending() ||
+            (reference_cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U ||
+            (scheduled_cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U ||
             !reference_cpu.has_pending_load() ||
             reference_cpu.pending_load_value() != 0x12345678U)
             return fail(__LINE__);
@@ -1578,6 +1623,7 @@ auto test_mips_bus_execution() -> bool {
                 *reference_bus) != StepResult::executed)
             return fail(__LINE__);
         reference_bus->advance_cpu_cycles(1U);
+        synchronize_reference_irq();
         if (!cpu_states_match() || !buses_match() ||
             reference_cpu.has_pending_load() ||
             reference_cpu.read_gpr(3U) != 0x12345678U ||
