@@ -50,3 +50,22 @@ Status: **The software MDEC block-to-output pipeline is integrated for 4/8-bit m
 - The implementation must distinguish documented behavior from inferred fixed-point details; uncertain rounding or timing must remain explicitly provisional until supported by independent vectors or hardware traces.
 
 No claim of a complete or cycle-accurate MDEC implementation is made.
+
+
+## IDCT signed-rounding ambiguity (audit finding)
+
+The current `MdecIdct::transform()` computes each pass as:
+
+```cpp
+(sum + 0x0FFF) / 0x2000
+```
+
+In C++, signed integer division truncates toward zero. A signed arithmetic right shift instead rounds negative non-integral values toward negative infinity. These operations can differ by one output unit when the biased accumulator is negative; for example, `-4097 / 8192` evaluates to zero with C++ division, while floor division yields -1.
+
+PSX-SPX describes the corresponding fixed-point operation as `(sum + 0x0FFF) / 0x2000`, but labels the algorithm approximate ("or so?") and explicitly says the hardware results are not fully explained. The available description does not establish whether the intended negative-value behavior is truncation toward zero, arithmetic shift, or another internal rounding rule. DuckStation's newer IDCT uses a different matrix scaling and rounding path, so it is a useful independent software comparison but not a hardware oracle.
+
+**Decision:** do not change production rounding based on inference alone. Keep the existing implementation provisional, add negative-boundary vectors only when their expected behavior is explicitly labelled as software-contract characterization, and require a hardware capture or a trusted independently measured reference before selecting a hardware-fidelity rule. Do not mark IDCT precision complete.
+
+Evidence:
+- PSX-SPX MDEC IDCT description: https://psx-spx.consoledev.net/macroblockdecodermdec/
+- DuckStation MDEC implementation (independent emulator implementation, not hardware evidence): https://github.com/stenzek/duckstation/blob/master/src/core/mdec.cpp
