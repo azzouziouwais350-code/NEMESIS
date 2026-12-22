@@ -4487,7 +4487,15 @@ auto test_mips_bus_execution() -> bool {
                 ++state.calls;
                 return true;
             });
-        if (fault_bus.write32(spu_dma_chcr, 0x01000201U) != MemoryAccess::success)
+        // Raise Timer 0 IRQ during the DMA wait. The suspended load must keep
+        // Cause.IP2 synchronized, and its later DBE must not erase the IRQ line.
+        fault_bus.interrupts().write_mask(TimerController::irq_line_base);
+        if (fault_bus.write16(TimerController::base_address + 4U,
+                TimerController::mode_irq_target | TimerController::mode_irq_repeat) !=
+                MemoryAccess::success ||
+            fault_bus.write16(TimerController::base_address + 8U, 1U) !=
+                MemoryAccess::success ||
+            fault_bus.write32(spu_dma_chcr, 0x01000201U) != MemoryAccess::success)
             return fail(__LINE__);
         fault_bus.advance_cpu_cycles(1U);
         if (!fault_bus.dma_bus_owned()) return fail(__LINE__);
@@ -4517,6 +4525,8 @@ auto test_mips_bus_execution() -> bool {
             fault_cpu.next_pc() != 0x80000084U ||
             fault_cpu.in_delay_slot() ||
             fault_cpu.read_gpr(2U) != 0U || fault_cpu.has_pending_load() ||
+            !fault_bus.interrupts().pending() ||
+            (cause & (1U << 10U)) == 0U ||
             execution.instruction.phase != CpuInstructionContinuationPhase::idle ||
             execution.memory.phase != CpuInternalMemoryPhase::idle ||
             execution.instruction.sample_valid ||
