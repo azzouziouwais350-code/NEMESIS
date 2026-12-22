@@ -1,4 +1,5 @@
 #include <nemesis/mips/cpu_internal_memory_load_execution.hpp>
+#include <nemesis/mips/interpreter.hpp>
 #include <nemesis/mips/cpu_shared_clock_scheduler.hpp>
 #include <nemesis/mips/cpu_state.hpp>
 #include <nemesis/mips/cpu_write_buffer.hpp>
@@ -97,6 +98,116 @@ auto read_load(void* context,
     auto& probe = *static_cast<LoadProbe*>(context);
     ++probe.reads;
     value = probe.value;
+    return true;
+}
+
+auto differential_load_case(
+    nemesis::mips::Operation operation,
+    std::uint32_t opcode,
+    std::uint32_t offset,
+    bool in_delay_slot) noexcept -> bool {
+    using namespace nemesis::mips;
+    constexpr std::uint32_t pc = 0x80001000U;
+    constexpr std::uint32_t next_pc = 0x80001004U;
+    constexpr std::uint32_t base = 0x80000200U;
+    constexpr std::uint32_t old_rt = 0x89ABCDEFU;
+    constexpr std::uint32_t prior_load = 0x13579BDFU;
+    constexpr std::uint32_t prior_load_register = 6U;
+    constexpr std::uint32_t memory_word = 0x80F17E2DU;
+    constexpr std::uint32_t raw =
+        (opcode << 26U) | (1U << 21U) | (2U << 16U) | offset;
+
+    const auto decoded = decode(raw);
+    if (!decoded.supported() || decoded.operation != operation)
+        return false;
+
+    PsxBus synchronous_bus{};
+    PsxBus deferred_bus{};
+    if (synchronous_bus.write32(base, memory_word) != MemoryAccess::success ||
+        deferred_bus.write32(base, memory_word) != MemoryAccess::success)
+        return false;
+
+    CpuState synchronous{};
+    CpuState deferred{};
+    for (auto* state : {&synchronous, &deferred}) {
+        state->set_pc(pc);
+        state->set_next_pc(next_pc);
+        state->set_in_delay_slot(in_delay_slot);
+        state->write_gpr(1U, base);
+        state->write_gpr(2U, old_rt);
+        state->schedule_load(prior_load_register, prior_load);
+    }
+
+    if (execute_instruction(synchronous, decoded, synchronous_bus) !=
+        StepResult::executed)
+        return false;
+
+    const auto address = base + offset;
+    const auto width = cpu_internal_memory_load_width(operation);
+    const bool merge = operation == Operation::lwl ||
+        operation == Operation::lwr;
+    const CpuMemoryLoadRequest architectural{
+        pc, raw, address, old_rt, 2U, width, merge, next_pc,
+        prior_load, static_cast<std::uint8_t>(prior_load_register),
+        in_delay_slot, true
+    };
+    const CpuInternalMemoryRequest internal{
+        merge ? address & ~3U : address,
+        width, CpuInternalMemoryRegion::main_ram
+    };
+    CpuInternalMemoryLoadExecutionRequest request{
+        decoded, pc, next_pc, in_delay_slot, base, old_rt,
+        architectural, internal
+    };
+    CpuInternalMemoryLoadExecutionState execution{};
+    if (!begin_cpu_internal_memory_load_execution(request, execution))
+        return false;
+
+    CpuSharedClockScheduler scheduler{};
+    LiveLoadProbe probe{&deferred_bus, &deferred, &scheduler};
+    LoadBus clock_bus{};
+    LoadCpu clock_cpu{};
+    const auto synchronize = []() noexcept {};
+    if (step_cpu_internal_memory_load_execution(
+            &probe, live_grant_load, live_prepare_load, live_read_load,
+            execution, clock_bus, clock_cpu, scheduler, synchronize) !=
+            CpuInternalMemoryStepResult::completed ||
+        probe.prepares != 1U || probe.grants != 1U || probe.reads != 1U ||
+        !complete_cpu_internal_memory_load_execution(execution))
+        return false;
+
+    CpuInternalMemoryLoadExecutionResult result{};
+    if (!consume_cpu_internal_memory_load_execution(result, execution) ||
+        result.instruction_pc != pc || result.instruction_word != raw ||
+        result.effective_address != address ||
+        result.destination_register != 2U ||
+        result.result_value != synchronous.pending_load_value() ||
+        !retire_cpu_internal_memory_load_execution(execution))
+        return false;
+
+    // Apply the explicitly staged retirement contract to the deferred CPU:
+    // advance the sequential PC, commit the previous delayed load, then
+    // schedule this instruction's newly loaded value.
+    deferred.set_pc(result.next_pc);
+    deferred.set_next_pc(result.next_pc + 4U);
+    deferred.set_in_delay_slot(false);
+    if (result.pending_load_valid)
+        deferred.write_gpr(result.pending_load_register,
+            result.pending_load_value);
+    deferred.clear_pending_load();
+    deferred.schedule_load(result.destination_register, result.result_value);
+
+    if (deferred.pc() != synchronous.pc() ||
+        deferred.next_pc() != synchronous.next_pc() ||
+        deferred.in_delay_slot() != synchronous.in_delay_slot() ||
+        deferred.has_pending_load() != synchronous.has_pending_load() ||
+        deferred.pending_load_register() != synchronous.pending_load_register() ||
+        deferred.pending_load_value() != synchronous.pending_load_value())
+        return false;
+    for (std::uint32_t reg = 0U; reg < 32U; ++reg) {
+        if (deferred.read_gpr(reg) != synchronous.read_gpr(reg))
+            return false;
+    }
     return true;
 }
 
@@ -358,6 +469,18 @@ auto test_cpu_internal_memory_load_execution() -> bool {
             !retire_cpu_internal_memory_load_execution(live_state))
             return false;
     }
+
+    // Differentially compare staged internal-memory retirement against
+    // the production synchronous interpreter for every implemented load
+    // opcode, including all byte offsets relevant to merge operations.
+    if (!differential_load_case(Operation::lb, 0x20U, 1U, false) ||
+        !differential_load_case(Operation::lbu, 0x24U, 2U, true) ||
+        !differential_load_case(Operation::lh, 0x21U, 2U, false) ||
+        !differential_load_case(Operation::lhu, 0x25U, 0U, true) ||
+        !differential_load_case(Operation::lw, 0x23U, 0U, false) ||
+        !differential_load_case(Operation::lwl, 0x22U, 1U, true) ||
+        !differential_load_case(Operation::lwr, 0x26U, 2U, false))
+        return false;
 
     return true;
 }
