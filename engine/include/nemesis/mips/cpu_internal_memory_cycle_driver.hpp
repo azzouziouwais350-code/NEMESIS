@@ -20,7 +20,7 @@ using CpuInternalMemoryGrantCheck = bool (*)(void*, std::uint32_t) noexcept;
 
 // Validate every byte against the same GuestMemory mapping. This rejects
 // cross-region accesses and, importantly, KSEG1 scratchpad aliases.
-[[nodiscard]] constexpr auto cpu_internal_memory_request_matches_mapping(
+[[nodiscard]] inline auto cpu_internal_memory_request_matches_mapping(
     const CpuInternalMemoryRequest& request) noexcept -> bool {
     if (!cpu_internal_memory_request_is_valid(request)) return false;
 
