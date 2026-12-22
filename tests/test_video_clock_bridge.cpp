@@ -294,5 +294,66 @@ auto test_video_clock_bridge() -> bool {
     if (ntsc_master_batch.now_ticks() != 0U)
         return fail(__LINE__);
 
+    // Timestamped dot edges are delivered to Timer 0 through the real PSX bus.
+    // The timer sees each edge at its exact master tick, not at the end of the
+    // CPU-cycle batch. A backwards timestamp must be rejected atomically.
+    nemesis::mips::PsxBus master_tick_bus{};
+    constexpr std::uint32_t timer0 =
+        nemesis::mips::TimerController::base_address;
+    constexpr std::uint16_t timer0_dot_irq =
+        nemesis::mips::TimerController::mode_irq_target |
+        nemesis::mips::TimerController::mode_irq_repeat | (1U << 8U);
+    if (master_tick_bus.write16(timer0 + 8U, 3U) !=
+            nemesis::mips::MemoryAccess::success ||
+        master_tick_bus.write16(timer0 + 4U, timer0_dot_irq) !=
+            nemesis::mips::MemoryAccess::success)
+        return fail(__LINE__);
+
+    PsxMasterTimebase timer_master{PsxVideoRegion::ntsc, 4U};
+    if (!timer_master.advance_cpu_cycles(10U, slice) ||
+        slice.dot_edge_count != 3U)
+        return fail(__LINE__);
+    std::uint64_t delivered_edges = 0U;
+    std::uint64_t previous_edge_tick = 0U;
+    if (!timer_master.for_each_dot_edge(slice,
+            [&](std::uint64_t edge_tick) noexcept {
+                if (edge_tick <= previous_edge_tick ||
+                    !master_tick_bus.advance_video_timing_event_at_master_tick(
+                        edge_tick,
+                        nemesis::mips::VideoTimingEventKind::dot_clock_pulse))
+                    return false;
+                previous_edge_tick = edge_tick;
+                ++delivered_edges;
+                return true;
+            }) ||
+        delivered_edges != 3U ||
+        previous_edge_tick != slice.last_dot_edge_tick)
+        return fail(__LINE__);
+
+    std::uint16_t timer_count = 0U;
+    std::uint32_t interrupt_status = 0U;
+    if (master_tick_bus.read16(timer0, timer_count) !=
+            nemesis::mips::MemoryAccess::success ||
+        timer_count != 3U ||
+        master_tick_bus.read32(0x1F801070U, interrupt_status) !=
+            nemesis::mips::MemoryAccess::success ||
+        (interrupt_status & (1U << 4U)) == 0U)
+        return fail(__LINE__);
+    if (master_tick_bus.advance_video_timing_event_at_master_tick(
+            previous_edge_tick - 1U,
+            nemesis::mips::VideoTimingEventKind::dot_clock_pulse) ||
+        master_tick_bus.read16(timer0, timer_count) !=
+            nemesis::mips::MemoryAccess::success ||
+        timer_count != 3U)
+        return fail(__LINE__);
+    // Equal timestamps are legal and preserve the caller's explicit order.
+    if (!master_tick_bus.advance_video_timing_event_at_master_tick(
+            previous_edge_tick,
+            nemesis::mips::VideoTimingEventKind::dot_clock_pulse) ||
+        master_tick_bus.read16(timer0, timer_count) !=
+            nemesis::mips::MemoryAccess::success ||
+        timer_count != 4U)
+        return fail(__LINE__);
+
     return true;
 }
