@@ -248,3 +248,7 @@ The production regression set was extended after the initial integration: KSEG1 
 - Do not infer physical-console equivalence from the software-model fixtures. Exact bus sample schedules, raster phase, peripheral waveform details, and untested DMA combinations remain separate hardware-characterization work.
 
 The initial production integration is therefore enabled only for mapped RAM/scratchpad load operations. It does not imply a complete native port, full gameplay support, or exhaustive PS1 CPU/device equivalence.
+
+### Delay-slot data-bus exception fallback regression
+
+A bus-backed interpreter regression now places an unmapped load in a branch delay slot and verifies the synchronous fallback raises a data-bus exception with the expected exception vector, branch EPC, `Cause.BD`, and exception code. The `PsxBus` fixture is heap allocated to avoid excessive Windows test-stack usage. Commit `f8f9235adda07bb540497f85cab59ae1edbefc74` passed workflow `51164623400` on Ubuntu/GCC, Ubuntu/Clang, and Windows/MSVC. This is specifically coverage of the unmapped synchronous-fallback path. It is not production fault injection into an issued deferred RAM transaction; that pre-sample failure/recovery test remains an open Phase E gate.
