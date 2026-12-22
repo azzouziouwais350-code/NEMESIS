@@ -653,6 +653,19 @@ auto test_mips_interpreter() -> bool {
                 nemesis::mips::step_instruction(deferred_cpu, deferred_bus) ==
                     StepResult::executed && deferred_cpu.pc() == code + 4U,
                 "deferred interpreter primes instruction cache")) return false;
+        constexpr std::uint32_t timer0 = nemesis::mips::TimerController::base_address;
+        deferred_bus.interrupts().write_mask(
+            nemesis::mips::TimerController::irq_line_base);
+        if (!require(
+                deferred_bus.write16(timer0 + 4U,
+                    nemesis::mips::TimerController::mode_irq_target |
+                    nemesis::mips::TimerController::mode_irq_repeat) ==
+                    nemesis::mips::MemoryAccess::success &&
+                deferred_bus.write16(timer0 + 8U, 1U) ==
+                    nemesis::mips::MemoryAccess::success,
+                "deferred interpreter arms timer IRQ during DMA wait"))
+            return false;
+
         if (!require(
                 deferred_bus.write32(dma_madr, otc_destination) ==
                     nemesis::mips::MemoryAccess::success &&
@@ -672,8 +685,10 @@ auto test_mips_interpreter() -> bool {
         while (deferred_result == StepResult::waiting && wait_returns < 16U) {
             if (!require(deferred_cpu.pc() == suspended_pc &&
                     deferred_cpu.read_gpr(2U) == 0x11223344U &&
-                    !deferred_cpu.has_pending_load(),
-                    "suspended load leaves architectural state untouched"))
+                    !deferred_cpu.has_pending_load() &&
+                    (deferred_cpu.read_cop0(nemesis::mips::cop0_cause) &
+                        (1U << 10U)) != 0U,
+                    "suspended load preserves state and synchronizes timer IRQ"))
                 return false;
             ++wait_returns;
             deferred_result = nemesis::mips::step_instruction(
@@ -684,8 +699,10 @@ auto test_mips_interpreter() -> bool {
                 deferred_cpu.has_pending_load() &&
                 deferred_cpu.pending_load_register() == 2U &&
                 deferred_cpu.pending_load_value() == expected &&
-                deferred_cpu.read_gpr(2U) == 0x11223344U,
-                "deferred LW resumes once and preserves load delay"))
+                deferred_cpu.read_gpr(2U) == 0x11223344U &&
+                (deferred_cpu.read_cop0(nemesis::mips::cop0_cause) &
+                    (1U << 10U)) != 0U,
+                "deferred LW retires with timer IRQ synchronized"))
             return false;
         if (!require(nemesis::mips::step_instruction(deferred_cpu, deferred_bus) ==
                 StepResult::executed && deferred_cpu.read_gpr(2U) == expected &&
