@@ -97,6 +97,15 @@ auto test_mips_bus_execution() -> bool {
         return false;
     };
     using namespace nemesis::mips;
+    const auto step_until_complete = [](CpuState& cpu, PsxBus& bus) noexcept {
+        auto result = step_instruction(cpu, bus);
+        std::uint32_t waits = 0U;
+        while (result == StepResult::waiting && waits < 8192U) {
+            ++waits;
+            result = step_instruction(cpu, bus);
+        }
+        return result;
+    };
     // The data-memory classifier must match GuestMemory::translate exactly:
     // KUSEG and KSEG0 scratchpad are valid, while KSEG1 is not.
     if (!GuestMemory::is_scratchpad_address(0x1F800100U) ||
@@ -1488,7 +1497,7 @@ auto test_mips_bus_execution() -> bool {
 
         // Prime the scheduled instruction-cache line. The synchronous oracle
         // executes the same NOP and advances the equivalent four refill cycles.
-        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+        if (step_until_complete(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
             execute_instruction(reference_cpu, decode(0U), *reference_bus) !=
                 StepResult::executed)
             return fail(__LINE__);
@@ -1593,7 +1602,7 @@ auto test_mips_bus_execution() -> bool {
 
         // Scratchpad is independent of the DMA-owned main-RAM bus.
         const auto scratch_cycles = reference_bus->cpu_load_cycles(scratchpad_data);
-        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+        if (step_until_complete(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
             execute_instruction(reference_cpu, direct_scratch_instruction,
                 *reference_bus) != StepResult::executed)
             return fail(__LINE__);
@@ -1616,7 +1625,7 @@ auto test_mips_bus_execution() -> bool {
             !reference_bus->cpu_bus_available_for(main_ram_data, true))
             return fail(__LINE__);
         const auto main_load_cycles = reference_bus->cpu_load_cycles(main_ram_data);
-        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+        if (step_until_complete(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
             execute_instruction(reference_cpu, direct_main_instruction,
                 *reference_bus) != StepResult::executed)
             return fail(__LINE__);
@@ -1632,7 +1641,7 @@ auto test_mips_bus_execution() -> bool {
             reference_cpu.pending_load_value() != 0x12345678U)
             return fail(__LINE__);
 
-        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+        if (step_until_complete(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
             execute_instruction(reference_cpu, direct_nop_instruction,
                 *reference_bus) != StepResult::executed)
             return fail(__LINE__);
@@ -1722,7 +1731,7 @@ auto test_mips_bus_execution() -> bool {
         reference_cpu.set_next_pc(mdec_code + 4U);
         scheduled_cpu.set_pc(mdec_code);
         scheduled_cpu.set_next_pc(mdec_code + 4U);
-        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+        if (step_until_complete(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
             execute_instruction(reference_cpu, decode(0U), *reference_bus) !=
                 StepResult::executed)
             return fail(__LINE__);
@@ -1823,7 +1832,7 @@ auto test_mips_bus_execution() -> bool {
         if (!cpu_states_match() || !buses_match()) return fail(__LINE__);
 
         const auto scratch_cycles = reference_bus->cpu_load_cycles(mdec_scratchpad);
-        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+        if (step_until_complete(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
             execute_instruction(reference_cpu, scratch_instruction, *reference_bus) !=
                 StepResult::executed)
             return fail(__LINE__);
@@ -1856,7 +1865,7 @@ auto test_mips_bus_execution() -> bool {
             !reference_bus->cpu_bus_available_for(mdec_main_data, true))
             return fail(__LINE__);
         const auto main_cycles = reference_bus->cpu_load_cycles(mdec_main_data);
-        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+        if (step_until_complete(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
             execute_instruction(reference_cpu, main_instruction, *reference_bus) !=
                 StepResult::executed)
             return fail(__LINE__);
@@ -1873,7 +1882,7 @@ auto test_mips_bus_execution() -> bool {
             (scheduled_cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U)
             return fail(__LINE__);
 
-        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+        if (step_until_complete(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
             execute_instruction(reference_cpu, nop_instruction, *reference_bus) !=
                 StepResult::executed)
             return fail(__LINE__);
@@ -1980,7 +1989,7 @@ auto test_mips_bus_execution() -> bool {
         reference_cpu.set_next_pc(pio_code + 4U);
         scheduled_cpu.set_pc(pio_code);
         scheduled_cpu.set_next_pc(pio_code + 4U);
-        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+        if (step_until_complete(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
             execute_instruction(reference_cpu, decode(0U), *reference_bus) !=
                 StepResult::executed)
             return fail(__LINE__);
@@ -2080,7 +2089,7 @@ auto test_mips_bus_execution() -> bool {
         if (!cpu_states_match() || !buses_match()) return fail(__LINE__);
 
         const auto scratch_cycles = reference_bus->cpu_load_cycles(pio_scratchpad);
-        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+        if (step_until_complete(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
             execute_instruction(reference_cpu, scratch_instruction, *reference_bus) !=
                 StepResult::executed)
             return fail(__LINE__);
@@ -2111,7 +2120,7 @@ auto test_mips_bus_execution() -> bool {
             !reference_bus->cpu_bus_available_for(pio_main_data, true))
             return fail(__LINE__);
         const auto main_cycles = reference_bus->cpu_load_cycles(pio_main_data);
-        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+        if (step_until_complete(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
             execute_instruction(reference_cpu, main_instruction, *reference_bus) !=
                 StepResult::executed)
             return fail(__LINE__);
@@ -2127,7 +2136,7 @@ auto test_mips_bus_execution() -> bool {
             (scheduled_cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U)
             return fail(__LINE__);
 
-        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+        if (step_until_complete(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
             execute_instruction(reference_cpu, nop_instruction, *reference_bus) !=
                 StepResult::executed)
             return fail(__LINE__);
@@ -2226,7 +2235,7 @@ auto test_mips_bus_execution() -> bool {
         reference_cpu.set_next_pc(gpu_code + 4U);
         scheduled_cpu.set_pc(gpu_code);
         scheduled_cpu.set_next_pc(gpu_code + 4U);
-        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+        if (step_until_complete(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
             execute_instruction(reference_cpu, decode(0U), *reference_bus) !=
                 StepResult::executed)
             return fail(__LINE__);
@@ -2317,7 +2326,7 @@ auto test_mips_bus_execution() -> bool {
         if (!cpu_states_match() || !buses_match()) return fail(__LINE__);
 
         const auto scratch_cycles = reference_bus->cpu_load_cycles(scratchpad);
-        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+        if (step_until_complete(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
             execute_instruction(reference_cpu, scratch_instruction, *reference_bus) !=
                 StepResult::executed)
             return fail(__LINE__);
@@ -2348,7 +2357,7 @@ auto test_mips_bus_execution() -> bool {
             !reference_bus->cpu_bus_available_for(gpu_data, true))
             return fail(__LINE__);
         const auto main_cycles = reference_bus->cpu_load_cycles(gpu_data);
-        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+        if (step_until_complete(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
             execute_instruction(reference_cpu, main_instruction, *reference_bus) !=
                 StepResult::executed)
             return fail(__LINE__);
@@ -2364,7 +2373,7 @@ auto test_mips_bus_execution() -> bool {
             (scheduled_cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U)
             return fail(__LINE__);
 
-        if (step_instruction(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
+        if (step_until_complete(scheduled_cpu, *scheduled_bus) != StepResult::executed ||
             execute_instruction(reference_cpu, nop_instruction, *reference_bus) !=
                 StepResult::executed)
             return fail(__LINE__);
@@ -2416,7 +2425,7 @@ auto test_mips_bus_execution() -> bool {
 
         gpu_cpu.set_pc(gpu_code);
         gpu_cpu.set_next_pc(gpu_code + 4U);
-        if (step_instruction(gpu_cpu, gpu_bus) != StepResult::executed)
+        if (step_until_complete(gpu_cpu, gpu_bus) != StepResult::executed)
             return fail(__LINE__); // Prime the complete instruction-cache line.
         gpu_cpu.set_pc(gpu_code + 4U);
         gpu_cpu.set_next_pc(gpu_code + 8U);
@@ -2433,7 +2442,7 @@ auto test_mips_bus_execution() -> bool {
 
         // Scratchpad is CPU-private: it remains accessible while GPU DMA2
         // owns the external RAM bus.
-        if (step_instruction(gpu_cpu, gpu_bus) != StepResult::executed ||
+        if (step_until_complete(gpu_cpu, gpu_bus) != StepResult::executed ||
             !gpu_cpu.has_pending_load() || gpu_cpu.read_gpr(2U) != 0U ||
             !gpu_bus.dma_bus_owned())
             return fail(__LINE__);
@@ -2450,7 +2459,7 @@ auto test_mips_bus_execution() -> bool {
             gpu_bus.write16(gpu_timer0 + 8U, 1U) != MemoryAccess::success)
             return fail(__LINE__);
 
-        if (step_instruction(gpu_cpu, gpu_bus) != StepResult::executed)
+        if (step_until_complete(gpu_cpu, gpu_bus) != StepResult::executed)
             return fail(__LINE__);
         if (!gpu_cpu.has_pending_load() || gpu_cpu.read_gpr(2U) != 0xCAFEBABEU ||
             gpu_cpu.read_gpr(3U) != 0U ||
@@ -2469,7 +2478,7 @@ auto test_mips_bus_execution() -> bool {
         gpu_bus.advance_cpu_cycles(11U);
         if (sink.count != 2U || sink.words[1] != 0xB0000002U)
             return fail(__LINE__);
-        if (step_instruction(gpu_cpu, gpu_bus) != StepResult::executed ||
+        if (step_until_complete(gpu_cpu, gpu_bus) != StepResult::executed ||
             gpu_cpu.read_gpr(3U) != 0x12345678U)
             return fail(__LINE__);
     }
@@ -2504,7 +2513,7 @@ auto test_mips_bus_execution() -> bool {
 
         cpu.set_pc(store_code);
         cpu.set_next_pc(store_code + 4U);
-        if (step_instruction(cpu, *bus) != StepResult::executed)
+        if (step_until_complete(cpu, *bus) != StepResult::executed)
             return fail(__LINE__);
         cpu.set_pc(store_code + 4U);
         cpu.set_next_pc(store_code + 8U);
@@ -2517,7 +2526,7 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
         bus->advance_cpu_cycles(1U);
         if (!bus->dma_bus_owned() ||
-            step_instruction(cpu, *bus) != StepResult::executed)
+            step_until_complete(cpu, *bus) != StepResult::executed)
             return fail(__LINE__);
 
         std::uint32_t scratch_value = 0U;
@@ -2562,11 +2571,11 @@ auto test_mips_bus_execution() -> bool {
         startup_cpu.set_pc(startup_code);
         startup_cpu.set_next_pc(startup_code + 4U);
         // Execute the leading NOP to fill the whole 16-byte instruction line.
-        if (step_instruction(startup_cpu, startup_bus) != StepResult::executed)
+        if (step_until_complete(startup_cpu, startup_bus) != StepResult::executed)
             return fail(__LINE__);
         startup_cpu.set_pc(startup_code + 4U);
         startup_cpu.set_next_pc(startup_code + 8U);
-        if (step_instruction(startup_cpu, startup_bus) != StepResult::executed ||
+        if (step_until_complete(startup_cpu, startup_bus) != StepResult::executed ||
             startup_bus.cpu_bus_available_for(ram_terminal) ||
             !startup_bus.cpu_bus_available_for(io_mask, true) ||
             startup_bus.cpu_bus_available_for(io_mask, false))
@@ -2575,18 +2584,18 @@ auto test_mips_bus_execution() -> bool {
         // The I/O load is issued inside the three-clock startup window. Its
         // five-clock device timing advances DMA6, but it must not wait for the
         // entire eight-word OTC transfer to finish.
-        if (step_instruction(startup_cpu, startup_bus) != StepResult::executed ||
+        if (step_until_complete(startup_cpu, startup_bus) != StepResult::executed ||
             !startup_cpu.has_pending_load() ||
             startup_bus.cpu_bus_available())
             return fail(__LINE__);
 
         // The next RAM read is serialized behind the remaining OTC transfer.
-        if (step_instruction(startup_cpu, startup_bus) != StepResult::executed ||
+        if (step_until_complete(startup_cpu, startup_bus) != StepResult::executed ||
             startup_bus.cpu_bus_available() == false ||
             startup_cpu.read_gpr(3U) != 0x155U ||
             startup_cpu.read_gpr(5U) != 0U)
             return fail(__LINE__);
-        if (step_instruction(startup_cpu, startup_bus) != StepResult::executed ||
+        if (step_until_complete(startup_cpu, startup_bus) != StepResult::executed ||
             startup_cpu.read_gpr(5U) != 0x00FFFFFFU)
             return fail(__LINE__);
     }
@@ -2850,7 +2859,7 @@ auto test_mips_bus_execution() -> bool {
         cpu.set_next_pc(code + 4U);
         cpu.write_gpr(1U, data);
         cpu.write_gpr(2U, 0xA1B2C3D4U);
-        if (step_instruction(cpu, *bus) != StepResult::executed ||
+        if (step_until_complete(cpu, *bus) != StepResult::executed ||
             cpu.write_queue().size() != 1U ||
             bus->write32(DmaController::dpcr_address, 0U) != MemoryAccess::success ||
             bus->write32(otc_madr, 0x00007600U) != MemoryAccess::success ||
@@ -2864,7 +2873,7 @@ auto test_mips_bus_execution() -> bool {
         if (bus->write16(timer0 + 4U, timer_irq_mode) != MemoryAccess::success ||
             bus->write16(timer0 + 8U, 1U) != MemoryAccess::success)
             return fail(__LINE__);
-        if (step_instruction(cpu, *bus) != StepResult::executed ||
+        if (step_until_complete(cpu, *bus) != StepResult::executed ||
             !cpu.has_pending_load() || cpu.read_gpr(3U) != 0U ||
             !cpu.write_queue().empty() || !bus->cpu_bus_available() ||
             (bus->interrupts().status() & TimerController::irq_line_base) == 0U ||
@@ -2875,7 +2884,7 @@ auto test_mips_bus_execution() -> bool {
         if (bus->read32(data, committed) != MemoryAccess::success ||
             committed != 0xA1B2C3D4U)
             return fail(__LINE__);
-        if (step_instruction(cpu, *bus) != StepResult::executed ||
+        if (step_until_complete(cpu, *bus) != StepResult::executed ||
             cpu.read_gpr(3U) != 0xA1B2C3D4U)
             return fail(__LINE__);
     }
