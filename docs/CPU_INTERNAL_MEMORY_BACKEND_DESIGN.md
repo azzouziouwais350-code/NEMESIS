@@ -185,32 +185,39 @@ forwarding rule.
 ### 7.1 Live PSX-bus adapter regression (test-only)
 
 A test-only adapter exercises the generic cycle driver against a real
-`PsxBus`, `CpuState` and `CpuSharedClockScheduler`:
+`PsxBus`, `CpuState`, `CpuSharedClockScheduler` and the same W-buffer
+retirement helper used by the production synchronous interpreter:
 
 - The RAM grant callback delegates to
   `PsxBus::cpu_bus_available_for(address, true)`; the test does not implement a
   second DMA arbiter.
+- The read-preparation callback delegates to
+  `CpuWriteBuffer::prepare_read_ordering()` in
+  `cpu_write_buffer.hpp`. The synchronous `CpuBusMemory` adapter now uses
+  this same helper for read ordering, KSEG1 full drains, DMA-start ordering,
+  and queue-full retirement.
 - The reader delegates 8/16/32-bit sampling to the corresponding
   `PsxBus::read8/read16/read32` method.
-- A DMA6 OTC transfer denies the initial RAM request. The test steps the
-  driver until the bus is granted and checks six one-cycle waits, seven grant
-  checks, one successful read, and six advances in each shared-clock ledger
-  counter (total, bus, HI/LO and IRQ synchronization).
-- The sampled RAM value is checked against the programmed value, and the OTC
-  destination is checked to confirm that the DMA transfer progressed.
-- A valid KSEG0 scratchpad read completes without another DMA grant check or
+- During DMA6 OTC, four stores fill the CPU W-buffer. A RAM read whose
+  64-byte region contains two of those stores retires the FIFO through the
+  newest conflict: the interleaved older store in another region is also
+  committed, while the later unrelated store remains queued. The test checks
+  the resulting RAM values and shared-clock accounting.
+- A subsequent KSEG1 RAM read drains the entire remaining queue, including
+  older unrelated entries, and verifies all committed values.
+- A valid KSEG0 scratchpad read completes without a DMA grant query or
   shared-clock advancement.
 
-The test currently supplies a no-op ordering-preparation callback. It validates
-that the callback is invoked once per transaction, but does not exercise the
-actual W-buffer drain algorithm. This remains an integration regression for
-the driver contract with the live bus implementation, not production
-interpreter integration. It does not yet exercise a persistent suspended
-instruction or synchronous-vs-deferred architectural differential equivalence.
+This validates the actual CPU W-buffer ordering algorithm and its integration
+with the generic cycle driver against a live `PsxBus`; it does not claim that
+DMA observes CPU stores queued after DMA has started. It is still not
+production interpreter integration and does not yet exercise a persistent
+suspended instruction or synchronous-vs-deferred architectural differential
+equivalence.
 
-Validation: workflow `51035597002` passed build and test jobs on Ubuntu/GCC,
-Ubuntu/Clang and Windows/MSVC. macOS is intentionally outside the current
-validation matrix.
+Validation: workflow `51037855632` passed build and test jobs on Ubuntu/GCC
+and Ubuntu/Clang; Windows/MSVC was still running when this note was prepared.
+macOS is intentionally outside the current validation matrix.
 
 ## 8. Implementation gates and current decision
 
@@ -226,14 +233,21 @@ validation matrix.
 - Pure lifecycle tests cover exactly-once sampling, retained result delivery,
   retry after a side-effect-free reader failure, cancellation boundaries and
   invalid transitions. The test is registered in the main test executable.
-- A resumable internal-memory cycle driver is now implemented in
+- A shared W-buffer retirement helper is implemented in
+  `cpu_write_buffer.hpp`. The synchronous interpreter delegates its existing
+  read-ordering, KSEG1 full-drain, DMA-start drain and queue-full retirement
+  operations to this helper, preserving the original FIFO retirement and
+  write-visible-before-retirement-cycle ordering.
+- A resumable internal-memory cycle driver is implemented in
   `cpu_internal_memory_cycle_driver.hpp`. Each transaction has an explicit
-  `read_ordering_prepared` state. The driver invokes a caller-supplied
+  `read_ordering_prepared` state. The driver invokes the caller-supplied
   `CpuInternalMemoryReadPrepare` callback once before its first arbitration
-  check; successful preparation is retained across waits and sample retries.
-  A failed preparation leaves the flag clear so the callback can resume its
-  FIFO-drain work. Each blocked RAM step then advances exactly one shared
-  cycle and the next call re-queries the grant policy.
+  check; the test adapter delegates that callback to the shared
+  `CpuWriteBuffer::prepare_read_ordering()` implementation. Successful
+  preparation is retained across waits and sample retries. A failed
+  preparation leaves the flag clear so the callback can resume FIFO draining.
+  Each blocked RAM step then advances exactly one shared cycle and the next
+  call re-queries the grant policy.
 - The driver requires an explicit grant callback for RAM and never invents a
   grant. Valid scratchpad requests bypass DMA only after every transferred
   byte passes the data-memory mapping check. KSEG1 scratchpad aliases and
@@ -252,22 +266,24 @@ validation matrix.
   `PsxBus::cpu_bus_available_for()` and samples through `PsxBus::read*()`;
   the DMA6 OTC regression verifies six blocked cycles, seven grant checks,
   one read, DMA progress, and a valid KSEG0 scratchpad bypass.
-- This adapter is not production interpreter integration and does not yet
-  include W-buffer preparation, persistent instruction suspension, or
-  synchronous-vs-deferred architectural differential equivalence.
+- The real W-buffer preparation policy is now shared with the synchronous
+  interpreter and exercised by the test adapter, including 64-byte FIFO
+  conflicts and KSEG1 full draining. The adapter is still not production
+  interpreter integration and does not yet exercise persistent instruction
+  suspension or synchronous-vs-deferred architectural differential equivalence.
 - Only after W-buffer ordering and the remaining differential gates pass
   should the interpreter gain an explicit suspend/resume path.
 - Keep MMIO, BIOS/expansion timing and DMA/W-buffer cross-master visibility
   outside the first implementation slice.
 
 **Current verdict:** the internal transaction lifecycle primitive and
-separate one-step cycle driver are implemented. Synthetic tests validate the
-state machine and callback contract; a test-only integration adapter now
-exercises the driver against a real `PsxBus`, `CpuState` and shared scheduler,
-including DMA6 contention and the valid KSEG0 scratchpad bypass. RAM grant
-policy and data sampling are delegated to the real bus methods. This still
-does not constitute production interpreter integration, does not establish a
-hardware-qualified RAM sample edge, and does not include W-buffer ordering or
-differential architectural equivalence. Phase D remains open. Linux/GCC,
-Linux/Clang and Windows/MSVC are the required validation matrix; macOS remains
-deferred without removing future portability.
+separate one-step cycle driver are implemented. The synchronous interpreter
+and test adapter now share the same W-buffer retirement policy, with live-bus
+regressions for DMA contention, 64-byte FIFO ordering, KSEG1 full draining and
+the valid KSEG0 scratchpad bypass. The cycle driver still uses test-only
+callbacks; this does not constitute production interpreter integration or
+establish a hardware-qualified RAM sample edge. Persistent instruction
+suspension and synchronous-vs-deferred architectural differential equivalence
+remain open gates. Phase D remains open. Linux/GCC, Linux/Clang and
+Windows/MSVC are the required validation matrix; macOS remains deferred
+without removing future portability.
