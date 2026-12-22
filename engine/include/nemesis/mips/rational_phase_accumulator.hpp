@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <type_traits>
 
 namespace nemesis::mips {
 
@@ -118,6 +119,8 @@ public:
     [[nodiscard]] auto advance_ticks(
         std::uint64_t elapsed_ticks,
         Callback&& callback) noexcept -> bool {
+        static_assert(std::is_nothrow_invocable_v<Callback&, RationalRasterEdge>,
+            "RationalRasterEventSource callbacks must be noexcept");
         if (!valid() ||
             elapsed_ticks >
                 std::numeric_limits<std::uint64_t>::max() - now_tick_)
