@@ -886,7 +886,7 @@ auto test_mips_interpreter() -> bool {
         constexpr std::uint32_t destination_before = 0x55667788U;
         for (const auto& test_case : cases) {
             // Exercise every load encoding against both main RAM and scratchpad.
-            // The LWR case already uses the scratchpad alias as its primary base.
+            // Run each load encoding against both the main-RAM and scratchpad aliases.
             constexpr std::array<std::uint32_t, 2U> bases{
                 0x80000200U, 0x9F800100U};
             for (std::size_t base_index = 0U; base_index < bases.size(); ++base_index) {
