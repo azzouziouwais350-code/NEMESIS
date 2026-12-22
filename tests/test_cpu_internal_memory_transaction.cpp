@@ -120,9 +120,13 @@ auto test_cpu_internal_memory_transaction() -> bool {
     // Invalid requests and illegal lifecycle transitions are rejected.
     const CpuInternalMemoryRequest invalid_region{
         0x1F800000U, 4U, CpuInternalMemoryRegion::none};
+    const CpuInternalMemoryRequest unknown_region{
+        0x1F800000U, 4U, static_cast<CpuInternalMemoryRegion>(0xFFU)};
     const CpuInternalMemoryRequest invalid_width{
         0x00001000U, 3U, CpuInternalMemoryRegion::main_ram};
-    if (begin_cpu_internal_memory_transaction(invalid_region, state) ||
+    if (cpu_internal_memory_request_is_valid(unknown_region) ||
+        begin_cpu_internal_memory_transaction(invalid_region, state) ||
+        begin_cpu_internal_memory_transaction(unknown_region, state) ||
         begin_cpu_internal_memory_transaction(invalid_width, state) ||
         mark_cpu_internal_memory_waiting(state) ||
         grant_cpu_internal_memory_transaction(state) ||
