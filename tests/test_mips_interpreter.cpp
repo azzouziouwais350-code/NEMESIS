@@ -622,6 +622,78 @@ auto test_mips_interpreter() -> bool {
     if (!require(timed_bus_cpu.read_gpr(11U) == 63U,
             "shared clock MFLO observes completed multiply result")) return false;
 
+    // Production interpreter integration: a cached LW suspends while DMA6
+    // owns RAM, then resumes without refetching or committing the load early.
+    {
+        nemesis::mips::PsxBus deferred_bus{};
+        CpuState deferred_cpu{};
+        constexpr std::uint32_t code = 0x80040000U;
+        constexpr std::uint32_t ram_address = 0x80000180U;
+        constexpr std::uint32_t expected = 0xD00DFEEDU;
+        constexpr std::uint32_t dma_madr = 0x1F8010E0U;
+        constexpr std::uint32_t dma_bcr = 0x1F8010E4U;
+        constexpr std::uint32_t dma_chcr = 0x1F8010E8U;
+        constexpr std::uint32_t dma_dpcr = 0x1F8010F0U;
+        constexpr std::uint32_t otc_destination = 0x00003400U;
+        if (!require(
+                deferred_bus.memory().write32(code, 0x24080001U) ==
+                    nemesis::mips::MemoryAccess::success &&
+                deferred_bus.memory().write32(code + 4U, 0x8C220000U) ==
+                    nemesis::mips::MemoryAccess::success &&
+                deferred_bus.memory().write32(code + 8U, 0x24090007U) ==
+                    nemesis::mips::MemoryAccess::success &&
+                deferred_bus.memory().write32(ram_address, expected) ==
+                    nemesis::mips::MemoryAccess::success,
+                "deferred interpreter RAM/DMA setup")) return false;
+        deferred_cpu.set_pc(code);
+        deferred_cpu.set_next_pc(code + 4U);
+        deferred_cpu.write_gpr(1U, ram_address);
+        deferred_cpu.write_gpr(2U, 0x11223344U);
+        if (!require(
+                nemesis::mips::step_instruction(deferred_cpu, deferred_bus) ==
+                    StepResult::executed && deferred_cpu.pc() == code + 4U,
+                "deferred interpreter primes instruction cache")) return false;
+        if (!require(
+                deferred_bus.write32(dma_madr, otc_destination) ==
+                    nemesis::mips::MemoryAccess::success &&
+                deferred_bus.write32(dma_bcr, 3U) ==
+                    nemesis::mips::MemoryAccess::success &&
+                deferred_bus.write32(dma_chcr, 0x11000000U) ==
+                    nemesis::mips::MemoryAccess::success &&
+                deferred_bus.write32(dma_dpcr, 0x08000000U) ==
+                    nemesis::mips::MemoryAccess::success &&
+                !deferred_bus.cpu_bus_available(),
+                "deferred interpreter starts OTC DMA")) return false;
+
+        const auto suspended_pc = deferred_cpu.pc();
+        auto deferred_result = nemesis::mips::step_instruction(
+            deferred_cpu, deferred_bus);
+        std::uint32_t wait_returns = 0U;
+        while (deferred_result == StepResult::waiting && wait_returns < 16U) {
+            if (!require(deferred_cpu.pc() == suspended_pc &&
+                    deferred_cpu.read_gpr(2U) == 0x11223344U &&
+                    !deferred_cpu.has_pending_load(),
+                    "suspended load leaves architectural state untouched"))
+                return false;
+            ++wait_returns;
+            deferred_result = nemesis::mips::step_instruction(
+                deferred_cpu, deferred_bus);
+        }
+        if (!require(deferred_result == StepResult::executed &&
+                wait_returns != 0U && deferred_cpu.pc() == code + 8U &&
+                deferred_cpu.has_pending_load() &&
+                deferred_cpu.pending_load_register() == 2U &&
+                deferred_cpu.pending_load_value() == expected &&
+                deferred_cpu.read_gpr(2U) == 0x11223344U,
+                "deferred LW resumes once and preserves load delay"))
+            return false;
+        if (!require(nemesis::mips::step_instruction(deferred_cpu, deferred_bus) ==
+                StepResult::executed && deferred_cpu.read_gpr(2U) == expected &&
+                deferred_cpu.read_gpr(9U) == 7U,
+                "deferred LW retires at the following instruction boundary"))
+            return false;
+    }
+
     // LOCK and INV are cache-maintenance controls only while IsC is set.
     // With normal execution they must not disturb a resident I-cache line.
     if (!require(bcc_bus.write32(0xFFFE0130U, bcc_value | 0x3U) ==
