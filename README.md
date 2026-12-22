@@ -60,6 +60,8 @@ Live-interpreter differential tests now exercise all seven implemented load opco
 
 The DMA arbitration regression suite also includes a live DMA2 linked-list / DMA6 OTC overlap in both DPCR priority orders, with clock-by-clock comparison against an independently replayed bus. A proposed fixed-cycle DMA4/SPU plus DMA6/OTC coincidence fixture was removed because its register-access timing did not prove simultaneous eligibility; no production arbitration behavior was changed for that experiment. The cleanup commit `45d444e86d320889375ded9dbe7aad702d0df75b` passed workflow `51177897900` on Ubuntu/GCC, Ubuntu/Clang, and Windows/MSVC, including tests-disabled production builds. This validates the current software regression suite, not a physical-console proof of all channel pairings.
 
+The graphics/timing foundation also now contains a region-aware rational CPU-to-video clock bridge, GP1-derived dot-clock conversion, and a shared integer CPU/GPU timestamp model with exact dot-edge enumeration. These components preserve fractional phase and deterministic event ordering, but they do **not** yet generate calibrated HBlank/VBlank edges, raster scanlines, interlace field progression, GPU IRQ0, or a hardware-qualified reset phase. The timer/video audit records these boundaries explicitly; no cycle-accurate raster or playable-game claim follows from this work.
+
 The required desktop CI matrix currently validates Ubuntu with GCC and Clang, and Windows with MSVC. macOS validation is deferred.
 
 ## Licensing
