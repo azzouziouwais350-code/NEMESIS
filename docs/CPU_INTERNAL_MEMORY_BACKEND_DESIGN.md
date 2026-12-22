@@ -264,6 +264,36 @@ The dedicated test
 Validation: workflow `51039458230` passed build and test jobs on Ubuntu/GCC,
 Ubuntu/Clang and Windows/MSVC. macOS remains outside the current matrix.
 
+## 7.3 Synchronous-vs-deferred architectural differential tests
+
+The dedicated internal-load test now also compares the deferred continuation
+against the production synchronous `execute_instruction()` path for all seven
+implemented load operations:
+
+- `LB`, `LBU`, `LH`, `LHU`, `LW`, `LWL` and `LWR`;
+- representative byte offsets, including both unaligned merge directions;
+- an existing delayed load in the CPU pipeline;
+- both ordinary instruction execution and a load in a branch delay slot.
+
+Each case uses independently initialized `PsxBus` instances with identical
+RAM contents. The synchronous path executes the decoded instruction directly.
+The deferred path issues the captured request, samples once through the
+internal-memory driver, transforms the sample, consumes the staged result and
+applies the currently specified retirement contract. The test compares all 32
+GPR values, PC, next PC, delay-slot state and pending-load validity/register/
+value between the two resulting CPU states.
+
+This is architectural-state differential coverage for the load retirement
+contract. It is not yet a cycle-by-cycle equivalence proof: the synchronous
+`execute_instruction()` overload is an already-fetched instruction path, and
+the deferred harness does not yet compare fetch timing, RAM sample edges,
+exception/interrupt arbitration during suspension, or full DMA/peripheral
+traces. Those remain separate integration gates.
+
+Validation workflow `51041240089`: Ubuntu/GCC and Ubuntu/Clang build+test
+jobs passed. Windows/MSVC was still building at the time this note was added.
+macOS remains outside the current matrix.
+
 ## 8. Implementation gates and current decision
 
 - Do not change `CpuLoadExecutionState` to pretend the external dispatcher is
