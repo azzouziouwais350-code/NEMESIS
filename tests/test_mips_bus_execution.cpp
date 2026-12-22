@@ -1204,7 +1204,7 @@ auto test_mips_bus_execution() -> bool {
         stall_bus.write32(stall_code_uncached + 4U,
             i_type(0x23U, 1U, 2U, 0U)) != MemoryAccess::success ||
         stall_bus.write32(stall_code_uncached + 8U,
-            i_type(0x23U, 4U, 3U, 0U)) != MemoryAccess::success ||
+            i_type(0x23U, 9U, 7U, 0U)) != MemoryAccess::success ||
         stall_bus.write32(stall_code_uncached + 12U,
             i_type(0x23U, 4U, 5U, 0U)) != MemoryAccess::success ||
         stall_bus.write32(stall_code_uncached + 16U, 0U) != MemoryAccess::success ||
@@ -1224,6 +1224,7 @@ auto test_mips_bus_execution() -> bool {
     stall_cpu.set_next_pc(stall_code + 4U);
     stall_cpu.write_gpr(1U, scratchpad_data);
     stall_cpu.write_gpr(4U, main_ram_data);
+    stall_cpu.write_gpr(9U, 0xBF800100U); // KSEG1 scratchpad alias.
     // Prime the instruction-cache line before DMA takes the external bus.
     if (step_instruction(stall_cpu, stall_bus) != StepResult::executed ||
         stall_bus.write32(spu_dma_chcr, 0x01000201U) != MemoryAccess::success)
@@ -1234,6 +1235,11 @@ auto test_mips_bus_execution() -> bool {
     if (step_instruction(stall_cpu, stall_bus) != StepResult::executed ||
         !stall_cpu.has_pending_load() || stall_cpu.read_gpr(2U) != 0U ||
         !stall_bus.dma_bus_owned())
+        return fail(__LINE__);
+    // The KSEG1 alias remains CPU-private despite being uncached.
+    if (step_instruction(stall_cpu, stall_bus) != StepResult::executed ||
+        !stall_cpu.has_pending_load() || stall_cpu.read_gpr(2U) != 0xCAFEBABEU ||
+        stall_cpu.read_gpr(7U) != 0U || !stall_bus.dma_bus_owned())
         return fail(__LINE__);
     // The following cached LW targets main RAM and stalls until DMA4's
     // current block completes; the previous delayed load commits meanwhile.
@@ -1254,6 +1260,7 @@ auto test_mips_bus_execution() -> bool {
             MemoryAccess::success ||
         step_instruction(stall_cpu, stall_bus) != StepResult::executed ||
         stall_cpu.read_gpr(2U) != 0xCAFEBABEU ||
+        stall_cpu.read_gpr(7U) != 0xCAFEBABEU ||
         !stall_cpu.has_pending_load() || stall_bus.dma_bus_owned() ||
         stall_bus.timers().read16(dma_wait_timer0, timer_after_dma_wait) !=
             MemoryAccess::success ||
