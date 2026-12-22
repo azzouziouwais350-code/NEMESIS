@@ -268,6 +268,18 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         !cpu_internal_memory_load_execution_is_coherent(state))
         return false;
 
+    // A synchronous exception can discard a request while it is still
+    // waiting for RAM. Cancellation must not fabricate a sample or alter the
+    // original continuation used by the normal resume path.
+    auto cancelled_waiting_state = state;
+    if (!cancel_unstarted_cpu_internal_memory_load_execution(
+            cancelled_waiting_state) ||
+        cancelled_waiting_state.instruction.phase !=
+            CpuInstructionContinuationPhase::idle ||
+        cancelled_waiting_state.memory.phase != CpuInternalMemoryPhase::idle ||
+        !cpu_internal_memory_load_execution_is_coherent(state))
+        return false;
+
     // Resume after the caller has yielded control. The original decoded
     // instruction, branch-delay metadata and destination snapshot survive.
     probe.grant = true;
@@ -474,8 +486,16 @@ auto test_cpu_internal_memory_load_execution() -> bool {
             live_scheduler.ledger().bus_cycles != 6U ||
             live_scheduler.ledger().hilo_cycles != 6U ||
             live_scheduler.ledger().irq_sync_points != 6U ||
+            !cpu_internal_memory_load_execution_is_coherent(live_state))
+            return false;
+
+        // Once sampling succeeds, cancellation is no longer legal. The
+        // sampled instruction must retire once; an IRQ is handled at the
+        // next ordinary instruction boundary rather than replaying the read.
+        if (cancel_unstarted_cpu_internal_memory_load_execution(live_state) ||
             !cpu_internal_memory_load_execution_is_coherent(live_state) ||
             !complete_cpu_internal_memory_load_execution(live_state))
+            return false;
             return false;
 
         CpuInternalMemoryLoadExecutionResult live_result{};
