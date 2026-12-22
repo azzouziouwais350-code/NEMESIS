@@ -185,7 +185,9 @@ public:
     }
 
     [[nodiscard]] constexpr auto valid() const noexcept -> bool {
-        return PsxGpuDotClock::valid_divider(dot_divider_);
+        return (region_ == PsxVideoRegion::ntsc ||
+                region_ == PsxVideoRegion::pal) &&
+            PsxGpuDotClock::valid_divider(dot_divider_);
     }
 
     [[nodiscard]] constexpr auto now_ticks() const noexcept -> std::uint64_t {
