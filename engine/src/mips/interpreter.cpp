@@ -220,13 +220,6 @@ private:
             ? address & 0x1FFFFFFFU : address;
     }
 
-    [[nodiscard]] static auto canonical_ram_address(std::uint32_t address) noexcept
-        -> std::uint32_t {
-        const auto physical = physical_address(address);
-        return GuestMemory::is_main_ram_address(address)
-            ? physical & 0x001FFFFFU : physical;
-    }
-
     [[nodiscard]] static auto is_dma_start_register(std::uint32_t address) noexcept
         -> bool {
         const auto physical = physical_address(address);
@@ -284,13 +277,6 @@ private:
     auto drain_all() const noexcept -> MemoryAccess {
         CpuWriteBuffer write_buffer{bus_, state_, scheduler_};
         const auto result = write_buffer.drain_all();
-        if (write_buffer.clock_failed()) clock_failed_ = true;
-        return result;
-    }
-
-    auto drain_through(std::uint32_t address) const noexcept -> MemoryAccess {
-        CpuWriteBuffer write_buffer{bus_, state_, scheduler_};
-        const auto result = write_buffer.drain_through(address);
         if (write_buffer.clock_failed()) clock_failed_ = true;
         return result;
     }
