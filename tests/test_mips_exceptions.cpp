@@ -217,6 +217,43 @@ auto test_mips_exceptions() -> bool {
         state.in_delay_slot() || state.has_pending_load())
         return fail(__LINE__);
 
+    // Once a load has sampled memory, exception staging must not discard
+    // its continuation. The caller must retire the sampled load first; a
+    // pending interrupt is handled at the following instruction boundary.
+    CpuInstructionContinuation sampled_load_continuation{};
+    if (!capture_cpu_instruction_continuation(
+            decode(0x8D080000U), base + 72U, base + 76U, false,
+            0x3000U, 0x11223344U, sampled_load_continuation) ||
+        !suspend_cpu_instruction_continuation(
+            sampled_load_continuation, 0x3000U) ||
+        !sample_cpu_instruction_continuation(
+            0x55667788U, sampled_load_continuation))
+        return fail(__LINE__);
+    const auto sampled_before = sampled_load_continuation;
+    if (stage_cpu_instruction_exception(
+            0U, true, 0x00000401U, 0x00000400U,
+            0U, false, sampled_load_continuation) ||
+        sampled_load_continuation.phase !=
+            CpuInstructionContinuationPhase::suspended ||
+        !sampled_load_continuation.sample_valid ||
+        sampled_load_continuation.sampled_value != 0x55667788U ||
+        sampled_load_continuation.exception.valid ||
+        sampled_load_continuation.instruction.raw !=
+            sampled_before.instruction.raw)
+        return fail(__LINE__);
+
+    // A transformed/ready load is equally non-cancellable by exception
+    // staging: its result remains available for one-shot architectural commit.
+    if (!prepare_cpu_instruction_resume(
+            0xFFFFFF88U, sampled_load_continuation) ||
+        stage_cpu_instruction_exception(
+            7U, false, 0U, 0U, 0U, false, sampled_load_continuation) ||
+        sampled_load_continuation.phase !=
+            CpuInstructionContinuationPhase::ready_to_resume ||
+        !sampled_load_continuation.result_valid ||
+        sampled_load_continuation.result_value != 0xFFFFFF88U)
+        return fail(__LINE__);
+
     // Invalid staged outcomes are rejected without partially changing state.
     state.reset();
     state.set_pc(base + 80U);
