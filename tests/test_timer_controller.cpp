@@ -100,7 +100,8 @@ auto test_timer_controller() -> bool {
 
     // Timer 0 sync mode 0 counts while HBlank is inactive. The initial
     // video phase is inactive until an explicit HBlank event is supplied.
-    if (timers.write16(timer0 + 4U, TimerController::mode_sync_enable) !=
+    if (timers.write16(timer0 + 4U, static_cast<std::uint16_t>(
+            TimerController::mode_sync_enable | (1U << 8U))) !=
         MemoryAccess::success)
         return fail(__LINE__);
     timers.advance(nemesis::mips::TimerClock::dot, 20U, irq);
