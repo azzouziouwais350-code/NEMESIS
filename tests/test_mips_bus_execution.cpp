@@ -1206,11 +1206,13 @@ auto test_mips_bus_execution() -> bool {
         stall_bus.write32(stall_code_uncached + 8U,
             i_type(0x23U, 9U, 7U, 0U)) != MemoryAccess::success ||
         stall_bus.write32(stall_code_uncached + 12U,
+            i_type(0x23U, 4U, 3U, 0U)) != MemoryAccess::success ||
+        stall_bus.write32(stall_code_uncached + 16U,
             i_type(0x23U, 4U, 5U, 0U)) != MemoryAccess::success ||
-        stall_bus.write32(stall_code_uncached + 16U, 0U) != MemoryAccess::success ||
-        stall_bus.write32(stall_code_uncached + 20U,
+        stall_bus.write32(stall_code_uncached + 20U, 0U) != MemoryAccess::success ||
+        stall_bus.write32(stall_code_uncached + 24U,
             i_type(0x23U, 4U, 6U, 0U)) != MemoryAccess::success ||
-        stall_bus.write32(stall_code_uncached + 24U, 0U) != MemoryAccess::success ||
+        stall_bus.write32(stall_code_uncached + 28U, 0U) != MemoryAccess::success ||
         stall_bus.write32(scratchpad_data, 0xCAFEBABEU) != MemoryAccess::success ||
         stall_bus.write32(main_ram_data, 0x12345678U) != MemoryAccess::success ||
         stall_bus.write16(spu_tsa, 2U) != MemoryAccess::success ||
