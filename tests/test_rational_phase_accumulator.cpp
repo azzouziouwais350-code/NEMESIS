@@ -1,5 +1,7 @@
 #include <nemesis/mips/rational_phase_accumulator.hpp>
 
+#include <array>
+
 #include <cstdint>
 #include <limits>
 
@@ -51,6 +53,82 @@ auto test_rational_phase_accumulator() -> bool {
     if (!overflow.valid() || overflow.advance(
             std::numeric_limits<std::uint64_t>::max(), edges) ||
         edges != 11U || overflow.phase_numerator() != 0U)
+        return fail(__LINE__);
+
+    // Exact rational edge positions are preserved, including half-tick edges.
+    using nemesis::mips::RationalRasterEdge;
+    using nemesis::mips::RationalRasterEventSource;
+    RationalRasterEventSource raster_batch{5U, 2U};
+    std::array<RationalRasterEdge, 4U> batch_edges{};
+    std::size_t batch_count = 0U;
+    if (!raster_batch.advance_ticks(10U,
+            [&](RationalRasterEdge edge) noexcept {
+                if (batch_count < batch_edges.size())
+                    batch_edges[batch_count] = edge;
+                ++batch_count;
+            }) || batch_count != 4U ||
+        batch_edges[0].tick != 2U ||
+        batch_edges[0].fractional_numerator != 1U ||
+        batch_edges[0].denominator != 2U ||
+        batch_edges[1].tick != 5U ||
+        batch_edges[1].fractional_numerator != 0U ||
+        batch_edges[2].tick != 7U ||
+        batch_edges[2].fractional_numerator != 1U ||
+        batch_edges[3].tick != 10U ||
+        batch_edges[3].fractional_numerator != 0U ||
+        raster_batch.now_tick() != 10U ||
+        raster_batch.phase_numerator() != 0U)
+        return fail(__LINE__);
+
+    RationalRasterEventSource raster_split{5U, 2U};
+    std::array<RationalRasterEdge, 4U> split_edges{};
+    std::size_t split_count = 0U;
+    for (const auto chunk : {1U, 2U, 3U, 4U}) {
+        if (!raster_split.advance_ticks(chunk,
+                [&](RationalRasterEdge edge) noexcept {
+                    if (split_count < split_edges.size())
+                        split_edges[split_count] = edge;
+                    ++split_count;
+                }))
+            return fail(__LINE__);
+    }
+    if (split_count != batch_count ||
+        raster_split.now_tick() != raster_batch.now_tick() ||
+        raster_split.phase_numerator() != raster_batch.phase_numerator())
+        return fail(__LINE__);
+    for (std::size_t index = 0U; index < batch_edges.size(); ++index) {
+        if (split_edges[index].tick != batch_edges[index].tick ||
+            split_edges[index].fractional_numerator !=
+                batch_edges[index].fractional_numerator ||
+            split_edges[index].denominator != batch_edges[index].denominator)
+            return fail(__LINE__);
+    }
+
+    // Initial phase and nonzero timeline origin are explicit and resettable.
+    RationalRasterEventSource raster_phased{5U, 2U, 3U, 40U};
+    std::size_t phased_count = 0U;
+    if (!raster_phased.advance_ticks(1U,
+            [&](RationalRasterEdge edge) noexcept {
+                ++phased_count;
+                if (edge.tick != 41U || edge.fractional_numerator != 0U ||
+                    edge.denominator != 2U)
+                    phased_count = 99U;
+            }) || phased_count != 1U ||
+        !raster_phased.reset(0U, 100U) ||
+        raster_phased.now_tick() != 100U ||
+        raster_phased.phase_numerator() != 0U)
+        return fail(__LINE__);
+
+    // Invalid intervals and timestamp overflow do not invoke callbacks.
+    RationalRasterEventSource raster_overflow{
+        5U, 2U, 0U, std::numeric_limits<std::uint64_t>::max()};
+    std::size_t overflow_callbacks = 0U;
+    if (raster_overflow.advance_ticks(1U,
+            [&](RationalRasterEdge) noexcept { ++overflow_callbacks; }) ||
+        overflow_callbacks != 0U ||
+        raster_overflow.now_tick() !=
+            std::numeric_limits<std::uint64_t>::max() ||
+        raster_overflow.phase_numerator() != 0U)
         return fail(__LINE__);
 
     return true;
