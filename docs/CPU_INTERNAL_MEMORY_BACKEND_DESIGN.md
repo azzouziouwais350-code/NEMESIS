@@ -362,10 +362,41 @@ vector/status stack.
 This establishes a narrow boundary rule for the prototype: an interrupt that
 becomes pending while the current load is suspended is reflected in Cause.IP2
 but does not discard or restart that in-flight instruction. It is recognized
-at the next normal instruction boundary after the load retires. This is a
-live DMA-IRQ regression, not a full synchronous-vs-deferred peripheral trace
-comparison; timer-generated IRQ timing, all exception classes, and a
-hardware-qualified RAM sample edge remain open.
+at the next normal instruction boundary after the load retires.
+
+The regression also builds a synchronous reference CPU and PsxBus. The
+reference executes the same delay-slot load through `execute_instruction()`,
+then receives the DMA IRQ through its real interrupt controller before
+`step_instruction()`. The test compares the post-exception GPR file, PC,
+next-PC, delay-slot state and COP0 Status/Cause/EPC against the deferred path.
+This validates the narrow architectural boundary outcome; it does not claim
+identical DMA/peripheral traces during the load wait.
+
+### 7.7 Internal-load cancellation boundary checks (test-only)
+
+The coordinator regression checks both sides of the sample boundary:
+
+- While a RAM request is still waiting and has not sampled memory, a copied
+  continuation can be cancelled cleanly. The original continuation remains
+  coherent and can still resume, demonstrating that cancellation itself does
+  not fabricate a sample or mutate another owner.
+- After the live DMA-contended request has sampled memory, cancellation is
+  rejected and the sampled continuation remains coherent. It must proceed
+  through transformation and one-shot architectural retirement; an interrupt
+  is then recognized at the next ordinary instruction boundary.
+
+These checks define only the load coordinator's local cancellation contract.
+They do not yet implement a general exception arbiter for every synchronous
+exception class, nor do they permit discarding an already sampled load as if
+the memory access had never happened.
+
+Timer 0 has a separate live-bus test: it reaches target while DMA holds the
+load, and its IRQ is taken at the next instruction boundary. This covers one
+system-clock timer case, not every timer mode or interrupt source.
+
+Remaining gates include synchronous exceptions before a memory sample,
+interrupt/exception priority across all instruction classes, full DMA and
+peripheral differential traces, and a hardware-qualified RAM sample edge.
 
 ## 8. Implementation gates and current decision
 
