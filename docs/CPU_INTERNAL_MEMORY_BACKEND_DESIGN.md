@@ -182,6 +182,34 @@ forwarding rule.
 9. **Differential suite:** compare architectural CPU state, RAM, DMA registers,
    timers, IRQ and relevant peripherals across contention scenarios.
 
+### 7.1 Live PSX-bus adapter regression (test-only)
+
+A test-only adapter exercises the generic cycle driver against a real
+`PsxBus`, `CpuState` and `CpuSharedClockScheduler`:
+
+- The RAM grant callback delegates to
+  `PsxBus::cpu_bus_available_for(address, true)`; the test does not implement a
+  second DMA arbiter.
+- The reader delegates 8/16/32-bit sampling to the corresponding
+  `PsxBus::read8/read16/read32` method.
+- A DMA6 OTC transfer denies the initial RAM request. The test steps the
+  driver until the bus is granted and checks six one-cycle waits, seven grant
+  checks, one successful read, and six advances in each shared-clock ledger
+  counter (total, bus, HI/LO and IRQ synchronization).
+- The sampled RAM value is checked against the programmed value, and the OTC
+  destination is checked to confirm that the DMA transfer progressed.
+- A valid KSEG0 scratchpad read completes without another DMA grant check or
+  shared-clock advancement.
+
+This is an integration regression for the driver contract with the live bus
+implementation, not production interpreter integration. It does not yet
+exercise W-buffer preparation, a persistent suspended instruction, or
+synchronous-vs-deferred architectural differential equivalence.
+
+Validation: workflow `51035597002` passed build and test jobs on Ubuntu/GCC,
+Ubuntu/Clang and Windows/MSVC. macOS is intentionally outside the current
+validation matrix.
+
 ## 8. Implementation gates and current decision
 
 - Do not change `CpuLoadExecutionState` to pretend the external dispatcher is
@@ -211,19 +239,28 @@ forwarding rule.
 - Synthetic tests cover blocked-cycle ordering (bus/peripherals, HI/LO, IRQ),
   one-cycle-at-a-time suspension, grant re-evaluation, exactly-once sampling,
   retry after reader failure, scratchpad DMA bypass, and invalid mappings.
-  These tests do not yet prove live DMA behavior or differential equivalence.
-- Only after integration with real `PsxBus`/`GuestMemory` readers and the
-  differential gates pass should the interpreter gain an explicit
-  suspend/resume path.
+  These synthetic tests alone do not prove live DMA behavior or differential equivalence.
+- A test-only adapter now exercises the driver with a real `PsxBus`,
+  `CpuState` and shared scheduler. It delegates RAM grants to
+  `PsxBus::cpu_bus_available_for()` and samples through `PsxBus::read*()`;
+  the DMA6 OTC regression verifies six blocked cycles, seven grant checks,
+  one read, DMA progress, and a valid KSEG0 scratchpad bypass.
+- This adapter is not production interpreter integration and does not yet
+  include W-buffer preparation, persistent instruction suspension, or
+  synchronous-vs-deferred architectural differential equivalence.
+- Only after W-buffer ordering and the remaining differential gates pass
+  should the interpreter gain an explicit suspend/resume path.
 - Keep MMIO, BIOS/expansion timing and DMA/W-buffer cross-master visibility
   outside the first implementation slice.
 
-**Current verdict:** the internal transaction lifecycle primitive and a
-separate one-step cycle driver are implemented with synthetic tests. The
-cycle driver delegates RAM eligibility to a caller-supplied grant callback,
-uses the shared scheduler for one blocked cycle, and accepts a caller-supplied
-reader. It is not wired to live `PsxBus`/`GuestMemory`, does not establish
-hardware sample timing, and is not integrated into the interpreter. Phase D
-remains open. Linux/GCC,
+**Current verdict:** the internal transaction lifecycle primitive and
+separate one-step cycle driver are implemented. Synthetic tests validate the
+state machine and callback contract; a test-only integration adapter now
+exercises the driver against a real `PsxBus`, `CpuState` and shared scheduler,
+including DMA6 contention and the valid KSEG0 scratchpad bypass. RAM grant
+policy and data sampling are delegated to the real bus methods. This still
+does not constitute production interpreter integration, does not establish a
+hardware-qualified RAM sample edge, and does not include W-buffer ordering or
+differential architectural equivalence. Phase D remains open. Linux/GCC,
 Linux/Clang and Windows/MSVC are the required validation matrix; macOS remains
 deferred without removing future portability.
