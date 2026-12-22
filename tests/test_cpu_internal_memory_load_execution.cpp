@@ -386,14 +386,31 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         constexpr std::uint32_t dma_bcr = 0x1F8010E4U;
         constexpr std::uint32_t dma_chcr = 0x1F8010E8U;
         constexpr std::uint32_t dma_dpcr = 0x1F8010F0U;
+        constexpr std::uint32_t dma_dicr = 0x1F8010F4U;
+        constexpr std::uint32_t irq_mask = 0x1F801074U;
         constexpr std::uint32_t otc_destination = 0x00003400U;
         if (live_bus.write32(ram_address, expected_value) !=
                 MemoryAccess::success ||
             live_bus.write32(dma_madr, otc_destination) != MemoryAccess::success ||
             live_bus.write32(dma_bcr, 3U) != MemoryAccess::success ||
+            live_bus.write32(dma_dicr, (1U << 22U) | (1U << 23U)) !=
+                MemoryAccess::success ||
+            live_bus.write16(irq_mask, static_cast<std::uint16_t>(1U << 3U)) !=
+                MemoryAccess::success ||
             live_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success ||
             live_bus.write32(dma_dpcr, 0x08000000U) != MemoryAccess::success ||
             live_bus.cpu_bus_available())
+            return false;
+
+        // Enable the CPU's PSX IRQ input. The DMA interrupt is expected to
+        // arrive during the suspended load, but may be taken only at the
+        // following instruction boundary.
+        live_cpu.set_pc(0x80006000U);
+        live_cpu.set_next_pc(0x80006004U);
+        live_cpu.write_cop0(12U, (1U << 10U) | 1U);
+        live_cpu.write_gpr(1U, ram_address);
+        live_cpu.write_gpr(2U, 0x12345678U);
+        if (live_bus.write32(0x80006004U, 0U) != MemoryAccess::success)
             return false;
 
         DecodedInstruction live_instruction{};
@@ -453,15 +470,29 @@ auto test_cpu_internal_memory_load_execution() -> bool {
 
         CpuInternalMemoryLoadExecutionResult live_result{};
         std::uint32_t otc_word = 0U;
-        if (!consume_cpu_internal_memory_load_execution(
-                live_result, live_state) ||
+        if (!commit_cpu_internal_memory_load_execution(
+                live_cpu, live_result, live_state) ||
             live_result.result_value != expected_value ||
             live_result.sampled_value != expected_value ||
             live_result.instruction_pc != live_request.instruction_pc ||
             live_probe.reads != 1U ||
+            !interrupt_pending(live_cpu) ||
             live_bus.read32(otc_destination, otc_word) != MemoryAccess::success ||
             otc_word != otc_destination - 4U ||
-            !retire_cpu_internal_memory_load_execution(live_state))
+            live_state.instruction.phase != CpuInstructionContinuationPhase::idle)
+            return false;
+
+        // The DMA IRQ became pending while the load was suspended. The load
+        // still retires once; the interrupt is recognized before the next
+        // instruction, with EPC pointing at that next instruction.
+        if (step_instruction(live_cpu, live_bus) != StepResult::exception_taken ||
+            live_cpu.read_cop0(14U) != 0x80006004U ||
+            (live_cpu.read_cop0(13U) & 0x7CU) != 0U ||
+            (live_cpu.read_cop0(13U) & (1U << 31U)) != 0U ||
+            live_cpu.pc() != 0x80000080U ||
+            live_cpu.next_pc() != 0x80000084U ||
+            live_cpu.in_delay_slot() ||
+            (live_cpu.read_cop0(12U) & 0x3FU) != 0x04U)
             return false;
     }
 
