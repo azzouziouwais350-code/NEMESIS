@@ -491,7 +491,26 @@ auto test_mips_bus_execution() -> bool {
         CacheFlushSectorSource mixed_scheduled_source{};
         direct_mixed->set_cdrom_sector_source(&mixed_direct_source);
         scheduled_mixed->set_cdrom_sector_source(&mixed_scheduled_source);
+        constexpr std::array<std::uint32_t, 3U> mixed_timer_bases{
+            TimerController::base_address,
+            TimerController::base_address + TimerController::timer_stride,
+            TimerController::base_address + 2U * TimerController::timer_stride};
+        constexpr std::uint16_t mixed_timer_irq_mask =
+            static_cast<std::uint16_t>(TimerController::irq_line_base |
+                (TimerController::irq_line_base << 1U) |
+                (TimerController::irq_line_base << 2U));
+        constexpr std::uint16_t mixed_timer_mode =
+            TimerController::mode_irq_target | TimerController::mode_irq_repeat;
+        constexpr std::uint16_t mixed_timer_target = 3000U;
         const auto configure_mixed = [&](PsxBus& target) {
+            target.interrupts().write_mask(mixed_timer_irq_mask);
+            for (const auto timer_base : mixed_timer_bases) {
+                if (target.write16(timer_base + 4U, mixed_timer_mode) !=
+                        MemoryAccess::success ||
+                    target.write16(timer_base + 8U, mixed_timer_target) !=
+                        MemoryAccess::success)
+                    return false;
+            }
             if (!target.sio0().set_pressed_buttons(0U, (1U << 4U) | (1U << 14U)) ||
                 target.write16(sio0_mode, 0x000DU) != MemoryAccess::success ||
                 target.write16(sio0_baud, 0x0088U) != MemoryAccess::success ||
@@ -566,7 +585,31 @@ auto test_mips_bus_execution() -> bool {
             direct_mixed->interrupts().status() != scheduled_mixed->interrupts().status() ||
             direct_mixed->interrupts().pending() != scheduled_mixed->interrupts().pending())
             return fail(__LINE__);
-        if (mixed_scheduler.ledger().total_cycles != 10000U ||
+        // All three system-clock timers run concurrently with SIO0, SIO1 and
+        // CD-ROM through the mixed bus-only/ordinary scheduler path. Compare
+        // their counters, latched target flags and IRQ lines with direct time.
+        for (const auto timer_base : mixed_timer_bases) {
+            std::uint16_t direct_counter = 0U;
+            std::uint16_t scheduled_counter = 0U;
+            std::uint16_t direct_mode = 0U;
+            std::uint16_t scheduled_mode = 0U;
+            if (direct_mixed->read16(timer_base, direct_counter) != MemoryAccess::success ||
+                scheduled_mixed->read16(timer_base, scheduled_counter) !=
+                    MemoryAccess::success ||
+                direct_mixed->read16(timer_base + 4U, direct_mode) != MemoryAccess::success ||
+                scheduled_mixed->read16(timer_base + 4U, scheduled_mode) !=
+                    MemoryAccess::success ||
+                direct_counter != 10000U || scheduled_counter != direct_counter ||
+                direct_mode != scheduled_mode ||
+                (direct_mode & TimerController::mode_reached_target) == 0U ||
+                (scheduled_mode & TimerController::mode_reached_target) == 0U)
+                return fail(__LINE__);
+        }
+        if ((direct_mixed->interrupts().status() & mixed_timer_irq_mask) !=
+                mixed_timer_irq_mask ||
+            (scheduled_mixed->interrupts().status() & mixed_timer_irq_mask) !=
+                mixed_timer_irq_mask ||
+            mixed_scheduler.ledger().total_cycles != 10000U ||
             mixed_scheduler.ledger().bus_cycles != 10000U ||
             mixed_scheduler.ledger().hilo_cycles != 9985U ||
             mixed_scheduler.ledger().irq_sync_points != 10000U)
