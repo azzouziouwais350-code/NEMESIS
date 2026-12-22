@@ -196,17 +196,34 @@ forwarding rule.
 - Pure lifecycle tests cover exactly-once sampling, retained result delivery,
   retry after a side-effect-free reader failure, cancellation boundaries and
   invalid transitions. The test is registered in the main test executable.
-- Next build an internal-memory cycle driver that queries the existing
-  address-aware DMA grant policy and advances the shared clock exactly once
-  per blocked cycle. Do not let the transaction state itself own either job.
-- Only after those layers pass should the interpreter gain an explicit
+- A resumable internal-memory cycle driver is now implemented in
+  `cpu_internal_memory_cycle_driver.hpp`. Each call performs at most one
+  arbitration check and, when RAM is blocked, advances exactly one shared
+  cycle before returning `waiting`; the next call re-queries the grant policy.
+- The driver requires an explicit grant callback for RAM and never invents a
+  grant. Valid scratchpad requests bypass DMA only after every transferred
+  byte passes the data-memory mapping check. KSEG1 scratchpad aliases and
+  accesses crossing a mapped-region boundary are rejected.
+- Sampling occurs only after grant, exactly once on success. A reader failure
+  leaves the transaction granted so a retry does not repeat arbitration or
+  advance time; this retry contract is safe only for the side-effect-free
+  internal-memory reader.
+- Synthetic tests cover blocked-cycle ordering (bus/peripherals, HI/LO, IRQ),
+  one-cycle-at-a-time suspension, grant re-evaluation, exactly-once sampling,
+  retry after reader failure, scratchpad DMA bypass, and invalid mappings.
+  These tests do not yet prove live DMA behavior or differential equivalence.
+- Only after integration with real `PsxBus`/`GuestMemory` readers and the
+  differential gates pass should the interpreter gain an explicit
   suspend/resume path.
 - Keep MMIO, BIOS/expansion timing and DMA/W-buffer cross-master visibility
   outside the first implementation slice.
 
-**Current verdict:** the internal transaction lifecycle primitive and its pure
-tests are implemented, but no live cycle driver or interpreter integration
-exists yet. The lifecycle helper does not arbitrate DMA, access GuestMemory,
-or advance clocks. Phase D remains open. Linux/GCC,
+**Current verdict:** the internal transaction lifecycle primitive and a
+separate one-step cycle driver are implemented with synthetic tests. The
+cycle driver delegates RAM eligibility to a caller-supplied grant callback,
+uses the shared scheduler for one blocked cycle, and accepts a caller-supplied
+reader. It is not wired to live `PsxBus`/`GuestMemory`, does not establish
+hardware sample timing, and is not integrated into the interpreter. Phase D
+remains open. Linux/GCC,
 Linux/Clang and Windows/MSVC are the required validation matrix; macOS remains
 deferred without removing future portability.
