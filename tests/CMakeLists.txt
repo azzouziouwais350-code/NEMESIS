@@ -27,6 +27,7 @@ add_executable(nemesis_tests
     test_psx_gpu.cpp
     test_timer_controller.cpp
     test_video_clock_bridge.cpp
+    test_rational_phase_accumulator.cpp
     test_cue_sheet.cpp
     test_disc_image.cpp
     test_cdrom_controller.cpp
