@@ -16,6 +16,23 @@ enum class TimerClock : std::uint8_t {
     system_div8,
 };
 
+// Events are supplied by the future video timing source. Timestamps use the
+// machine's monotonic master-cycle domain; equal timestamps preserve caller
+// order. This interface consumes timing, but does not invent GPU timings.
+enum class VideoTimingEventKind : std::uint8_t {
+    dot_clock_pulse,
+    hblank_clock_pulse,
+    hblank_enter,
+    hblank_exit,
+    vblank_enter,
+    vblank_exit,
+};
+
+struct VideoTimingEvent final {
+    std::uint64_t master_cycle{};
+    VideoTimingEventKind kind{VideoTimingEventKind::dot_clock_pulse};
+};
+
 // Register-level model of the three PS1 hardware timers.
 // Clock pulses are supplied by the machine scheduler; this class does not
 // pretend to derive dot-clock or blanking edges from a video signal.
@@ -83,6 +100,7 @@ public:
             state.irq_armed = true;
             state.irq_toggle_state = true;
             state.divider_phase = 0U;
+            state.sync_started = false;
             return MemoryAccess::success;
         }
         if (reg == 8U) {
@@ -96,10 +114,7 @@ public:
                  InterruptController& interrupts) noexcept -> void {
         for (std::size_t i = 0U; i < timers_.size(); ++i) {
             auto& state = timers_[i];
-            if ((state.mode & mode_sync_enable) != 0U) {
-                const auto sync_mode = static_cast<std::uint32_t>((state.mode >> 1U) & 3U);
-                if (i < 2U || sync_mode == 0U || sync_mode == 3U) continue;
-            }
+            if (!timer_can_advance(i, state)) continue;
 
             const auto source = static_cast<std::uint32_t>((state.mode >> 8U) & 3U);
             bool selected = false;
@@ -124,6 +139,45 @@ public:
         }
     }
 
+    // Consume one explicit video event. The caller is responsible for
+    // delivering events in master-cycle order and for interleaving them with
+    // CPU/system-clock advancement at the correct machine boundary.
+    [[nodiscard]] auto advance_video_event(
+        const VideoTimingEvent& event,
+        InterruptController& interrupts) noexcept -> bool {
+        if (has_video_event_ && event.master_cycle < last_video_event_cycle_)
+            return false;
+
+        switch (event.kind) {
+        case VideoTimingEventKind::dot_clock_pulse:
+            advance(TimerClock::dot, 1U, interrupts);
+            break;
+        case VideoTimingEventKind::hblank_clock_pulse:
+            advance(TimerClock::hblank, 1U, interrupts);
+            break;
+        case VideoTimingEventKind::hblank_enter:
+            hblank_active_ = true;
+            enter_sync_window(0U);
+            break;
+        case VideoTimingEventKind::hblank_exit:
+            hblank_active_ = false;
+            break;
+        case VideoTimingEventKind::vblank_enter:
+            vblank_active_ = true;
+            enter_sync_window(1U);
+            break;
+        case VideoTimingEventKind::vblank_exit:
+            vblank_active_ = false;
+            break;
+        default:
+            return false;
+        }
+
+        last_video_event_cycle_ = event.master_cycle;
+        has_video_event_ = true;
+        return true;
+    }
+
     auto advance_cpu_cycles(std::uint32_t cycles,
                             InterruptController& interrupts) noexcept -> void {
         advance(TimerClock::system, cycles, interrupts);
@@ -138,7 +192,13 @@ public:
                     interrupts);
     }
 
-    auto reset() noexcept -> void { timers_ = {}; }
+    auto reset() noexcept -> void {
+        timers_ = {};
+        hblank_active_ = false;
+        vblank_active_ = false;
+        has_video_event_ = false;
+        last_video_event_cycle_ = 0U;
+    }
 
 private:
     struct TimerState {
@@ -150,7 +210,33 @@ private:
         bool irq_armed{true};
         bool irq_toggle_state{};
         std::uint8_t divider_phase{};
+        bool sync_started{};
     };
+
+    [[nodiscard]] auto timer_can_advance(
+        std::size_t timer, const TimerState& state) const noexcept -> bool {
+        if (timer >= 2U || (state.mode & mode_sync_enable) == 0U)
+            return true;
+        const auto sync_mode = static_cast<std::uint32_t>((state.mode >> 1U) & 3U);
+        const bool blanking = timer == 0U ? hblank_active_ : vblank_active_;
+        switch (sync_mode) {
+        case 0U: return !blanking;
+        case 1U: return true;
+        case 2U: return blanking;
+        case 3U: return state.sync_started;
+        default: return false;
+        }
+    }
+
+    auto enter_sync_window(std::size_t timer) noexcept -> void {
+        auto& state = timers_[timer];
+        if ((state.mode & mode_sync_enable) == 0U) return;
+        const auto sync_mode = static_cast<std::uint32_t>((state.mode >> 1U) & 3U);
+        if (sync_mode == 1U || sync_mode == 2U)
+            state.counter = 0U;
+        else if (sync_mode == 3U)
+            state.sync_started = true;
+    }
 
     [[nodiscard]] static auto decode_address(std::uint32_t address,
         std::size_t& timer, std::uint32_t& reg) noexcept -> bool {
@@ -196,6 +282,10 @@ private:
     }
 
     std::array<TimerState, 3U> timers_{};
+    bool hblank_active_{};
+    bool vblank_active_{};
+    bool has_video_event_{};
+    std::uint64_t last_video_event_cycle_{};
 };
 
 } // namespace nemesis::mips
