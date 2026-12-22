@@ -1,4 +1,6 @@
 #include <nemesis/mips/cpu_internal_memory_cycle_driver.hpp>
+#include <nemesis/mips/cpu_state.hpp>
+#include <nemesis/mips/psx_bus.hpp>
 
 #include <array>
 #include <cstdint>
@@ -51,6 +53,44 @@ struct DriverCpu final {
         for (std::uint32_t i = 0U; i < cycles; ++i) probe->record(2U);
     }
 };
+
+struct PsxBusReadContext final {
+    nemesis::mips::PsxBus* bus{};
+    std::uint32_t grant_checks{};
+    std::uint32_t reads{};
+};
+
+auto psx_bus_grant_check(void* context, std::uint32_t address) noexcept -> bool {
+    auto& probe = *static_cast<PsxBusReadContext*>(context);
+    ++probe.grant_checks;
+    return probe.bus->cpu_bus_available_for(address, true);
+}
+
+auto psx_bus_internal_reader(
+    void* context,
+    const nemesis::mips::CpuInternalMemoryRequest& request,
+    std::uint32_t& value) noexcept -> bool {
+    auto& probe = *static_cast<PsxBusReadContext*>(context);
+    ++probe.reads;
+    if (request.transfer_bytes == 1U) {
+        std::uint8_t sample = 0U;
+        if (probe.bus->read8(request.virtual_address, sample) !=
+            nemesis::mips::MemoryAccess::success) return false;
+        value = sample;
+        return true;
+    }
+    if (request.transfer_bytes == 2U) {
+        std::uint16_t sample = 0U;
+        if (probe.bus->read16(request.virtual_address, sample) !=
+            nemesis::mips::MemoryAccess::success) return false;
+        value = sample;
+        return true;
+    }
+    if (request.transfer_bytes == 4U)
+        return probe.bus->read32(request.virtual_address, value) ==
+            nemesis::mips::MemoryAccess::success;
+    return false;
+}
 
 } // namespace
 
@@ -165,6 +205,101 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
             bus, cpu, scheduler, synchronize) !=
             CpuInternalMemoryStepResult::invalid_request)
         return false;
+
+    // Exercise the same driver against the real PSX bus and memory map.
+    // DMA6 OTC occupies the bus while the RAM transaction advances one
+    // shared cycle per call; the actual bus controller releases the CPU only
+    // after its modeled startup and transfer clocks have elapsed.
+    {
+        PsxBus real_bus{};
+        CpuState real_cpu{};
+        CpuSharedClockScheduler real_scheduler{};
+        PsxBusReadContext real_context{&real_bus};
+        constexpr std::uint32_t ram_address = 0x80000100U;
+        constexpr std::uint32_t expected_value = 0xC001D00DU;
+        constexpr std::uint32_t dma_madr = 0x1F8010E0U;
+        constexpr std::uint32_t dma_bcr = 0x1F8010E4U;
+        constexpr std::uint32_t dma_chcr = 0x1F8010E8U;
+        constexpr std::uint32_t dma_dpcr = 0x1F8010F0U;
+        constexpr std::uint32_t otc_destination = 0x00003000U;
+
+        if (real_bus.write32(ram_address, expected_value) !=
+                MemoryAccess::success ||
+            real_bus.write32(dma_madr, otc_destination) != MemoryAccess::success ||
+            real_bus.write32(dma_bcr, 3U) != MemoryAccess::success ||
+            real_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success ||
+            real_bus.write32(dma_dpcr, 0x08000000U) != MemoryAccess::success ||
+            real_bus.cpu_bus_available())
+            return false;
+
+        CpuInternalMemoryState real_state{};
+        const CpuInternalMemoryRequest real_request{
+            ram_address, 4U, CpuInternalMemoryRegion::main_ram};
+        if (!begin_cpu_internal_memory_transaction(real_request, real_state))
+            return false;
+
+        const auto synchronize_real_irq = [&]() noexcept {
+            constexpr std::size_t cause_register = 13U;
+            constexpr std::uint32_t cause_ip2 = 1U << 10U;
+            auto cause = real_cpu.read_cop0(cause_register);
+            if (real_bus.interrupts().pending()) cause |= cause_ip2;
+            else cause &= ~cause_ip2;
+            real_cpu.write_cop0(cause_register, cause);
+        };
+
+        std::uint32_t wait_steps = 0U;
+        auto step_result = CpuInternalMemoryStepResult::waiting;
+        while (step_result == CpuInternalMemoryStepResult::waiting &&
+               wait_steps < 12U) {
+            step_result = step_cpu_internal_memory_transaction(
+                &real_context, psx_bus_grant_check, psx_bus_internal_reader,
+                real_state, real_bus, real_cpu, real_scheduler,
+                synchronize_real_irq);
+            if (step_result == CpuInternalMemoryStepResult::waiting)
+                ++wait_steps;
+        }
+
+        if (step_result != CpuInternalMemoryStepResult::completed ||
+            wait_steps != 6U || real_context.grant_checks != 7U ||
+            real_context.reads != 1U ||
+            real_scheduler.ledger().total_cycles != 6U ||
+            real_scheduler.ledger().bus_cycles != 6U ||
+            real_scheduler.ledger().hilo_cycles != 6U ||
+            real_scheduler.ledger().irq_sync_points != 6U)
+            return false;
+
+        if (!consume_cpu_internal_memory_transaction(result, real_state) ||
+            result.value != expected_value ||
+            result.request.virtual_address != ram_address)
+            return false;
+
+        std::uint32_t otc_word = 0U;
+        if (real_bus.read32(otc_destination, otc_word) !=
+                MemoryAccess::success ||
+            otc_word != otc_destination - 4U)
+            return false;
+
+        // A real scratchpad read uses GuestMemory's accepted KSEG0 mapping
+        // and does not consult the DMA grant callback.
+        constexpr std::uint32_t scratchpad_address = 0x9F800080U;
+        constexpr std::uint32_t scratchpad_value = 0xA55A1234U;
+        if (real_bus.write32(scratchpad_address, scratchpad_value) !=
+            MemoryAccess::success) return false;
+        const auto grants_before_scratchpad = real_context.grant_checks;
+        const auto cycles_before_scratchpad = real_scheduler.ledger().total_cycles;
+        if (!begin_cpu_internal_memory_transaction(
+                CpuInternalMemoryRequest{scratchpad_address, 4U,
+                    CpuInternalMemoryRegion::scratchpad}, real_state) ||
+            step_cpu_internal_memory_transaction(
+                &real_context, psx_bus_grant_check, psx_bus_internal_reader,
+                real_state, real_bus, real_cpu, real_scheduler,
+                synchronize_real_irq) != CpuInternalMemoryStepResult::completed ||
+            real_context.grant_checks != grants_before_scratchpad ||
+            real_scheduler.ledger().total_cycles != cycles_before_scratchpad ||
+            !consume_cpu_internal_memory_transaction(result, real_state) ||
+            result.value != scratchpad_value)
+            return false;
+    }
 
     return true;
 }
