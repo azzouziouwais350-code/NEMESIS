@@ -64,7 +64,8 @@ struct CpuInternalMemoryLoadExecutionResult final {
     const auto& architectural = state.architectural_request;
     const auto& memory = state.memory;
 
-    if (instruction.phase == CpuInstructionContinuationPhase::idle ||
+    if (!cpu_internal_memory_state_is_coherent(memory) ||
+        instruction.phase == CpuInstructionContinuationPhase::idle ||
         !instruction.instruction.supported() ||
         !is_load_operation(instruction.instruction.operation) ||
         instruction.instruction.raw != architectural.instruction_word ||
