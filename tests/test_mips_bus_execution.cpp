@@ -1224,7 +1224,7 @@ auto test_mips_bus_execution() -> bool {
     stall_cpu.set_next_pc(stall_code + 4U);
     stall_cpu.write_gpr(1U, scratchpad_data);
     stall_cpu.write_gpr(4U, main_ram_data);
-    stall_cpu.write_gpr(9U, 0xBF800100U); // KSEG1 scratchpad alias.
+    stall_cpu.write_gpr(9U, 0x9F800100U); // KSEG0 scratchpad alias.
     // Prime the instruction-cache line before DMA takes the external bus.
     if (step_instruction(stall_cpu, stall_bus) != StepResult::executed ||
         stall_bus.write32(spu_dma_chcr, 0x01000201U) != MemoryAccess::success)
@@ -1236,7 +1236,7 @@ auto test_mips_bus_execution() -> bool {
         !stall_cpu.has_pending_load() || stall_cpu.read_gpr(2U) != 0U ||
         !stall_bus.dma_bus_owned())
         return fail(__LINE__);
-    // The KSEG1 alias remains CPU-private despite being uncached.
+    // The KSEG0 alias remains CPU-private while DMA owns the external bus.
     if (step_instruction(stall_cpu, stall_bus) != StepResult::executed ||
         !stall_cpu.has_pending_load() || stall_cpu.read_gpr(2U) != 0xCAFEBABEU ||
         stall_cpu.read_gpr(7U) != 0U || !stall_bus.dma_bus_owned())
