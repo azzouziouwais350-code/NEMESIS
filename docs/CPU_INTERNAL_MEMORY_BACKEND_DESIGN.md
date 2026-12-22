@@ -201,10 +201,12 @@ A test-only adapter exercises the generic cycle driver against a real
 - A valid KSEG0 scratchpad read completes without another DMA grant check or
   shared-clock advancement.
 
-This is an integration regression for the driver contract with the live bus
-implementation, not production interpreter integration. It does not yet
-exercise W-buffer preparation, a persistent suspended instruction, or
-synchronous-vs-deferred architectural differential equivalence.
+The test currently supplies a no-op ordering-preparation callback. It validates
+that the callback is invoked once per transaction, but does not exercise the
+actual W-buffer drain algorithm. This remains an integration regression for
+the driver contract with the live bus implementation, not production
+interpreter integration. It does not yet exercise a persistent suspended
+instruction or synchronous-vs-deferred architectural differential equivalence.
 
 Validation: workflow `51035597002` passed build and test jobs on Ubuntu/GCC,
 Ubuntu/Clang and Windows/MSVC. macOS is intentionally outside the current
