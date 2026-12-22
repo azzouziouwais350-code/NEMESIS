@@ -255,8 +255,8 @@ public:
             request.instruction_pc, instruction.raw, address,
             request.rt_value, instruction.rt, width, merge,
             request.next_pc, cpu.pending_load_value(),
-            cpu.pending_load_register(), cpu.has_pending_load(),
-            request.in_delay_slot};
+            cpu.pending_load_register(), request.in_delay_slot,
+            cpu.has_pending_load()};
         request.internal = internal_request;
         auto& execution = cpu.cpu_internal_memory_load_execution();
         if (!begin_cpu_internal_memory_load_execution(request, execution))
