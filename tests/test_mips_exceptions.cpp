@@ -289,14 +289,12 @@ auto test_mips_exceptions() -> bool {
                 decode(raw), base + 76U, base + 80U, false,
                 0x3000U, 0x11223344U, captured_load) ||
             !stage_cpu_instruction_exception(
-                4U, false, 0U, 0U, effective_address, true,
-                captured_load) ||
+                7U, false, 0U, 0U, 0U, false, captured_load) ||
             captured_load.phase !=
                 CpuInstructionContinuationPhase::exception_pending ||
             !captured_load.exception.valid ||
-            captured_load.exception.code != 4U ||
-            !captured_load.exception.bad_vaddr_valid ||
-            captured_load.exception.bad_vaddr != effective_address)
+            captured_load.exception.code != 7U ||
+            captured_load.exception.bad_vaddr_valid)
             return fail(__LINE__);
 
         // Once suspended, the same load must reject exception replacement.
