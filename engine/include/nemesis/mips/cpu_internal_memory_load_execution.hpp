@@ -88,7 +88,10 @@ struct CpuInternalMemoryLoadExecutionResult final {
              instruction.instruction.operation == Operation::lwr) ||
         architectural.pending_load_register >= 32U ||
         (architectural.pending_load_valid &&
-            architectural.pending_load_register == 0U))
+            architectural.pending_load_register == 0U) ||
+        (!architectural.pending_load_valid &&
+            (architectural.pending_load_register != 0U ||
+             architectural.pending_load_value != 0U)))
         return false;
 
     if (state.result_consumed) {
