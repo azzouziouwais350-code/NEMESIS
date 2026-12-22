@@ -153,6 +153,14 @@ auto test_cpu_state() -> bool {
         clock_cpu.cpu_shared_clock_scheduler().ledger().total_cycles == 0U)
         return false;
 
+    // Reset must clear the scheduler owned by the same CPU that advanced it.
+    clock_cpu.reset();
+    if (clock_cpu.cpu_shared_clock_scheduler().ledger().total_cycles != 0U ||
+        clock_cpu.pc() != 0U ||
+        clock_cpu.cpu_internal_memory_load_execution().instruction.phase !=
+            nemesis::mips::CpuInstructionContinuationPhase::idle)
+        return false;
+
     state.reset();
     return preserved_queue && registers_valid && transaction_persisted &&
         state.write_queue().empty() && state.pc() == 0U &&
