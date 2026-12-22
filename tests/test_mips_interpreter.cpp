@@ -756,6 +756,55 @@ auto test_mips_interpreter() -> bool {
             return false;
     }
 
+    // KSEG1 reads bypass the selective 64-byte ordering rule and must
+    // retire the complete four-entry CPU W-buffer before the RAM sample.
+    {
+        nemesis::mips::PsxBus uncached_bus{};
+        CpuState uncached_cpu{};
+        constexpr std::uint32_t code = 0x80041100U;
+        constexpr std::uint32_t target = 0xA0000180U;
+        constexpr std::uint32_t expected = 0x76543210U;
+        constexpr std::array<nemesis::mips::CpuWriteQueueEntry, 4U> queued{{
+            {0x00000180U, 0x11111111U, 0x0FU},
+            {0x00000300U, 0x22222222U, 0x0FU},
+            {0x000001A0U, 0x33333333U, 0x0FU},
+            {0x00000400U, 0x44444444U, 0x0FU}
+        }};
+        if (!require(
+                uncached_bus.memory().write32(code, 0x8C220000U) ==
+                    nemesis::mips::MemoryAccess::success &&
+                uncached_bus.memory().write32(0x00000180U, expected) ==
+                    nemesis::mips::MemoryAccess::success,
+                "production KSEG1 W-buffer fixture setup")) return false;
+        uncached_cpu.set_pc(code);
+        uncached_cpu.set_next_pc(code + 4U);
+        uncached_cpu.write_gpr(1U, target);
+        for (const auto& entry : queued) {
+            if (!require(uncached_cpu.write_queue().enqueue(
+                    entry.address, entry.value, entry.byte_enable),
+                    "production KSEG1 W-buffer enqueue")) return false;
+        }
+        if (!require(
+                uncached_cpu.write_queue().size() == 4U &&
+                nemesis::mips::step_instruction(uncached_cpu, uncached_bus) ==
+                    StepResult::executed,
+                "production KSEG1 LW completes after full W-buffer drain"))
+            return false;
+        std::uint32_t sampled = 0U;
+        const auto& ledger = uncached_cpu.cpu_shared_clock_scheduler().ledger();
+        if (!require(
+                uncached_bus.read32(0x00000180U, sampled) ==
+                    nemesis::mips::MemoryAccess::success &&
+                sampled == queued[0].value &&
+                uncached_cpu.write_queue().empty() &&
+                uncached_cpu.has_pending_load() &&
+                uncached_cpu.pending_load_register() == 2U &&
+                uncached_cpu.pending_load_value() == queued[0].value &&
+                ledger.total_cycles >= 5U,
+                "production KSEG1 read drains all four FIFO entries before sampling"))
+            return false;
+    }
+
     // Every implemented load opcode also traverses the production
     // bus-backed interpreter path. Compare its immediate retirement against
     // the synchronous reference, including a prior delayed load and a delay
