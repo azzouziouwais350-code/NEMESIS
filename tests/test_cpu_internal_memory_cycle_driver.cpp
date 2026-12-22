@@ -262,6 +262,27 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
                 CpuInternalMemoryRegion::scratchpad}))
         return false;
 
+    // MMIO must never enter the deferred RAM/scratchpad transaction
+    // lifecycle, regardless of which internal region the caller claims.
+    for (const auto& request : {mmio_as_ram, mmio_as_scratchpad}) {
+        CpuInternalMemoryState mmio_state{};
+        const auto prepare_count = probe.prepare_calls;
+        const auto grant_count = probe.grant_checks;
+        const auto read_count = probe.reads;
+        const auto clock_count = scheduler.ledger().total_cycles;
+        if (!begin_cpu_internal_memory_transaction(request, mmio_state) ||
+            step_cpu_internal_memory_transaction(
+                &probe, check_internal_memory_grant, prepare_internal_memory_read,
+                read_internal_memory, mmio_state, bus, cpu, scheduler, synchronize) !=
+                CpuInternalMemoryStepResult::invalid_request ||
+            mmio_state.phase != CpuInternalMemoryPhase::issued ||
+            probe.prepare_calls != prepare_count ||
+            probe.grant_checks != grant_count ||
+            probe.reads != read_count ||
+            scheduler.ledger().total_cycles != clock_count)
+            return false;
+    }
+
     // A RAM transaction cannot run without an explicit existing-arbiter
     // callback; it must not silently become an unconditional grant.
     if (!begin_cpu_internal_memory_transaction(ram_request, state) ||
