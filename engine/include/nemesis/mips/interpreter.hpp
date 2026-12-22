@@ -16,7 +16,8 @@ enum class StepResult : unsigned char {
     syscall_exception,
     breakpoint_exception,
     coprocessor_unusable,
-    exception_taken
+    exception_taken,
+    waiting
 };
 
 // Executes one already-fetched instruction. This overload has no guest bus;
