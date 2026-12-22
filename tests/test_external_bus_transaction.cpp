@@ -1331,6 +1331,10 @@ auto test_external_bus_transaction() -> bool {
         !cpu_load_execution_is_coherent(execution))
         return false;
 
+    auto invalid_issued_execution = execution;
+    invalid_issued_execution.dispatch.memory.phase = CpuMemoryOperationPhase::pending;
+    if (cpu_load_execution_is_coherent(invalid_issued_execution)) return false;
+
     auto invalid_phase_execution = execution;
     invalid_phase_execution.dispatch.bus.phase = CpuLoadTransactionPhase::sampled;
     invalid_phase_execution.dispatch.bus.sample_valid = true;
@@ -1346,6 +1350,9 @@ auto test_external_bus_transaction() -> bool {
             execution_arbiter, execution_plan, execution_timing, execution) ||
         !cpu_load_execution_is_coherent(execution))
         return false;
+    auto invalid_granted_execution = execution;
+    invalid_granted_execution.dispatch.memory.phase = CpuMemoryOperationPhase::issued;
+    if (cpu_load_execution_is_coherent(invalid_granted_execution)) return false;
     const auto active_execution_snapshot = execution;
     if (reset_cpu_load_execution_after_bus_reset(
             execution_arbiter, execution) ||
@@ -1380,6 +1387,9 @@ auto test_external_bus_transaction() -> bool {
         execution_probe.calls != 1U ||
         !cpu_load_execution_is_coherent(execution))
         return false;
+    auto invalid_sampled_execution = execution;
+    invalid_sampled_execution.instruction.sample_valid = false;
+    if (cpu_load_execution_is_coherent(invalid_sampled_execution)) return false;
 
     for (unsigned cycle = 0U;
          cycle < 16U && execution.dispatch.session.active;
@@ -1392,6 +1402,9 @@ auto test_external_bus_transaction() -> bool {
         !complete_cpu_load_execution(0xA1B2C3D4U, execution) ||
         !cpu_load_execution_is_coherent(execution))
         return false;
+    auto invalid_completed_execution = execution;
+    invalid_completed_execution.dispatch.session.active = true;
+    if (cpu_load_execution_is_coherent(invalid_completed_execution)) return false;
 
     CpuMemoryLoadPipelineResult execution_result{};
     if (!consume_cpu_load_execution(execution_result, execution) ||
@@ -1401,7 +1414,11 @@ auto test_external_bus_transaction() -> bool {
         execution_result.memory.destination_register != 7U ||
         execution_result.memory.value != 0xA1B2C3D4U ||
         execution.instruction.result_value != 0xA1B2C3D4U ||
-        !cpu_load_execution_is_coherent(execution) ||
+        !cpu_load_execution_is_coherent(execution))
+        return false;
+    auto invalid_consumed_execution = execution;
+    invalid_consumed_execution.instruction.result_valid = false;
+    if (cpu_load_execution_is_coherent(invalid_consumed_execution) ||
         !retire_cpu_load_execution(execution) ||
         execution.instruction.phase != CpuInstructionContinuationPhase::idle)
         return false;
