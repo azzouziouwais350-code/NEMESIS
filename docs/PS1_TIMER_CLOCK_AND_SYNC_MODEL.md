@@ -205,6 +205,16 @@ or GPU-side device effects happen first at that shared timestamp. Tests cover
 a dot edge between CPU boundaries and a deliberately constructed exact
 coincidence of the NTSC CPU clock and divider-4 dot clock.
 
+[V] `TimerController::advance_master_time_event` consumes one grouped event:
+a CPU boundary advances the system and system/8 timer domains once, while a
+coincident dot edge advances the dot domain in the same timestamp group.
+`PsxBus::advance_timer_master_time_event` exposes this timer-only dispatch
+without claiming to advance the rest of the machine's bus peripherals or CPU
+scheduler. Integration tests verify ten CPU boundaries and three dot edges
+produce ten Timer 2 system counts and three Timer 0 dot counts. A separate
+coincidence test verifies both selected timer domains advance once when the
+CPU boundary and dot edge share a timestamp.
+
 [H] This proves deterministic timestamp generation and delivery into Timer 0,
 not the physical reset phase or the correctness of the first edge relative
 to a real console. It also does not yet interleave each dot edge with CPU
