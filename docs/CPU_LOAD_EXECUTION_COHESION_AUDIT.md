@@ -80,6 +80,17 @@ This means the existing path does not currently expose an instruction-suspended 
 - The existing load-delay commit currently occurs in the common instruction retirement tail. A deferred load must stage the architectural continuation and apply that tail exactly once after successful sampling/completion; it must not commit the destination register at issue time.
 - Pre-sample bus faults may be converted into the existing architectural exception path. Post-sample exceptions must not discard or retry a read whose device side effect may already have occurred.
 
+### Read preparation split (runtime groundwork)
+
+The synchronous `CpuBusMemory` adapter now exposes the read-preparation boundaries separately:
+
+- `prepare_read_ordering(address)` performs the existing W-buffer ordering step (KSEG1 drains all entries; cached/other paths drain through the newest conflicting 64-byte region).
+- `read_bus_available(address)` performs a non-blocking availability query. Scratchpad is treated as CPU-private; other reads query the bus controller's CPU read eligibility.
+- `advance_read_wait_cycle()` advances exactly one shared clock cycle and reports scheduler failure.
+- `wait_for_read_bus(address)` preserves the old synchronous behavior by polling availability and advancing one shared cycle per unavailable result.
+
+The public synchronous read methods still run ordering first, then the wait loop, then the actual `PsxBus::read*` call. Therefore the refactor does not yet defer the data sample, does not create a persistent transaction across calls, and does not change MMIO policy. It provides a cycle-steppable wait boundary only. The new path remains unvalidated until CI for commit `e61418315a6ad7f2a9100e108401547f3b8cabde` completes and focused regression coverage is added.
+
 ### Safe integration boundary
 
 The first runtime prototype should be a separate RAM/scratchpad-only execution path, selected explicitly by the PS1 bus stepper. It should not be implemented by adding more conditionals to the synchronous memory adapter. The synchronous path remains the fallback and reference oracle.
