@@ -27,6 +27,16 @@ public:
         return physical_address(address, physical) && physical < 0x00800000U;
     }
 
+    // Data-memory mapping: scratchpad is visible through KUSEG and KSEG0,
+    // but KSEG1 aliases are intentionally unmapped by GuestMemory::translate().
+    [[nodiscard]] static auto is_scratchpad_address(std::uint32_t address) noexcept
+        -> bool {
+        std::uint32_t physical = 0U;
+        if (!physical_address(address, physical)) return false;
+        const bool kseg1 = address >= 0xA0000000U && address <= 0xBFFFFFFFU;
+        return !kseg1 && physical >= 0x1F800000U && physical < 0x1F800400U;
+    }
+
     [[nodiscard]] auto write_masked_word(
         std::uint32_t address, std::uint32_t value, std::uint8_t byte_enable) noexcept
         -> MemoryAccess {
@@ -184,8 +194,7 @@ private:
             return Region::ram;
         }
         // The scratchpad is visible through KUSEG and KSEG0, but not KSEG1.
-        const bool kseg1 = address >= 0xA0000000U && address <= 0xBFFFFFFFU;
-        if (!kseg1 && physical >= 0x1F800000U && physical < 0x1F800400U) {
+        if (is_scratchpad_address(address)) {
             offset = static_cast<std::size_t>(physical - 0x1F800000U);
             return Region::scratchpad;
         }
