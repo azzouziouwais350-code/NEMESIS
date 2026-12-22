@@ -695,7 +695,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
         // followed by ordinary instruction clocks. The direct reference
         // advances the same live devices without using the scheduler.
         if (!deferred_scheduler.advance_bus_cycles(
-                *deferred_bus, deferred_cpu, 3U, synchronize_deferred_irq))
+                *deferred_bus, 3U, synchronize_deferred_irq))
             return false;
         reference_bus->advance_cpu_cycles(3U);
         synchronize_reference_irq();
