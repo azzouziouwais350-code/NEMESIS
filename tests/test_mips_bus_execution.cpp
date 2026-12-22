@@ -225,8 +225,8 @@ auto test_mips_bus_execution() -> bool {
         };
         for (std::uint32_t cycle = 0U; cycle < 7U; ++cycle) {
             direct_bus->advance_cpu_cycles(1U);
-            // The first three cycles model eager bus-only work; the remaining
-            // cycles model deferred instruction time and must age HI/LO once.
+            // The first three cycles model a newly-started MULT/DIV bus-only
+            // interval; the remaining cycles model ordinary shared-clock time.
             const auto advanced = cycle < 3U
                 ? scheduler.advance_bus_cycles(*scheduled_bus, 1U, synchronize)
                 : scheduler.advance_cycles(*scheduled_bus, scheduled_cpu, 1U, synchronize);
