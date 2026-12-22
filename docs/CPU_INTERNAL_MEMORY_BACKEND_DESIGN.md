@@ -1,0 +1,191 @@
+# Internal-memory load backend design
+
+Status: design audit only. No runtime backend is enabled by this document.
+
+## 1. Purpose and non-goals
+
+Define the boundary for a future resumable CPU load path for PS1 main RAM and
+scratchpad. The existing external-device transaction path remains separate.
+The synchronous interpreter remains the production path and differential
+oracle until every implementation gate is satisfied.
+
+This document does not select new RAM latency values, define DMA visibility of
+pending W-buffer entries, change MMIO behavior, or authorize live interpreter
+integration.
+
+## 2. Source facts verified in the current branch
+
+### 2.1 Guest-memory address translation
+
+`GuestMemory::translate()` in
+`engine/include/nemesis/mips/guest_memory.hpp` is the current memory-map
+authority for the RAM/scratchpad implementation:
+
+- KUSEG physical addresses in the range accepted by `physical_address()`
+  are accepted.
+- KSEG0 and KSEG1 addresses are translated through
+  `address & 0x1FFFFFFF`.
+- Main RAM occupies the 8 MiB physical window below `0x00800000`, mirrored
+  into the 2 MiB backing store with `physical & 0x001FFFFF`.
+- Scratchpad occupies physical `0x1F800000..0x1F8003FF`.
+- Scratchpad is accepted through KUSEG and KSEG0, but explicitly rejected
+  through KSEG1.
+- BIOS, MMIO and other unmapped regions are not part of `GuestMemory`.
+
+Any internal-memory request classifier must match this translation exactly.
+It must not classify an address as a valid scratchpad transaction merely
+because its masked physical address falls inside the scratchpad range.
+
+### 2.2 Existing interpreter arbitration
+
+`CpuBusMemory` in `engine/src/mips/interpreter.cpp` currently:
+
+1. applies W-buffer ordering before a read;
+2. drains the whole W-buffer for KSEG1 reads, otherwise drains through the
+   newest queued store in the same 64-byte region;
+3. treats addresses recognized by
+   `is_scratchpad_instruction_address()` as CPU-private for read readiness;
+4. asks `PsxBus::cpu_bus_available_for(address, true)` for other reads;
+5. advances one shared clock cycle at a time while the read bus is unavailable;
+6. samples data synchronously through `PsxBus::read8/read16/read32`.
+
+The live DMA controller remains the authority for CPU bus availability.
+The new backend must query that policy; it must not create a second arbiter.
+
+### 2.3 Address-classification discrepancy to resolve
+
+The interpreter helper `is_scratchpad_instruction_address()` canonicalizes
+both KSEG0 and KSEG1 and therefore recognizes a KSEG1 scratchpad mirror.
+However, `GuestMemory::translate()` explicitly rejects KSEG1 scratchpad
+accesses. `CpuBusMemory::read_bus_available()` currently uses the former
+helper to bypass bus waiting.
+
+This discrepancy is not proof that KSEG1 scratchpad is valid. Before an
+internal backend is enabled, introduce a shared, mapping-accurate data-memory
+classifier (or equivalent tests) and decide the behavior of an unmapped KSEG1
+scratchpad address without silently treating it as CPU-private memory. Do not
+change it as part of this design-only step.
+
+### 2.4 Timing is not yet a transaction schedule
+
+`PsxBus::cpu_load_cycles()` currently returns fixed instruction-level
+baselines: 1 cycle for scratchpad, 7 for main RAM, 5 for on-die I/O, and 1
+for other regions. Its own comment marks RAM refresh stalls, load-shadow
+overlap and per-width differences as unmodeled.
+
+In `step_instruction_impl()`, the load executes synchronously before the
+instruction-cycle budget is advanced by the outer PS1 bus stepper. Therefore
+these values do not define a qualified per-cycle sample edge or a resumable
+memory transaction. Do not turn them into a fabricated grant/sample waveform.
+
+## 3. Backend boundary
+
+Use two distinct transaction backends under one architectural load
+continuation:
+
+| Backend | Initial scope | Ownership/timing |
+|---|---|---|
+| Internal memory | Main RAM and valid scratchpad mappings | RAM observes the existing DMA CPU-availability policy; scratchpad is CPU-private only for addresses accepted by the memory map. No DEVn/COM waveform. |
+| External device | BIOS and expansion regions | Existing external transaction plan/session, subject to its own timing and strobe qualification. |
+| Synchronous-only | MMIO and unqualified regions | Existing synchronous path until access width and read-side-effect semantics are characterized. |
+
+The common architectural continuation may own decoded instruction identity,
+PC/next-PC, delay-slot metadata, source snapshots, destination pre-value,
+merge semantics, sampled value and retirement state. It must not require an
+`ExternalBusTransactionSession` for every backend.
+
+Do not force RAM/scratchpad into `ExternalBusRegion` or construct
+`ExternalBusTransactionPlan` values for them.
+
+## 4. Proposed internal request contract
+
+The internal backend request should be a data-only descriptor with at least:
+
+- original virtual address;
+- translated physical address and canonical RAM offset where applicable;
+- memory class (main RAM or scratchpad);
+- transfer width (8, 16 or 32 bits);
+- read direction for the first implementation;
+- instruction identity and destination/merge context through the common
+  `CpuMemoryLoadRequest`.
+
+Address classification must be a pure operation and must fail closed for
+unmapped addresses. It must preserve the distinction between the virtual
+address used for architectural fault reporting and the translated address
+used for backing storage.
+
+The transaction lifecycle should expose separate, testable boundaries:
+issued, waiting for eligibility, eligible to sample, sampled exactly once,
+completed, and faulted. It must not contain a cycle count unless a hardware-
+qualified source defines the meaning of that count. The coordinator must not
+read memory, advance peripherals, or grant the bus.
+
+## 5. Cycle-driver responsibilities
+
+A future live driver, not the data-only transaction state, must:
+
+1. apply W-buffer ordering before the transaction becomes eligible;
+2. ask the existing bus/DMA controller whether main RAM is available;
+3. treat only valid scratchpad mappings as CPU-private;
+4. advance exactly one shared clock cycle when blocked;
+5. re-evaluate bus eligibility at the existing arbitration boundaries;
+6. perform exactly one backing-memory read at the selected sample boundary;
+7. preserve the sampled value across suspension and resume;
+8. complete the architectural load and commit PC/load-delay effects exactly once.
+
+The shared clock order remains bus/peripherals, HI/LO, then IRQ synchronization.
+No subsystem may be advanced twice by both the new driver and the outer
+`step_instruction(PsxBus&)` wrapper.
+
+## 6. W-buffer and DMA invariants
+
+Preserve the verified 64-byte CPU read hazard and KSEG1 drain behavior.
+Preserve FIFO retirement and the existing rule that CPU stores preceding a
+DMA-start register write are committed before DMA starts.
+
+Do not assume that DMA reads see CPU W-buffer stores enqueued after DMA has
+started. The current hardware evidence review did not establish that
+cross-master visibility contract. Do not add a speculative flush, snoop, or
+forwarding rule.
+
+## 7. Required test sequence before live integration
+
+1. **Address classification:** KUSEG/KSEG0/KSEG1 main-RAM mirrors, 2 MiB RAM
+   mirroring, valid scratchpad mappings, KSEG1 scratchpad rejection, MMIO and
+   unmapped addresses.
+2. **Issue purity:** issuing a load does not call `PsxBus::read*`, mutate RAM,
+   or advance the shared clock.
+3. **Scratchpad access:** valid scratchpad reads complete while DMA owns the
+   external bus; invalid aliases do not receive the private-memory bypass.
+4. **RAM arbitration:** RAM reads remain pending while the DMA controller
+   denies CPU access and become eligible only at a controller-approved
+   boundary.
+5. **Exactly-once sample:** pause/resume cannot repeat a read or lose a sampled
+   value.
+6. **W-buffer:** same-64-byte conflicts, unrelated regions, KSEG1 drain and
+   queue-full backpressure preserve existing ordering.
+7. **Clock ownership:** each elapsed cycle advances bus/peripherals, HI/LO and
+   IRQ synchronization exactly once.
+8. **Architectural retirement:** load delay, LWL/LWR merge, branch-delay
+   metadata, exceptions and interrupt boundaries match the synchronous oracle.
+9. **Differential suite:** compare architectural CPU state, RAM, DMA registers,
+   timers, IRQ and relevant peripherals across contention scenarios.
+
+## 8. Implementation gates and current decision
+
+- Do not change `CpuLoadExecutionState` to pretend the external dispatcher is
+  backend-neutral.
+- First add mapping-accurate classification and tests.
+- Then add a distinct internal-memory transaction state and pure lifecycle
+  tests.
+- Then build a cycle driver that can be tested independently against the
+  existing synchronous path.
+- Only after those layers pass should the interpreter gain an explicit
+  suspend/resume path.
+- Keep MMIO, BIOS/expansion timing and DMA/W-buffer cross-master visibility
+  outside the first implementation slice.
+
+**Current verdict:** architecture boundary is now explicit, but the live
+internal-memory backend is not implemented. Phase D remains open. Linux/GCC,
+Linux/Clang and Windows/MSVC are the required validation matrix; macOS remains
+deferred without removing future portability.
