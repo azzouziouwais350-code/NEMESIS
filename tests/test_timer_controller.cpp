@@ -92,13 +92,13 @@ auto test_timer_controller() -> bool {
     if (timers.read16(timer0, value) != MemoryAccess::success || value != 4U)
         return false;
 
-    // Synchronization-enabled timers remain paused until blanking sync modes
-    // are implemented by the video timing source.
+    // Timer 0 sync mode 0 counts while HBlank is inactive. The initial
+    // video phase is inactive until an explicit HBlank event is supplied.
     if (timers.write16(timer0 + 4U, TimerController::mode_sync_enable) !=
         MemoryAccess::success)
         return false;
     timers.advance(nemesis::mips::TimerClock::dot, 20U, irq);
-    if (timers.read16(timer0, value) != MemoryAccess::success || value != 0U)
+    if (timers.read16(timer0, value) != MemoryAccess::success || value != 20U)
         return false;
 
     if (timers.read16(timer0 + 2U, value) != MemoryAccess::unmapped ||
