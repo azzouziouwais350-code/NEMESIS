@@ -152,4 +152,105 @@ private:
     std::uint8_t video_phase_{};
 };
 
+
+// A shared integer timebase for CPU and GPU events. One master tick is the
+// reduced-ratio numerator unit: a CPU cycle is 715909 ticks (NTSC) or 709379
+// ticks (PAL), while one GPU oscillator cycle is exactly 451584 ticks.
+// The origin is a deterministic model phase, not a measured hardware reset phase.
+struct PsxMasterTimeSlice final {
+    std::uint64_t begin_tick{};
+    std::uint64_t end_tick{};
+    std::uint64_t dot_edge_count{};
+    std::uint64_t first_dot_edge_tick{};
+    std::uint64_t last_dot_edge_tick{};
+};
+
+class PsxMasterTimebase final {
+public:
+    static constexpr std::uint64_t video_cycle_ticks = 451'584U;
+    static constexpr std::uint64_t ntsc_cpu_cycle_ticks = 715'909U;
+    static constexpr std::uint64_t pal_cpu_cycle_ticks = 709'379U;
+
+    explicit constexpr PsxMasterTimebase(
+        PsxVideoRegion region,
+        std::uint8_t dot_divider) noexcept
+        : region_(region), dot_divider_(dot_divider) {}
+
+    [[nodiscard]] constexpr auto region() const noexcept -> PsxVideoRegion {
+        return region_;
+    }
+
+    [[nodiscard]] constexpr auto dot_divider() const noexcept -> std::uint8_t {
+        return dot_divider_;
+    }
+
+    [[nodiscard]] constexpr auto valid() const noexcept -> bool {
+        return PsxGpuDotClock::valid_divider(dot_divider_);
+    }
+
+    [[nodiscard]] constexpr auto now_ticks() const noexcept -> std::uint64_t {
+        return now_ticks_;
+    }
+
+    [[nodiscard]] constexpr auto cpu_cycle_ticks() const noexcept
+        -> std::uint64_t {
+        return region_ == PsxVideoRegion::ntsc
+            ? ntsc_cpu_cycle_ticks : pal_cpu_cycle_ticks;
+    }
+
+    [[nodiscard]] constexpr auto dot_period_ticks() const noexcept
+        -> std::uint64_t {
+        return video_cycle_ticks * dot_divider_;
+    }
+
+    // Advances the common timeline by whole CPU cycles and reports every
+    // dot-clock edge in the interval (begin_tick, end_tick]. First/last edge
+    // timestamps plus count preserve exact ordering without allocating an
+    // event for every dot. A scheduler can enumerate intermediate edges.
+    [[nodiscard]] auto advance_cpu_cycles(
+        std::uint64_t cpu_cycles,
+        PsxMasterTimeSlice& output) noexcept -> bool {
+        if (!valid()) return false;
+        const auto ticks_per_cpu_cycle = cpu_cycle_ticks();
+        if (cpu_cycles >
+            std::numeric_limits<std::uint64_t>::max() / ticks_per_cpu_cycle)
+            return false;
+        const auto delta_ticks = cpu_cycles * ticks_per_cpu_cycle;
+        if (delta_ticks >
+            std::numeric_limits<std::uint64_t>::max() - now_ticks_)
+            return false;
+
+        PsxMasterTimeSlice slice{};
+        slice.begin_tick = now_ticks_;
+        slice.end_tick = now_ticks_ + delta_ticks;
+
+        const auto period = dot_period_ticks();
+        const auto completed_periods = slice.begin_tick / period;
+        if (completed_periods <
+            std::numeric_limits<std::uint64_t>::max() / period) {
+            const auto first_edge = (completed_periods + 1U) * period;
+            if (first_edge <= slice.end_tick) {
+                slice.first_dot_edge_tick = first_edge;
+                slice.dot_edge_count =
+                    (slice.end_tick - first_edge) / period + 1U;
+                slice.last_dot_edge_tick = first_edge +
+                    (slice.dot_edge_count - 1U) * period;
+            }
+        }
+
+        now_ticks_ = slice.end_tick;
+        output = slice;
+        return true;
+    }
+
+    auto reset() noexcept -> void {
+        now_ticks_ = 0U;
+    }
+
+private:
+    PsxVideoRegion region_{PsxVideoRegion::ntsc};
+    std::uint8_t dot_divider_{};
+    std::uint64_t now_ticks_{};
+};
+
 } // namespace nemesis::mips
