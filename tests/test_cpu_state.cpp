@@ -6,6 +6,43 @@
 auto test_cpu_state() -> bool {
     nemesis::mips::CpuState state{};
 
+    // Internal RAM/scratchpad execution has a distinct persistent owner.
+    auto& internal_execution = state.cpu_internal_memory_load_execution();
+    if (internal_execution.instruction.phase !=
+            nemesis::mips::CpuInstructionContinuationPhase::idle ||
+        static_cast<const void*>(&internal_execution) ==
+            static_cast<const void*>(&state.cpu_load_execution()))
+        return false;
+
+    nemesis::mips::DecodedInstruction internal_load{};
+    internal_load.raw = 0x8C220000U;
+    internal_load.operation = nemesis::mips::Operation::lw;
+    internal_load.rs = 1U;
+    internal_load.rt = 2U;
+    nemesis::mips::CpuInternalMemoryLoadExecutionRequest internal_request{};
+    internal_request.instruction = internal_load;
+    internal_request.instruction_pc = 0x80002000U;
+    internal_request.next_pc = 0x80002004U;
+    internal_request.rs_value = 0x80000100U;
+    internal_request.rt_value = 0xAABBCCDDU;
+    internal_request.architectural = {
+        internal_request.instruction_pc, internal_load.raw,
+        internal_request.rs_value, internal_request.rt_value, 2U, 4U, false,
+        internal_request.next_pc, 0U, 0U, false, false
+    };
+    internal_request.internal = {
+        internal_request.rs_value, 4U,
+        nemesis::mips::CpuInternalMemoryRegion::main_ram
+    };
+    if (!nemesis::mips::begin_cpu_internal_memory_load_execution(
+            internal_request, internal_execution) ||
+        internal_execution.instruction.phase !=
+            nemesis::mips::CpuInstructionContinuationPhase::suspended ||
+        internal_execution.memory.phase !=
+            nemesis::mips::CpuInternalMemoryPhase::issued)
+        return false;
+
+
     // The compatibility accessors must alias the single composite owner,
     // rather than maintaining independent copies of deferred-load state.
     auto& load_execution = state.cpu_load_execution();
@@ -115,6 +152,11 @@ auto test_cpu_state() -> bool {
             nemesis::mips::CpuLoadTransactionPhase::idle &&
         state.cpu_load_execution().dispatch.memory.phase ==
             nemesis::mips::CpuMemoryOperationPhase::idle &&
-        !state.cpu_load_execution().result_consumed;
+        !state.cpu_load_execution().result_consumed &&
+        state.cpu_internal_memory_load_execution().instruction.phase ==
+            nemesis::mips::CpuInstructionContinuationPhase::idle &&
+        state.cpu_internal_memory_load_execution().memory.phase ==
+            nemesis::mips::CpuInternalMemoryPhase::idle &&
+        state.cpu_shared_clock_scheduler().ledger().total_cycles == 0U;
 
 }
