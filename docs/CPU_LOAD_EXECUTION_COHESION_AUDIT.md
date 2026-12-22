@@ -1,61 +1,50 @@
 # CPU load execution cohesion audit
 
-Status: source-level audit and integration contract. This document does not enable deferred execution or change runtime behavior.
+Status: source-level lifecycle validation. The coordinator remains a pure helper and is not integrated into the live interpreter or `CpuState`. This document does not enable deferred execution or change runtime behavior.
 
 ## Verified current state
 
-The future load path currently has three independently stored continuation objects in `CpuState`:
+The deferred-load support includes a composite `CpuLoadExecutionState` over the instruction continuation and the memory/bus dispatch state. It provides lifecycle operations for begin, start, sample, advance, complete, consume, retire, cancel and reset.
 
-- `CpuInstructionContinuation`: decoded instruction, instruction PC/next PC, operands, delay-slot state, effective address, sampled/raw result flags, staged architectural effects and exception snapshot.
-- `CpuMemoryLoadState`: instruction word/PC, virtual address, destination and merge context, previous architectural pending-load slot, transfer width, transformed result or pre-sample fault.
-- `CpuLoadTransactionState`: virtual/physical address, transfer width, destination and merge context, raw sampled value and exactly-once sample flag.
+The coordinator validates request identity across participating state: operation, raw instruction, instruction PC/next PC, effective address, destination, merge semantics and transfer width. The lifecycle validator additionally enforces legal phase combinations rather than accepting identity-matched but phase-inconsistent objects.
 
-They are persisted separately and exposed through independent mutable accessors. `CpuState::reset()` clears all three, but there is no composite operation that owns all three phase transitions.
+The legal phase matrix is:
 
-The bus/memory pair already has several paired helpers: begin, pending, sample, complete, consume, fault and pre-sample cancel. These validate only selected identity fields. They do not include the decoded-instruction continuation in the same transaction.
+- **Issued:** instruction suspended; memory and bus issued; no active session, sample or result.
+- **Granted:** instruction suspended; memory pending; bus granted; session active or released-complete; no sample or result.
+- **Sampled:** instruction suspended; memory pending; bus sampled; both sample flags set; no completed result.
+- **Completed:** instruction ready to resume; memory and bus completed; sample and result valid; bus session released.
+- **Consumed:** instruction continuation remains ready to retire; memory and bus are idle; session is reset; result is marked consumed.
 
-## Cohesion gaps
+Consumed state is checked as a distinct terminal lifecycle state, not forced through the ordinary active-phase matrix.
 
-1. **Instruction identity is not fully joined.** The memory request retains instruction PC and word; the instruction continuation retains decoded operation and PC. Existing paired memory/bus checks do not compare these fields because the bus request does not carry them.
-2. **Transfer shape needs one canonical validation.** Memory state stores byte count; bus state stores an enum width; decoded operation determines signedness and LWL/LWR merge semantics. The coordinator must validate all three before issue.
-3. **Address identity is partial.** Memory and bus compare virtual address, destination, old RT and merge flag. Physical address comes from the bus plan only. The future composite owner must retain the validated translation/physical address and reject plan mutation.
-4. **Instruction continuation is not coupled to paired consume.** A bus/memory result can be consumed while the instruction continuation remains suspended or mismatched. Conversely, staged instruction effects must not publish before the matching transformed load result is ready.
-5. **Cancellation policy has two meanings.** Ordinary pre-sample cancellation must reject any irreversible sample. Architectural exception entry may abandon a completed operation, but only as part of one explicit transition that also records the exception and prevents retry.
-6. **Reset is currently the only global clear.** It clears the three objects, W-buffer, cache and HI/LO state, but no normal-operation API enforces a single lifecycle owner.
+## Validation evidence
 
-## Required composite lifecycle
+The lifecycle tests in `tests/test_external_bus_transaction.cpp` verify coherence at begin, start/grant, sample, complete, pre-retirement and consume boundaries. They also mutate the state into an invalid combination (bus sampled while memory remains issued) and verify that the coherence validator rejects it.
 
-Before live interpreter integration, introduce one facade/coordinator over the existing data structures. It should not create a second DMA arbiter, perform reads, or advance clocks.
+The latest CI run for commit `33635f68b3b552525d9bb8d71087017733ec816b` completed successfully on all four configured toolchains:
 
-- `begin`: validate decoded load operation, decoded RT, instruction PC/word, effective address, width, alignment/privilege result, old RT, prior pending-load snapshot and external-bus plan. Build temporary next states and publish all three only if every validation succeeds.
-- `grant/pending`: accept only the matching request identity; the live `DmaController` remains the sole authority for grant and CPU wait eligibility.
-- `sample`: accept exactly one raw value only after the existing qualified bus-sampling check. All three continuations must agree on instruction identity, virtual/physical address, width and destination before any state is changed.
-- `complete`: transform the retained raw sample according to the decoded operation; stage delayed-load and PC/delay-slot effects. Do not publish architectural effects yet.
-- `retire/consume`: atomically consume the memory and bus results and move the instruction continuation to its ready-to-retire state. The interpreter's architectural load-delay rule remains authoritative.
-- `fault`: pre-sample bus faults transition all relevant states together. Post-sample exceptions must retain the fact that the read occurred and may abandon the instruction only through explicit exception entry; they must never make the read eligible for retry.
-- `cancel`: ordinary cancellation is legal only before sampling. Reject partial cancellation and leave every state unchanged on rejection.
-- `reset`: clear the composite lifecycle together with write queue and shared scheduler continuation.
+- GCC: configure, build and tests passed.
+- Clang: configure, build and tests passed.
+- MSVC: configure, build and tests passed.
+- AppleClang: configure, build and tests passed.
 
-## Invariants and tests
+Workflow: https://github.com/azzouziouwais350-code/NEMESIS/actions/runs/50911847968
 
-- Every active state describes the same instruction PC, instruction word, virtual address, destination and access width.
-- The bus physical address and waveform plan are immutable after validated begin.
-- No sample is possible unless instruction, memory and bus phases all describe the same active load.
-- Exactly one successful read callback per operation; duplicate sample and resume-after-sample cannot invoke it again.
-- Rejected transitions leave every participating object byte-for-byte unchanged.
-- Complete-before-sample, consume-before-complete and partial cancellation are rejected.
-- Pre-sample fault is terminal and does not fabricate a sample.
-- A post-sample exception cannot turn a sampled operation back into an unsampled request.
-- LWL/LWR retain the original RT merge value and byte lane; LB/LBU/LH/LHU/LW preserve width and sign extension.
-- The previous architectural pending-load slot and branch-delay metadata remain immutable snapshots until retirement.
-- Reset clears all continuation objects and prevents stale resume.
+## Remaining integration gaps
 
-Required tests include mismatched PC/word/address/physical address/width/destination, invalid operation class, partial begin rejection, duplicate sample, duplicate consume, complete-before-sample, pre-sample fault, post-sample exception, partial cancel rejection, reset-then-resume rejection, and differential comparison against the synchronous interpreter.
+This coordinator is an external-bus waveform/lifecycle helper, not yet a live RAM/scratchpad transaction engine. It does not own DMA arbitration, shared-clock advancement, actual memory reads, MMIO side effects or architectural exception entry.
 
-## Clock ownership remains a separate gate
+Before live interpreter integration, the following must be separately designed and validated:
 
-This coordinator must not advance time. The existing interpreter has eager clocks for bus waits and W-buffer retirement plus deferred instruction clocks advanced by the outer step wrapper. A single shared scheduler must be designed and tested before any persistent load is integrated into the live interpreter. It must advance DMA, peripherals, HI/LO and interrupt synchronization exactly once per cycle while preserving current ordering.
+1. **Live state ownership:** define how the coordinator is persisted by the CPU without duplicating or desynchronizing existing continuation state.
+2. **DMA grant ownership:** `DmaController` remains the sole authority for bus grants and CPU wait eligibility. The coordinator must not create a second arbiter.
+3. **Shared clock:** integrate bus/peripheral, HI/LO and IRQ synchronization exactly once per cycle, preserving bus/peripherals → HI/LO → IRQ order. Do not mix eager and deferred advancement or double-count cycles.
+4. **Memory transaction semantics:** first deferred tier remains main RAM and scratchpad only. MMIO stays synchronous until access widths and read side effects are characterized.
+5. **W-buffer ordering:** preserve FIFO retirement and the verified 64-byte read hazard. DMA visibility of unretired CPU W-buffer stores remains unresolved; do not encode an unverified cross-master policy.
+6. **Architectural retirement:** preserve load-delay behavior, branch-delay metadata, exception snapshots and exactly-once sampling. A sampled read must never become eligible for retry after a later exception.
+7. **Differential tests:** compare the deferred RAM/scratchpad path against the synchronous interpreter across normal loads, merge loads, stalls, interrupts, exceptions and DMA contention.
 
 ## Integration decision
 
-Keep the synchronous interpreter as the production path. The first enabled deferred path remains restricted to validated main RAM/scratchpad reads, with MMIO synchronous, until the composite lifecycle, shared clock scheduler, W-buffer ordering, exception behavior and four-platform CI all pass.
+Keep the synchronous interpreter as the production path. Do not connect `CpuLoadExecutionState` to `step_instruction_impl` yet. The lifecycle phase validator and its tests are verified, but Phase D remains open until the shared-clock, DMA, memory-transaction and differential integration gates are met.
