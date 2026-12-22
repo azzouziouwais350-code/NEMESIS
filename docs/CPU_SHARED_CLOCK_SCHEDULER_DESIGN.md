@@ -1,6 +1,7 @@
 # CPU Shared Clock Scheduler — Design and Integration Contract
 
-Status: Phases A–C are implemented on the feature branch and validated across GCC, Clang, MSVC, and AppleClang. Phase D is active. Differential coverage includes architectural RAM execution, load/branch delays, AdEL exception state including an exception in a branch delay slot, HI/LO arithmetic and interlock state, timer progression, SIO0 controller polling, SIO1 transmission, CD-ROM sector timing, DMA6 OTC transfer/arbitration, and DMA4 SPU transfer in both directions. The DMA4 direction tests compare MADR/BCR/CHCR at every cycle boundary and final transferred data; workflow run `50660926343` passed GCC, Clang, MSVC, and AppleClang.
+Status: Phases A–D are complete within the bounded regression scope documented below. Phase E now has an initial production RAM/scratchpad load path integrated into the bus-backed interpreter. The path uses the persistent CPU continuation, the live DMA grant policy, W-buffer read ordering, and the shared scheduler; it returns a resumable `StepResult::waiting` rather than blocking the interpreter while main RAM is unavailable. The current branch-head CI run `51150354794` has passed Build and Test on Ubuntu/GCC and Ubuntu/Clang; Windows/MSVC is still in progress at the time of this update. The current required platform matrix is Linux GCC/Clang and Windows MSVC; macOS/AppleClang validation is deferred.
+
 
 ## Scope
 
@@ -211,23 +212,39 @@ Phases A–D have now passed on the active Linux/Windows CI matrix (GCC, Clang, 
 MMIO reads remain synchronous until each device's access width and read-side effects are individually characterized.
 
 
-## Phase E — persistent internal-load foundation and production boundary
+## Phase E — production RAM/scratchpad deferred loads
 
-Status: the persistent-state foundation is implemented on the feature branch. Commit `02dcd1bd8d1240e3038e7057fd5ebd520ce3c2ef` introduced a distinct `CpuInternalMemoryLoadExecutionState` owner in `CpuState`, persistent ownership of `CpuSharedClockScheduler`, reset coverage, and a bus-backed interpreter scheduler smoke test. Its CI workflow `51124867944` passed Ubuntu/GCC, Ubuntu/Clang, and Windows/MSVC.
+Status: the first production interpreter integration is implemented on `feature/r3000a-multiply-divide`. This is an initial acceptance increment, not a claim that every Phase E hardware or differential gate is closed.
 
-The current production interpreter still executes data loads synchronously. In particular, `CpuBusMemory::prepare_read` performs W-buffer ordering and then waits in a loop until the live bus grants the read. The internal transaction driver and load-execution coordinator are currently exercised as resumable components, but are not yet connected to `step_instruction_impl`. The existing `StepResult` also has no waiting/suspended outcome. Therefore this foundation must not be described as production deferred-load integration.
+### Production path
 
-### Required production integration contract
+The bus-backed `step_instruction(CpuState&, PsxBus&)` path now owns a persistent `CpuInternalMemoryLoadExecutionState` inside `CpuState`. The interpreter checks for an active continuation before fetching another instruction. A suspended load is resumed from its captured decode and architectural snapshot; the instruction is not fetched or decoded again.
 
-1. At the start of a bus-backed interpreter step, detect a live internal-load continuation before fetching an instruction. Resume its captured instruction; never fetch or decode it again while suspended.
-2. On a fresh LB/LBU/LH/LHU/LW/LWL/LWR, validate alignment and the complete transfer range. Route only main RAM and valid scratchpad mappings through the internal transaction path. Keep MMIO, BIOS, and expansion accesses synchronous.
-3. Capture the decoded instruction, PC/next-PC, delay-slot flag, source/destination snapshots, and prior delayed-load pipeline entry exactly once.
-4. Perform W-buffer read ordering once. For main RAM, ask the existing live DMA grant policy on each resume. A denied grant advances exactly one shared clock cycle and returns a waiting result without changing architectural PC or delayed-load state. Valid scratchpad accesses bypass external DMA arbitration.
-5. On grant, sample the backing memory exactly once. Preserve the sample through subsequent calls, transform it with the shared load-transform routine, then use the guarded architectural commit path.
-6. Publish the prior delayed load and newly scheduled load, PC/next-PC, and delay-slot effects exactly once. Retire the continuation only after publication succeeds.
-7. Preserve the established exception/interrupt boundary: synchronous alignment and mapping faults are handled before issue; an in-flight load is not discarded or replaced by a newly fetched instruction while waiting. The exact interrupt policy at retirement must be covered by differential tests.
-8. Keep cycle accounting single-owner. Instruction-fetch/refill cycles, DMA wait cycles, W-buffer retirement cycles, and ordinary instruction cycles must each be charged once. Do not use the provisional `cpu_load_cycles()` value as an invented per-cycle sample schedule.
+For a newly decoded `LB/LBU/LH/LHU/LW/LWL/LWR`, the adapter validates alignment and the complete transfer mapping. Main RAM and valid scratchpad accesses are routed through the internal transaction driver. Main-RAM grants are queried from the live `PsxBus`/DMA controller on every resume. Scratchpad bypasses external DMA arbitration. MMIO, BIOS, expansion regions, and isolated instruction-cache data accesses retain their synchronous path; `Status.IsC` with an enabled I-cache explicitly bypasses deferred RAM handling.
 
-### Acceptance evidence
+W-buffer read ordering is performed once per transaction. A denied main-RAM grant advances exactly one shared scheduler cycle and returns `StepResult::waiting` without changing architectural PC or delayed-load state. The fetch/base instruction-cycle budget is retained in the continuation and charged exactly once after the load is sampled, transformed, and committed. This avoids charging normal instruction cycles while the CPU is still waiting. The sample is retained by the transaction and the shared load-transform routine applies the opcode-specific semantics before guarded retirement publishes the prior delayed load, schedules the new load, and updates PC/next-PC/delay-slot state.
 
-Before calling production integration complete, add live-interpreter tests for immediate completion and multi-call DMA suspension/resumption, all seven load opcodes, scratchpad bypass, W-buffer ordering, interrupt arrival while suspended, and exactly-once architectural retirement. Compare architectural state and peripheral/interrupt timing against the synchronous reference where the reference behavior is defined. Run the full Linux GCC/Clang and Windows MSVC CI matrix. Physical-console equivalence and uncharacterized MMIO sampling remain separate claims and must not be inferred from software-model tests.
+An interrupt that becomes pending while a load is suspended does not replace the in-flight instruction. Cause.IP2 is synchronized during each wait cycle; interrupt recognition remains at the next ordinary instruction boundary after the load retires. Alignment faults remain synchronous before issue. The provisional `cpu_load_cycles()` value is used only as the instruction-cycle budget; it is not interpreted as a qualified per-cycle memory sample waveform.
+
+The `GuestMemory` interpreter overload remains synchronous and is retained as a reference path. No second DMA arbiter was introduced, and DMA ownership remains the controller's responsibility.
+
+### Verified regression coverage
+
+- Live production-interpreter differential for all seven implemented load opcodes (`LB/LBU/LH/LHU/LW/LWL/LWR`) against synchronous `execute_instruction`, including a prior delayed load, a delay-slot load, and a KSEG0 scratchpad alias. The fixture compares architectural CPU state and timer progression.
+- Multi-call DMA6 OTC integration: a cached `LW` returns `waiting` while DMA owns RAM, leaves PC/GPR/load-delay state unchanged, then resumes and retires once after a grant. A following instruction observes the delayed-load result.
+- Existing DMA4/SPU CPU-wait tests now drive the explicit waiting result to retirement and retain Timer 0/1/2 IRQ, Cause.IP2, DMA-register, RAM, bus-eligibility, and delayed-load assertions.
+- Existing DMA0/MDEC, DMA2/GPU, DMA5/PIO, DMA6/OTC and W-buffer tests exercise the shared wait/ordering paths. These remain bounded software-model fixtures, not exhaustive hardware timing traces.
+- The isolated-cache guard preserves the pre-existing `Status.IsC` behavior rather than routing those accesses through RAM.
+
+For commit `4cf4f32e6e949124cd931f7994052de5f55e338a`, workflow `51150354794` has passed Build and Test on Ubuntu/GCC and Ubuntu/Clang. Windows/MSVC was still running when this section was written; the final branch-head matrix must be checked before calling this increment validated on all required platforms.
+
+### Remaining Phase E gates and scope limits
+
+- Complete the Linux GCC/Clang and Windows MSVC CI gate for the current branch head.
+- Extend production-path differential coverage to more DMA modes, transfer geometries, competing channels, and exact wait/retirement boundaries. Existing device-specific Phase D oracles do not constitute a Cartesian proof across all devices and timing paths.
+- Continue testing W-buffer read ordering under additional queue states and DMA interactions. No claim is made that DMA observes pending CPU W-buffer stores in uncharacterized cases.
+- Characterize error and cancellation boundaries for unexpected bus/sample failures while a production continuation is active. A sampled request must never be silently discarded or replayed.
+- Keep MMIO reads synchronous until each device's access width and read-side effects are characterized.
+- Do not infer physical-console equivalence from the software-model fixtures. Exact bus sample schedules, raster phase, peripheral waveform details, and untested DMA combinations remain separate hardware-characterization work.
+
+The initial production integration is therefore enabled only for mapped RAM/scratchpad load operations. It does not imply a complete native port, full gameplay support, or exhaustive PS1 CPU/device equivalence.
