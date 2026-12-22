@@ -221,6 +221,11 @@ public:
         std::uint32_t deferred_cycles) noexcept -> InternalLoadAttempt {
         const auto operation = instruction.operation;
         if (!is_load_operation(operation)) return {};
+        // Status.IsC redirects data accesses into the isolated I-cache only
+        // when the cache is enabled; preserve that synchronous tag/data path.
+        if ((cpu.read_cop0(cop0_status) & (1U << 16U)) != 0U &&
+            bus_.instruction_cache_enabled())
+            return {};
         const auto address = cpu.read_gpr(instruction.rs) +
             static_cast<std::uint32_t>(instruction.immediate);
         if ((cpu.read_cop0(cop0_status) & cop0_status_ku_current) != 0U &&
