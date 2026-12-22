@@ -202,10 +202,18 @@ auto test_timer_controller() -> bool {
             return fail(__LINE__);
         const std::uint16_t expected0[4]{3U, 2U, 1U, 2U};
         if (value != expected0[sync_mode]) return fail(__LINE__);
-        // Out-of-order events are rejected without advancing the counter.
-        if (send0(5U, VideoTimingEventKind::dot_clock_pulse) ||
+        // Duplicate blanking edges are rejected without consuming their
+        // timestamp. An event at the last accepted timestamp remains valid.
+        if (send0(7U, VideoTimingEventKind::hblank_exit) ||
+            !send0(6U, VideoTimingEventKind::dot_clock_pulse) ||
+            timer0_sync.read16(timer0, value) != MemoryAccess::success)
+            return fail(__LINE__);
+        const auto after_duplicate0 = static_cast<std::uint16_t>(
+            expected0[sync_mode] + (sync_mode == 2U ? 0U : 1U));
+        if (value != after_duplicate0 ||
+            send0(5U, VideoTimingEventKind::dot_clock_pulse) ||
             timer0_sync.read16(timer0, value) != MemoryAccess::success ||
-            value != expected0[sync_mode])
+            value != after_duplicate0)
             return fail(__LINE__);
     }
 
@@ -229,7 +237,18 @@ auto test_timer_controller() -> bool {
             timer1_sync.read16(timer1, value) != MemoryAccess::success)
             return fail(__LINE__);
         const std::uint16_t expected1[4]{3U, 2U, 1U, 2U};
-        if (value != expected1[sync_mode]) return fail(__LINE__);
+        if (value != expected1[sync_mode] ||
+            send1(7U, VideoTimingEventKind::vblank_exit) ||
+            !send1(6U, VideoTimingEventKind::hblank_clock_pulse) ||
+            timer1_sync.read16(timer1, value) != MemoryAccess::success)
+            return fail(__LINE__);
+        const auto after_duplicate1 = static_cast<std::uint16_t>(
+            expected1[sync_mode] + (sync_mode == 2U ? 0U : 1U));
+        if (value != after_duplicate1 ||
+            send1(5U, VideoTimingEventKind::hblank_clock_pulse) ||
+            timer1_sync.read16(timer1, value) != MemoryAccess::success ||
+            value != after_duplicate1)
+            return fail(__LINE__);
     }
 
     // Equal master-cycle timestamps are accepted; caller order disambiguates
