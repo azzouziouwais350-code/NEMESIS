@@ -245,7 +245,6 @@ The production regression set was extended after the initial integration: KSEG1 
 - Define and test terminal error/recovery semantics for the production continuation. The coordinator can retain a granted-but-unsampled transaction after a side-effect-free reader failure and retry it, but the live interpreter currently maps non-wait/non-completed transaction outcomes and guarded-commit failures to `StepResult::unmapped_memory`. A failed retirement can therefore leave continuation state active; this path needs an explicit policy and focused regression before being treated as closed.
 - Preserve the exactly-once sample invariant. A sampled request must never be silently discarded or replayed; cancellation remains valid only before sampling.
 - Keep MMIO reads synchronous until each device's access width and read-side effects are characterized.
-- Keep MMIO reads synchronous until each device's access width and read-side effects are characterized.
 - Do not infer physical-console equivalence from the software-model fixtures. Exact bus sample schedules, raster phase, peripheral waveform details, and untested DMA combinations remain separate hardware-characterization work.
 
 The initial production integration is therefore enabled only for mapped RAM/scratchpad load operations. It does not imply a complete native port, full gameplay support, or exhaustive PS1 CPU/device equivalence.
