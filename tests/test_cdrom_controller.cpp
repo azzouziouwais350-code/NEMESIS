@@ -1,5 +1,7 @@
 #include <nemesis/mips/cdrom_controller.hpp>
 #include <nemesis/mips/psx_bus.hpp>
+#include <nemesis/mips/cpu_shared_clock_scheduler.hpp>
+#include <nemesis/mips/cpu_state.hpp>
 
 #include <algorithm>
 #include <cstdint>
@@ -845,6 +847,177 @@ auto test_cdrom_controller() -> bool {
     if (pause_bus.read32(pause_destination, dma_word) != MemoryAccess::success ||
         dma_word != 0x96969696U)
         return false;
+
+    // DMA3/CD-ROM transfer clock differential: a direct-bus reference and
+    // the shared scheduler advance independent but identical sector/DMA
+    // fixtures one CPU cycle at a time. Compare all timer/IRQ state, DMA
+    // registers, CD-ROM FIFO progress, and destination RAM at every boundary.
+    {
+        using nemesis::mips::CpuSharedClockScheduler;
+        using nemesis::mips::CpuState;
+        using nemesis::mips::TimerController;
+
+        PsxBus direct_bus{};
+        PsxBus scheduled_bus{};
+        TestCdromSectorSource direct_source{};
+        TestCdromSectorSource scheduled_source{};
+        direct_bus.set_cdrom_sector_source(&direct_source);
+        scheduled_bus.set_cdrom_sector_source(&scheduled_source);
+        CpuState scheduled_cpu{};
+        CpuSharedClockScheduler scheduler{};
+        constexpr std::uint32_t cdrom_base = CdromController::base_address;
+        constexpr std::uint32_t dma3_madr = 0x1F8010B0U;
+        constexpr std::uint32_t dma3_bcr = 0x1F8010B4U;
+        constexpr std::uint32_t dma3_chcr = 0x1F8010B8U;
+        constexpr std::uint32_t dma_dpcr_address = 0x1F8010F0U;
+        constexpr std::uint32_t dma_dicr_address = 0x1F8010F4U;
+        constexpr std::uint32_t destination = 0x0000D000U;
+        constexpr std::array<std::uint32_t, 3U> timer_bases{
+            TimerController::base_address,
+            TimerController::base_address + TimerController::timer_stride,
+            TimerController::base_address + 2U * TimerController::timer_stride};
+        constexpr std::uint16_t timer_irq_mode =
+            TimerController::mode_irq_target | TimerController::mode_irq_repeat;
+        constexpr std::uint16_t timer_irq_mask = static_cast<std::uint16_t>(
+            TimerController::irq_line_base |
+            (TimerController::irq_line_base << 1U) |
+            (TimerController::irq_line_base << 2U));
+
+        const auto configure_cdrom = [&](PsxBus& target) {
+            return target.write8(cdrom_base, 0U) == MemoryAccess::success &&
+                target.write8(cdrom_base + 2U, 0x00U) == MemoryAccess::success &&
+                target.write8(cdrom_base + 2U, 0x02U) == MemoryAccess::success &&
+                target.write8(cdrom_base + 2U, 0x00U) == MemoryAccess::success &&
+                target.write8(cdrom_base + 1U, CdromController::command_setloc) ==
+                    MemoryAccess::success &&
+                target.read8(cdrom_base + 1U, value) == MemoryAccess::success &&
+                target.write8(cdrom_base + 1U, CdromController::command_read_n) ==
+                    MemoryAccess::success &&
+                target.read8(cdrom_base + 1U, value) == MemoryAccess::success;
+        };
+        if (!configure_cdrom(direct_bus) || !configure_cdrom(scheduled_bus))
+            return false;
+
+        direct_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
+        if (!scheduler.advance_cycles(scheduled_bus, scheduled_cpu,
+                CdromController::normal_sector_period_cycles,
+                []() noexcept {}) ||
+            direct_source.sectors_read != 1U || scheduled_source.sectors_read != 1U ||
+            direct_bus.cdrom().dma_data_available() != 0U ||
+            scheduled_bus.cdrom().dma_data_available() != 0U)
+            return false;
+
+        const auto arm_dma_and_timers = [&](PsxBus& target) {
+            if (target.write8(cdrom_base, 0U) != MemoryAccess::success ||
+                target.write8(cdrom_base + 3U, 0x80U) != MemoryAccess::success ||
+                target.write32(destination, 0xDEADBEEFU) != MemoryAccess::success ||
+                target.write32(destination + 4U, 0xCAFEBABEU) != MemoryAccess::success ||
+                target.write32(dma_dpcr_address, 0x0765C321U) != MemoryAccess::success ||
+                target.write32(dma_dicr_address, (1U << 19U) | (1U << 23U)) !=
+                    MemoryAccess::success ||
+                target.write32(dma3_madr, destination) != MemoryAccess::success ||
+                target.write32(dma3_bcr, 2U) != MemoryAccess::success)
+                return false;
+            target.interrupts().write_mask(timer_irq_mask);
+            for (const auto timer_base : timer_bases) {
+                if (target.write16(timer_base + 4U, timer_irq_mode) !=
+                        MemoryAccess::success ||
+                    target.write16(timer_base + 8U, 10U) != MemoryAccess::success)
+                    return false;
+            }
+            return target.write32(dma3_chcr, 0x11000000U) == MemoryAccess::success;
+        };
+        if (!arm_dma_and_timers(direct_bus) || !arm_dma_and_timers(scheduled_bus))
+            return false;
+
+        constexpr std::uint32_t cause_ip2 = 1U << 10U;
+        const auto synchronize_direct_irq = [&]() noexcept {
+            auto cause = std::uint32_t{};
+            if (direct_bus.interrupts().pending()) cause |= cause_ip2;
+            direct_cpu_placeholder: ;
+        };
+        (void)synchronize_direct_irq;
+        const auto synchronize_scheduled_irq = [&]() noexcept {
+            auto cause = scheduled_cpu.read_cop0(13U);
+            if (scheduled_bus.interrupts().pending()) cause |= cause_ip2;
+            else cause &= ~cause_ip2;
+            scheduled_cpu.write_cop0(13U, cause);
+        };
+        const auto states_match = [&]() {
+            std::uint32_t direct_madr = 0U, scheduled_madr = 0U;
+            std::uint32_t direct_bcr = 0U, scheduled_bcr = 0U;
+            std::uint32_t direct_chcr = 0U, scheduled_chcr = 0U;
+            std::uint32_t direct_dicr = 0U, scheduled_dicr = 0U;
+            std::uint32_t direct_first = 0U, scheduled_first = 0U;
+            std::uint32_t direct_second = 0U, scheduled_second = 0U;
+            if (direct_bus.read32(dma3_madr, direct_madr) != MemoryAccess::success ||
+                scheduled_bus.read32(dma3_madr, scheduled_madr) != MemoryAccess::success ||
+                direct_bus.read32(dma3_bcr, direct_bcr) != MemoryAccess::success ||
+                scheduled_bus.read32(dma3_bcr, scheduled_bcr) != MemoryAccess::success ||
+                direct_bus.read32(dma3_chcr, direct_chcr) != MemoryAccess::success ||
+                scheduled_bus.read32(dma3_chcr, scheduled_chcr) != MemoryAccess::success ||
+                direct_bus.read32(dma_dicr_address, direct_dicr) != MemoryAccess::success ||
+                scheduled_bus.read32(dma_dicr_address, scheduled_dicr) != MemoryAccess::success ||
+                direct_bus.read32(destination, direct_first) != MemoryAccess::success ||
+                scheduled_bus.read32(destination, scheduled_first) != MemoryAccess::success ||
+                direct_bus.read32(destination + 4U, direct_second) != MemoryAccess::success ||
+                scheduled_bus.read32(destination + 4U, scheduled_second) != MemoryAccess::success ||
+                direct_madr != scheduled_madr || direct_bcr != scheduled_bcr ||
+                direct_chcr != scheduled_chcr || direct_dicr != scheduled_dicr ||
+                direct_first != scheduled_first || direct_second != scheduled_second ||
+                direct_bus.cdrom().status() != scheduled_bus.cdrom().status() ||
+                direct_bus.cdrom().interrupt_flags() != scheduled_bus.cdrom().interrupt_flags() ||
+                direct_bus.cdrom().dma_data_available() !=
+                    scheduled_bus.cdrom().dma_data_available() ||
+                direct_bus.interrupts().status() != scheduled_bus.interrupts().status() ||
+                direct_bus.interrupts().pending() != scheduled_bus.interrupts().pending() ||
+                direct_bus.dma_bus_owned() != scheduled_bus.dma_bus_owned() ||
+                direct_bus.cpu_bus_available() != scheduled_bus.cpu_bus_available() ||
+                (scheduled_cpu.read_cop0(13U) & cause_ip2) !=
+                    (direct_bus.interrupts().pending() ? cause_ip2 : 0U))
+                return false;
+            for (const auto timer_base : timer_bases) {
+                std::uint16_t direct_counter = 0U, scheduled_counter = 0U;
+                std::uint16_t direct_mode = 0U, scheduled_mode = 0U;
+                if (direct_bus.timers().read16(timer_base, direct_counter) !=
+                        MemoryAccess::success ||
+                    scheduled_bus.timers().read16(timer_base, scheduled_counter) !=
+                        MemoryAccess::success ||
+                    direct_bus.timers().read16(timer_base + 4U, direct_mode) !=
+                        MemoryAccess::success ||
+                    scheduled_bus.timers().read16(timer_base + 4U, scheduled_mode) !=
+                        MemoryAccess::success ||
+                    direct_counter != scheduled_counter || direct_mode != scheduled_mode)
+                    return false;
+            }
+            return true;
+        };
+
+        // Advance the direct reference and scheduler in lockstep. The
+        // synchronizer is deliberately called on both paths at every edge.
+        for (std::uint32_t cycle = 0U; cycle <
+                2U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word; ++cycle) {
+            direct_bus.advance_cpu_cycles(1U);
+            if (!scheduler.advance_cycles(
+                    scheduled_bus, scheduled_cpu, 1U, synchronize_scheduled_irq) ||
+                !states_match())
+                return false;
+        }
+        std::uint32_t final_chcr = 0U;
+        std::uint32_t final_dicr = 0U;
+        if (direct_bus.read32(dma3_chcr, final_chcr) != MemoryAccess::success ||
+            direct_bus.read32(dma_dicr_address, final_dicr) != MemoryAccess::success ||
+            (final_chcr & (1U << 24U)) != 0U ||
+            (final_dicr & ((1U << 27U) | (1U << 31U))) !=
+                ((1U << 27U) | (1U << 31U)) ||
+            direct_bus.cdrom().dma_data_available() != 2040U ||
+            scheduler.ledger().total_cycles !=
+                2U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word ||
+            scheduler.ledger().bus_cycles != scheduler.ledger().total_cycles ||
+            scheduler.ledger().hilo_cycles != scheduler.ledger().total_cycles ||
+            scheduler.ledger().irq_sync_points != scheduler.ledger().total_cycles)
+            return false;
+    }
 
     bus.reset_devices();
     return bus.read8(base + 2U, value) == MemoryAccess::success && value == 0U;
