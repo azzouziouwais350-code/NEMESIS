@@ -2,6 +2,7 @@
 
 #include <nemesis/mips/cpu_shared_clock_scheduler.hpp>
 #include <nemesis/mips/cpu_state.hpp>
+#include <nemesis/mips/exception.hpp>
 #include <nemesis/mips/guest_memory.hpp>
 #include <nemesis/mips/psx_bus.hpp>
 
