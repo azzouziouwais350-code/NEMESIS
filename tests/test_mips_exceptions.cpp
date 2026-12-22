@@ -282,7 +282,7 @@ auto test_mips_exceptions() -> bool {
         const auto effective_address =
             0x3000U + static_cast<std::uint32_t>(immediate);
 
-        // A captured load may still stage a synchronous address exception
+        // A captured load may still stage a synchronous data-bus exception
         // before its transaction is suspended or sampled.
         CpuInstructionContinuation captured_load{};
         if (!capture_cpu_instruction_continuation(
