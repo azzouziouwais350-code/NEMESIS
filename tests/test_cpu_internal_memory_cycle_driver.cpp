@@ -350,7 +350,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
             std::fprintf(stderr, "KSEG1 queue size=%zu\\n", write_queue.size());
             return fail_at(__LINE__);
         }
-        if (real_scheduler.ledger().total_cycles != cycles_before_kseg1 + 2U) {
+        if (real_scheduler.ledger().total_cycles != cycles_before_kseg1 + 3U) {
             std::fprintf(stderr, "KSEG1 cycles before=%llu after=%llu\\n",
                 static_cast<unsigned long long>(cycles_before_kseg1),
                 static_cast<unsigned long long>(real_scheduler.ledger().total_cycles));
@@ -366,9 +366,12 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
 
         std::uint32_t kseg1_first = 0U;
         std::uint32_t kseg1_second = 0U;
+        std::uint32_t kseg1_older_unrelated = 0U;
         if (real_bus.read32(0x00000300U, kseg1_first) != MemoryAccess::success ||
             real_bus.read32(0x00000500U, kseg1_second) != MemoryAccess::success ||
-            kseg1_first != 0x55555555U || kseg1_second != 0x66666666U)
+            real_bus.read32(0x00000200U, kseg1_older_unrelated) != MemoryAccess::success ||
+            kseg1_first != 0x55555555U || kseg1_second != 0x66666666U ||
+            kseg1_older_unrelated != 0x44444444U)
             return fail_at(__LINE__);
 
         std::uint32_t otc_word = 0U;
