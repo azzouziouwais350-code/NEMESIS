@@ -189,7 +189,7 @@ public:
         -> bool {
         // Scratchpad is CPU-private and does not participate in external DMA
         // arbitration. All other reads use the bus controller's grant view.
-        return is_scratchpad_instruction_address(address) ||
+        return GuestMemory::is_scratchpad_address(address) ||
             bus_.cpu_bus_available_for(address, true);
     }
 
@@ -266,7 +266,7 @@ private:
         // Scratchpad is private to the CPU and remains accessible while DMA
         // owns the external bus. Instruction-cache hits never call this path;
         // cache refills and uncached fetches do.
-        if (is_scratchpad_instruction_address(address)) return;
+        if (GuestMemory::is_scratchpad_address(address)) return;
         while (!clock_failed_ && !bus_.cpu_bus_available_for(address, is_read))
             advance_shared_cycle();
     }
