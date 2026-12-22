@@ -334,17 +334,35 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
         const auto cycles_before_kseg1 = real_scheduler.ledger().total_cycles;
         if (!begin_cpu_internal_memory_transaction(
                 CpuInternalMemoryRequest{0xA0000100U, 4U,
-                    CpuInternalMemoryRegion::main_ram}, real_state) ||
-            step_cpu_internal_memory_transaction(
-                &real_context, psx_bus_grant_check, psx_bus_prepare_read,
-                psx_bus_internal_reader, real_state, real_bus, real_cpu,
-                real_scheduler, synchronize_real_irq) !=
-                CpuInternalMemoryStepResult::completed ||
-            write_queue.size() != 0U ||
-            real_scheduler.ledger().total_cycles != cycles_before_kseg1 + 2U ||
-            !consume_cpu_internal_memory_transaction(result, real_state) ||
-            result.value != expected_value)
+                    CpuInternalMemoryRegion::main_ram}, real_state))
             return fail_at(__LINE__);
+        const auto kseg1_step = step_cpu_internal_memory_transaction(
+            &real_context, psx_bus_grant_check, psx_bus_prepare_read,
+            psx_bus_internal_reader, real_state, real_bus, real_cpu,
+            real_scheduler, synchronize_real_irq);
+        if (kseg1_step != CpuInternalMemoryStepResult::completed) {
+            std::fprintf(stderr, "KSEG1 step result=%u phase=%u\\n",
+                static_cast<unsigned>(kseg1_step),
+                static_cast<unsigned>(real_state.phase));
+            return fail_at(__LINE__);
+        }
+        if (write_queue.size() != 0U) {
+            std::fprintf(stderr, "KSEG1 queue size=%zu\\n", write_queue.size());
+            return fail_at(__LINE__);
+        }
+        if (real_scheduler.ledger().total_cycles != cycles_before_kseg1 + 2U) {
+            std::fprintf(stderr, "KSEG1 cycles before=%llu after=%llu\\n",
+                static_cast<unsigned long long>(cycles_before_kseg1),
+                static_cast<unsigned long long>(real_scheduler.ledger().total_cycles));
+            return fail_at(__LINE__);
+        }
+        if (!consume_cpu_internal_memory_transaction(result, real_state))
+            return fail_at(__LINE__);
+        if (result.value != expected_value) {
+            std::fprintf(stderr, "KSEG1 value=%08x expected=%08x\\n",
+                result.value, expected_value);
+            return fail_at(__LINE__);
+        }
 
         std::uint32_t kseg1_first = 0U;
         std::uint32_t kseg1_second = 0U;
