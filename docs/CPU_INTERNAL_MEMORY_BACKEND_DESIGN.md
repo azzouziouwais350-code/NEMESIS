@@ -189,16 +189,24 @@ forwarding rule.
 - Mapping-accurate scratchpad data classification is implemented in
   the synchronous path and covered by classifier assertions plus the KSEG0
   alias/DMA regression; keep invalid KSEG1 access as a negative-path test.
-- Next add a distinct internal-memory transaction state and pure lifecycle
-  tests.
-- Then build a cycle driver that can be tested independently against the
-  existing synchronous path.
+- A distinct `CpuInternalMemoryState` lifecycle is now implemented in
+  `cpu_internal_memory_transaction.hpp`, with explicit RAM/scratchpad region
+  identity, issued/waiting/granted/sampled/completed phases, a one-shot sample
+  callback and pre-sample cancellation only.
+- Pure lifecycle tests cover exactly-once sampling, retained result delivery,
+  retry after a side-effect-free reader failure, cancellation boundaries and
+  invalid transitions. The test is registered in the main test executable.
+- Next build an internal-memory cycle driver that queries the existing
+  address-aware DMA grant policy and advances the shared clock exactly once
+  per blocked cycle. Do not let the transaction state itself own either job.
 - Only after those layers pass should the interpreter gain an explicit
   suspend/resume path.
 - Keep MMIO, BIOS/expansion timing and DMA/W-buffer cross-master visibility
   outside the first implementation slice.
 
-**Current verdict:** architecture boundary is now explicit, but the live
-internal-memory backend is not implemented. Phase D remains open. Linux/GCC,
+**Current verdict:** the internal transaction lifecycle primitive and its pure
+tests are implemented, but no live cycle driver or interpreter integration
+exists yet. The lifecycle helper does not arbitrate DMA, access GuestMemory,
+or advance clocks. Phase D remains open. Linux/GCC,
 Linux/Clang and Windows/MSVC are the required validation matrix; macOS remains
 deferred without removing future portability.
