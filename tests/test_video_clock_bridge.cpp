@@ -248,6 +248,53 @@ auto test_video_clock_bridge() -> bool {
         ntsc_master_split.now_ticks() != batch_slice.end_tick)
         return fail(__LINE__);
 
+    // The merged event cursor orders CPU boundaries and GPU dot edges without
+    // choosing a tie-break rule. For three NTSC CPU cycles at divider 4, the
+    // dot edge lies strictly between the second and third CPU boundaries.
+    PsxMasterTimebase merged_master{PsxVideoRegion::ntsc, 4U};
+    if (!merged_master.advance_cpu_cycles(3U, slice) ||
+        slice.dot_edge_count != 1U)
+        return fail(__LINE__);
+    std::array<nemesis::mips::PsxMasterTimeEvent, 4U> merged_events{};
+    std::size_t merged_count = 0U;
+    if (!merged_master.for_each_master_event(slice,
+            [&](nemesis::mips::PsxMasterTimeEvent event) noexcept {
+                if (merged_count >= merged_events.size()) return false;
+                merged_events[merged_count++] = event;
+                return true;
+            }) ||
+        merged_count != 4U ||
+        !merged_events[0].cpu_cycle_boundary ||
+        merged_events[0].dot_clock_edge ||
+        !merged_events[1].cpu_cycle_boundary ||
+        merged_events[1].dot_clock_edge ||
+        merged_events[2].cpu_cycle_boundary ||
+        !merged_events[2].dot_clock_edge ||
+        !merged_events[3].cpu_cycle_boundary ||
+        merged_events[3].dot_clock_edge ||
+        !(merged_events[0].master_tick < merged_events[1].master_tick &&
+          merged_events[1].master_tick < merged_events[2].master_tick &&
+          merged_events[2].master_tick < merged_events[3].master_tick) ||
+        merged_events[2].master_tick != slice.first_dot_edge_tick)
+        return fail(__LINE__);
+
+    // NTSC CPU and divider-4 dot edges coincide at their first nonzero
+    // least-common-multiple boundary. The cursor reports one grouped event.
+    PsxMasterTimebase tie_master{PsxVideoRegion::ntsc, 4U};
+    if (!tie_master.advance_cpu_cycles(1'806'335U, slice) ||
+        !tie_master.advance_cpu_cycles(1U, slice) ||
+        slice.dot_edge_count != 1U ||
+        slice.first_dot_edge_tick != slice.end_tick)
+        return fail(__LINE__);
+    std::size_t tie_events = 0U;
+    if (!tie_master.for_each_master_event(slice,
+            [&](nemesis::mips::PsxMasterTimeEvent event) noexcept {
+                ++tie_events;
+                return event.cpu_cycle_boundary && event.dot_clock_edge &&
+                    event.master_tick == slice.end_tick;
+            }) || tie_events != 1U)
+        return fail(__LINE__);
+
     PsxMasterTimebase pal_master_batch{PsxVideoRegion::pal, 7U};
     PsxMasterTimebase pal_master_split{PsxVideoRegion::pal, 7U};
     PsxMasterTimeSlice pal_batch_slice{};
