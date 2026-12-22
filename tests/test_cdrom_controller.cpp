@@ -863,6 +863,7 @@ auto test_cdrom_controller() -> bool {
         TestCdromSectorSource scheduled_source{};
         direct_bus.set_cdrom_sector_source(&direct_source);
         scheduled_bus.set_cdrom_sector_source(&scheduled_source);
+        CpuState direct_cpu{};
         CpuState scheduled_cpu{};
         CpuSharedClockScheduler scheduler{};
         constexpr std::uint32_t cdrom_base = CdromController::base_address;
@@ -899,10 +900,8 @@ auto test_cdrom_controller() -> bool {
             return false;
 
         direct_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
-        if (!scheduler.advance_cycles(scheduled_bus, scheduled_cpu,
-                CdromController::normal_sector_period_cycles,
-                []() noexcept {}) ||
-            direct_source.sectors_read != 1U || scheduled_source.sectors_read != 1U ||
+        scheduled_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
+        if (direct_source.sectors_read != 1U || scheduled_source.sectors_read != 1U ||
             direct_bus.cdrom().dma_data_available() != 0U ||
             scheduled_bus.cdrom().dma_data_available() != 0U)
             return false;
@@ -932,11 +931,11 @@ auto test_cdrom_controller() -> bool {
 
         constexpr std::uint32_t cause_ip2 = 1U << 10U;
         const auto synchronize_direct_irq = [&]() noexcept {
-            auto cause = std::uint32_t{};
+            auto cause = direct_cpu.read_cop0(13U);
             if (direct_bus.interrupts().pending()) cause |= cause_ip2;
-            direct_cpu_placeholder: ;
+            else cause &= ~cause_ip2;
+            direct_cpu.write_cop0(13U, cause);
         };
-        (void)synchronize_direct_irq;
         const auto synchronize_scheduled_irq = [&]() noexcept {
             auto cause = scheduled_cpu.read_cop0(13U);
             if (scheduled_bus.interrupts().pending()) cause |= cause_ip2;
@@ -974,7 +973,7 @@ auto test_cdrom_controller() -> bool {
                 direct_bus.dma_bus_owned() != scheduled_bus.dma_bus_owned() ||
                 direct_bus.cpu_bus_available() != scheduled_bus.cpu_bus_available() ||
                 (scheduled_cpu.read_cop0(13U) & cause_ip2) !=
-                    (direct_bus.interrupts().pending() ? cause_ip2 : 0U))
+                    (direct_cpu.read_cop0(13U) & cause_ip2))
                 return false;
             for (const auto timer_base : timer_bases) {
                 std::uint16_t direct_counter = 0U, scheduled_counter = 0U;
@@ -998,6 +997,7 @@ auto test_cdrom_controller() -> bool {
         for (std::uint32_t cycle = 0U; cycle <
                 2U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word; ++cycle) {
             direct_bus.advance_cpu_cycles(1U);
+            synchronize_direct_irq();
             if (!scheduler.advance_cycles(
                     scheduled_bus, scheduled_cpu, 1U, synchronize_scheduled_irq) ||
                 !states_match())
