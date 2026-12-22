@@ -32,6 +32,7 @@ struct CpuInternalMemoryState final {
     CpuInternalMemoryRequest request{};
     std::uint32_t sampled_value{};
     bool sample_valid{};
+    bool read_ordering_prepared{};
 };
 
 struct CpuInternalMemoryResult final {
