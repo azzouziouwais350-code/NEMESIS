@@ -365,7 +365,11 @@ integer tick plus a fractional numerator and denominator, so a period such as
 5/2 ticks emits positions 2+1/2, 5, 7+1/2, and 10 without rounding the
 fractional edges onto CPU boundaries. The source accepts an explicit initial
 phase and timeline origin, preserves phase across arbitrary call chunking,
-and validates interval/timestamp overflow before invoking callbacks.
+and validates interval/timestamp overflow before invoking callbacks. Its
+callback contract is compile-time enforced as non-throwing: the source commits
+the validated phase and timeline endpoint before dispatching the enumerated
+edges, so exceptions cannot leave callers with an ambiguous partially emitted
+interval.
 
 The source is still hardware-neutral. Its rational sub-tick positions are not
 yet consumed by `PsxBus` or `TimerController`, whose current timestamp API
