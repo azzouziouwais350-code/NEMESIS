@@ -154,6 +154,22 @@ auto test_timer_controller() -> bool {
         batched_irq.status() != split_irq.status())
         return false;
 
+    // Timer 2 synchronization modes are independent of video blanking:
+    // modes 0/3 stop the counter; modes 1/2 free-run when sync is enabled.
+    for (std::uint32_t sync_mode = 0U; sync_mode < 4U; ++sync_mode) {
+        TimerController sync_timer{};
+        InterruptController sync_irq{};
+        const auto mode = static_cast<std::uint16_t>(
+            TimerController::mode_sync_enable | (sync_mode << 1U));
+        if (sync_timer.write16(timer2 + 4U, mode) != MemoryAccess::success)
+            return false;
+        sync_timer.advance_cpu_cycles(16U, sync_irq);
+        if (sync_timer.read16(timer2, value) != MemoryAccess::success)
+            return false;
+        const auto expected = (sync_mode == 1U || sync_mode == 2U) ? 16U : 0U;
+        if (value != expected) return false;
+    }
+
     timers.reset();
     return timers.read16(timer0, value) == MemoryAccess::success &&
         value == 0U;
