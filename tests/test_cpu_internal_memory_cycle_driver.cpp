@@ -145,7 +145,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
     // once and does not advance another cycle.
     probe.bus_available = true;
     if (step_cpu_internal_memory_transaction(
-            &probe, check_internal_memory_grant, read_internal_memory,
+            &probe, check_internal_memory_grant, prepare_internal_memory_read, read_internal_memory,
             state, bus, cpu, scheduler, synchronize) !=
             CpuInternalMemoryStepResult::completed ||
         state.phase != CpuInternalMemoryPhase::completed ||
@@ -168,7 +168,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
     const auto checks_before_failure = probe.grant_checks;
     const auto cycles_before_failure = scheduler.ledger().total_cycles;
     if (step_cpu_internal_memory_transaction(
-            &probe, check_internal_memory_grant, read_internal_memory,
+            &probe, check_internal_memory_grant, prepare_internal_memory_read, read_internal_memory,
             state, bus, cpu, scheduler, synchronize) !=
             CpuInternalMemoryStepResult::sample_failed ||
         state.phase != CpuInternalMemoryPhase::granted ||
@@ -178,7 +178,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
         return false;
     probe.reader_succeeds = true;
     if (step_cpu_internal_memory_transaction(
-            &probe, check_internal_memory_grant, read_internal_memory,
+            &probe, check_internal_memory_grant, prepare_internal_memory_read, read_internal_memory,
             state, bus, cpu, scheduler, synchronize) !=
             CpuInternalMemoryStepResult::completed ||
         probe.prepare_calls != prepares_before_failure + 1U ||
@@ -194,7 +194,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
     const auto cycles_before_scratchpad = scheduler.ledger().total_cycles;
     if (!begin_cpu_internal_memory_transaction(scratchpad_request, state) ||
         step_cpu_internal_memory_transaction(
-            &probe, check_internal_memory_grant, read_internal_memory,
+            &probe, check_internal_memory_grant, prepare_internal_memory_read, read_internal_memory,
             state, bus, cpu, scheduler, synchronize) !=
             CpuInternalMemoryStepResult::completed ||
         probe.grant_checks != checks_before_scratchpad ||
