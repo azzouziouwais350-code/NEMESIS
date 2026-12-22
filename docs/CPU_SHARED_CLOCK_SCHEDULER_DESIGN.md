@@ -194,4 +194,4 @@ An interrupt-entry timing regression now compares an instruction-cache miss agai
 
 ## Integration gate
 
-Do not connect `CpuLoadExecutionState` to `step_instruction_impl` until Phases A–D pass on GCC, Clang, MSVC, and AppleClang. The first deferred memory tier remains RAM/scratchpad only. MMIO reads remain synchronous until each device's access width and read-side effects are individually characterized.
+Do not connect `CpuLoadExecutionState` to `step_instruction_impl` until Phases A–D pass on the active Linux/Windows CI matrix: GCC, Clang, and MSVC. AppleClang/macOS validation is deferred with the macOS platform target; portable code must remain viable, but AppleClang is not a current integration gate. The first deferred memory tier remains RAM/scratchpad only. MMIO reads remain synchronous until each device's access width and read-side effects are individually characterized.
