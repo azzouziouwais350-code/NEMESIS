@@ -496,7 +496,6 @@ auto test_cpu_internal_memory_load_execution() -> bool {
             !cpu_internal_memory_load_execution_is_coherent(live_state) ||
             !complete_cpu_internal_memory_load_execution(live_state))
             return false;
-            return false;
 
         CpuInternalMemoryLoadExecutionResult live_result{};
         std::uint32_t otc_word = 0U;
