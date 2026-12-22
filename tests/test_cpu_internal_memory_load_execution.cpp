@@ -415,6 +415,9 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         live_cpu.write_cop0(12U, (1U << 10U) | 1U);
         live_cpu.write_gpr(1U, ram_address);
         live_cpu.write_gpr(2U, 0x12345678U);
+        constexpr std::uint32_t prior_load_value = 0xA1B2C3D4U;
+        constexpr std::uint32_t prior_load_register = 7U;
+        live_cpu.schedule_load(prior_load_register, prior_load_value);
         if (live_bus.write32(0x80006100U, 0U) != MemoryAccess::success)
             return false;
 
@@ -433,7 +436,8 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         live_request.architectural = {
             live_request.instruction_pc, live_instruction.raw, ram_address,
             live_request.rt_value, 2U, 4U, false,
-            live_request.next_pc, 0U, 0U, true, false
+            live_request.next_pc, prior_load_value,
+            static_cast<std::uint8_t>(prior_load_register), true, true
         };
         live_request.internal = {
             ram_address, 4U, CpuInternalMemoryRegion::main_ram
@@ -491,6 +495,23 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         // The DMA IRQ became pending while the load was suspended. The load
         // still retires once; the interrupt is recognized before the next
         // instruction, with EPC pointing at that next instruction.
+        PsxBus synchronous_bus{};
+        CpuState synchronous_cpu{};
+        synchronous_cpu.set_pc(0x80006004U);
+        synchronous_cpu.set_next_pc(0x80006100U);
+        synchronous_cpu.set_in_delay_slot(true);
+        synchronous_cpu.write_cop0(12U, (1U << 10U) | 1U);
+        synchronous_cpu.write_cop0(13U, 1U << 10U);
+        synchronous_cpu.write_gpr(1U, ram_address);
+        synchronous_cpu.write_gpr(2U, 0x12345678U);
+        synchronous_cpu.schedule_load(prior_load_register, prior_load_value);
+        if (synchronous_bus.write32(0x80006100U, 0U) != MemoryAccess::success ||
+            execute_instruction(synchronous_cpu, live_instruction, synchronous_bus) !=
+                StepResult::executed ||
+            step_instruction(synchronous_cpu, synchronous_bus) !=
+                StepResult::exception_taken)
+            return false;
+
         if (step_instruction(live_cpu, live_bus) != StepResult::exception_taken ||
             live_cpu.read_cop0(14U) != 0x80006100U ||
             (live_cpu.read_cop0(13U) & 0x7CU) != 0U ||
@@ -498,8 +519,24 @@ auto test_cpu_internal_memory_load_execution() -> bool {
             live_cpu.pc() != 0x80000080U ||
             live_cpu.next_pc() != 0x80000084U ||
             live_cpu.in_delay_slot() ||
+            live_cpu.has_pending_load() ||
+            live_cpu.read_gpr(prior_load_register) != prior_load_value ||
+            live_cpu.read_gpr(2U) != 0x12345678U ||
             (live_cpu.read_cop0(12U) & 0x3FU) != 0x04U)
             return false;
+
+        if (synchronous_cpu.pc() != live_cpu.pc() ||
+            synchronous_cpu.next_pc() != live_cpu.next_pc() ||
+            synchronous_cpu.in_delay_slot() != live_cpu.in_delay_slot() ||
+            synchronous_cpu.has_pending_load() != live_cpu.has_pending_load() ||
+            synchronous_cpu.read_cop0(12U) != live_cpu.read_cop0(12U) ||
+            synchronous_cpu.read_cop0(13U) != live_cpu.read_cop0(13U) ||
+            synchronous_cpu.read_cop0(14U) != live_cpu.read_cop0(14U))
+            return false;
+        for (std::uint32_t reg = 0U; reg < 32U; ++reg) {
+            if (synchronous_cpu.read_gpr(reg) != live_cpu.read_gpr(reg))
+                return false;
+        }
     }
 
     // Repeat the suspended-load boundary test with Timer 0 as the IRQ
