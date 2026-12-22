@@ -497,6 +497,115 @@ auto test_cpu_internal_memory_load_execution() -> bool {
             return false;
     }
 
+    // Repeat the suspended-load boundary test with Timer 0 as the IRQ
+    // source. DMA owns the RAM bus, but its shared cycles must advance the
+    // timer and synchronize IRQ4 before the load is allowed to retire.
+    {
+        PsxBus live_bus{};
+        CpuState live_cpu{};
+        CpuSharedClockScheduler live_scheduler{};
+        LiveLoadProbe live_probe{&live_bus, &live_cpu, &live_scheduler};
+        constexpr std::uint32_t ram_address = 0x800001C0U;
+        constexpr std::uint32_t expected_value = 0x71A2B3C4U;
+        constexpr std::uint32_t timer0 = 0x1F801100U;
+        constexpr std::uint32_t dma_madr = 0x1F8010E0U;
+        constexpr std::uint32_t dma_bcr = 0x1F8010E4U;
+        constexpr std::uint32_t dma_chcr = 0x1F8010E8U;
+        constexpr std::uint32_t dma_dpcr = 0x1F8010F0U;
+        constexpr std::uint32_t irq_mask = 0x1F801074U;
+        constexpr std::uint32_t otc_destination = 0x00003600U;
+        constexpr std::uint32_t timer_irq = 1U << 4U;
+
+        if (live_bus.write32(ram_address, expected_value) !=
+                MemoryAccess::success ||
+            live_bus.write16(timer0 + 8U, 3U) != MemoryAccess::success ||
+            live_bus.write16(timer0 + 4U,
+                TimerController::mode_reset_at_target |
+                TimerController::mode_irq_target |
+                TimerController::mode_irq_repeat) != MemoryAccess::success ||
+            live_bus.write16(irq_mask, static_cast<std::uint16_t>(timer_irq)) !=
+                MemoryAccess::success ||
+            live_bus.write32(dma_madr, otc_destination) != MemoryAccess::success ||
+            live_bus.write32(dma_bcr, 3U) != MemoryAccess::success ||
+            live_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success ||
+            live_bus.write32(dma_dpcr, 0x08000000U) != MemoryAccess::success ||
+            live_bus.cpu_bus_available())
+            return false;
+
+        live_cpu.set_pc(0x80007000U);
+        live_cpu.set_next_pc(0x80007004U);
+        live_cpu.write_cop0(12U, (1U << 10U) | 1U);
+        live_cpu.write_gpr(1U, ram_address);
+        live_cpu.write_gpr(2U, 0xCAFEBABEU);
+        if (live_bus.write32(0x80007004U, 0U) != MemoryAccess::success)
+            return false;
+
+        DecodedInstruction instruction{};
+        instruction.raw = 0x8C220000U;
+        instruction.operation = Operation::lw;
+        instruction.rs = 1U;
+        instruction.rt = 2U;
+        CpuInternalMemoryLoadExecutionRequest request{};
+        request.instruction = instruction;
+        request.instruction_pc = 0x80007000U;
+        request.next_pc = 0x80007004U;
+        request.rs_value = ram_address;
+        request.rt_value = 0xCAFEBABEU;
+        request.architectural = {
+            request.instruction_pc, instruction.raw, ram_address,
+            request.rt_value, 2U, 4U, false,
+            request.next_pc, 0U, 0U, false, false
+        };
+        request.internal = {
+            ram_address, 4U, CpuInternalMemoryRegion::main_ram
+        };
+        CpuInternalMemoryLoadExecutionState state{};
+        if (!begin_cpu_internal_memory_load_execution(request, state))
+            return false;
+
+        const auto synchronize_irq = [&]() noexcept {
+            auto cause = live_cpu.read_cop0(13U);
+            if (live_bus.interrupts().pending()) cause |= (1U << 10U);
+            else cause &= ~(1U << 10U);
+            live_cpu.write_cop0(13U, cause);
+        };
+        std::uint32_t waits = 0U;
+        auto step = CpuInternalMemoryStepResult::waiting;
+        while (step == CpuInternalMemoryStepResult::waiting && waits < 12U) {
+            step = step_cpu_internal_memory_load_execution(
+                &live_probe, live_grant_load, live_prepare_load, live_read_load,
+                state, live_bus, live_cpu, live_scheduler, synchronize_irq);
+            if (step == CpuInternalMemoryStepResult::waiting) ++waits;
+        }
+
+        std::uint16_t timer_counter = 0U;
+        if (step != CpuInternalMemoryStepResult::completed || waits != 6U ||
+            live_probe.prepares != 1U || live_probe.grants != 7U ||
+            live_probe.reads != 1U ||
+            live_scheduler.ledger().total_cycles != 6U ||
+            (live_bus.interrupts().status() & timer_irq) == 0U ||
+            !interrupt_pending(live_cpu) ||
+            live_bus.read16(timer0, timer_counter) != MemoryAccess::success ||
+            timer_counter != 0U ||
+            !complete_cpu_internal_memory_load_execution(state))
+            return false;
+
+        CpuInternalMemoryLoadExecutionResult result{};
+        if (!commit_cpu_internal_memory_load_execution(live_cpu, result, state) ||
+            result.result_value != expected_value ||
+            result.sampled_value != expected_value ||
+            state.instruction.phase != CpuInstructionContinuationPhase::idle ||
+            step_instruction(live_cpu, live_bus) != StepResult::exception_taken ||
+            live_cpu.read_cop0(14U) != 0x80007004U ||
+            (live_cpu.read_cop0(13U) & 0x7CU) != 0U ||
+            (live_cpu.read_cop0(13U) & (1U << 31U)) != 0U ||
+            live_cpu.pc() != 0x80000080U ||
+            live_cpu.next_pc() != 0x80000084U ||
+            live_cpu.in_delay_slot() ||
+            (live_cpu.read_cop0(12U) & 0x3FU) != 0x04U)
+            return false;
+    }
+
     // Differentially compare staged internal-memory retirement against
     // the production synchronous interpreter for every implemented load
     // opcode, including all byte offsets relevant to merge operations.
