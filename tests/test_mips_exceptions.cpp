@@ -278,15 +278,21 @@ auto test_mips_exceptions() -> bool {
     };
     for (const auto raw : load_opcodes) {
         CpuInstructionContinuation load{};
+        const auto immediate = static_cast<std::int32_t>(
+            static_cast<std::int16_t>(raw & 0xFFFFU));
+        const auto effective_address =
+            0x3000U + static_cast<std::uint32_t>(immediate);
         if (!capture_cpu_instruction_continuation(
                 decode(raw), base + 76U, base + 80U, false,
                 0x3000U, 0x11223344U, load) ||
-            !suspend_cpu_instruction_continuation(load, 0x3000U) ||
+            !suspend_cpu_instruction_continuation(
+                load, effective_address) ||
             stage_cpu_instruction_exception(
                 0U, true, 0x00000401U, 0x00000400U,
                 0U, false, load) ||
             load.phase != CpuInstructionContinuationPhase::suspended ||
-            load.exception.valid)
+            load.exception.valid ||
+            load.effective_address != effective_address)
             return fail(__LINE__);
     }
 
