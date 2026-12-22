@@ -764,11 +764,11 @@ auto test_mips_interpreter() -> bool {
         constexpr std::uint32_t code = 0x80041100U;
         constexpr std::uint32_t target = 0xA0000180U;
         constexpr std::uint32_t expected = 0x76543210U;
-        constexpr std::array<nemesis::mips::CpuWriteQueueEntry, 4U> queued{{
-            {0x00000180U, 0x11111111U, 0x0FU},
-            {0x00000300U, 0x22222222U, 0x0FU},
-            {0x000001A0U, 0x33333333U, 0x0FU},
-            {0x00000400U, 0x44444444U, 0x0FU}
+        constexpr std::array<std::array<std::uint32_t, 2U>, 4U> queued{{
+            {{0x00000180U, 0x11111111U}},
+            {{0x00000300U, 0x22222222U}},
+            {{0x000001A0U, 0x33333333U}},
+            {{0x00000400U, 0x44444444U}}
         }};
         if (!require(
                 uncached_bus.memory().write32(code, 0x8C220000U) ==
@@ -781,7 +781,7 @@ auto test_mips_interpreter() -> bool {
         uncached_cpu.write_gpr(1U, target);
         for (const auto& entry : queued) {
             if (!require(uncached_cpu.write_queue().enqueue(
-                    entry.address, entry.value, entry.byte_enable),
+                    entry[0], entry[1]),
                     "production KSEG1 W-buffer enqueue")) return false;
         }
         if (!require(
@@ -795,11 +795,11 @@ auto test_mips_interpreter() -> bool {
         if (!require(
                 uncached_bus.read32(0x00000180U, sampled) ==
                     nemesis::mips::MemoryAccess::success &&
-                sampled == queued[0].value &&
+                sampled == queued[0][1] &&
                 uncached_cpu.write_queue().empty() &&
                 uncached_cpu.has_pending_load() &&
                 uncached_cpu.pending_load_register() == 2U &&
-                uncached_cpu.pending_load_value() == queued[0].value &&
+                uncached_cpu.pending_load_value() == queued[0][1] &&
                 ledger.total_cycles >= 5U,
                 "production KSEG1 read drains all four FIFO entries before sampling"))
             return false;
