@@ -1,4 +1,6 @@
 #include <nemesis/mips/cpu_state.hpp>
+#include <nemesis/mips/interpreter.hpp>
+#include <nemesis/mips/psx_bus.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -138,6 +140,19 @@ auto test_cpu_state() -> bool {
         state.pc() == 0x80010000U &&
         state.next_pc() == 0x80010004U &&
         state.read_cop0(12U) == 0x00000001U;
+    // Production interpreter steps use the persistent CpuState scheduler.
+    nemesis::mips::CpuState clock_cpu{};
+    nemesis::mips::PsxBus clock_bus{};
+    clock_cpu.set_pc(0x80000000U);
+    clock_cpu.set_next_pc(0x80000004U);
+    if (clock_bus.write32(0x80000000U, 0x24080001U) !=
+            nemesis::mips::MemoryAccess::success ||
+        nemesis::mips::step_instruction(clock_cpu, clock_bus) !=
+            nemesis::mips::StepResult::executed ||
+        clock_cpu.read_gpr(8U) != 1U ||
+        clock_cpu.cpu_shared_clock_scheduler().ledger().total_cycles == 0U)
+        return false;
+
     state.reset();
     return preserved_queue && registers_valid && transaction_persisted &&
         state.write_queue().empty() && state.pc() == 0U &&
