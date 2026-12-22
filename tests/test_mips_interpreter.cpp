@@ -868,18 +868,17 @@ auto test_mips_interpreter() -> bool {
     {
         struct ProductionLoadCase final {
             std::uint32_t instruction{};
-            std::uint32_t base{};
             std::uint32_t expected_offset{};
             bool delay_slot{};
         };
         constexpr std::array<ProductionLoadCase, 7U> cases{{
-            {0x80220000U, 0x80000200U, 0U, false}, // LB
-            {0x90220000U, 0x80000200U, 0U, false}, // LBU
-            {0x84220000U, 0x80000200U, 0U, false}, // LH
-            {0x94220000U, 0x80000200U, 0U, false}, // LHU
-            {0x8C220000U, 0x80000200U, 0U, false}, // LW
-            {0x88220001U, 0x80000200U, 1U, false}, // LWL
-            {0x98220002U, 0x9F800100U, 2U, true}   // LWR + delay slot
+            {0x80220000U, 0U, false}, // LB
+            {0x90220000U, 0U, false}, // LBU
+            {0x84220000U, 0U, false}, // LH
+            {0x94220000U, 0U, false}, // LHU
+            {0x8C220000U, 0U, false}, // LW
+            {0x88220001U, 1U, false}, // LWL
+            {0x98220002U, 2U, true}   // LWR + delay slot
         }};
         constexpr std::uint32_t code = 0xA0009000U;
         constexpr std::uint32_t word = 0x80F1FEEDU;
@@ -888,8 +887,8 @@ auto test_mips_interpreter() -> bool {
         for (const auto& test_case : cases) {
             // Exercise every load encoding against both main RAM and scratchpad.
             // The LWR case already uses the scratchpad alias as its primary base.
-            const std::array<std::uint32_t, 2U> bases{
-                test_case.base, 0x9F800100U};
+            constexpr std::array<std::uint32_t, 2U> bases{
+                0x80000200U, 0x9F800100U};
             for (std::size_t base_index = 0U; base_index < bases.size(); ++base_index) {
                 if (base_index != 0U && bases[base_index] == bases[0U])
                     continue;
