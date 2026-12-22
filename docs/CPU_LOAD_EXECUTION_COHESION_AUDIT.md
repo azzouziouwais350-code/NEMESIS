@@ -54,3 +54,38 @@ Before live interpreter integration, the following must be separately designed a
 ## Integration decision
 
 Keep the synchronous interpreter as the production path. Do not connect `CpuLoadExecutionState` to `step_instruction_impl` yet. Unified ownership and lifecycle phase validation are verified, but Phase D remains open until live lifecycle orchestration, shared-clock, DMA, memory-transaction and differential integration gates are met.
+
+## Live interpreter boundary review
+
+A source review of `engine/src/mips/interpreter.cpp` confirms the current execution order and the exact boundary that a deferred path must replace.
+
+### Current synchronous order
+
+1. `step_instruction_impl()` validates the instruction address, fetches/decodes the instruction and determines the modeled load wait count.
+2. It calls `execute_instruction_impl()` immediately.
+3. For `lb/lbu/lh/lhu/lw/lwl/lwr`, the memory-operation switch calls the `CpuBusMemory` read adapter synchronously. The adapter first performs W-buffer ordering and waits for DMA/bus availability, then calls `PsxBus::read8/read16/read32`.
+4. The instruction's architectural PC/load-delay effects are committed in the same interpreter call.
+5. Only after `execute_instruction_impl()` returns does the PS1 bus overload advance the remaining instruction/fetch cycles through `CpuSharedClockScheduler`.
+
+This means the existing path does not currently expose an instruction-suspended state between issue and data sampling. Merely invoking `begin_cpu_load_execution()` around the existing read would create bookkeeping around a read that has already happened, not deferred execution.
+
+### Consequences for a correct deferred path
+
+- The deferred path must branch before the synchronous load cases perform their memory read. It must preserve the decoded instruction, original PC/next-PC, delay-slot flag, source-register snapshots, destination pre-load value, effective virtual address, transfer width and merge semantics.
+- The load's memory sample must occur only at a bus waveform/strobe boundary selected by the real bus executor. The coordinator's callback validates lifecycle state but does not choose a hardware edge or grant a bus.
+- The existing `CpuBusMemory::prepare_read()` combines W-buffer draining and external-bus waiting. Those responsibilities must be separated or exposed as explicit stages before a deferred request can be advanced cycle-by-cycle. Do not call `PsxBus::read*` before the qualified sample.
+- The local scheduler object in the `PsxBus` step overload is currently used synchronously for one instruction call. A multi-call suspended instruction needs a clearly owned progression contract so that each elapsed cycle advances bus/peripherals, HI/LO and IRQ synchronization exactly once.
+- Instruction fetch/refill timing and data-read timing are distinct. A deferred data load must not replay an instruction-cache fetch or charge its refill latency a second time when resuming.
+- The synchronous `GuestMemory` overload and direct `execute_instruction()` API must retain their current behavior unless a separate, explicit compatibility design is approved.
+- The existing load-delay commit currently occurs in the common instruction retirement tail. A deferred load must stage the architectural continuation and apply that tail exactly once after successful sampling/completion; it must not commit the destination register at issue time.
+- Pre-sample bus faults may be converted into the existing architectural exception path. Post-sample exceptions must not discard or retry a read whose device side effect may already have occurred.
+
+### Safe integration boundary
+
+The first runtime prototype should be a separate RAM/scratchpad-only execution path, selected explicitly by the PS1 bus stepper. It should not be implemented by adding more conditionals to the synchronous memory adapter. The synchronous path remains the fallback and reference oracle.
+
+Before enabling that path, add tests that independently prove: (a) instruction issue performs no data read; (b) no read occurs while DMA owns the bus; (c) exactly one read occurs at the qualified sample edge; (d) a suspended instruction does not refetch/redecode or double-charge fetch cycles; (e) resume commits PC, delay-slot and load-delay effects exactly once; and (f) a pre-sample fault leaves no active CPU session. Keep MMIO on the synchronous path and keep cross-master DMA visibility of pending W-buffer stores unresolved until hardware evidence exists.
+
+### Review verdict
+
+The unified state owner and pure lifecycle coordinator are suitable foundations, but the live interpreter needs an explicit suspend/resume boundary and a bus-cycle driver before they can safely be used. No runtime integration is approved by this review. Phase D remains open.
