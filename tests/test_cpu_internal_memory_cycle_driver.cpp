@@ -264,7 +264,8 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
 
     // MMIO must never enter the deferred RAM/scratchpad transaction
     // lifecycle, regardless of which internal region the caller claims.
-    for (const auto& request : {mmio_as_ram, mmio_as_scratchpad}) {
+    for (const auto& request : std::array<CpuInternalMemoryRequest, 2U>{
+             mmio_as_ram, mmio_as_scratchpad}) {
         CpuInternalMemoryState mmio_state{};
         const auto prepare_count = probe.prepare_calls;
         const auto grant_count = probe.grant_checks;
