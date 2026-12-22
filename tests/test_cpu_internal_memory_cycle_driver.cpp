@@ -321,6 +321,33 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
             result.request.virtual_address != ram_address)
             return false;
 
+        // KSEG1 reads retain the legacy full-W-buffer drain rule, including
+        // stores in unrelated 64-byte regions.
+        if (!write_queue.enqueue(0x00000300U, 0x55555555U) ||
+            !write_queue.enqueue(0x00000500U, 0x66666666U))
+            return false;
+        const auto cycles_before_kseg1 = real_scheduler.ledger().total_cycles;
+        if (!begin_cpu_internal_memory_transaction(
+                CpuInternalMemoryRequest{0xA0000100U, 4U,
+                    CpuInternalMemoryRegion::main_ram}, real_state) ||
+            step_cpu_internal_memory_transaction(
+                &real_context, psx_bus_grant_check, psx_bus_prepare_read,
+                psx_bus_internal_reader, real_state, real_bus, real_cpu,
+                real_scheduler, synchronize_real_irq) !=
+                CpuInternalMemoryStepResult::completed ||
+            write_queue.size() != 0U ||
+            real_scheduler.ledger().total_cycles != cycles_before_kseg1 + 2U ||
+            !consume_cpu_internal_memory_transaction(result, real_state) ||
+            result.value != expected_value)
+            return false;
+
+        std::uint32_t kseg1_first = 0U;
+        std::uint32_t kseg1_second = 0U;
+        if (real_bus.read32(0x00000300U, kseg1_first) != MemoryAccess::success ||
+            real_bus.read32(0x00000500U, kseg1_second) != MemoryAccess::success ||
+            kseg1_first != 0x55555555U || kseg1_second != 0x66666666U)
+            return false;
+
         std::uint32_t otc_word = 0U;
         if (real_bus.read32(otc_destination, otc_word) !=
                 MemoryAccess::success ||
