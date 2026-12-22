@@ -92,3 +92,13 @@ This is evidence for the existing synchronous path's scratchpad-versus-RAM
 arbitration boundary. It is **not** evidence that a persistent internal-memory
 transaction backend exists, nor does it validate deferred sample/retirement,
 per-cycle RAM latency, or DMA visibility of pending W-buffer entries.
+
+
+### Linux/Windows CI validation
+
+The internal-memory arbitration audit update and its follow-up bus-timing evidence update were validated by GitHub Actions on the active feature branch:
+
+- Workflow 51025962879 (commit `3151498390cad726d958b8608fc98fd0a502b176`): Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC all completed successfully, including build and test steps.
+- Workflow 51025974521 (commit `2ec41e98a7724d6a3aadc0f1f93dd0eb495eda78`): Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC all completed successfully, including build and test steps.
+
+These runs validate the repository state and test suite for the documentation changes; they do not constitute implementation or validation of a deferred internal-memory transaction backend.
