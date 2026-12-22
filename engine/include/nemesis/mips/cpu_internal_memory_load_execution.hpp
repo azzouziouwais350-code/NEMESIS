@@ -4,7 +4,6 @@
 #include <nemesis/mips/cpu_internal_memory_cycle_driver.hpp>
 #include <nemesis/mips/cpu_memory_load_transform.hpp>
 #include <nemesis/mips/cpu_memory_operation.hpp>
-#include <nemesis/mips/cpu_state.hpp>
 
 #include <cstdint>
 
@@ -301,7 +300,9 @@ template <typename Bus, typename Cpu, typename Scheduler, typename InterruptSync
 // The captured instruction context is checked against the live PC, source and
 // destination snapshots, delay-slot state and prior delayed-load pipeline
 // entry before any architectural register is changed.
-[[nodiscard]] inline auto commit_cpu_internal_memory_load_execution(
+class CpuState;
+
+[[nodiscard]] auto commit_cpu_internal_memory_load_execution(
     CpuState& cpu,
     CpuInternalMemoryLoadExecutionResult& output,
     CpuInternalMemoryLoadExecutionState& state) noexcept -> bool {
@@ -342,6 +343,7 @@ template <typename Bus, typename Cpu, typename Scheduler, typename InterruptSync
     output = result;
     return retire_cpu_internal_memory_load_execution(state);
 }
+
 
 [[nodiscard]] constexpr auto cancel_unstarted_cpu_internal_memory_load_execution(
     CpuInternalMemoryLoadExecutionState& state) noexcept -> bool {
