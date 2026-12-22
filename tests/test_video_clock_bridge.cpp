@@ -375,5 +375,12 @@ auto test_video_clock_bridge() -> bool {
         timer_count != 4U)
         return fail(__LINE__);
 
+    // Device reset clears the selected timestamp domain and permits a fresh
+    // legacy event stream after the master-tick stream has been discarded.
+    master_tick_bus.reset_devices();
+    if (!master_tick_bus.advance_video_timing_event({
+            1U, nemesis::mips::VideoTimingEventKind::dot_clock_pulse}))
+        return fail(__LINE__);
+
     return true;
 }
