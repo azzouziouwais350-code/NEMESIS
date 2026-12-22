@@ -698,6 +698,7 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         invalid.instruction.operation = operation;
         invalid.instruction.rs = 1U;
         invalid.instruction.rt = 2U;
+        invalid.instruction.immediate = 1U;
         invalid.instruction.raw = operation == Operation::lh
             ? 0x84220001U : 0x8C220001U;
         invalid.instruction_pc = 0x80008000U;
