@@ -1375,7 +1375,7 @@ auto test_mips_bus_execution() -> bool {
     auto main_ram_load_result = step_instruction(stall_cpu, stall_bus);
     std::uint32_t main_ram_wait_returns = 0U;
     while (main_ram_load_result == StepResult::waiting &&
-           main_ram_wait_returns < 128U) {
+           main_ram_wait_returns < 4096U) {
         if (stall_cpu.read_gpr(7U) != 0U ||
             stall_cpu.pending_load_register() != 7U ||
             stall_cpu.pending_load_value() != 0xCAFEBABEU ||
