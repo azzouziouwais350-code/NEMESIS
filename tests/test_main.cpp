@@ -150,6 +150,7 @@ int main() {
     if (!mdec_controller_ok) std::cerr << "[FAIL] PS1 MDEC controller test\n"; else std::cout << "[PASS] PS1 MDEC controller test\n";
     if (!psx_gpu_ok) std::cerr << "[FAIL] PS1 GPU test\n"; else std::cout << "[PASS] PS1 GPU test\n";
     if (!timer_controller_ok) std::cerr << "[FAIL] PS1 timer controller test\n"; else std::cout << "[PASS] PS1 timer controller test\n";
+    if (!video_clock_bridge_ok) std::cerr << "[FAIL] PS1 video clock bridge test\n"; else std::cout << "[PASS] PS1 video clock bridge test\n";
     if (!cue_sheet_ok) std::cerr << "[FAIL] CUE sheet parser test\n"; else std::cout << "[PASS] CUE sheet parser test\n";
     if (!disc_image_ok) std::cerr << "[FAIL] CUE/BIN sector reader test\n"; else std::cout << "[PASS] CUE/BIN sector reader test\n";
     if (!cdrom_controller_ok) std::cerr << "[FAIL] CD-ROM controller test\n"; else std::cout << "[PASS] CD-ROM controller test\n";
