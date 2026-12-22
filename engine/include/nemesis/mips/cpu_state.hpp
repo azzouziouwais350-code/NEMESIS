@@ -1,6 +1,8 @@
 #pragma once
 
 #include <nemesis/mips/cpu_load_execution.hpp>
+#include <nemesis/mips/cpu_internal_memory_load_execution.hpp>
+#include <nemesis/mips/cpu_shared_clock_scheduler.hpp>
 #include <nemesis/mips/instruction_cache.hpp>
 #include <nemesis/mips/write_queue.hpp>
 
@@ -28,6 +30,8 @@ public:
         in_delay_slot_ = false;
         clear_pending_load();
         cpu_load_execution_ = {};
+        cpu_internal_memory_load_execution_ = {};
+        cpu_shared_clock_scheduler_.reset_ledger();
         instruction_cache_.reset();
         write_queue_.clear();
         instruction_cache_refill_words_ = 4U;
@@ -109,6 +113,29 @@ public:
     auto cancel_instruction_continuation() noexcept -> bool {
         return cancel_cpu_instruction_continuation(
             cpu_load_execution_.instruction);
+    }
+
+    // Internal RAM/scratchpad load state is a separate persistent backend;
+    // it must never alias the external BIOS/expansion load transaction.
+    [[nodiscard]] auto cpu_internal_memory_load_execution() noexcept
+        -> CpuInternalMemoryLoadExecutionState& {
+        return cpu_internal_memory_load_execution_;
+    }
+
+    [[nodiscard]] auto cpu_internal_memory_load_execution() const noexcept
+        -> const CpuInternalMemoryLoadExecutionState& {
+        return cpu_internal_memory_load_execution_;
+    }
+
+    // The scheduler ledger and its ownership survive interpreter step calls.
+    [[nodiscard]] auto cpu_shared_clock_scheduler() noexcept
+        -> CpuSharedClockScheduler& {
+        return cpu_shared_clock_scheduler_;
+    }
+
+    [[nodiscard]] auto cpu_shared_clock_scheduler() const noexcept
+        -> const CpuSharedClockScheduler& {
+        return cpu_shared_clock_scheduler_;
     }
 
     // The W-buffer is CPU state and therefore persists across interpreter
@@ -219,6 +246,8 @@ private:
     std::uint8_t pending_load_register_{};
     std::uint32_t pending_load_value_{};
     CpuLoadExecutionState cpu_load_execution_{};
+    CpuInternalMemoryLoadExecutionState cpu_internal_memory_load_execution_{};
+    CpuSharedClockScheduler cpu_shared_clock_scheduler_{};
     InstructionCache instruction_cache_{};
     CpuWriteQueue write_queue_{};
     std::size_t instruction_cache_refill_words_{4U};
