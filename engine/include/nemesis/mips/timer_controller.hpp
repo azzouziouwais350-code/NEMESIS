@@ -156,17 +156,21 @@ public:
             advance(TimerClock::hblank, 1U, interrupts);
             break;
         case VideoTimingEventKind::hblank_enter:
+            if (hblank_active_) return false;
             hblank_active_ = true;
             enter_sync_window(0U);
             break;
         case VideoTimingEventKind::hblank_exit:
+            if (!hblank_active_) return false;
             hblank_active_ = false;
             break;
         case VideoTimingEventKind::vblank_enter:
+            if (vblank_active_) return false;
             vblank_active_ = true;
             enter_sync_window(1U);
             break;
         case VideoTimingEventKind::vblank_exit:
+            if (!vblank_active_) return false;
             vblank_active_ = false;
             break;
         default:
