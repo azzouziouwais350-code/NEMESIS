@@ -10,6 +10,7 @@ namespace {
 struct DriverProbe final {
     bool bus_available{};
     bool reader_succeeds{true};
+    std::uint32_t prepare_calls{};
     std::uint32_t grant_checks{};
     std::uint32_t reads{};
     std::uint32_t value{0x13579BDFU};
@@ -20,6 +21,13 @@ struct DriverProbe final {
         if (event_count < events.size()) events[event_count++] = event;
     }
 };
+
+auto prepare_internal_memory_read(
+    void* context,
+    const nemesis::mips::CpuInternalMemoryRequest&) noexcept -> bool {
+    ++static_cast<DriverProbe*>(context)->prepare_calls;
+    return true;
+}
 
 auto check_internal_memory_grant(
     void* context, std::uint32_t address) noexcept -> bool {
@@ -56,9 +64,17 @@ struct DriverCpu final {
 
 struct PsxBusReadContext final {
     nemesis::mips::PsxBus* bus{};
+    std::uint32_t prepare_calls{};
     std::uint32_t grant_checks{};
     std::uint32_t reads{};
 };
+
+auto psx_bus_prepare_read(
+    void* context,
+    const nemesis::mips::CpuInternalMemoryRequest&) noexcept -> bool {
+    ++static_cast<PsxBusReadContext*>(context)->prepare_calls;
+    return true;
+}
 
 auto psx_bus_grant_check(void* context, std::uint32_t address) noexcept -> bool {
     auto& probe = *static_cast<PsxBusReadContext*>(context);
@@ -111,11 +127,11 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
 
     // A denied RAM grant advances exactly one shared cycle and suspends.
     if (step_cpu_internal_memory_transaction(
-            &probe, check_internal_memory_grant, read_internal_memory,
+            &probe, check_internal_memory_grant, prepare_internal_memory_read, read_internal_memory,
             state, bus, cpu, scheduler, synchronize) !=
             CpuInternalMemoryStepResult::waiting ||
         state.phase != CpuInternalMemoryPhase::waiting ||
-        probe.grant_checks != 1U || probe.reads != 0U ||
+        probe.prepare_calls != 1U || probe.grant_checks != 1U || probe.reads != 0U ||
         probe.event_count != 3U ||
         probe.events[0] != 1U || probe.events[1] != 2U ||
         probe.events[2] != 3U ||
@@ -133,7 +149,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
             state, bus, cpu, scheduler, synchronize) !=
             CpuInternalMemoryStepResult::completed ||
         state.phase != CpuInternalMemoryPhase::completed ||
-        probe.grant_checks != 2U || probe.reads != 1U ||
+        probe.prepare_calls != 1U || probe.grant_checks != 2U || probe.reads != 1U ||
         probe.event_count != 3U)
         return false;
 
@@ -148,6 +164,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
     if (!begin_cpu_internal_memory_transaction(ram_request, state))
         return false;
     probe.reader_succeeds = false;
+    const auto prepares_before_failure = probe.prepare_calls;
     const auto checks_before_failure = probe.grant_checks;
     const auto cycles_before_failure = scheduler.ledger().total_cycles;
     if (step_cpu_internal_memory_transaction(
@@ -155,6 +172,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
             state, bus, cpu, scheduler, synchronize) !=
             CpuInternalMemoryStepResult::sample_failed ||
         state.phase != CpuInternalMemoryPhase::granted ||
+        probe.prepare_calls != prepares_before_failure + 1U ||
         probe.grant_checks != checks_before_failure + 1U ||
         scheduler.ledger().total_cycles != cycles_before_failure)
         return false;
@@ -163,6 +181,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
             &probe, check_internal_memory_grant, read_internal_memory,
             state, bus, cpu, scheduler, synchronize) !=
             CpuInternalMemoryStepResult::completed ||
+        probe.prepare_calls != prepares_before_failure + 1U ||
         probe.grant_checks != checks_before_failure + 1U ||
         !consume_cpu_internal_memory_transaction(result, state))
         return false;
@@ -201,7 +220,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
     // callback; it must not silently become an unconditional grant.
     if (!begin_cpu_internal_memory_transaction(ram_request, state) ||
         step_cpu_internal_memory_transaction(
-            &probe, nullptr, read_internal_memory, state,
+            &probe, nullptr, prepare_internal_memory_read, read_internal_memory, state,
             bus, cpu, scheduler, synchronize) !=
             CpuInternalMemoryStepResult::invalid_request)
         return false;
@@ -252,7 +271,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
         while (step_result == CpuInternalMemoryStepResult::waiting &&
                wait_steps < 12U) {
             step_result = step_cpu_internal_memory_transaction(
-                &real_context, psx_bus_grant_check, psx_bus_internal_reader,
+                &real_context, psx_bus_grant_check, psx_bus_prepare_read, psx_bus_internal_reader,
                 real_state, real_bus, real_cpu, real_scheduler,
                 synchronize_real_irq);
             if (step_result == CpuInternalMemoryStepResult::waiting)
@@ -260,7 +279,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
         }
 
         if (step_result != CpuInternalMemoryStepResult::completed ||
-            wait_steps != 6U || real_context.grant_checks != 7U ||
+            wait_steps != 6U || real_context.prepare_calls != 1U || real_context.grant_checks != 7U ||
             real_context.reads != 1U ||
             real_scheduler.ledger().total_cycles != 6U ||
             real_scheduler.ledger().bus_cycles != 6U ||
@@ -285,6 +304,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
         constexpr std::uint32_t scratchpad_value = 0xA55A1234U;
         if (real_bus.write32(scratchpad_address, scratchpad_value) !=
             MemoryAccess::success) return false;
+        const auto prepares_before_scratchpad = real_context.prepare_calls;
         const auto grants_before_scratchpad = real_context.grant_checks;
         const auto cycles_before_scratchpad = real_scheduler.ledger().total_cycles;
         if (!begin_cpu_internal_memory_transaction(
@@ -294,6 +314,7 @@ auto test_cpu_internal_memory_cycle_driver() -> bool {
                 &real_context, psx_bus_grant_check, psx_bus_internal_reader,
                 real_state, real_bus, real_cpu, real_scheduler,
                 synchronize_real_irq) != CpuInternalMemoryStepResult::completed ||
+            real_context.prepare_calls != prepares_before_scratchpad + 1U ||
             real_context.grant_checks != grants_before_scratchpad ||
             real_scheduler.ledger().total_cycles != cycles_before_scratchpad ||
             !consume_cpu_internal_memory_transaction(result, real_state) ||
