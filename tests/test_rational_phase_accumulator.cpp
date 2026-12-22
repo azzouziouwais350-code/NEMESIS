@@ -1,6 +1,8 @@
 #include <nemesis/mips/rational_phase_accumulator.hpp>
 
 #include <array>
+#include <cstddef>
+#include <initializer_list>
 
 #include <cstdint>
 #include <limits>
