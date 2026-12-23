@@ -1148,6 +1148,35 @@ static auto step_instruction_impl(
     }
 
     const auto instruction = decode(word);
+
+    // PS1 COP0 execution breakpoint: match the fetched PC before the opcode
+    // executes. Segment gating is based on the address, not current KU mode.
+    const auto dcic = state.read_cop0(cop0_dcic);
+    const bool pc_in_kuseg = instruction_address < 0x80000000U;
+    const bool pc_in_kseg = instruction_address >= 0x80000000U &&
+        instruction_address <= 0xBFFFFFFFU;
+    const bool pc_segment_enabled =
+        (pc_in_kuseg && (dcic & cop0_dcic_ud) != 0U) ||
+        (pc_in_kseg && (dcic & cop0_dcic_kd) != 0U);
+    const bool pc_breakpoint_enabled =
+        (dcic & (cop0_dcic_de | cop0_dcic_pce)) ==
+            (cop0_dcic_de | cop0_dcic_pce);
+    const auto bpc = state.read_cop0(cop0_bpc);
+    const auto bpcm = state.read_cop0(cop0_bpcm);
+    const bool pc_breakpoint_match = pc_breakpoint_enabled &&
+        pc_segment_enabled && (((instruction_address ^ bpc) & bpcm) == 0U);
+    if (pc_breakpoint_match) {
+        constexpr std::uint32_t debug_flags = cop0_dcic_db | cop0_dcic_pc;
+        if ((dcic & cop0_dcic_tr) != 0U) {
+            if (timing != nullptr) timing->cycles = fetch_cycles;
+            if (!raise_debug_exception(state, debug_flags))
+                return StepResult::continuation_conflict;
+            return StepResult::exception_taken;
+        }
+        // With TR clear, hardware records the cause and lets the opcode run.
+        state.write_cop0(cop0_dcic, dcic | debug_flags);
+    }
+
     std::uint32_t instruction_cycles = 1U;
     if constexpr (requires(Memory& candidate, std::uint32_t address) {
         candidate.cpu_load_cycles(address);
