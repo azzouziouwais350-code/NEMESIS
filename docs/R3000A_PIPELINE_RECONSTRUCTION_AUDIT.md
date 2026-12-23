@@ -183,3 +183,22 @@ model, but it does not establish cycle-level RAW hazard timing. It does not
 identify forwarding paths, interlock duration, or dependencies between
 simultaneously resident pipeline stages. Those require the staged R3000A
 pipeline and hardware-qualified timing tests.
+
+### Control-flow-aware adjacent RAW coverage
+
+[V] A JAL regression now exercises two consecutive RAW relationships across
+control flow. The first is the JAL link-register write to an instruction in
+its delay slot. The second is the delay-slot instruction's result consumed at
+the resolved jump target. The test verifies the architectural link value,
+the dependency register masks, source snapshots, and the actual target PC.
+
+[V] This confirms that the observer uses the interpreter's resolved successor
+address rather than assuming every instruction is followed by PC+4. It does
+not independently decode or predict the jump, and it does not add a fetch.
+
+[H] This is still an adjacent architectural-step trace, not evidence of
+cycle-level bypass timing. JAL/JALR link forwarding, branch operand timing,
+and the exact R3000A interlock schedule remain separate hardware-qualification
+items. Conditional taken/not-taken branch paths and exception-boundary
+history invalidation also remain to be covered before promoting the observer
+to a pipeline timing model.
