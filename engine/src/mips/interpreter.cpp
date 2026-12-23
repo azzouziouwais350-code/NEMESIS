@@ -1445,6 +1445,25 @@ static auto step_instruction_impl(
     }
 
     auto result = execute_instruction_impl(state, instruction, &memory, true);
+
+    // Record the result of the one authoritative execution. These are
+    // read-only observations of state already published by the interpreter;
+    // the shadow path never writes registers or repeats memory operations.
+    if (result == StepResult::executed) {
+        decode_latch.execution_completed = true;
+        decode_latch.branch_taken =
+            state.in_delay_slot() && state.delay_slot_branch_taken();
+        decode_latch.branch_target = decode_latch.branch_taken
+            ? state.delay_slot_target_address() : 0U;
+        if (decode_latch.gpr_write_mask != 0U) {
+            const auto destination = decode_latch.destination_register;
+            decode_latch.writeback_pending = state.has_pending_load() &&
+                state.pending_load_register() == destination;
+            decode_latch.writeback_value = decode_latch.writeback_pending
+                ? state.pending_load_value() : state.read_gpr(destination);
+        }
+    }
+
     if (result != StepResult::executed) instruction_cycles = 1U;
     instruction_cycles += (fetch_cycles - 1U) +
         (timing == nullptr ? hilo_stall_cycles : 0U);
