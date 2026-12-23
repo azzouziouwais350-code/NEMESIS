@@ -62,11 +62,19 @@ auto test_cpu_state() -> bool {
     if (state.cpu_pipeline_state().stage(
             nemesis::mips::CpuPipelineStage::decode).valid)
         return false;
+    auto& pipeline_history =
+        state.cpu_pipeline_state().last_completed_instruction();
+    pipeline_history.valid = true;
+    pipeline_history.successor_pc = 0x80001004U;
+    pipeline_history.gpr_write_mask = 1U << 8U;
+    pipeline_history.destination_register = 8U;
+    pipeline_history.writeback_pending = false;
     state.cpu_pipeline_state().reset();
     if (state.cpu_pipeline_state().stage(
             nemesis::mips::CpuPipelineStage::fetch).valid ||
         state.cpu_pipeline_state().stage(
-            nemesis::mips::CpuPipelineStage::memory).memory_byte_enable != 0U)
+            nemesis::mips::CpuPipelineStage::memory).memory_byte_enable != 0U ||
+        state.cpu_pipeline_state().last_completed_instruction().valid)
         return false;
 
     // Internal RAM/scratchpad execution has a distinct persistent owner.
@@ -233,8 +241,16 @@ auto test_cpu_state() -> bool {
             nemesis::mips::CpuInstructionContinuationPhase::idle)
         return false;
 
+    auto& reset_history =
+        state.cpu_pipeline_state().last_completed_instruction();
+    reset_history.valid = true;
+    reset_history.successor_pc = 0x80002004U;
+    reset_history.gpr_write_mask = 1U << 9U;
+    reset_history.destination_register = 9U;
+    reset_history.writeback_pending = true;
     state.reset();
-    return preserved_queue && registers_valid && transaction_persisted &&
+    return !state.cpu_pipeline_state().last_completed_instruction().valid &&
+        preserved_queue && registers_valid && transaction_persisted &&
         state.write_queue().empty() && state.pc() == 0U &&
         state.read_gpr(1U) == 0U &&
         state.cpu_load_transaction().phase == nemesis::mips::CpuLoadTransactionPhase::idle &&
