@@ -818,10 +818,12 @@ static auto execute_instruction_impl(
             load_value = state.read_cop0(instruction.coprocessor_register);
         } else if (operation == Operation::mtc0) {
             const auto reg = instruction.coprocessor_register;
-            if (reg == cop0_bad_vaddr || reg == 15U) {
-                return StepResult::reserved_instruction;
-            }
-            write_cop0 = true;
+            // Only the implemented PS1 COP0 write registers accept MTC0.
+            // Read-only (TAR, BadVaddr, EPC, PRID) and N/A registers ignore
+            // writes rather than raising Reserved Instruction.
+            write_cop0 = reg == 3U || reg == 5U || reg == cop0_dcic ||
+                reg == 9U || reg == 11U || reg == cop0_status ||
+                reg == cop0_cause;
             cop0_destination = reg;
             cop0_value = rt_value;
             if (reg == cop0_status) {
