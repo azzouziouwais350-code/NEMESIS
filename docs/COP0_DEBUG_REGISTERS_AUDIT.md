@@ -48,6 +48,8 @@ No production behavior is changed by this audit.
 
 ## Current NEMESIS implementation findings
 
+[V] The PS1 does not implement usable COP0 load/store transfers. LWC0 and SWC0 encodings raise Coprocessor Unusable (CpU, ExcCode 11, CE=0), rather than Reserved Instruction. They do not perform a guest-memory access.
+
 [V] The current branch has progressed beyond the initial audit. The following behavior is now present:
 
 - MTC0 accepts BPC (3), BDA (5), DCIC (7), BDAM (9) and BPCM (11) as full-width writes.
@@ -62,6 +64,7 @@ No production behavior is changed by this audit.
 - DCIC bits 12-13 suppress SB/SH/SW/SWL/SWR without exception entry. SWC2 is outside this path. Regression tests verify RAM, scratchpad and GPU GP0 behavior; the GP0 control case confirms that normal writes still occur when suppression is disabled.
 - MTC0 DCIC writes clear unused bits 6-11 and 16-22 while preserving the undocumented writable bits 14-15. A focused regression test covers the mask.
 - Trace-event detection covers decoded conditional branches and jumps/calls (including J, JAL, JR and JALR), before the control-transfer instruction executes. TR selects debug exception entry versus status-only reporting.
+- LWC0/SWC0 are explicitly decoded and raise CpU independently of CU0 and privilege mode; focused tests verify CE=0 and that no effective-address memory access occurs.
 - BC0F/BC0T are decoded and executed. The PS1 COP0 condition input is always false: BC0F always branches, BC0T never branches, and both execute the delay slot. RT bit 1 is ignored. Both require Status.CU0 even in kernel mode; with CU0 clear they raise Coprocessor Unusable (CE=0).
 - General exceptions and COP0 debug exceptions use distinct staged exception classes and BEV-dependent vectors. Ordinary BREAK remains on the general exception path.
 - Branch-delay metadata is retained through the delay-slot instruction. Cause.BT and TAR are staged for exceptions in a taken-branch delay slot.
