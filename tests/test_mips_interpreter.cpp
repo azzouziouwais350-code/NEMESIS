@@ -556,7 +556,7 @@ auto test_mips_interpreter() -> bool {
         // or retain a stale adjacent-instruction relationship.
         GuestMemory missing_instruction_memory{};
         CpuState fetch_fault_state{};
-        constexpr std::uint32_t missing_pc = 0x80013C00U;
+        constexpr std::uint32_t missing_pc = 0x80800000U;
         fetch_fault_state.set_pc(missing_pc);
         fetch_fault_state.set_next_pc(missing_pc + 4U);
         auto& pipeline = fetch_fault_state.cpu_pipeline_state();
