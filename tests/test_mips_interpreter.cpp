@@ -429,6 +429,40 @@ auto test_mips_interpreter() -> bool {
             return false;
     }
 
+    // MTC0 commits directly to COP0; RFE restores the low status stack.
+    {
+        CpuState cop0_write_state{};
+        constexpr std::uint32_t status_value = 0x0000002DU;
+        cop0_write_state.set_pc(0x80018420U);
+        cop0_write_state.set_next_pc(0x80018424U);
+        cop0_write_state.write_gpr(10U, status_value);
+        if (!require(execute_instruction(cop0_write_state, decode(0x408A6000U)) ==
+                StepResult::executed &&
+                cop0_write_state.read_cop0(nemesis::mips::cop0_status) == status_value &&
+                !cop0_write_state.has_pending_load(),
+                "MTC0 writes Status without a GPR load delay"))
+            return false;
+
+        constexpr std::uint32_t rfe_expected =
+            (status_value & ~0x0FU) | ((status_value >> 2U) & 0x0FU);
+        if (!require(execute_instruction(cop0_write_state, decode(0x42000010U)) ==
+                StepResult::executed &&
+                cop0_write_state.read_cop0(nemesis::mips::cop0_status) == rfe_expected,
+                "RFE restores the previous four-level Status stack"))
+            return false;
+
+        CpuState user_mode_state{};
+        user_mode_state.write_cop0(
+            nemesis::mips::cop0_status, nemesis::mips::cop0_status_ku_current);
+        user_mode_state.write_gpr(10U, 0xFFFFFFFFU);
+        if (!require(execute_instruction(user_mode_state, decode(0x408A6000U)) ==
+                StepResult::coprocessor_unusable &&
+                user_mode_state.read_cop0(nemesis::mips::cop0_status) ==
+                    nemesis::mips::cop0_status_ku_current,
+                "user mode cannot execute MTC0"))
+            return false;
+    }
+
     state.write_gpr(10U, 0x7FFFFFFFU);
     const auto old_pc = state.pc();
     const auto old_next_pc = state.next_pc();
