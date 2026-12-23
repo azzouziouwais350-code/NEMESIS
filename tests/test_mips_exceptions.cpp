@@ -345,11 +345,16 @@ auto test_mips_exceptions() -> bool {
     state.set_pc(data_delay_pc);
     state.set_next_pc(data_delay_pc + 4U);
     state.write_gpr(1U, watched_address);
+    // BEQ at data_delay_pc targets data_delay_pc + 12. While its delay-slot
+    // load executes, the dynamic look-ahead window begins at that target;
+    // data_delay_pc + 20 is therefore the third candidate.
+    state.write_cop0(cop0_bpc, data_delay_pc + 20U);
+    state.write_cop0(cop0_bpcm, 0xFFFFFFFFU);
     state.write_cop0(cop0_bda, watched_address);
     state.write_cop0(cop0_bdam, 0xFFFFFFFFU);
     state.write_cop0(cop0_dcic,
-        cop0_dcic_de | cop0_dcic_dae | cop0_dcic_dr |
-        cop0_dcic_kd | cop0_dcic_tr);
+        cop0_dcic_de | cop0_dcic_pce | cop0_dcic_dae |
+        cop0_dcic_dr | cop0_dcic_kd | cop0_dcic_tr);
     if (memory.write32(data_delay_pc, 0x10000002U) != MemoryAccess::success ||
         memory.write32(data_delay_pc + 4U, 0x8C280000U) != MemoryAccess::success ||
         step_instruction(state, memory) != StepResult::executed ||
@@ -358,7 +363,8 @@ auto test_mips_exceptions() -> bool {
         state.read_cop0(cop0_epc) != data_delay_pc ||
         (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) == 0U ||
         (state.read_cop0(cop0_cause) & cop0_cause_branch_taken) == 0U ||
-        state.read_cop0(cop0_tar) != data_delay_pc + 12U)
+        state.read_cop0(cop0_tar) != data_delay_pc + 12U ||
+        (state.read_cop0(cop0_dcic) & cop0_dcic_pc) == 0U)
         return fail(__LINE__);
 
     // Reserved encodings enter the non-BEV general exception vector.
