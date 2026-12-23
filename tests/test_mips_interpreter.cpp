@@ -235,7 +235,7 @@ auto test_mips_interpreter() -> bool {
         constexpr std::uint32_t instruction_pc = 0x80005000U;
         constexpr std::uint32_t delay_slot_pc = instruction_pc + 4U;
         constexpr std::uint32_t target_pc = instruction_pc + 0x10U;
-        constexpr std::uint32_t jal = 0x0C140004U; // JAL 0x80005010
+        constexpr std::uint32_t jal = 0x0C001404U; // JAL 0x80005010
         constexpr std::uint32_t consume_link = 0x03E01821U; // ADDU r3,r31,r0
         constexpr std::uint32_t consume_delay_result = 0x00602021U; // ADDU r4,r3,r0
         if (!require(
