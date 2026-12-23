@@ -4719,14 +4719,16 @@ auto test_mips_bus_execution() -> bool {
             ++wait_cycles;
             irq_result = step_instruction(irq_cpu, irq_bus);
         }
-        if (irq_result != StepResult::executed || wait_cycles == 0U ||
-            probe.calls != 1U || !irq_bus.interrupts().pending() ||
-            (irq_cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U ||
-            !irq_cpu.has_pending_load() ||
-            irq_cpu.pending_load_register() != 2U ||
-            irq_cpu.pending_load_value() != 0x89ABCDEFU ||
-            irq_cpu.read_gpr(2U) != 0U || irq_cpu.pc() != irq_code + 4U)
-            return fail(__LINE__);
+        if (irq_result != StepResult::executed) return fail(__LINE__);
+        if (wait_cycles == 0U) return fail(__LINE__);
+        if (probe.calls != 1U) return fail(__LINE__);
+        if (!irq_bus.interrupts().pending()) return fail(__LINE__);
+        if ((irq_cpu.read_cop0(cop0_cause) & (1U << 10U)) == 0U) return fail(__LINE__);
+        if (!irq_cpu.has_pending_load()) return fail(__LINE__);
+        if (irq_cpu.pending_load_register() != 2U) return fail(__LINE__);
+        if (irq_cpu.pending_load_value() != 0x89ABCDEFU) return fail(__LINE__);
+        if (irq_cpu.read_gpr(2U) != 0U) return fail(__LINE__);
+        if (irq_cpu.pc() != irq_code + 4U) return fail(__LINE__);
 
         const auto irq_entry = step_instruction(irq_cpu, irq_bus);
         const auto irq_cause = irq_cpu.read_cop0(cop0_cause);
