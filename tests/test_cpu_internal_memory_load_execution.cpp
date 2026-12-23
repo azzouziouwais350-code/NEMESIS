@@ -204,6 +204,12 @@ auto differential_load_case(
         !resumed_history.writeback_pending)
         return false;
 
+    const auto committed_history = resumed_history;
+    if (commit_cpu_internal_memory_load_execution(deferred, result, execution) ||
+        deferred.cpu_pipeline_state().last_completed_instruction() !=
+            committed_history)
+        return false;
+
     if (deferred.pc() != synchronous.pc() ||
         deferred.next_pc() != synchronous.next_pc() ||
         deferred.in_delay_slot() != synchronous.in_delay_slot() ||
