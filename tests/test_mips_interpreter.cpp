@@ -558,6 +558,59 @@ auto test_mips_interpreter() -> bool {
     }
 
     {
+        // A reserved opcode is fetched and observed before exception
+        // publication; exception entry must invalidate that exact record.
+        GuestMemory memory{};
+        CpuState cpu{};
+        constexpr std::uint32_t pc = 0x80001500U;
+        constexpr std::uint32_t reserved_word = 0xFFFFFFFFU;
+        if (!require(memory.write32(pc & 0x1FFFFFFFU, reserved_word) ==
+                nemesis::mips::MemoryAccess::success,
+                "reserved-opcode fetch fixture setup"))
+            return false;
+        cpu.set_pc(pc);
+        cpu.set_next_pc(pc + 4U);
+        if (!require(step_instruction(cpu, memory) == StepResult::exception_taken &&
+                ((cpu.read_cop0(nemesis::mips::cop0_cause) >> 2U) & 0x1FU) ==
+                    static_cast<std::uint32_t>(
+                        nemesis::mips::ExceptionCode::reserved_instruction) &&
+                !cpu.cpu_pipeline_state().fetch_result().valid &&
+                !cpu.cpu_pipeline_state().stage(
+                    nemesis::mips::CpuPipelineStage::decode).valid,
+                "reserved-instruction exception consumes fetch observation"))
+            return false;
+    }
+
+    {
+        // A trapping PC breakpoint occurs after the authoritative fetch and
+        // RD snapshot, then debug exception entry must flush both records.
+        GuestMemory memory{};
+        CpuState cpu{};
+        constexpr std::uint32_t pc = 0x80001600U;
+        constexpr std::uint32_t instruction = 0x24020001U; // ADDIU v0,r0,1
+        if (!require(memory.write32(pc & 0x1FFFFFFFU, instruction) ==
+                nemesis::mips::MemoryAccess::success,
+                "debug-breakpoint fetch fixture setup"))
+            return false;
+        cpu.set_pc(pc);
+        cpu.set_next_pc(pc + 4U);
+        cpu.write_cop0(nemesis::mips::cop0_bpc, pc);
+        cpu.write_cop0(nemesis::mips::cop0_bpcm, 0xFFFFFFFFU);
+        cpu.write_cop0(nemesis::mips::cop0_dcic,
+            nemesis::mips::cop0_dcic_de |
+            nemesis::mips::cop0_dcic_pce |
+            nemesis::mips::cop0_dcic_kd |
+            nemesis::mips::cop0_dcic_tr);
+        if (!require(step_instruction(cpu, memory) == StepResult::exception_taken &&
+                !cpu.cpu_pipeline_state().fetch_result().valid &&
+                !cpu.cpu_pipeline_state().stage(
+                    nemesis::mips::CpuPipelineStage::decode).valid &&
+                cpu.read_gpr(2U) == 0U,
+                "debug breakpoint flushes fetched instruction before execution"))
+            return false;
+    }
+
+    {
         // A failed authoritative fetch must not publish a decode observation
         // or retain a stale adjacent-instruction relationship.
         GuestMemory missing_instruction_memory{};
@@ -1751,12 +1804,17 @@ auto test_mips_interpreter() -> bool {
             deferred_cpu, deferred_bus);
         std::uint32_t wait_returns = 0U;
         while (deferred_result == StepResult::waiting && wait_returns < 16U) {
+            const auto& suspended_fetch =
+                deferred_cpu.cpu_pipeline_state().fetch_result();
             if (!require(deferred_cpu.pc() == suspended_pc &&
                     deferred_cpu.read_gpr(2U) == 0x11223344U &&
                     !deferred_cpu.has_pending_load() &&
+                    suspended_fetch.valid &&
+                    suspended_fetch.instruction_pc == code + 4U &&
+                    suspended_fetch.instruction_word == 0x8C220000U &&
                     (deferred_cpu.read_cop0(nemesis::mips::cop0_cause) &
                         (1U << 10U)) != 0U,
-                    "suspended load preserves state and synchronizes timer IRQ"))
+                    "suspended load preserves authoritative fetch and synchronizes timer IRQ"))
                 return false;
             ++wait_returns;
             deferred_result = nemesis::mips::step_instruction(
@@ -1768,6 +1826,11 @@ auto test_mips_interpreter() -> bool {
                 deferred_cpu.pending_load_register() == 2U &&
                 deferred_cpu.pending_load_value() == expected &&
                 deferred_cpu.read_gpr(2U) == 0x11223344U &&
+                deferred_cpu.cpu_pipeline_state().fetch_result().valid &&
+                deferred_cpu.cpu_pipeline_state().fetch_result().instruction_pc ==
+                    code + 4U &&
+                deferred_cpu.cpu_pipeline_state().fetch_result().instruction_word ==
+                    0x8C220000U &&
                 (deferred_cpu.read_cop0(nemesis::mips::cop0_cause) &
                     (1U << 10U)) != 0U,
                 "deferred LW retires with timer IRQ synchronized"))
