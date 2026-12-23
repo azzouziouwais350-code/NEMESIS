@@ -62,9 +62,10 @@ No production behavior is changed by this audit.
 - DCIC bits 12-13 suppress SB/SH/SW/SWL/SWR without exception entry. SWC2 is outside this path. Regression tests verify RAM, scratchpad and GPU GP0 behavior; the GP0 control case confirms that normal writes still occur when suppression is disabled.
 - MTC0 DCIC writes clear unused bits 6-11 and 16-22 while preserving the undocumented writable bits 14-15. A focused regression test covers the mask.
 - Trace-event detection covers decoded conditional branches and jumps/calls (including J, JAL, JR and JALR), before the control-transfer instruction executes. TR selects debug exception entry versus status-only reporting.
+- BC0F/BC0T are decoded and executed. The PS1 COP0 condition input is always false: BC0F always branches, BC0T never branches, and both execute the delay slot. RT bit 1 is ignored. Both require Status.CU0 even in kernel mode; with CU0 clear they raise Coprocessor Unusable (CE=0).
 - General exceptions and COP0 debug exceptions use distinct staged exception classes and BEV-dependent vectors. Ordinary BREAK remains on the general exception path.
 - Branch-delay metadata is retained through the delay-slot instruction. Cause.BT and TAR are staged for exceptions in a taken-branch delay slot.
-- Focused tests cover PC/data breakpoints, status-only behavior, segment gating, privilege/address-error priority, trace on branches and jumps, store suppression, debug vectors, and selected delay-slot cases.
+- Focused tests cover PC/data breakpoints, status-only behavior, segment gating, privilege/address-error priority, trace on branches and jumps, BC0F/BC0T behavior and CU0 faults, store suppression, debug vectors, and selected delay-slot cases.
 
 [H] The current interpreter checks PC breakpoint, then trace, then data-address breakpoint. This is the implementation's present ordering, not a hardware-qualified priority rule for simultaneous matches. Trace behavior inside a delay slot and simultaneous breakpoint interactions remain open qualification questions.
 
@@ -98,4 +99,4 @@ No production behavior is changed by this audit.
 
 ## Status
 
-Audit refreshed on 2026-12-23 to reflect the current branch implementation. This commit changes documentation only; production behavior is covered by the implementation and regression-test commits listed in the repository history. DCIC unused-bit masking, expanded store-discard behavior, ignored MTC0 writes to read-only/N/A registers, and user-mode access to COP0 registers 16-31 are CI-validated. Commits `54bd14b`, `a109650` and `10cda519` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC. MFC0 reads from COP0 registers 16-31 now preserve `rt` without scheduling a delayed load, following the current PSX-SPX development page.
+Audit refreshed on 2026-12-23 to reflect the current branch implementation. This commit changes documentation only; production behavior is covered by the implementation and regression-test commits listed in the repository history. DCIC unused-bit masking, expanded store-discard behavior, ignored MTC0 writes to read-only/N/A registers, and user-mode access to COP0 registers 16-31 are CI-validated. Commits `54bd14b`, `a109650` and `10cda519` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC. MFC0 reads from COP0 registers 16-31 now preserve `rt` without scheduling a delayed load, following the current PSX-SPX development page. BC0F/BC0T implementation and tests are covered by the latest branch commits; CI status is pending.
