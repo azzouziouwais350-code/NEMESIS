@@ -498,6 +498,12 @@ auto test_mips_interpreter() -> bool {
         exception_history.gpr_write_mask = 1U << 8U;
         exception_history.destination_register = 8U;
         exception_history.writeback_pending = true;
+        auto& exception_fetch_latch = exception_state.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::fetch);
+        exception_fetch_latch.valid = true;
+        auto& exception_decode_latch = exception_state.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::decode);
+        exception_decode_latch.valid = true;
         nemesis::mips::raise_exception(
             exception_state, nemesis::mips::ExceptionCode::address_error_load,
             0x00003003U, true);
@@ -513,7 +519,8 @@ auto test_mips_interpreter() -> bool {
             exception_state.read_cop0(nemesis::mips::cop0_status) ==
                 ((0x15U & ~0x3FU) | ((0x15U << 2U) & 0x3FU)) &&
             !exception_state.has_pending_load() && !exception_state.in_delay_slot() &&
-            !exception_history.valid,
+            !exception_history.valid && !exception_fetch_latch.valid &&
+            !exception_decode_latch.valid,
             "exception entry records architectural state and invalidates shadow RAW history"))
             return false;
 
