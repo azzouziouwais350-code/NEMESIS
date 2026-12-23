@@ -314,24 +314,29 @@ auto test_mips_exceptions() -> bool {
             (cop0_dcic_db | cop0_dcic_da | cop0_dcic_read)) != 0U)
         return fail(__LINE__);
 
-    // With TR clear, a matching read only records status and the load proceeds.
+    // With TR clear, a matching data breakpoint records DB/DA/READ.
+    // A PC breakpoint in the next-three-opcode window is recorded as well,
+    // while the load still completes normally.
     state.reset();
     constexpr std::uint32_t data_status_pc = base + 0x340U;
     state.set_pc(data_status_pc);
     state.set_next_pc(data_status_pc + 4U);
     state.write_gpr(1U, watched_address);
+    state.write_cop0(cop0_bpc, data_status_pc + 8U);
+    state.write_cop0(cop0_bpcm, 0xFFFFFFFFU);
     state.write_cop0(cop0_bda, watched_address);
     state.write_cop0(cop0_bdam, 0xFFFFFFFFU);
     state.write_cop0(cop0_dcic,
-        cop0_dcic_de | cop0_dcic_dae | cop0_dcic_dr | cop0_dcic_kd);
+        cop0_dcic_de | cop0_dcic_pce | cop0_dcic_dae |
+        cop0_dcic_dr | cop0_dcic_kd);
     if (memory.write32(data_status_pc, 0x8C280000U) != MemoryAccess::success ||
         step_instruction(state, memory) != StepResult::executed ||
         !state.has_pending_load() ||
         state.pending_load_register() != 8U ||
         state.pending_load_value() != 0xCAFEBABEU ||
         (state.read_cop0(cop0_dcic) &
-            (cop0_dcic_db | cop0_dcic_da | cop0_dcic_read)) !=
-            (cop0_dcic_db | cop0_dcic_da | cop0_dcic_read))
+            (cop0_dcic_db | cop0_dcic_da | cop0_dcic_read | cop0_dcic_pc)) !=
+            (cop0_dcic_db | cop0_dcic_da | cop0_dcic_read | cop0_dcic_pc))
         return fail(__LINE__);
 
     // A data breakpoint in a taken branch delay slot records BD, BT and TAR.
