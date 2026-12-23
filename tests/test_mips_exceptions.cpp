@@ -1342,19 +1342,20 @@ auto test_mips_exceptions() -> bool {
     };
     for (const auto opcode : unsupported_cop0_memory_opcodes) {
         for (const auto status_value : unsupported_cop0_status_values) {
+            const bool user_mode = (status_value & cop0_status_ku_current) != 0U;
+            const auto instruction_pc = user_mode ? 0x00010440U : unsupported_cop0_pc;
             state.reset();
-            state.set_pc(unsupported_cop0_pc);
-            state.set_next_pc(unsupported_cop0_pc + 4U);
+            state.set_pc(instruction_pc);
+            state.set_next_pc(instruction_pc + 4U);
             state.write_cop0(cop0_status, status_value);
             // Deliberately misaligned/unmapped effective address: CpU must
             // win before address checking or any memory-side effect.
             state.write_gpr(1U, 0x1F801003U);
             state.write_gpr(2U, 0xA5A55A5AU);
-            if (memory.write32(unsupported_cop0_pc, opcode) !=
-                    MemoryAccess::success ||
+            if (memory.write32(instruction_pc, opcode) != MemoryAccess::success ||
                 step_instruction(state, memory) != StepResult::exception_taken ||
                 state.pc() != normal_vector ||
-                state.read_cop0(cop0_epc) != unsupported_cop0_pc ||
+                state.read_cop0(cop0_epc) != instruction_pc ||
                 (state.read_cop0(cop0_cause) & 0x7CU) != (11U << 2U) ||
                 (state.read_cop0(cop0_cause) & (3U << 28U)) != 0U ||
                 state.read_gpr(2U) != 0xA5A55A5AU ||
