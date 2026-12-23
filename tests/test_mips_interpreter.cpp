@@ -44,11 +44,17 @@ auto test_mips_interpreter() -> bool {
                 cpu.read_gpr(3U) == 0x33U,
                 "shadow decode leaves interpreter result unchanged"))
             return false;
+        const auto& fetch_result = cpu.cpu_pipeline_state().fetch_result();
         const auto& decode_latch = cpu.cpu_pipeline_state().stage(
             nemesis::mips::CpuPipelineStage::decode);
-        if (!require(decode_latch.valid &&
-                decode_latch.instruction_pc == instruction_pc &&
-                decode_latch.instruction == instruction_word &&
+        if (!require(fetch_result.valid &&
+                fetch_result.instruction_pc == instruction_pc &&
+                fetch_result.instruction_word == instruction_word &&
+                fetch_result.elapsed_cycles ==
+                    nemesis::mips::InstructionCache::miss_cycles &&
+                decode_latch.valid &&
+                decode_latch.instruction_pc == fetch_result.instruction_pc &&
+                decode_latch.instruction == fetch_result.instruction_word &&
                 decode_latch.source_register_1 == 1U &&
                 decode_latch.source_register_2 == 2U &&
                 decode_latch.source_value_1 == 0x11U &&
@@ -563,6 +569,8 @@ auto test_mips_interpreter() -> bool {
         pipeline.last_completed_instruction().valid = true;
         pipeline.last_completed_instruction().successor_pc = missing_pc;
         pipeline.last_completed_instruction().gpr_write_mask = 1U << 6U;
+        pipeline.fetch_result() = {
+            true, missing_pc, 0x24060001U, 1U};
         for (std::size_t index = 0U;
              index < nemesis::mips::cpu_pipeline_stage_count; ++index) {
             auto& latch = pipeline.stages()[index];
@@ -576,7 +584,8 @@ auto test_mips_interpreter() -> bool {
                 fetch_fault_state.read_cop0(nemesis::mips::cop0_cause) % 128U ==
                     (static_cast<std::uint32_t>(
                         nemesis::mips::ExceptionCode::instruction_bus_error) << 2U) &&
-                !pipeline.last_completed_instruction().valid,
+                !pipeline.last_completed_instruction().valid &&
+                !pipeline.fetch_result().valid,
                 "instruction fetch fault enters exception before decode publication"))
             return false;
         for (const auto& latch : pipeline.stages()) {
@@ -604,6 +613,8 @@ auto test_mips_interpreter() -> bool {
         interrupt_history.successor_pc = interrupt_pc;
         interrupt_history.gpr_write_mask = 1U << 7U;
         interrupt_history.destination_register = 7U;
+        interrupt_pipeline.fetch_result() = {
+            true, interrupt_pc, 0x00C72821U, 1U};
         for (std::size_t index = 0U;
              index < nemesis::mips::cpu_pipeline_stage_count; ++index) {
             auto& latch = interrupt_pipeline.stages()[index];
@@ -621,7 +632,8 @@ auto test_mips_interpreter() -> bool {
                 !interrupt_pipeline.stage(nemesis::mips::CpuPipelineStage::decode).valid &&
                 !interrupt_pipeline.stage(nemesis::mips::CpuPipelineStage::execute).valid &&
                 !interrupt_pipeline.stage(nemesis::mips::CpuPipelineStage::memory).valid &&
-                !interrupt_pipeline.stage(nemesis::mips::CpuPipelineStage::writeback).valid,
+                !interrupt_pipeline.stage(nemesis::mips::CpuPipelineStage::writeback).valid &&
+                !interrupt_pipeline.fetch_result().valid,
                 "interrupt entry flushes observer stages before decode publication"))
             return false;
     }
