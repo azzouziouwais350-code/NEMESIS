@@ -1294,6 +1294,32 @@ static auto step_instruction_impl(
 
     const auto instruction = decode(word);
 
+    // Non-invasive shadow observation: reuse the already-fetched word and
+    // decoded operand metadata. Only the RD latch is populated; no future
+    // instruction is fetched and no architectural or bus state is changed.
+    auto& pipeline = state.cpu_pipeline_state();
+    pipeline.reset();
+    auto& decode_latch = pipeline.stage(CpuPipelineStage::decode);
+    decode_latch.valid = true;
+    decode_latch.instruction_pc = instruction_address;
+    decode_latch.instruction = word;
+    decode_latch.gpr_read_mask = gpr_read_mask(instruction);
+    decode_latch.gpr_write_mask = gpr_write_mask(instruction);
+    if (reads_gpr(instruction, instruction.rs)) {
+        decode_latch.source_register_1 = instruction.rs;
+        decode_latch.source_value_1 = state.read_gpr(instruction.rs);
+    }
+    if (reads_gpr(instruction, instruction.rt)) {
+        decode_latch.source_register_2 = instruction.rt;
+        decode_latch.source_value_2 = state.read_gpr(instruction.rt);
+    }
+    for (std::uint8_t reg = 1U; reg < 32U; ++reg) {
+        if ((decode_latch.gpr_write_mask & (std::uint32_t{1U} << reg)) != 0U) {
+            decode_latch.destination_register = reg;
+            break;
+        }
+    }
+
     // PS1 COP0 execution breakpoint: match the fetched PC before the opcode
     // executes. Segment gating is based on the address, not current KU mode.
     const auto dcic = state.read_cop0(cop0_dcic);
