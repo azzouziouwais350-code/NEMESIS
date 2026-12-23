@@ -208,6 +208,32 @@ auto test_mips_exceptions() -> bool {
         !state.has_pending_load())
         return fail(__LINE__);
 
+    // CU0 also permits MTC0 and RFE from user mode, not only MFC0.
+    state.set_pc(user_code + 8U);
+    state.set_next_pc(user_code + 12U);
+    state.write_cop0(cop0_status, cop0_status_ku_current | (1U << 28U));
+    state.write_gpr(9U, 0x0000000CU);
+    if (memory.write32(user_code + 8U, 0x40896000U) != MemoryAccess::success)
+        return fail(__LINE__);
+    state.instruction_cache().invalidate(user_code + 8U);
+    if (step_instruction(state, memory) != StepResult::executed ||
+        state.read_cop0(cop0_status) != 0x0000000CU)
+        return fail(__LINE__);
+
+    constexpr std::uint32_t user_rfe_status =
+        cop0_status_ku_current | (1U << 28U) | 0x0CU;
+    state.set_pc(user_code + 12U);
+    state.set_next_pc(user_code + 16U);
+    state.write_cop0(cop0_status, user_rfe_status);
+    if (memory.write32(user_code + 12U, 0x42000010U) != MemoryAccess::success)
+        return fail(__LINE__);
+    state.instruction_cache().invalidate(user_code + 12U);
+    constexpr std::uint32_t expected_user_rfe_status =
+        (user_rfe_status & ~0x0FU) | ((user_rfe_status >> 2U) & 0x0FU);
+    if (step_instruction(state, memory) != StepResult::executed ||
+        state.read_cop0(cop0_status) != expected_user_rfe_status)
+        return fail(__LINE__);
+
     // Interrupts require global enable and an enabled pending Cause bit.
     state.reset();
     state.set_pc(base + 44U);
