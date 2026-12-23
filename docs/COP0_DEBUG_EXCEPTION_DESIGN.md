@@ -8,11 +8,15 @@ Implementation is in progress on `feature/r3000a-multiply-divide`.
 - explicit general/debug exception classes and BEV-dependent debug vectors;
 - atomic DCIC debug-status publication on debug exception entry;
 - PC breakpoint matching using BPC/BPCM, DE/PCE and KD/UD;
+- data-address breakpoint matching for aligned LB/LBU/LH/LHU/LW/SB/SH/SW operations;
+- data-breakpoint read/write status flags, TR trap-vs-status-only behavior, and KD/UD segment gating;
+- privilege/address-error priority before data-breakpoint handling;
+- breakpoint checks before synchronous memory access and before resumable internal RAM/scratchpad loads;
 - branch-delay metadata retained through the delay-slot instruction;
 - Cause.BT and COP0 TAR updates for exceptions in taken-branch delay slots;
-- tests for trapped/non-trapped PC breakpoints, taken/not-taken delay slots and ordinary BREAK separation.
+- tests for trapped/non-trapped PC breakpoints, data reads/writes, status-only behavior, user-mode address-error priority, taken-branch delay slots and ordinary BREAK separation.
 
-Data-address breakpoints, trace events and DCIC store suppression remain unimplemented. CI validation for the latest branch head is pending.
+Data breakpoints for LWL/LWR/SWL/SWR remain deliberately deferred pending address-lane qualification. Trace events and DCIC store suppression remain unimplemented. The newest CI runs for the data-breakpoint slice are in progress.
 
 The preceding `COP0_DEBUG_REGISTERS_AUDIT.md` records the PS1 COP0 debug-register map and the hardware-evidence limits.
 
