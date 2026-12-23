@@ -31,6 +31,9 @@ struct CpuPipelineLatch final {
     std::uint32_t writeback_value{};
 
     auto clear() noexcept -> void { *this = {}; }
+
+    friend auto operator==(const CpuPipelineLatch&, const CpuPipelineLatch&)
+        -> bool = default;
 };
 
 enum class CpuPipelineStage : std::uint8_t {
@@ -62,6 +65,10 @@ public:
         -> const CpuPipelineLatch& {
         return stages_[static_cast<std::size_t>(stage)];
     }
+
+    // Explicitly preserve every latch during a modeled stall cycle.
+    // No clock or bus is advanced here; the cycle driver owns that work.
+    auto hold_one_cycle() noexcept -> void {}
 
     // Advance one modeled cycle. A new fetch bubble is inserted; callers
     // must populate it explicitly. Stalls are represented by not advancing.
