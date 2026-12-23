@@ -631,3 +631,18 @@ Ubuntu/Clang and Windows/MSVC, including configure, build and tests.
 This is synchronous-path arbitration coverage. It does not qualify the
 provisional RAM load-cycle count, establish deferred sampling, or resolve
 DMA visibility of pending CPU W-buffer stores.
+
+
+## DMA-delayed merge-load regression boundary (2026-12-23)
+
+The interpreter regression suite now exercises both merge-load directions while OTC DMA owns the external bus:
+
+- `LWL` at a nonzero byte offset reads the aligned RAM word after the CPU receives a bus grant, then preserves the untouched low destination lanes.
+- `LWR` at a nonzero byte offset uses the same aligned-word arbitration path and preserves the untouched high destination lanes.
+- The test primes the instruction cache before DMA starts, so instruction fetch does not mask the data-bus wait.
+- While suspended, the instruction PC and destination GPR remain unchanged and no architectural pending load is published.
+- After the grant, the expected merged value is scheduled as a load result; the following instruction observes the pre-load GPR value, and the destination is updated at the normal R3000A load-delay boundary.
+
+This is functional regression coverage for the current deferred-load path, not a claim that OTC timing or the exact CPU sampling edge is hardware-cycle-accurate. The test covers one representative nonzero offset for each merge direction and a short OTC transfer. It does not qualify every byte lane, DMA channel, CPU-chopping window, simultaneous interrupt boundary, or interaction with a pre-existing pending load. Those combinations remain separate test/evidence work; do not infer them from this focused case.
+
+The test-only commit `e5a7bbee8fb81c4e9a0eac1c20cb818cd69ec8b8` passed the required Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC CI jobs. No production timing behavior changed in that commit.
