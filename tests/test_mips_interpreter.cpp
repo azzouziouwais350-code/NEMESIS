@@ -228,6 +228,60 @@ auto test_mips_interpreter() -> bool {
     }
 
     {
+        // JAL writes $ra, the delay-slot consumer reads it, and execution
+        // then continues at the resolved jump target rather than PC+8.
+        GuestMemory memory{};
+        CpuState cpu{};
+        constexpr std::uint32_t instruction_pc = 0x80005000U;
+        constexpr std::uint32_t delay_slot_pc = instruction_pc + 4U;
+        constexpr std::uint32_t target_pc = instruction_pc + 0x10U;
+        constexpr std::uint32_t jal = 0x0C140004U; // JAL 0x80005010
+        constexpr std::uint32_t consume_link = 0x03E01821U; // ADDU r3,r31,r0
+        constexpr std::uint32_t consume_delay_result = 0x00602021U; // ADDU r4,r3,r0
+        if (!require(
+                memory.write32(0x00005000U, jal) ==
+                    nemesis::mips::MemoryAccess::success &&
+                memory.write32(0x00005004U, consume_link) ==
+                    nemesis::mips::MemoryAccess::success &&
+                memory.write32(0x00005010U, consume_delay_result) ==
+                    nemesis::mips::MemoryAccess::success,
+                "shadow JAL dependency fixture setup"))
+            return false;
+        cpu.set_pc(instruction_pc);
+        cpu.set_next_pc(delay_slot_pc);
+        if (!require(step_instruction(cpu, memory) == StepResult::executed &&
+                cpu.in_delay_slot() && cpu.delay_slot_branch_taken() &&
+                cpu.pc() == delay_slot_pc,
+                "JAL resolves target and schedules its delay slot"))
+            return false;
+        if (!require(step_instruction(cpu, memory) == StepResult::executed &&
+                cpu.pc() == target_pc && cpu.read_gpr(3U) == instruction_pc + 8U,
+                "JAL delay slot consumes architectural link value"))
+            return false;
+        const auto& delay_latch = cpu.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::decode);
+        if (!require(delay_latch.raw_dependency &&
+                !delay_latch.raw_dependency_from_pending_load &&
+                delay_latch.raw_dependency_register_mask == (1U << 31U) &&
+                delay_latch.source_register_1 == 31U &&
+                delay_latch.source_value_1 == instruction_pc + 8U,
+                "shadow observer detects JAL link-to-delay-slot RAW edge"))
+            return false;
+        if (!require(step_instruction(cpu, memory) == StepResult::executed &&
+                cpu.read_gpr(4U) == instruction_pc + 8U,
+                "jump target consumes delay-slot result"))
+            return false;
+        const auto& target_latch = cpu.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::decode);
+        if (!require(target_latch.raw_dependency &&
+                target_latch.raw_dependency_register_mask == (1U << 3U) &&
+                target_latch.source_register_1 == 3U &&
+                target_latch.source_value_1 == instruction_pc + 8U,
+                "shadow observer follows resolved jump target for next RAW edge"))
+            return false;
+    }
+
+    {
         CpuState exception_state{};
         exception_state.set_pc(0x80012004U);
         exception_state.set_next_pc(0x80012008U);
