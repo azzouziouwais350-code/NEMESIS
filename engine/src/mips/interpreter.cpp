@@ -804,11 +804,16 @@ static auto execute_instruction_impl(
     case Operation::mfc0:
     case Operation::mtc0:
     case Operation::rfe: {
-        // On the PS1, CU0 permits COP0 access from user mode; kernel mode
-        // retains access regardless of CU0.
+        // PS1 COP0 registers 16-31 are the special "garbage" window:
+        // MFC0/MTC0 access there is not gated by CU0. Ordinary registers
+        // (0-15) and RFE still require kernel mode or Status.CU0.
         constexpr std::uint32_t cop0_status_cu0 = 1U << 28U;
         const auto status = state.read_cop0(cop0_status);
-        if ((status & cop0_status_ku_current) != 0U &&
+        const auto cop0_reg = instruction.coprocessor_register;
+        const bool requires_cu0 =
+            operation == Operation::rfe || cop0_reg < 16U;
+        if (requires_cu0 &&
+            (status & cop0_status_ku_current) != 0U &&
             (status & cop0_status_cu0) == 0U) {
             return StepResult::coprocessor_unusable;
         }
