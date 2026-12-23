@@ -552,6 +552,41 @@ auto test_mips_interpreter() -> bool {
     }
 
     {
+        // A failed authoritative fetch must not publish a decode observation
+        // or retain a stale adjacent-instruction relationship.
+        GuestMemory missing_instruction_memory{};
+        CpuState fetch_fault_state{};
+        constexpr std::uint32_t missing_pc = 0x80013C00U;
+        fetch_fault_state.set_pc(missing_pc);
+        fetch_fault_state.set_next_pc(missing_pc + 4U);
+        auto& pipeline = fetch_fault_state.cpu_pipeline_state();
+        pipeline.last_completed_instruction().valid = true;
+        pipeline.last_completed_instruction().successor_pc = missing_pc;
+        pipeline.last_completed_instruction().gpr_write_mask = 1U << 6U;
+        for (std::size_t index = 0U;
+             index < nemesis::mips::cpu_pipeline_stage_count; ++index) {
+            auto& latch = pipeline.stages()[index];
+            latch.valid = true;
+            latch.instruction_pc = missing_pc + static_cast<std::uint32_t>(index * 4U);
+            latch.instruction = 0x24060001U;
+        }
+        if (!require(step_instruction(fetch_fault_state, missing_instruction_memory) ==
+                StepResult::exception_taken &&
+                fetch_fault_state.pc() == 0x80000080U &&
+                fetch_fault_state.read_cop0(nemesis::mips::cop0_cause) % 128U ==
+                    (static_cast<std::uint32_t>(
+                        nemesis::mips::ExceptionCode::instruction_bus_error) << 2U) &&
+                !pipeline.last_completed_instruction().valid,
+                "instruction fetch fault enters exception before decode publication"))
+            return false;
+        for (const auto& latch : pipeline.stages()) {
+            if (!require(!latch.valid,
+                    "instruction fetch fault leaves no stale shadow stage"))
+                return false;
+        }
+    }
+
+    {
         auto interrupt_bus = std::make_unique<PsxBus>();
         CpuState interrupt_state{};
         constexpr std::uint32_t interrupt_pc = 0x80014000U;
@@ -563,19 +598,31 @@ auto test_mips_interpreter() -> bool {
         interrupt_state.set_next_pc(interrupt_pc + 4U);
         interrupt_state.write_cop0(nemesis::mips::cop0_status,
             1U | (1U << 10U));
-        auto& interrupt_history = interrupt_state.cpu_pipeline_state()
-            .last_completed_instruction();
+        auto& interrupt_pipeline = interrupt_state.cpu_pipeline_state();
+        auto& interrupt_history = interrupt_pipeline.last_completed_instruction();
         interrupt_history.valid = true;
         interrupt_history.successor_pc = interrupt_pc;
         interrupt_history.gpr_write_mask = 1U << 7U;
         interrupt_history.destination_register = 7U;
+        for (std::size_t index = 0U;
+             index < nemesis::mips::cpu_pipeline_stage_count; ++index) {
+            auto& latch = interrupt_pipeline.stages()[index];
+            latch.valid = true;
+            latch.instruction_pc = interrupt_pc + static_cast<std::uint32_t>(index * 4U);
+            latch.instruction = 0x24070001U;
+        }
         interrupt_bus->interrupts().request(1U << 3U);
         interrupt_bus->interrupts().write_mask(1U << 3U);
         if (!require(step_instruction(interrupt_state, *interrupt_bus) ==
                 StepResult::exception_taken &&
                 interrupt_state.read_cop0(nemesis::mips::cop0_epc) == interrupt_pc &&
-                !interrupt_history.valid,
-                "interrupt entry invalidates adjacent RAW history before decode"))
+                !interrupt_history.valid &&
+                !interrupt_pipeline.stage(nemesis::mips::CpuPipelineStage::fetch).valid &&
+                !interrupt_pipeline.stage(nemesis::mips::CpuPipelineStage::decode).valid &&
+                !interrupt_pipeline.stage(nemesis::mips::CpuPipelineStage::execute).valid &&
+                !interrupt_pipeline.stage(nemesis::mips::CpuPipelineStage::memory).valid &&
+                !interrupt_pipeline.stage(nemesis::mips::CpuPipelineStage::writeback).valid,
+                "interrupt entry flushes observer stages before decode publication"))
             return false;
     }
 
