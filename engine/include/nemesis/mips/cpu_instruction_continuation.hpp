@@ -28,7 +28,7 @@ struct CpuInstructionException final {
     std::uint32_t status{};
     std::uint32_t vector_pc{};
     std::uint32_t vector_next_pc{};
-    bool cancel_pending_load{true};
+    bool retire_pending_load{true};
 };
 
 struct CpuInstructionContinuationEffects final {
