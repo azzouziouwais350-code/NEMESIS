@@ -1623,6 +1623,19 @@ auto commit_cpu_internal_memory_load_execution(
     cpu.clear_pending_load();
     cpu.schedule_load(result.destination_register, result.result_value);
 
+    // Publish the resumed load to the same adjacent-instruction shadow
+    // history used by the synchronous interpreter. This happens only after
+    // the guarded architectural commit, so a waiting/retried continuation
+    // cannot publish the producer twice.
+    const auto decoded = decode(result.instruction_word);
+    auto& history = cpu.cpu_pipeline_state().last_completed_instruction();
+    history.valid = true;
+    history.successor_pc = result.next_pc;
+    history.gpr_write_mask = gpr_write_mask(decoded);
+    history.destination_register = result.destination_register;
+    history.writeback_pending = cpu.has_pending_load() &&
+        cpu.pending_load_register() == result.destination_register;
+
     output = result;
     return retire_cpu_internal_memory_load_execution(state);
 }
