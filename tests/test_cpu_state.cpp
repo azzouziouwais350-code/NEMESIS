@@ -96,6 +96,19 @@ auto test_cpu_state() -> bool {
         branch_ex != branch_before_flush)
         return false;
 
+    // Flush arbitration is deterministic: exception/interrupt wins over
+    // branch redirect, while a branch-only request preserves the delay slot.
+    using nemesis::mips::CpuPipelineFlushAction;
+    if (nemesis::mips::arbitrate_cpu_pipeline_flush(false, false) !=
+            CpuPipelineFlushAction::none ||
+        nemesis::mips::arbitrate_cpu_pipeline_flush(false, true) !=
+            CpuPipelineFlushAction::branch_preserving_delay_slot ||
+        nemesis::mips::arbitrate_cpu_pipeline_flush(true, false) !=
+            CpuPipelineFlushAction::exception_or_interrupt ||
+        nemesis::mips::arbitrate_cpu_pipeline_flush(true, true) !=
+            CpuPipelineFlushAction::exception_or_interrupt)
+        return false;
+
     nemesis::mips::CpuState state{};
 
     // The staged pipeline starts as five explicit bubbles.
