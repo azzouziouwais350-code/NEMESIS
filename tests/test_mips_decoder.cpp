@@ -1,8 +1,10 @@
 #include <nemesis/mips/instruction.hpp>
 
 #include <cstdint>
+#include <iostream>
 
 auto test_mips_decoder() -> bool {
+    const auto fail = [](int line) { std::cerr << "[MIPS-DECODER-TEST] failure at line " << line << '\n'; return false; };
     using nemesis::mips::Operation;
     using nemesis::mips::decode;
 
