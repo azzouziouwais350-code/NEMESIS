@@ -73,6 +73,32 @@ namespace {
     }
 }
 
+// PS1 debug hardware also reports a PC breakpoint in the next three
+// sequential opcode slots alongside a data breakpoint. This is an address
+// comparator look-ahead only: it must not fetch instructions or touch memory.
+[[nodiscard]] auto pc_breakpoint_lookahead_status_bits(
+    const CpuState& state, std::uint32_t instruction_address) noexcept
+    -> std::uint32_t {
+    const auto dcic = state.read_cop0(cop0_dcic);
+    const auto required = cop0_dcic_de | cop0_dcic_pce;
+    if ((dcic & required) != required) return 0U;
+
+    const auto bpc = state.read_cop0(cop0_bpc);
+    const auto bpcm = state.read_cop0(cop0_bpcm);
+    for (std::uint32_t distance = 1U; distance <= 3U; ++distance) {
+        const auto candidate = instruction_address + distance * 4U;
+        const bool in_kuseg = candidate < 0x80000000U;
+        const bool in_kseg01 = candidate >= 0x80000000U &&
+            candidate <= 0xBFFFFFFFU;
+        const bool segment_enabled =
+            (in_kuseg && (dcic & cop0_dcic_ud) != 0U) ||
+            (in_kseg01 && (dcic & cop0_dcic_kd) != 0U);
+        if (segment_enabled && (((candidate ^ bpc) & bpcm) == 0U))
+            return cop0_dcic_pc;
+    }
+    return 0U;
+}
+
 // Return the DCIC status flags for the first supported data-address
 // breakpoint slice. Merge operations are deliberately excluded until the
 // PS1 comparator's address-lane behavior for LWL/LWR/SWL/SWR is qualified.
@@ -1324,14 +1350,16 @@ static auto step_instruction_impl(
         const auto data_flags =
             data_breakpoint_status_bits(state, instruction.operation, address);
         if (data_flags != 0U) {
+            const auto combined_flags = data_flags |
+                pc_breakpoint_lookahead_status_bits(state, instruction_address);
             const auto current_dcic = state.read_cop0(cop0_dcic);
             if ((current_dcic & cop0_dcic_tr) != 0U) {
                 if (timing != nullptr) timing->cycles = fetch_cycles;
-                if (!raise_debug_exception(state, data_flags))
+                if (!raise_debug_exception(state, combined_flags))
                     return StepResult::continuation_conflict;
                 return StepResult::exception_taken;
             }
-            state.write_cop0(cop0_dcic, current_dcic | data_flags);
+            state.write_cop0(cop0_dcic, current_dcic | combined_flags);
         }
     }
 
