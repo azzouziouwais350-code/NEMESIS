@@ -3244,7 +3244,7 @@ auto test_mips_interpreter() -> bool {
         for (std::size_t index = 0U; index < stores.size(); ++index) {
             const auto instruction_address = code +
                 static_cast<std::uint32_t>(index * 4U);
-            if (!require(bus.write32(instruction_address, stores[index].opcode) ==
+            if (!require(bus.write32(instruction_address, stores[index]) ==
                     nemesis::mips::MemoryAccess::success,
                     "DCIC W-buffer regression instruction setup"))
                 return false;
@@ -3256,7 +3256,6 @@ auto test_mips_interpreter() -> bool {
             discarded.write_gpr(2U, replacement);
             discarded.write_cop0(nemesis::mips::cop0_dcic, 1U << 12U);
             std::uint32_t observed = 0U;
-            const auto effective_address = data + stores[index].address_offset;
             if (!require(step_instruction(discarded, bus) == StepResult::executed &&
                     discarded.write_queue().empty() &&
                     bus.read32(data, observed) ==
@@ -3264,7 +3263,6 @@ auto test_mips_interpreter() -> bool {
                     observed == initial,
                     "DCIC-discarded store neither mutates RAM nor enters W-buffer"))
                 return false;
-            (void)effective_address;
         }
 
         CpuState normal{};
