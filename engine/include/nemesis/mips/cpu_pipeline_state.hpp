@@ -68,6 +68,9 @@ struct CpuPipelineInstructionHistory final {
     bool writeback_pending{};
 
     auto clear() noexcept -> void { *this = {}; }
+
+    friend auto operator==(const CpuPipelineInstructionHistory&,
+        const CpuPipelineInstructionHistory&) -> bool = default;
 };
 
 enum class CpuPipelineStage : std::uint8_t {
@@ -286,6 +289,64 @@ private:
     CpuPipelineInstructionHistory last_completed_instruction_{};
     CpuInstructionFetchResult fetch_result_{};
 };
+
+
+// Complete immutable shadow-state proposal for one conservative cycle step.
+// This is a plan only: callers must explicitly approve/commit it later.
+struct CpuPipelineCyclePlan final {
+    CpuPipelineCycleAction action{CpuPipelineCycleAction::advance};
+    std::array<CpuPipelineLatch, cpu_pipeline_stage_count> stages{};
+    CpuInstructionFetchResult fetch_result{};
+    CpuPipelineInstructionHistory last_completed_instruction{};
+
+    friend auto operator==(const CpuPipelineCyclePlan&,
+        const CpuPipelineCyclePlan&) -> bool = default;
+};
+
+[[nodiscard]] inline auto plan_cpu_pipeline_transition(
+    const CpuPipelineState& current,
+    const CpuPipelineCycleInputs& inputs) noexcept -> CpuPipelineCyclePlan {
+    CpuPipelineCyclePlan plan{};
+    plan.action = plan_cpu_pipeline_cycle(inputs);
+    plan.stages = current.stages();
+    plan.fetch_result = current.fetch_result();
+    plan.last_completed_instruction = current.last_completed_instruction();
+
+    switch (plan.action) {
+    case CpuPipelineCycleAction::cancel_for_exception_or_interrupt:
+        plan.stages = {};
+        plan.fetch_result.clear();
+        plan.last_completed_instruction.clear();
+        break;
+    case CpuPipelineCycleAction::flush_younger_fetch_for_branch:
+        // The qualified delay slot is already in RD. Advance that record and
+        // older work, while discarding only the younger sequential IF record.
+        for (std::size_t index = cpu_pipeline_stage_count - 1U;
+             index > 1U; --index) {
+            plan.stages[index] = plan.stages[index - 1U];
+        }
+        plan.stages[static_cast<std::size_t>(CpuPipelineStage::execute)] =
+            plan.stages[static_cast<std::size_t>(CpuPipelineStage::decode)];
+        plan.stages[static_cast<std::size_t>(CpuPipelineStage::decode)].clear();
+        plan.stages[static_cast<std::size_t>(CpuPipelineStage::fetch)].clear();
+        break;
+    case CpuPipelineCycleAction::advance:
+        for (std::size_t index = cpu_pipeline_stage_count - 1U;
+             index > 0U; --index) {
+            plan.stages[index] = plan.stages[index - 1U];
+        }
+        plan.stages[0U].clear();
+        break;
+    case CpuPipelineCycleAction::hold_for_decode_backpressure:
+    case CpuPipelineCycleAction::hold_for_delay_slot_admission:
+    case CpuPipelineCycleAction::hold_for_continuation:
+    case CpuPipelineCycleAction::hold_for_debug_boundary:
+        // Until independent per-stage readiness and debug boundary classes
+        // are modeled, holds conservatively preserve the entire snapshot.
+        break;
+    }
+    return plan;
+}
 
 
 } // namespace nemesis::mips
