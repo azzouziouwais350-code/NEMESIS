@@ -149,6 +149,41 @@ auto test_mips_interpreter() -> bool {
     if (!require(execute_instruction(state, decode(0x14000002U)) == StepResult::executed &&
         state.in_delay_slot() && state.next_pc() == 0x80030008U,
         "not-taken BNE")) return false;
+
+    // R3000A branch-and-link writes $ra even when the branch condition is
+    // false. The source register is captured before the unconditional link.
+    state.set_pc(0x80031000U);
+    state.set_next_pc(0x80031004U);
+    state.write_gpr(8U, 1U);
+    state.write_gpr(31U, 0xDEADBEEFU);
+    if (!require(execute_instruction(state, decode(0x05100002U)) ==
+            StepResult::executed &&
+        state.read_gpr(31U) == 0x80031008U &&
+        state.pc() == 0x80031004U && state.next_pc() == 0x80031008U &&
+        state.in_delay_slot(), "not-taken BLTZAL still writes link"))
+        return false;
+
+    state.set_pc(0x80031100U);
+    state.set_next_pc(0x80031104U);
+    state.write_gpr(8U, 0xFFFFFFFFU);
+    state.write_gpr(31U, 0xDEADBEEFU);
+    if (!require(execute_instruction(state, decode(0x05110002U)) ==
+            StepResult::executed &&
+        state.read_gpr(31U) == 0x80031108U &&
+        state.pc() == 0x80031104U && state.next_pc() == 0x80031108U &&
+        state.in_delay_slot(), "not-taken BGEZAL still writes link"))
+        return false;
+
+    // When rs is $ra, the branch condition uses its pre-link value.
+    state.set_pc(0x80031200U);
+    state.set_next_pc(0x80031204U);
+    state.write_gpr(31U, 0xFFFFFFFFU);
+    if (!require(execute_instruction(state, decode(0x07F00002U)) ==
+            StepResult::executed &&
+        state.read_gpr(31U) == 0x80031208U &&
+        state.next_pc() == 0x8003120CU && state.in_delay_slot(),
+        "BLTZAL tests old $ra before writing link"))
+        return false;
     if (!require(execute_instruction(state, decode(0x00000000U)) == StepResult::executed &&
         state.pc() == 0x80030008U && !state.in_delay_slot(),
         "not-taken BNE delay slot")) return false;
