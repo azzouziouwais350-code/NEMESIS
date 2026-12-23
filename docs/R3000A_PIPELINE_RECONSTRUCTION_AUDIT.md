@@ -464,3 +464,20 @@ the next qualification work must define same-cycle RD retirement and IF refill,
 branch/delay-slot flush priority, interrupt/debug cancellation, and how the
 existing deferred-load continuation blocks or resumes transfer. Until those
 rules are independently tested, no architectural pipeline overlap is enabled.
+
+### Delay-slot-preserving younger-fetch flush
+
+[V] The shadow pipeline now has an explicit `flush_fetch_preserving_delay_slot()`
+primitive. It clears only IF while leaving RD and all older stages unchanged.
+Its documented precondition is important: the caller must already have
+established that RD contains the architectural delay-slot instruction for a
+branch resolving in an older stage.
+
+[V] A regression seeds a taken-branch record in EX, a delay-slot instruction
+in RD, and a younger sequential instruction in IF. It verifies that the IF
+record is cleared while the exact RD and EX records are preserved.
+
+[H] This tests the required state mutation, not the complete branch protocol.
+The future cycle driver must prove when the delay-slot instruction has entered
+RD, prevent target fetch from overtaking it, and define exception/debug flush
+priority. The primitive is not wired into architectural branch execution.
