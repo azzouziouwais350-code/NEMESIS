@@ -108,14 +108,14 @@ auto differential_load_case(
     nemesis::mips::Operation operation,
     std::uint32_t opcode,
     std::uint32_t offset,
-    bool in_delay_slot) noexcept -> bool {
+    bool in_delay_slot,
+    std::uint32_t prior_load_register = 6U) noexcept -> bool {
     using namespace nemesis::mips;
     constexpr std::uint32_t pc = 0x80001000U;
     constexpr std::uint32_t next_pc = 0x80001004U;
     constexpr std::uint32_t base = 0x80000200U;
     constexpr std::uint32_t old_rt = 0x89ABCDEFU;
     constexpr std::uint32_t prior_load = 0x13579BDFU;
-    constexpr std::uint32_t prior_load_register = 6U;
     constexpr std::uint32_t memory_word = 0x80F17E2DU;
     const std::uint32_t raw =
         (opcode << 26U) | (1U << 21U) | (2U << 16U) | offset;
@@ -787,7 +787,9 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         !differential_load_case(Operation::lhu, 0x25U, 0U, true) ||
         !differential_load_case(Operation::lw, 0x23U, 0U, false) ||
         !differential_load_case(Operation::lwl, 0x22U, 1U, true) ||
-        !differential_load_case(Operation::lwr, 0x26U, 2U, false))
+        !differential_load_case(Operation::lwr, 0x26U, 2U, false) ||
+        !differential_load_case(Operation::lwl, 0x22U, 1U, false, 2U) ||
+        !differential_load_case(Operation::lwr, 0x26U, 2U, true, 2U))
         return false;
 
     return true;
