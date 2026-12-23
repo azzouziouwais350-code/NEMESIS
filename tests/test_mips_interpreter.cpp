@@ -26,6 +26,51 @@ auto test_mips_interpreter() -> bool {
     };
 
     {
+        // The shadow observer must capture the one real fetch/decode without
+        // issuing a second read or changing architectural execution.
+        GuestMemory memory{};
+        CpuState cpu{};
+        constexpr std::uint32_t instruction_pc = 0x80001000U;
+        constexpr std::uint32_t instruction_word = 0x00221821U; // ADDU r3,r1,r2
+        if (!require(memory.write32(0x00001000U, instruction_word) ==
+                nemesis::mips::MemoryAccess::success,
+                "shadow decode fixture setup"))
+            return false;
+        cpu.set_pc(instruction_pc);
+        cpu.set_next_pc(instruction_pc + 4U);
+        cpu.write_gpr(1U, 0x11U);
+        cpu.write_gpr(2U, 0x22U);
+        if (!require(step_instruction(cpu, memory) == StepResult::executed &&
+                cpu.read_gpr(3U) == 0x33U,
+                "shadow decode leaves interpreter result unchanged"))
+            return false;
+        const auto& decode_latch = cpu.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::decode);
+        if (!require(decode_latch.valid &&
+                decode_latch.instruction_pc == instruction_pc &&
+                decode_latch.instruction == instruction_word &&
+                decode_latch.source_register_1 == 1U &&
+                decode_latch.source_register_2 == 2U &&
+                decode_latch.source_value_1 == 0x11U &&
+                decode_latch.source_value_2 == 0x22U &&
+                decode_latch.destination_register == 3U &&
+                decode_latch.gpr_read_mask == ((1U << 1U) | (1U << 2U)) &&
+                decode_latch.gpr_write_mask == (1U << 3U),
+                "shadow decode captures PC, instruction, operands and dependencies"))
+            return false;
+        if (!require(!cpu.cpu_pipeline_state().stage(
+                nemesis::mips::CpuPipelineStage::fetch).valid &&
+                !cpu.cpu_pipeline_state().stage(
+                nemesis::mips::CpuPipelineStage::execute).valid &&
+                !cpu.cpu_pipeline_state().stage(
+                nemesis::mips::CpuPipelineStage::memory).valid &&
+                !cpu.cpu_pipeline_state().stage(
+                nemesis::mips::CpuPipelineStage::writeback).valid,
+                "shadow observer does not fabricate in-flight stage occupancy"))
+            return false;
+    }
+
+    {
         CpuState exception_state{};
         exception_state.set_pc(0x80012004U);
         exception_state.set_next_pc(0x80012008U);
