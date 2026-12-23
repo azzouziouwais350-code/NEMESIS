@@ -614,6 +614,39 @@ auto test_cpu_state() -> bool {
             0x240A0003U)
         return false;
 
+    // A synchronous exception in an architectural delay slot must flush
+    // every shadow stage and diagnostic record while preserving the
+    // interpreter's EPC/BD exception semantics.
+    nemesis::mips::CpuState exception_cpu{};
+    nemesis::mips::PsxBus exception_bus{};
+    constexpr std::uint32_t exception_branch_pc = 0x80011000U;
+    if (exception_bus.write32(exception_branch_pc, 0x10000002U) !=
+            nemesis::mips::MemoryAccess::success ||
+        exception_bus.write32(exception_branch_pc + 4U, 0x0000000CU) !=
+            nemesis::mips::MemoryAccess::success)
+        return false;
+    exception_cpu.set_pc(exception_branch_pc);
+    exception_cpu.set_next_pc(exception_branch_pc + 4U);
+    if (nemesis::mips::step_instruction(exception_cpu, exception_bus) !=
+            nemesis::mips::StepResult::executed ||
+        !exception_cpu.in_delay_slot() ||
+        !exception_cpu.cpu_pipeline_state().fetch_result().valid)
+        return false;
+    if (nemesis::mips::step_instruction(exception_cpu, exception_bus) !=
+            nemesis::mips::StepResult::exception_taken ||
+        exception_cpu.read_cop0(nemesis::mips::cop0_epc) != exception_branch_pc ||
+        (exception_cpu.read_cop0(nemesis::mips::cop0_cause) &
+            nemesis::mips::cop0_cause_branch_delay) == 0U ||
+        exception_cpu.pc() != 0x80000080U ||
+        exception_cpu.next_pc() != 0x80000084U ||
+        exception_cpu.in_delay_slot() ||
+        exception_cpu.cpu_pipeline_state().fetch_result().valid ||
+        exception_cpu.cpu_pipeline_state().last_completed_instruction().valid)
+        return false;
+    for (const auto& latch : exception_cpu.cpu_pipeline_state().stages()) {
+        if (latch != nemesis::mips::CpuPipelineLatch{}) return false;
+    }
+
     // Reset must clear the scheduler owned by the same CPU that advanced it.
     clock_cpu.reset();
     if (clock_cpu.cpu_shared_clock_scheduler().ledger().total_cycles != 0U ||
