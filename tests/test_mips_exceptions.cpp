@@ -796,6 +796,20 @@ auto test_mips_exceptions() -> bool {
     state.write_cop0(cop0_cause, 0x0000A500U);
     state.write_cop0(cop0_bad_vaddr, 0xDEADBEEFU);
     state.schedule_load(8U, 0x12345678U);
+    // Exercise the staged exception path with every shadow stage occupied.
+    // These records are observational only and must be flushed atomically.
+    state.cpu_pipeline_state().stage(CpuPipelineStage::fetch).valid = true;
+    state.cpu_pipeline_state().stage(CpuPipelineStage::decode).valid = true;
+    state.cpu_pipeline_state().stage(CpuPipelineStage::execute).valid = true;
+    state.cpu_pipeline_state().stage(CpuPipelineStage::memory).valid = true;
+    state.cpu_pipeline_state().stage(CpuPipelineStage::writeback).valid = true;
+    auto& staged_history =
+        state.cpu_pipeline_state().last_completed_instruction();
+    staged_history.valid = true;
+    staged_history.successor_pc = base + 68U;
+    staged_history.gpr_write_mask = 1U << 8U;
+    staged_history.destination_register = 8U;
+    staged_history.writeback_pending = true;
     CpuInstructionContinuation continuation{};
     CpuInstructionException staged{};
     if (!capture_cpu_instruction_continuation(
@@ -814,7 +828,13 @@ auto test_mips_exceptions() -> bool {
         state.read_cop0(cop0_status) !=
             ((0x15U & ~0x3FU) | ((0x15U << 2U) & 0x3FU)) ||
         state.pc() != normal_vector || state.next_pc() != normal_vector + 4U ||
-        state.in_delay_slot() || state.has_pending_load())
+        state.in_delay_slot() || state.has_pending_load() ||
+        state.cpu_pipeline_state().stage(CpuPipelineStage::fetch).valid ||
+        state.cpu_pipeline_state().stage(CpuPipelineStage::decode).valid ||
+        state.cpu_pipeline_state().stage(CpuPipelineStage::execute).valid ||
+        state.cpu_pipeline_state().stage(CpuPipelineStage::memory).valid ||
+        state.cpu_pipeline_state().stage(CpuPipelineStage::writeback).valid ||
+        staged_history.valid)
         return fail(__LINE__);
 
     // Once a load has sampled memory, exception staging must not discard
