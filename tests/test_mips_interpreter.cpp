@@ -2292,7 +2292,7 @@ auto test_mips_interpreter() -> bool {
         constexpr std::uint32_t source = 0xAABBCCDDU;
         constexpr std::uint32_t initial = 0x11223344U;
         constexpr std::array<MergeCase, 16U> cases{{
-            {0x22U, 0U, 0x11BBCCDDU, true, "LWL offset 0"},
+            {0x22U, 0U, 0x44BBCCDDU, true, "LWL offset 0"},
             {0x22U, 1U, 0x3344CCDDU, true, "LWL offset 1"},
             {0x22U, 2U, 0x223344DDU, true, "LWL offset 2"},
             {0x22U, 3U, 0x11223344U, true, "LWL offset 3"},
