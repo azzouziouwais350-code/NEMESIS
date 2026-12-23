@@ -74,7 +74,7 @@ namespace {
 // Return the DCIC status flags for the first supported data-address
 // breakpoint slice. Merge operations are deliberately excluded until the
 // PS1 comparator's address-lane behavior for LWL/LWR/SWL/SWR is qualified.
-[[nodiscard]] constexpr auto data_breakpoint_status_bits(
+[[nodiscard]] auto data_breakpoint_status_bits(
     const CpuState& state, Operation operation, std::uint32_t address) noexcept
     -> std::uint32_t {
     bool is_read = false;
@@ -397,8 +397,7 @@ private:
         if (execution.instruction.phase !=
             CpuInstructionContinuationPhase::ready_to_resume) {
             const auto step = step_cpu_internal_memory_load_execution(
-                this, internal_memory_grant_check, internal_memory_read_prepare,
-                internal_memory_sample, execution, bus_, cpu, scheduler_,
+                this, internal_memory_grant_check, internal_memory_read_prepare,                internal_memory_sample, execution, bus_, cpu, scheduler_,
                 synchronize_interrupt_line);
             if (step == CpuInternalMemoryStepResult::waiting)
                 return {true, StepResult::waiting, 0U};
@@ -797,8 +796,7 @@ static auto execute_instruction_impl(
         break;
     case Operation::lui:
         write_register = true;
-        result_value = static_cast<std::uint32_t>(instruction.raw & 0xFFFFU) << 16U;
-        break;
+        result_value = static_cast<std::uint32_t>(instruction.raw & 0xFFFFU) << 16U;        break;
     case Operation::syscall:
         return StepResult::syscall_exception;
     case Operation::breakpoint:
@@ -1197,8 +1195,7 @@ static auto step_instruction_impl(
         instruction_cache_enabled = memory.instruction_cache_enabled();
         refill_words = memory.instruction_cache_refill_words();
     }
-    if (!state.instruction_cache().fetch(
-            instruction_address, instruction_reader, word, fetch_cycles,
+    if (!state.instruction_cache().fetch(            instruction_address, instruction_reader, word, fetch_cycles,
             refill_words, instruction_cache_enabled)) {
         raise_exception(state, ExceptionCode::instruction_bus_error);
         return StepResult::exception_taken;
