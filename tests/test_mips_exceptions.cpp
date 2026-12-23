@@ -162,7 +162,8 @@ auto test_mips_exceptions() -> bool {
 
     state.set_pc(base + 32U);
     state.set_next_pc(base + 36U);
-    state.write_gpr(9U, 0x00400001U);
+    // PS1-unused Status bits 6-7, 20-21 and 23-27 must read back as zero.
+    state.write_gpr(9U, 0x0FB001C0U | 0x00400001U);
     if (memory.write32(base + 32U, 0x40896000U) != MemoryAccess::success) return fail(__LINE__);
     if (step_instruction(state, memory) != StepResult::executed ||
         state.read_cop0(cop0_status) != 0x00400001U) return fail(__LINE__);
