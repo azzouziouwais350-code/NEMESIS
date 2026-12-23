@@ -2275,5 +2275,77 @@ auto test_mips_interpreter() -> bool {
             return false;
     }
 
+    // Exhaustive byte-lane oracle for the four little-endian MIPS-I
+    // unaligned merge operations. Exercise the real interpreter, not only
+    // the pure transformation helper or continuation staging.
+    {
+        struct MergeCase final {
+            std::uint32_t opcode;
+            std::uint32_t offset;
+            std::uint32_t expected;
+            bool load;
+            const char* label;
+        };
+        constexpr std::uint32_t instruction_pc = 0x80018000U;
+        constexpr std::uint32_t code_address = 0x00018000U;
+        constexpr std::uint32_t data_address = 0x00001000U;
+        constexpr std::uint32_t source = 0xAABBCCDDU;
+        constexpr std::uint32_t initial = 0x11223344U;
+        constexpr std::array<MergeCase, 16U> cases{{
+            {0x22U, 0U, 0x11BBCCDDU, true, "LWL offset 0"},
+            {0x22U, 1U, 0x3344CCDDU, true, "LWL offset 1"},
+            {0x22U, 2U, 0x223344DDU, true, "LWL offset 2"},
+            {0x22U, 3U, 0x11223344U, true, "LWL offset 3"},
+            {0x26U, 0U, 0x11223344U, true, "LWR offset 0"},
+            {0x26U, 1U, 0xAA112233U, true, "LWR offset 1"},
+            {0x26U, 2U, 0xAABB1122U, true, "LWR offset 2"},
+            {0x26U, 3U, 0xAABBCC11U, true, "LWR offset 3"},
+            {0x2AU, 0U, 0x112233AAU, false, "SWL offset 0"},
+            {0x2AU, 1U, 0x1122AABBU, false, "SWL offset 1"},
+            {0x2AU, 2U, 0x11AABBCCU, false, "SWL offset 2"},
+            {0x2AU, 3U, 0xAABBCCDDU, false, "SWL offset 3"},
+            {0x2EU, 0U, 0xAABBCCDDU, false, "SWR offset 0"},
+            {0x2EU, 1U, 0x11BBCCDDU, false, "SWR offset 1"},
+            {0x2EU, 2U, 0x1122CCDDU, false, "SWR offset 2"},
+            {0x2EU, 3U, 0x112233DDU, false, "SWR offset 3"}
+        }};
+        for (const auto& test_case : cases) {
+            GuestMemory memory{};
+            CpuState cpu{};
+            const auto instruction = (test_case.opcode << 26U) |
+                (1U << 21U) | (2U << 16U) | test_case.offset;
+            if (!require(
+                    memory.write32(code_address, instruction) ==
+                        nemesis::mips::MemoryAccess::success &&
+                    memory.write32(data_address, initial) ==
+                        nemesis::mips::MemoryAccess::success,
+                    "unaligned merge fixture setup"))
+                return false;
+            cpu.set_pc(instruction_pc);
+            cpu.set_next_pc(instruction_pc + 4U);
+            cpu.write_gpr(1U, data_address);
+            cpu.write_gpr(2U, source);
+            const auto result = step_instruction(cpu, memory);
+            if (!require(result == StepResult::executed &&
+                    cpu.pc() == instruction_pc + 4U,
+                    test_case.label))
+                return false;
+            std::uint32_t observed = 0U;
+            if (test_case.load) {
+                if (!require(cpu.has_pending_load() &&
+                        cpu.pending_load_register() == 2U &&
+                        cpu.pending_load_value() == test_case.expected,
+                        test_case.label))
+                    return false;
+            } else if (!require(
+                    memory.read32(data_address, observed) ==
+                        nemesis::mips::MemoryAccess::success &&
+                    observed == test_case.expected,
+                    test_case.label)) {
+                return false;
+            }
+        }
+    }
+
     return true;
 }
