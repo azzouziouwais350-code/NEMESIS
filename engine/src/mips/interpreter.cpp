@@ -1254,7 +1254,7 @@ static auto step_instruction_impl(
             (cop0_dcic_de | cop0_dcic_te);
     if (is_control_transfer(instruction.operation) &&
         trace_enabled && trace_segment_enabled) {
-        constexpr std::uint32_t trace_flags = cop0_dcic_db | (1U << 5U);
+        constexpr std::uint32_t trace_flags = cop0_dcic_db | cop0_dcic_trace;
         if ((trace_dcic & cop0_dcic_tr) != 0U) {
             if (timing != nullptr) timing->cycles = fetch_cycles;
             if (!raise_debug_exception(state, trace_flags))
