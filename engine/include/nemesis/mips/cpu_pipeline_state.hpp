@@ -78,6 +78,25 @@ enum class CpuPipelineStage : std::uint8_t {
     writeback = 4U
 };
 
+// A flush decision is selected before any shadow latch is mutated.
+// Exception/interrupt cancellation outranks a branch redirect; a branch
+// redirect only discards younger IF while preserving the delay slot in RD.
+enum class CpuPipelineFlushAction : std::uint8_t {
+    none = 0U,
+    branch_preserving_delay_slot = 1U,
+    exception_or_interrupt = 2U
+};
+
+[[nodiscard]] constexpr auto arbitrate_cpu_pipeline_flush(
+    bool exception_or_interrupt_pending, bool branch_redirect_pending) noexcept
+    -> CpuPipelineFlushAction {
+    if (exception_or_interrupt_pending)
+        return CpuPipelineFlushAction::exception_or_interrupt;
+    if (branch_redirect_pending)
+        return CpuPipelineFlushAction::branch_preserving_delay_slot;
+    return CpuPipelineFlushAction::none;
+}
+
 inline constexpr std::size_t cpu_pipeline_stage_count = 5U;
 
 // Five fixed stage latches for a future cycle-stepped CPU pipeline.
