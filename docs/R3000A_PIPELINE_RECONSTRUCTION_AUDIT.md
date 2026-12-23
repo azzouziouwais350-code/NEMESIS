@@ -707,3 +707,33 @@ software contract and is not hardware-qualified timing.
 [R] The next gate is to define an immutable full next-state result for each
 action, then add differential fixtures against interpreter boundaries before
 any cycle executor is connected.
+
+### Immutable full shadow-state transition planner
+
+[V] Added `CpuPipelineCyclePlan` and
+`plan_cpu_pipeline_transition(current, inputs)`. The planner copies the full
+five-latch state, fetch observation, and adjacent instruction history, then
+returns a proposed next snapshot. It never mutates the live
+`CpuPipelineState`.
+
+[V] Normal advance shifts the five stage records one position and inserts an
+IF bubble. A qualified branch redirect advances the already-admitted RD delay
+slot into EX, advances older records, and discards the younger IF record.
+Exception/interrupt cancellation clears all latches, fetch observation, and
+adjacent history. Backpressure, unqualified branch admission, suspended
+continuation, and debug-boundary actions conservatively preserve the complete
+snapshot.
+
+[V] Tests cover normal movement, branch delay-slot preservation, continuation
+hold, exception clearing, and source-state immutability.
+
+[H] This remains a shadow-state proposal, not a connected cycle executor.
+The global hold policy is deliberately conservative; independent downstream
+retirement under upstream backpressure is not modeled yet. The fetch result is
+preserved as an observation during normal/branch transitions and cleared only
+by exception cancellation. These choices must be checked against interpreter
+boundary fixtures before any live-state commit path is added.
+
+[R] Next qualification gate: differential tests for the exact pipeline
+snapshots at interpreter instruction boundaries, especially taken/untaken
+branches, delay slots, debug breakpoints, and DMA continuations.
