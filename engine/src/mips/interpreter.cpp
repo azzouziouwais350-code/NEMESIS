@@ -1041,6 +1041,8 @@ static auto execute_instruction_impl(
         ? branch_destination
         : after_sequential_pc);
     state.set_in_delay_slot(schedule_branch);
+    if (schedule_branch)
+        state.set_delay_slot_branch(branch_taken, branch_destination);
 
     if (was_delay_slot) {
         state.set_in_delay_slot(false);
