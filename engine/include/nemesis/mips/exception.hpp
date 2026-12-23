@@ -12,6 +12,7 @@ inline constexpr std::uint8_t cop0_status = 12U;
 inline constexpr std::uint8_t cop0_cause = 13U;
 inline constexpr std::uint8_t cop0_epc = 14U;
 inline constexpr std::uint8_t cop0_bpc = 3U;
+inline constexpr std::uint8_t cop0_tar = 6U;
 inline constexpr std::uint8_t cop0_dcic = 7U;
 inline constexpr std::uint8_t cop0_bpcm = 11U;
 inline constexpr std::uint32_t cop0_dcic_db = 1U << 0U;
@@ -23,6 +24,7 @@ inline constexpr std::uint32_t cop0_dcic_ud = 1U << 30U;
 inline constexpr std::uint32_t cop0_dcic_tr = 1U << 31U;
 inline constexpr std::uint32_t cop0_status_bev = 1U << 22U;
 inline constexpr std::uint32_t cop0_status_ku_current = 1U << 1U;
+inline constexpr std::uint32_t cop0_cause_branch_taken = 1U << 30U;
 inline constexpr std::uint32_t cop0_cause_branch_delay = 1U << 31U;
 
 enum class ExceptionCode : std::uint8_t {
@@ -78,6 +80,11 @@ enum class ExceptionCode : std::uint8_t {
         (exception.cause & 0x7CU) != expected_cause ||
         ((exception.cause & cop0_cause_branch_delay) != 0U) !=
             exception.branch_delay ||
+        (exception.branch_taken && !exception.branch_delay) ||
+        exception.target_address_valid != exception.branch_taken ||
+        ((exception.cause & cop0_cause_branch_taken) != 0U) !=
+            exception.branch_taken ||
+        (!exception.target_address_valid && exception.target_address != 0U) ||
         exception.vector_pc != expected_vector ||
         exception.vector_next_pc != expected_vector + 4U)
         return false;
@@ -85,6 +92,8 @@ enum class ExceptionCode : std::uint8_t {
     if (debug_class)
         state.write_cop0(cop0_dcic, state.read_cop0(cop0_dcic) |
             exception.debug_status_set_bits);
+    if (exception.target_address_valid)
+        state.write_cop0(cop0_tar, exception.target_address);
     state.write_cop0(cop0_epc, exception.epc);
     state.write_cop0(cop0_cause, exception.cause);
     if (exception.bad_vaddr_valid)
@@ -112,7 +121,8 @@ enum class ExceptionCode : std::uint8_t {
             static_cast<std::uint8_t>(ExceptionCode::breakpoint), false,
             state.read_cop0(cop0_status), state.read_cop0(cop0_cause),
             0U, false, continuation, CpuInstructionExceptionClass::debug,
-            debug_status_set_bits) ||
+            debug_status_set_bits, state.delay_slot_branch_taken(),
+            state.delay_slot_target_address()) ||
         !take_cpu_instruction_exception(exception, continuation))
         return false;
     return apply_cpu_instruction_exception(exception, state);
@@ -219,6 +229,11 @@ inline auto raise_exception(
     auto cause = old_cause & 0x0000FF00U;
     cause |= static_cast<std::uint32_t>(code) << 2U;
     if (was_delay_slot) cause |= cop0_cause_branch_delay;
+    const bool branch_taken = state.delay_slot_branch_taken();
+    if (branch_taken) {
+        cause |= cop0_cause_branch_taken;
+        state.write_cop0(cop0_tar, state.delay_slot_target_address());
+    }
     state.write_cop0(cop0_cause, cause);
 
     if (update_bad_vaddr) state.write_cop0(cop0_bad_vaddr, bad_vaddr);
