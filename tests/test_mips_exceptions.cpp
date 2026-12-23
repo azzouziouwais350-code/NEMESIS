@@ -1115,5 +1115,48 @@ auto test_mips_exceptions() -> bool {
         word_value != discard_store_value)
         return fail(__LINE__);
 
+    // COP0 trace mode reports conditional branches whether taken or not.
+    constexpr std::uint32_t trace_pc = base + 0x340U;
+    constexpr std::uint32_t trace_flags = cop0_dcic_db | cop0_dcic_trace;
+    state.reset();
+    state.set_pc(trace_pc);
+    state.set_next_pc(trace_pc + 4U);
+    state.write_gpr(1U, 7U);
+    state.write_gpr(2U, 7U);
+    state.write_cop0(cop0_dcic,
+        cop0_dcic_de | cop0_dcic_te | cop0_dcic_kd | cop0_dcic_tr);
+    if (memory.write32(trace_pc, 0x10220001U) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.pc() != 0x80000040U ||
+        state.read_cop0(cop0_epc) != trace_pc ||
+        (state.read_cop0(cop0_cause) & 0x7CU) != (9U << 2U) ||
+        (state.read_cop0(cop0_dcic) & trace_flags) != trace_flags)
+        return fail(__LINE__);
+
+    // With TR clear, a not-taken branch still records a trace event and runs.
+    state.reset();
+    state.set_pc(trace_pc);
+    state.set_next_pc(trace_pc + 4U);
+    state.write_gpr(1U, 7U);
+    state.write_gpr(2U, 9U);
+    state.write_cop0(cop0_dcic,
+        cop0_dcic_de | cop0_dcic_te | cop0_dcic_kd);
+    if (memory.write32(trace_pc, 0x10220001U) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::executed ||
+        !state.in_delay_slot() ||
+        (state.read_cop0(cop0_dcic) & trace_flags) != trace_flags)
+        return fail(__LINE__);
+
+    // Trace segment gating follows the fetched instruction's address.
+    state.reset();
+    state.set_pc(trace_pc);
+    state.set_next_pc(trace_pc + 4U);
+    state.write_cop0(cop0_dcic,
+        cop0_dcic_de | cop0_dcic_te | cop0_dcic_ud | cop0_dcic_tr);
+    if (memory.write32(trace_pc, 0x10220001U) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::executed ||
+        (state.read_cop0(cop0_dcic) & trace_flags) != 0U)
+        return fail(__LINE__);
+
     return true;
 }
