@@ -279,13 +279,13 @@ auto test_mips_interpreter() -> bool {
             StepResult::executed && logical_state.read_gpr(13U) == 0U,
             "NOR computes complemented bitwise union")) return false;
     if (!require(execute_instruction(logical_state, decode(0x310E0FF0U)) ==
-            StepResult::executed && logical_state.read_gpr(14U) == 0x0000FFF0U,
+            StepResult::executed && logical_state.read_gpr(14U) == 0x00000FF0U,
             "ANDI zero-extends its immediate")) return false;
     if (!require(execute_instruction(logical_state, decode(0x350F00F0U)) ==
             StepResult::executed && logical_state.read_gpr(15U) == 0xFFFFFFFFU,
             "ORI zero-extends its immediate")) return false;
     if (!require(execute_instruction(logical_state, decode(0x390FFFFFU)) ==
-            StepResult::executed && logical_state.read_gpr(16U) == 0x00000000U,
+            StepResult::executed && logical_state.read_gpr(16U) == 0xFFFF0000U,
             "XORI zero-extends its immediate")) return false;
     if (!require(execute_instruction(logical_state, decode(0x0109882AU)) ==
             StepResult::executed && logical_state.read_gpr(17U) == 1U,
