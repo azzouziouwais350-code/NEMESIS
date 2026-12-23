@@ -358,6 +358,49 @@ auto test_mips_interpreter() -> bool {
         }
     }
 
+    // A branch immediately following a load consumes the old GPR value
+    // under the R3000A load-delay rule, even though the load retires at the
+    // end of that branch instruction.
+    {
+        constexpr std::uint32_t code = 0x00018300U;
+        constexpr std::uint32_t data = 0x00002300U;
+        constexpr std::uint32_t loaded_value = 1U;
+        const auto verify_load_branch_dependency = [&](auto& memory) {
+            CpuState cpu{};
+            if (memory.write32(code, 0x8C220000U) !=
+                    nemesis::mips::MemoryAccess::success || // LW r2, 0(r1)
+                memory.write32(code + 4U, 0x10400002U) !=
+                    nemesis::mips::MemoryAccess::success || // BEQ r2, r0, +2
+                memory.write32(code + 8U, 0x00000000U) !=
+                    nemesis::mips::MemoryAccess::success || // delay-slot NOP
+                memory.write32(data, loaded_value) !=
+                    nemesis::mips::MemoryAccess::success)
+                return false;
+            cpu.set_pc(0x80018300U);
+            cpu.set_next_pc(0x80018304U);
+            cpu.write_gpr(1U, data);
+            cpu.write_gpr(2U, 0U);
+            if (step_instruction(cpu, memory) != StepResult::executed ||
+                !cpu.has_pending_load() || cpu.read_gpr(2U) != 0U)
+                return false;
+            if (step_instruction(cpu, memory) != StepResult::executed ||
+                !cpu.in_delay_slot() || cpu.pc() != 0x80018308U ||
+                cpu.next_pc() != 0x80018310U ||
+                cpu.read_gpr(2U) != loaded_value || cpu.has_pending_load())
+                return false;
+            return step_instruction(cpu, memory) == StepResult::executed &&
+                !cpu.in_delay_slot() && cpu.pc() == 0x80018310U;
+        };
+
+        GuestMemory reference_memory{};
+        nemesis::mips::PsxBus bus_memory{};
+        if (!require(verify_load_branch_dependency(reference_memory),
+                "branch reads pre-load GPR in synchronous reference interpreter") ||
+            !require(verify_load_branch_dependency(bus_memory),
+                "branch reads pre-load GPR in deferred PsxBus interpreter"))
+            return false;
+    }
+
     state.write_gpr(10U, 0x7FFFFFFFU);
     const auto old_pc = state.pc();
     const auto old_next_pc = state.next_pc();
