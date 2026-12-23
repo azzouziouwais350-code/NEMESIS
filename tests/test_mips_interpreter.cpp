@@ -157,6 +157,60 @@ auto test_mips_interpreter() -> bool {
             return false;
     }
 
+    {
+        // AdEL/AdES must identify the exact effective address outside delay
+        // slots as well; LH and SH are the aligned halfword operations.
+        struct AlignmentCase final {
+            std::uint32_t instruction;
+            nemesis::mips::ExceptionCode exception;
+            const char* label;
+            bool store;
+        };
+        constexpr std::array<AlignmentCase, 2U> cases{{
+            {0x84220001U, nemesis::mips::ExceptionCode::address_error_load,
+                "misaligned LH records AdEL and BadVAddr", false},
+            {0xA4220001U, nemesis::mips::ExceptionCode::address_error_store,
+                "misaligned SH records AdES and BadVAddr", true}
+        }};
+        constexpr std::uint32_t instruction_pc = 0x80018100U;
+        constexpr std::uint32_t physical_code = 0x00018100U;
+        constexpr std::uint32_t base_address = 0x00001000U;
+        constexpr std::uint32_t sentinel = 0x5AA55AA5U;
+        for (const auto& test : cases) {
+            GuestMemory memory{};
+            CpuState cpu{};
+            if (!require(memory.write32(physical_code, test.instruction) ==
+                    nemesis::mips::MemoryAccess::success &&
+                    memory.write32(base_address, sentinel) ==
+                    nemesis::mips::MemoryAccess::success,
+                    "standalone halfword address-error fixture setup"))
+                return false;
+            cpu.set_pc(instruction_pc);
+            cpu.set_next_pc(instruction_pc + 4U);
+            cpu.write_gpr(1U, base_address);
+            cpu.write_gpr(2U, 0x12345678U);
+            if (!require(step_instruction(cpu, memory) == StepResult::exception_taken &&
+                    cpu.pc() == 0x80000080U &&
+                    cpu.read_cop0(nemesis::mips::cop0_epc) == instruction_pc &&
+                    (cpu.read_cop0(nemesis::mips::cop0_cause) &
+                        nemesis::mips::cop0_cause_branch_delay) == 0U &&
+                    (cpu.read_cop0(nemesis::mips::cop0_cause) & 0x7CU) ==
+                        (static_cast<std::uint32_t>(test.exception) << 2U) &&
+                    cpu.read_cop0(nemesis::mips::cop0_bad_vaddr) ==
+                        base_address + 1U,
+                    test.label))
+                return false;
+            std::uint32_t observed = 0U;
+            if (!require(memory.read32(base_address, observed) ==
+                    nemesis::mips::MemoryAccess::success &&
+                    observed == sentinel,
+                    test.store
+                        ? "misaligned SH has no memory side effect"
+                        : "misaligned LH has no memory side effect"))
+                return false;
+        }
+    }
+
     CpuState state{};
     state.set_pc(0x80010000U);
     state.set_next_pc(0x80010004U);
