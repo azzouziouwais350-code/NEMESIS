@@ -133,5 +133,56 @@ auto test_rational_phase_accumulator() -> bool {
         raster_overflow.phase_numerator() != 0U)
         return fail(__LINE__);
 
+    // Periods shorter than one master tick can produce multiple ordered
+    // events inside the same integer tick. Preserve each rational position,
+    // including an event exactly on the interval's right boundary.
+    RationalRasterEventSource sub_tick_batch{2U, 5U};
+    std::array<RationalRasterEdge, 5U> sub_tick_edges{};
+    std::size_t sub_tick_count = 0U;
+    if (!sub_tick_batch.advance_ticks(2U,
+            [&](RationalRasterEdge edge) noexcept {
+                if (sub_tick_count < sub_tick_edges.size())
+                    sub_tick_edges[sub_tick_count] = edge;
+                ++sub_tick_count;
+            }) || sub_tick_count != sub_tick_edges.size() ||
+        sub_tick_edges[0].tick != 0U ||
+        sub_tick_edges[0].fractional_numerator != 2U ||
+        sub_tick_edges[0].denominator != 5U ||
+        sub_tick_edges[1].tick != 0U ||
+        sub_tick_edges[1].fractional_numerator != 4U ||
+        sub_tick_edges[1].denominator != 5U ||
+        sub_tick_edges[2].tick != 1U ||
+        sub_tick_edges[2].fractional_numerator != 2U ||
+        sub_tick_edges[2].denominator != 5U ||
+        sub_tick_edges[3].tick != 1U ||
+        sub_tick_edges[3].fractional_numerator != 4U ||
+        sub_tick_edges[3].denominator != 5U ||
+        sub_tick_edges[4].tick != 2U ||
+        sub_tick_edges[4].fractional_numerator != 0U ||
+        sub_tick_edges[4].denominator != 5U)
+        return fail(__LINE__);
+
+    RationalRasterEventSource sub_tick_split{2U, 5U};
+    std::size_t sub_tick_split_count = 0U;
+    for (const auto chunk : {1U, 1U}) {
+        if (!sub_tick_split.advance_ticks(chunk,
+                [&](RationalRasterEdge edge) noexcept {
+                    if (sub_tick_split_count >= sub_tick_edges.size() ||
+                        edge.tick != sub_tick_edges[sub_tick_split_count].tick ||
+                        edge.fractional_numerator !=
+                            sub_tick_edges[sub_tick_split_count].fractional_numerator ||
+                        edge.denominator !=
+                            sub_tick_edges[sub_tick_split_count].denominator)
+                        sub_tick_split_count = sub_tick_edges.size() + 1U;
+                    else
+                        ++sub_tick_split_count;
+                }))
+            return fail(__LINE__);
+    }
+    if (sub_tick_split_count != sub_tick_edges.size() ||
+        sub_tick_split.now_tick() != sub_tick_batch.now_tick() ||
+        sub_tick_split.phase_numerator() != sub_tick_batch.phase_numerator())
+        return fail(__LINE__);
+
     return true;
 }
