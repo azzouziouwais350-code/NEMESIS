@@ -1,4 +1,5 @@
 #include <nemesis/mips/cpu_state.hpp>
+#include <nemesis/mips/exception.hpp>
 #include <nemesis/mips/interpreter.hpp>
 #include <nemesis/mips/psx_bus.hpp>
 
