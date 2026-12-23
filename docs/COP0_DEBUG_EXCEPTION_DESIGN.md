@@ -2,7 +2,7 @@
 
 ## Status
 
-Implementation is progressing on `feature/r3000a-multiply-divide`; the latest COP0 store-discard regression-test commit (`54bd14b`) is CI-validated on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
+Implementation is progressing on `feature/r3000a-multiply-divide`. The latest branch head at this audit update is `13b909d`; its documentation-only CI run is validated on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC. The preceding CPU regression commit `8074cb5` is also validated on all three required configurations.
 
 [V] The current branch now has:
 - explicit general/debug exception classes and BEV-dependent debug vectors;
@@ -13,7 +13,6 @@ Implementation is progressing on `feature/r3000a-multiply-divide`; the latest CO
 - trace-event detection for conditional branches, jumps and calls using DE/TE and KD/UD, with TR trap-vs-status-only behavior;
 - data-breakpoint read/write status flags, TR trap-vs-status-only behavior, and KD/UD segment gating;
 - PS1-specific MTC0 behavior: writes to read-only/N/A registers are ignored. The current PSX-SPX development page documents that MFC0/MTC0 accesses to COP0 registers 16-31 bypass CU0 gating; MFC0 leaves `rt` unchanged without a delayed load and MTC0 writes are ignored. Older PSX-SPX PDF/PSX Wiki text conflicts by describing garbage values, so the current maintained page is preferred;
-- the current PSX-SPX development page describes COP0 registers 16-31 as N/A: MFC0 leaves `rt` unchanged without a delayed load and MTC0 is ignored. The interpreter now follows that behavior. Older PSX-SPX PDF/PSX Wiki text conflicts by describing garbage values, so the current maintained page is preferred and no speculative latch is implemented;
 - privilege/address-error priority before data-breakpoint handling;
 - breakpoint checks before synchronous memory access and before resumable internal RAM/scratchpad loads;
 - branch-delay metadata retained through the delay-slot instruction;
@@ -22,7 +21,7 @@ Implementation is progressing on `feature/r3000a-multiply-divide`; the latest CO
 - BC0F/BC0T execution: CU0 is mandatory even in kernel mode; the PS1 COP0 condition input is hardwired false, so BC0F always branches and BC0T never branches, with the delay slot executed in both cases;
 - tests for trapped/non-trapped PC breakpoints, data reads/writes, status-only behavior, user-mode address-error priority, taken-branch delay slots ordinary BREAK separation, and BC0F/BC0T decode, delay-slot and CU0 exception behavior.
 
-Data breakpoints for LWL/LWR/SWL/SWR remain deliberately deferred pending address-lane qualification. Trace detection is implemented for decoded conditional branches and jump instructions, including J, JAL, JR and JALR. Tests verify that a trapped trace event prevents the instruction from committing its link register. Trace events inside a delay slot still need hardware-qualified coverage. Store-discard behavior is implemented for the five ordinary CPU store operations; SWC2 is intentionally outside this path. The latest test and production-build CI matrix for commit `54bd14b` passed on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC. Store-discard regression coverage includes RAM, scratchpad and GPU GP0 suppression, plus a GP0 control write with suppression disabled.
+Data breakpoints for LWL/LWR/SWL/SWR remain deliberately deferred pending address-lane qualification. Trace detection is implemented for decoded conditional branches and jump instructions, including J, JAL, JR and JALR. Tests verify that a trapped trace event prevents the instruction from committing its link register. Trace events inside a delay slot still need hardware-qualified coverage. Store-discard behavior is implemented for the five ordinary CPU store operations; SWC2 is intentionally outside this path. The store-discard implementation and regression matrix passed on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC. Subsequent CPU and documentation commits continue to use that required three-platform CI matrix. Store-discard regression coverage includes RAM, scratchpad and GPU GP0 suppression, plus a GP0 control write with suppression disabled.
 
 The preceding `COP0_DEBUG_REGISTERS_AUDIT.md` records the PS1 COP0 debug-register map and the hardware-evidence limits. The MFC0 user-mode access window for COP0 registers 16-31 and ignored MTC0 writes to read-only/N/A registers are covered by regression tests and the latest three-platform CI run. MTC0 writes to registers 16-31 are ignored, following the current PSX-SPX development page; older reference descriptions conflict.
 
