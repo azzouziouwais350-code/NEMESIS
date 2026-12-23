@@ -43,7 +43,7 @@ whose delay-slot instruction is the current data access, because that branch
 has already resolved. It does not prove the actual in-flight addresses when
 an unexecuted branch or jump lies among the next three candidates. The
 regression matrix covers ordinary +4, +8, +12 and a negative control at +16,
-plus a taken-branch delay-slot case that verifies the dynamic target window.
+plus taken- and not-taken-branch delay-slot cases that verify the dynamic target and fall-through windows respectively. The tests also check EPC, Cause.BD/BT, TAR, and the accumulated DCIC.PC status.
 
 ## Why speculative decoding is not an acceptable shortcut
 
