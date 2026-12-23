@@ -65,6 +65,8 @@ namespace {
     case Operation::bgez:
     case Operation::bltzal:
     case Operation::bgezal:
+    case Operation::bc0f:
+    case Operation::bc0t:
         return true;
     default:
         return false;
@@ -1062,7 +1064,16 @@ static auto execute_instruction_impl(
     case Operation::bltz:
     case Operation::bgez:
     case Operation::bltzal:
-    case Operation::bgezal: {
+    case Operation::bgezal:
+    case Operation::bc0f:
+    case Operation::bc0t: {
+        const bool cop0_branch = operation == Operation::bc0f ||
+            operation == Operation::bc0t;
+        // Unlike MFC0/MTC0, PS1 BC0F/BC0T require CU0 even in kernel mode.
+        if (cop0_branch &&
+            (state.read_cop0(cop0_status) & (1U << 28U)) == 0U) {
+            return StepResult::coprocessor_unusable;
+        }
         if ((operation == Operation::blez || operation == Operation::bgtz) &&
             instruction.rt != 0U) {
             return StepResult::reserved_instruction;
@@ -1077,8 +1088,12 @@ static auto execute_instruction_impl(
         case Operation::bltzal: taken = signed_rs < 0; break;
         case Operation::bgez:
         case Operation::bgezal: taken = signed_rs >= 0; break;
+        case Operation::bc0f: taken = true; break;
+        case Operation::bc0t: taken = false; break;
         default: break;
         }
+        // The PS1 coprocessor condition input is hardwired false. Both forms
+        // still execute a delay slot: BC0F always takes, BC0T never takes.
         schedule_branch = true;
         if (taken) {
             branch_taken = true;
