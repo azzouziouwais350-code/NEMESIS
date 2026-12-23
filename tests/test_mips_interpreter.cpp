@@ -3216,43 +3216,65 @@ auto test_mips_interpreter() -> bool {
             return false;
     }
 
-    // DCIC store-discard must stop the store before the timed PsxBus adapter
-    // can enqueue it in the CPU W-buffer. The control case confirms that the
-    // same SW reaches the queue when discard is disabled.
+    // DCIC store-discard must stop every ordinary CPU store before the
+    // timed PsxBus adapter can enqueue it in the CPU W-buffer.
     {
         constexpr std::uint32_t code = 0x80018600U;
         constexpr std::uint32_t data = 0x80002600U;
         constexpr std::uint32_t initial = 0x11223344U;
         constexpr std::uint32_t replacement = 0xAABBCCDDU;
+        struct StoreCase final {
+            std::uint32_t opcode;
+            std::uint32_t address_offset;
+            const char* name;
+        };
+        constexpr std::array<StoreCase, 5U> stores{{
+            {0xA0220000U, 0U, "SB"},
+            {0xA4220000U, 2U, "SH"},
+            {0xAC220000U, 0U, "SW"},
+            {0xA8220001U, 1U, "SWL"},
+            {0xB0220002U, 2U, "SWR"}
+        }};
         PsxBus bus{};
-        if (!require(bus.write32(code, 0xAC220000U) ==
-                nemesis::mips::MemoryAccess::success, // SW r2, 0(r1)
-                "DCIC W-buffer regression instruction setup") ||
-            !require(bus.write32(data, initial) ==
+        if (!require(bus.write32(data, initial) ==
                 nemesis::mips::MemoryAccess::success,
                 "DCIC W-buffer regression data setup"))
             return false;
 
-        CpuState discarded{};
-        discarded.set_pc(code);
-        discarded.set_next_pc(code + 4U);
-        discarded.write_gpr(1U, data);
-        discarded.write_gpr(2U, replacement);
-        discarded.write_cop0(nemesis::mips::cop0_dcic, 1U << 12U);
-        std::uint32_t observed = 0U;
-        if (!require(step_instruction(discarded, bus) == StepResult::executed &&
-                discarded.write_queue().empty() &&
-                bus.read32(data, observed) == nemesis::mips::MemoryAccess::success &&
-                observed == initial,
-                "DCIC-discarded SW neither mutates RAM nor enters CPU W-buffer"))
-            return false;
+        for (std::size_t index = 0U; index < stores.size(); ++index) {
+            const auto instruction_address = code +
+                static_cast<std::uint32_t>(index * 4U);
+            if (!require(bus.write32(instruction_address, stores[index].opcode) ==
+                    nemesis::mips::MemoryAccess::success,
+                    "DCIC W-buffer regression instruction setup"))
+                return false;
+
+            CpuState discarded{};
+            discarded.set_pc(instruction_address);
+            discarded.set_next_pc(instruction_address + 4U);
+            discarded.write_gpr(1U, data);
+            discarded.write_gpr(2U, replacement);
+            discarded.write_cop0(nemesis::mips::cop0_dcic, 1U << 12U);
+            std::uint32_t observed = 0U;
+            const auto effective_address = data + stores[index].address_offset;
+            if (!require(step_instruction(discarded, bus) == StepResult::executed &&
+                    discarded.write_queue().empty() &&
+                    bus.read32(data, observed) ==
+                        nemesis::mips::MemoryAccess::success &&
+                    observed == initial,
+                    "DCIC-discarded store neither mutates RAM nor enters W-buffer"))
+                return false;
+            (void)effective_address;
+        }
 
         CpuState normal{};
-        normal.set_pc(code);
-        normal.set_next_pc(code + 4U);
+        normal.set_pc(code + 0x40U);
+        normal.set_next_pc(code + 0x44U);
         normal.write_gpr(1U, data);
         normal.write_gpr(2U, replacement);
-        if (!require(step_instruction(normal, bus) == StepResult::executed &&
+        if (!require(bus.write32(code + 0x40U, 0xAC220000U) ==
+                nemesis::mips::MemoryAccess::success &&
+                step_instruction(normal, bus) == StepResult::executed &&
                 normal.write_queue().size() == 1U &&
                 normal.write_queue().front() != nullptr &&
                 normal.write_queue().front()->value == replacement,
