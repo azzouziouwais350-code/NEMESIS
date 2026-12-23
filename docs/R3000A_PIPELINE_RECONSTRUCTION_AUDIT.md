@@ -304,3 +304,50 @@ continuation and its immediate successor. It does not qualify cycle-level
 forwarding, stall duration, all interrupt interleavings, or every continuation
 backend. Those remain separate test targets before any pipeline execution
 semantics are introduced.
+
+### IF/RD boundary audit — current interpreter observer
+
+[V] The current `step_instruction_impl` path has one authoritative instruction
+fetch. It first validates privilege, alignment, and the PS1 scratchpad fetch
+restriction, then calls `InstructionCache::fetch` once with the current
+architectural PC. The fetched `word` is passed directly to `decode(word)`.
+The shadow RD record stores that same PC and raw word. There is no second
+instruction-memory read or shadow-only decode.
+
+[V] The ordering is significant: fetch faults are raised before decode;
+pending interrupts are checked after the fetch has completed but before
+decode; and the RD observer is populated only after the interrupt check and
+decode. Consequently, a fetch fault or interrupt does not leave a newly
+observed RD instruction. The common exception-entry path clears observer
+stages/history. A debug breakpoint detected after RD observation enters the
+debug exception path, which also clears the observer state.
+
+[V] The observer captures the decoded GPR read/write masks and source-register
+snapshots from the existing `CpuState`. The interpreter then executes that
+same `DecodedInstruction`. The shadow path does not re-fetch, re-decode,
+perform a speculative next-PC read, or alter the architectural PC. The
+existing instruction cache remains responsible for fetch hits, refill work,
+and fetch-side faults.
+
+[V] This is still not an IF/RD pipeline boundary in the cycle-stepped sense.
+Fetch and decode both occur synchronously inside one interpreter step; the
+IF latch is not populated by this observer, and there is no independently
+resident fetch result that can wait behind a stalled decode stage. The
+five-latch `advance_one_cycle` API is not connected to this execution path.
+The deferred memory continuation also resumes outside this function and is
+not an IF/RD stall mechanism.
+
+[R] The next safe increment is a test-only fetch/decode contract fixture
+around a counting instruction-memory/cache source. It should establish
+single-fetch behavior, exact PC/word identity in RD, no RD publication on
+fetch failure or an interrupt boundary, and no extra fetch when the same
+instruction is observed. Only after that contract is covered should a
+separate fetch-result record be designed. Do not populate IF by reading
+PC+4: control flow, cache refill, bus effects, and delay-slot semantics must
+continue to come from the authoritative fetch path.
+
+[H] A future IF/RD split may need to model cache-refill completion and
+interrupt sampling as separate cycle boundaries. The current source ordering
+does not by itself establish the hardware sampling cycle for interrupts
+relative to instruction-cache refill or decode. No cycle-accurate claim is
+made here.
