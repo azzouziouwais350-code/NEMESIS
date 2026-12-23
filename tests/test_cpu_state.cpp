@@ -8,6 +8,41 @@
 auto test_cpu_state() -> bool {
     nemesis::mips::CpuState state{};
 
+    // The staged pipeline starts as five explicit bubbles.
+    const auto& initial_pipeline = state.cpu_pipeline_state();
+    if (initial_pipeline.stages().size() !=
+        nemesis::mips::cpu_pipeline_stage_count)
+        return false;
+    for (const auto& latch : initial_pipeline.stages()) {
+        if (latch.valid || latch.instruction_pc != 0U ||
+            latch.instruction != 0U || latch.memory_byte_enable != 0U)
+            return false;
+    }
+
+    auto& fetch_latch = state.cpu_pipeline_state().stage(
+        nemesis::mips::CpuPipelineStage::fetch);
+    fetch_latch.valid = true;
+    fetch_latch.instruction_pc = 0x80001000U;
+    fetch_latch.instruction = 0x24080001U;
+    fetch_latch.source_register_1 = 0U;
+    fetch_latch.source_value_1 = 0x12345678U;
+    auto& memory_latch = state.cpu_pipeline_state().stage(
+        nemesis::mips::CpuPipelineStage::memory);
+    memory_latch.valid = true;
+    memory_latch.memory_address = 0x80002000U;
+    memory_latch.memory_byte_enable = 0x0FU;
+    if (!fetch_latch.valid || fetch_latch.instruction_pc != 0x80001000U ||
+        !memory_latch.valid || memory_latch.memory_address != 0x80002000U ||
+        state.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::decode).valid)
+        return false;
+    state.cpu_pipeline_state().reset();
+    if (state.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::fetch).valid ||
+        state.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::memory).memory_byte_enable != 0U)
+        return false;
+
     // Internal RAM/scratchpad execution has a distinct persistent owner.
     auto& internal_execution = state.cpu_internal_memory_load_execution();
     if (internal_execution.instruction.phase !=
@@ -191,6 +226,10 @@ auto test_cpu_state() -> bool {
             nemesis::mips::CpuInstructionContinuationPhase::idle &&
         state.cpu_internal_memory_load_execution().memory.phase ==
             nemesis::mips::CpuInternalMemoryPhase::idle &&
-        state.cpu_shared_clock_scheduler().ledger().total_cycles == 0U;
+        state.cpu_shared_clock_scheduler().ledger().total_cycles == 0U &&
+        !state.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::fetch).valid &&
+        !state.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::writeback).valid;
 
 }
