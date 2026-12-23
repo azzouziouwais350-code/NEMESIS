@@ -74,6 +74,56 @@ auto test_mips_interpreter() -> bool {
     }
 
     {
+        // Adjacent completed instructions expose a RAW edge without
+        // modeling forwarding, stalls, or an overlapping pipeline.
+        GuestMemory memory{};
+        CpuState cpu{};
+        constexpr std::uint32_t pc = 0x80001100U;
+        constexpr std::uint32_t producer = 0x00221821U; // ADDU r3,r1,r2
+        constexpr std::uint32_t consumer = 0x00622021U; // ADDU r4,r3,r2
+        constexpr std::uint32_t independent = 0x00A63821U; // ADDU r7,r5,r6
+        if (!require(
+                memory.write32(0x00001100U, producer) ==
+                    nemesis::mips::MemoryAccess::success &&
+                memory.write32(0x00001104U, consumer) ==
+                    nemesis::mips::MemoryAccess::success &&
+                memory.write32(0x00001108U, independent) ==
+                    nemesis::mips::MemoryAccess::success,
+                "shadow RAW fixture setup"))
+            return false;
+        cpu.set_pc(pc);
+        cpu.set_next_pc(pc + 4U);
+        cpu.write_gpr(1U, 0x11U);
+        cpu.write_gpr(2U, 0x22U);
+        cpu.write_gpr(5U, 0x55U);
+        cpu.write_gpr(6U, 0x66U);
+        if (!require(step_instruction(cpu, memory) == StepResult::executed &&
+                cpu.read_gpr(3U) == 0x33U &&
+                step_instruction(cpu, memory) == StepResult::executed &&
+                cpu.read_gpr(4U) == 0x55U,
+                "consecutive ALU instructions execute normally"))
+            return false;
+        const auto& consumer_latch = cpu.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::decode);
+        if (!require(consumer_latch.raw_dependency &&
+                !consumer_latch.raw_dependency_from_pending_load &&
+                consumer_latch.raw_dependency_register_mask == (1U << 3U) &&
+                consumer_latch.source_register_1 == 3U &&
+                consumer_latch.source_value_1 == 0x33U,
+                "shadow observer detects adjacent ALU RAW dependency"))
+            return false;
+        if (!require(step_instruction(cpu, memory) == StepResult::executed,
+                "independent instruction executes"))
+            return false;
+        const auto& independent_latch = cpu.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::decode);
+        if (!require(!independent_latch.raw_dependency &&
+                independent_latch.raw_dependency_register_mask == 0U,
+                "shadow observer rejects independent register pair"))
+            return false;
+    }
+
+    {
         // A load result is observed as pending writeback, not as an already
         // committed GPR value. The observer must not retire it early.
         GuestMemory memory{};
@@ -84,6 +134,8 @@ auto test_mips_interpreter() -> bool {
         if (!require(
                 memory.write32(0x00002000U, instruction_word) ==
                     nemesis::mips::MemoryAccess::success &&
+                memory.write32(0x00002004U, 0x00411821U) ==
+                    nemesis::mips::MemoryAccess::success && // ADDU r3,r2,r1
                 memory.write32(0x00003000U, loaded_value) ==
                     nemesis::mips::MemoryAccess::success,
                 "shadow pending-load fixture setup"))
@@ -102,6 +154,48 @@ auto test_mips_interpreter() -> bool {
                 load_latch.destination_register == 2U &&
                 load_latch.writeback_value == loaded_value,
                 "shadow observer records pending load without early GPR commit"))
+            return false;
+        if (!require(step_instruction(cpu, memory) == StepResult::executed &&
+                cpu.read_gpr(2U) == loaded_value &&
+                cpu.read_gpr(3U) == 0x00003000U,
+                "load-use instruction preserves architectural load delay"))
+            return false;
+        const auto& consumer_latch = cpu.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::decode);
+        if (!require(consumer_latch.raw_dependency &&
+                consumer_latch.raw_dependency_from_pending_load &&
+                consumer_latch.raw_dependency_register_mask == (1U << 2U) &&
+                consumer_latch.source_register_1 == 2U &&
+                consumer_latch.source_value_1 == 0U,
+                "shadow observer identifies RAW dependency on pending load"))
+            return false;
+    }
+
+    {
+        // Writes to r0 do not create a producer edge because r0 is immutable.
+        GuestMemory memory{};
+        CpuState cpu{};
+        constexpr std::uint32_t pc = 0x80002100U;
+        if (!require(
+                memory.write32(0x00002100U, 0x20200001U) ==
+                    nemesis::mips::MemoryAccess::success && // ADDIU r0,r1,1
+                memory.write32(0x00002104U, 0x00021821U) ==
+                    nemesis::mips::MemoryAccess::success, // ADDU r3,r0,r2
+                "shadow r0 dependency fixture setup"))
+            return false;
+        cpu.set_pc(pc);
+        cpu.set_next_pc(pc + 4U);
+        cpu.write_gpr(1U, 5U);
+        cpu.write_gpr(2U, 7U);
+        if (!require(step_instruction(cpu, memory) == StepResult::executed &&
+                step_instruction(cpu, memory) == StepResult::executed,
+                "r0 producer and consumer execute"))
+            return false;
+        const auto& latch = cpu.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::decode);
+        if (!require(!latch.raw_dependency &&
+                latch.raw_dependency_register_mask == 0U,
+                "shadow observer excludes r0 from RAW dependencies"))
             return false;
     }
 
