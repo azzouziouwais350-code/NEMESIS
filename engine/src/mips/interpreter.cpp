@@ -978,7 +978,10 @@ static auto execute_instruction_impl(
             branch_taken = true;
             branch_destination = branch_target(instruction_pc, instruction.immediate);
         }
-        if (taken && (operation == Operation::bltzal || operation == Operation::bgezal)) {
+        // R3000A BLTZAL/BGEZAL write the link register regardless of
+        // whether the condition is satisfied. signed_rs was captured before
+        // this write, so rs == $ra still tests the pre-link value.
+        if (operation == Operation::bltzal || operation == Operation::bgezal) {
             write_register = true;
             destination = 31U;
             result_value = instruction_pc + 8U;
