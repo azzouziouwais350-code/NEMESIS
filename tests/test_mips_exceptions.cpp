@@ -403,9 +403,15 @@ auto test_mips_exceptions() -> bool {
     if (memory.write32(base + 40U, 0x40893800U) != MemoryAccess::success)
         return fail(__LINE__);
     state.instruction_cache().invalidate(base + 40U);
-    if (step_instruction(state, memory) != StepResult::executed ||
-        state.read_cop0(cop0_dcic) != 0xFF80F03FU)
+    const auto dcic_mask_result = step_instruction(state, memory);
+    const auto dcic_mask_value = state.read_cop0(cop0_dcic);
+    if (dcic_mask_result != StepResult::executed ||
+        dcic_mask_value != 0xFF80F03FU) {
+        std::cerr << "[MIPS-EXCEPTION-TEST] DCIC mask result="
+            << static_cast<unsigned>(dcic_mask_result) << " value=0x"
+            << std::hex << dcic_mask_value << std::dec << '\\n';
         return fail(__LINE__);
+    }
 
     // COP0 access from user mode raises Coprocessor Unusable. Execute
     // from KUSEG so the segment privilege check does not take precedence.
