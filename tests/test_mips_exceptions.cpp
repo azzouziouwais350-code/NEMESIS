@@ -1552,7 +1552,7 @@ auto test_mips_exceptions() -> bool {
     // both seed the data-break PC look-ahead window after their delay slot.
     constexpr std::uint32_t cop0_lookahead_pc = base + 0x520U;
     constexpr std::uint32_t cop0_lookahead_target = cop0_lookahead_pc + 16U;
-    for (const bool take_branch : {true, false}) {
+    for (const bool take_branch : std::array<bool, 2U>{true, false}) {
         state.reset();
         state.set_pc(cop0_lookahead_pc);
         state.set_next_pc(cop0_lookahead_pc + 4U);
