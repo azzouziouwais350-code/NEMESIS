@@ -263,6 +263,8 @@ inline auto raise_exception(
     state.set_next_pc(vector + 4U);
     state.set_in_delay_slot(false);
     state.clear_pending_load();
+    // Keep direct exception entry consistent with staged exception application.
+    state.cpu_pipeline_state().clear_stages();
     state.cpu_pipeline_state().last_completed_instruction().clear();
 }
 
