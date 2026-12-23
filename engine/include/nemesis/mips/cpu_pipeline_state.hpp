@@ -97,6 +97,51 @@ enum class CpuPipelineFlushAction : std::uint8_t {
     return CpuPipelineFlushAction::none;
 }
 
+// A pure decision for the future shadow cycle driver. These actions do not
+// mutate state; they make event precedence explicit before a separate
+// next-state planner is introduced.
+enum class CpuPipelineCycleAction : std::uint8_t {
+    advance = 0U,
+    hold_for_decode_backpressure = 1U,
+    hold_for_delay_slot_admission = 2U,
+    hold_for_continuation = 3U,
+    hold_for_debug_boundary = 4U,
+    cancel_for_exception_or_interrupt = 5U,
+    flush_younger_fetch_for_branch = 6U
+};
+
+struct CpuPipelineCycleInputs final {
+    bool exception_or_interrupt_pending{};
+    bool debug_cancellation_pending{};
+    bool continuation_suspended{};
+    bool branch_redirect_pending{};
+    bool delay_slot_admitted_to_decode{};
+    bool decode_ready{true};
+};
+
+// Conservative software priority, not a hardware timing assertion:
+// exception/interrupt > debug boundary > suspended continuation > qualified
+// branch redirect > delay-slot admission > decode backpressure > advance.
+// Debug is represented as a hold because breakpoint classes have distinct
+// architectural boundaries and must not be collapsed into one flush policy.
+[[nodiscard]] constexpr auto plan_cpu_pipeline_cycle(
+    const CpuPipelineCycleInputs& inputs) noexcept -> CpuPipelineCycleAction {
+    if (inputs.exception_or_interrupt_pending)
+        return CpuPipelineCycleAction::cancel_for_exception_or_interrupt;
+    if (inputs.debug_cancellation_pending)
+        return CpuPipelineCycleAction::hold_for_debug_boundary;
+    if (inputs.continuation_suspended)
+        return CpuPipelineCycleAction::hold_for_continuation;
+    if (inputs.branch_redirect_pending) {
+        if (inputs.delay_slot_admitted_to_decode)
+            return CpuPipelineCycleAction::flush_younger_fetch_for_branch;
+        return CpuPipelineCycleAction::hold_for_delay_slot_admission;
+    }
+    if (!inputs.decode_ready)
+        return CpuPipelineCycleAction::hold_for_decode_backpressure;
+    return CpuPipelineCycleAction::advance;
+}
+
 inline constexpr std::size_t cpu_pipeline_stage_count = 5U;
 
 // Five fixed stage latches for a future cycle-stepped CPU pipeline.
