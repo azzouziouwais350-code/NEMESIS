@@ -395,6 +395,16 @@ auto test_mips_exceptions() -> bool {
     if (step_instruction(state, memory) != StepResult::executed ||
         (state.read_cop0(cop0_status) & 0x0FU) != 0x0FU) return fail(__LINE__);
 
+    // PS1 DCIC bits 6-11 and 16-22 are unused and read back as zero.
+    // Bits 14-15 are unknown but writable, so preserve them.
+    state.set_pc(base + 40U);
+    state.set_next_pc(base + 44U);
+    state.write_gpr(9U, 0xFFFFFFFFU);
+    if (memory.write32(base + 40U, 0x40893800U) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::executed ||
+        state.read_cop0(cop0_dcic) != 0xFF80F03FU)
+        return fail(__LINE__);
+
     // COP0 access from user mode raises Coprocessor Unusable. Execute
     // from KUSEG so the segment privilege check does not take precedence.
     constexpr std::uint32_t user_code = 0x00010028U;
