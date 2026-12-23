@@ -194,6 +194,20 @@ public:
         }
     }
 
+    // Arbitrate and apply pending shadow flushes as one operation so
+    // callers cannot accidentally apply a branch redirect when an
+    // exception/interrupt is simultaneously pending. Returns the selected
+    // action for diagnostics; architectural exception handling remains owned
+    // by the interpreter.
+    [[nodiscard]] auto apply_arbitrated_flush(
+        bool exception_or_interrupt_pending,
+        bool branch_redirect_pending) noexcept -> CpuPipelineFlushAction {
+        const auto action = arbitrate_cpu_pipeline_flush(
+            exception_or_interrupt_pending, branch_redirect_pending);
+        apply_flush_action(action);
+        return action;
+    }
+
     // Explicitly preserve every latch during a modeled stall cycle.
     // No clock or bus is advanced here; the cycle driver owns that work.
     auto hold_one_cycle() noexcept -> void {}
