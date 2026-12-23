@@ -433,6 +433,56 @@ auto test_mips_interpreter() -> bool {
     }
 
     {
+        // PS1 COP0 condition is hardwired false: BC0F takes and BC0T falls
+        // through. Verify the shadow RAW observer follows each resolved path.
+        const auto verify_cop0_branch = [&](std::uint32_t branch_word,
+                std::uint32_t base, bool expected_taken,
+                std::uint32_t expected_successor) {
+            GuestMemory memory{};
+            CpuState cpu{};
+            constexpr std::uint32_t delay_producer = 0x00C71821U; // ADDU r3,r6,r7
+            constexpr std::uint32_t successor_consumer = 0x00602021U; // ADDU r4,r3,r0
+            if (memory.write32(base & 0x1FFFFFFFU, branch_word) !=
+                    nemesis::mips::MemoryAccess::success ||
+                memory.write32((base + 4U) & 0x1FFFFFFFU, delay_producer) !=
+                    nemesis::mips::MemoryAccess::success ||
+                memory.write32(expected_successor & 0x1FFFFFFFU,
+                    successor_consumer) != nemesis::mips::MemoryAccess::success)
+                return false;
+            cpu.set_pc(base);
+            cpu.set_next_pc(base + 4U);
+            cpu.write_cop0(nemesis::mips::cop0_status, 1U << 28U); // CU0
+            cpu.write_gpr(6U, 0x12U);
+            cpu.write_gpr(7U, 0x34U);
+            if (step_instruction(cpu, memory) != StepResult::executed ||
+                !cpu.in_delay_slot() ||
+                cpu.delay_slot_branch_taken() != expected_taken)
+                return false;
+            if (step_instruction(cpu, memory) != StepResult::executed ||
+                cpu.pc() != expected_successor || cpu.read_gpr(3U) != 0x46U)
+                return false;
+            if (step_instruction(cpu, memory) != StepResult::executed ||
+                cpu.read_gpr(4U) != 0x46U)
+                return false;
+            const auto& latch = cpu.cpu_pipeline_state().stage(
+                nemesis::mips::CpuPipelineStage::decode);
+            return latch.raw_dependency &&
+                latch.raw_dependency_register_mask == (1U << 3U) &&
+                latch.source_register_1 == 3U && latch.source_value_1 == 0x46U;
+        };
+        constexpr std::uint32_t bc0f_base = 0x80007200U;
+        constexpr std::uint32_t bc0f_target = bc0f_base + 16U;
+        constexpr std::uint32_t bc0t_base = 0x80007300U;
+        if (!require(verify_cop0_branch(0x41000003U, bc0f_base, true,
+                    bc0f_target),
+                "BC0F taken delay-slot RAW follows branch target") ||
+            !require(verify_cop0_branch(0x41010003U, bc0t_base, false,
+                    bc0t_base + 8U),
+                "BC0T fall-through delay-slot RAW follows sequential successor"))
+            return false;
+    }
+
+    {
         CpuState exception_state{};
         exception_state.set_pc(0x80012004U);
         exception_state.set_next_pc(0x80012008U);
