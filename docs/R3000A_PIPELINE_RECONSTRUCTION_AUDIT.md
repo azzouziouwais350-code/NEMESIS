@@ -796,6 +796,22 @@ scheduler/COP0 path, while preserving the distinction between an interrupt
 recognized before a delay-slot instruction and a synchronous exception raised
 by that instruction.
 
+
+### Interrupt recognized after an untaken branch
+
+[V] Added a complementary interpreter regression using BNE with equal source
+registers, so the branch is not taken but its architectural delay slot still
+exists. The test raises the same enabled PS1 controller interrupt after the
+branch establishes that boundary and before the delay-slot ADDIU executes.
+It checks that the destination GPR remains unchanged, EPC points to the
+branch, Cause.BD is set while Cause.BT remains clear, the preloaded TAR
+sentinel is preserved, and exception entry clears the delay-slot and shadow
+pipeline diagnostic state.
+
+[H] This covers the untaken conditional-branch variant in the current
+interpreter implementation. It does not qualify every branch opcode, interrupt
+line, exact hardware sampling cycle, or interactions with DMA/debug events.
+
 ### Interrupt recognized at a branch-delay boundary
 
 [V] Added an interpreter integration regression with a taken BEQ whose delay
