@@ -77,6 +77,40 @@ public:
     }
 
 private:
+    [[nodiscard]] static auto validate_dot_edges(
+        const PsxMasterTimeSlice& slice,
+        std::uint64_t period) noexcept -> bool {
+        if (period == 0U || slice.begin_tick > slice.end_tick)
+            return false;
+
+        const auto first_period = slice.begin_tick / period;
+        const auto maximum = std::numeric_limits<std::uint64_t>::max();
+        const bool first_edge_representable =
+            first_period < maximum / period;
+        const auto first_edge = first_edge_representable
+            ? (first_period + 1U) * period : maximum;
+
+        if (slice.dot_edge_count == 0U) {
+            return slice.first_dot_edge_tick == 0U &&
+                slice.last_dot_edge_tick == 0U &&
+                (!first_edge_representable || first_edge > slice.end_tick);
+        }
+
+        if (!first_edge_representable || first_edge > slice.end_tick ||
+            slice.first_dot_edge_tick != first_edge ||
+            slice.last_dot_edge_tick < first_edge ||
+            (slice.last_dot_edge_tick - first_edge) % period != 0U)
+            return false;
+
+        const auto expected_count =
+            (slice.end_tick - first_edge) / period + 1U;
+        if (expected_count != slice.dot_edge_count)
+            return false;
+        const auto edge_offset = (slice.dot_edge_count - 1U) * period;
+        return edge_offset <= maximum - first_edge &&
+            first_edge + edge_offset == slice.last_dot_edge_tick;
+    }
+
     PsxVideoRegion region_{PsxVideoRegion::ntsc};
     std::uint64_t phase_numerator_{};
 };
@@ -265,32 +299,8 @@ public:
     [[nodiscard]] auto for_each_dot_edge(
         const PsxMasterTimeSlice& slice,
         Callback&& callback) const noexcept -> bool {
-        if (!valid() || slice.begin_tick > slice.end_tick ||
-            slice.dot_period_ticks != dot_period_ticks())
-            return false;
-        if (slice.dot_edge_count == 0U)
-            return slice.first_dot_edge_tick == 0U &&
-                slice.last_dot_edge_tick == 0U;
-        if (slice.first_dot_edge_tick <= slice.begin_tick ||
-            slice.first_dot_edge_tick > slice.end_tick ||
-            slice.last_dot_edge_tick < slice.first_dot_edge_tick ||
-            (slice.last_dot_edge_tick - slice.first_dot_edge_tick) %
-                slice.dot_period_ticks != 0U)
-            return false;
-        const auto first_period = slice.begin_tick / slice.dot_period_ticks;
-        if (first_period >=
-                std::numeric_limits<std::uint64_t>::max() /
-                    slice.dot_period_ticks ||
-            slice.first_dot_edge_tick !=
-                (first_period + 1U) * slice.dot_period_ticks)
-            return false;
-        const auto expected_count =
-            (slice.end_tick - slice.first_dot_edge_tick) /
-                slice.dot_period_ticks + 1U;
-        if (expected_count != slice.dot_edge_count ||
-            slice.first_dot_edge_tick +
-                (slice.dot_edge_count - 1U) * slice.dot_period_ticks !=
-                    slice.last_dot_edge_tick)
+        if (!valid() || slice.dot_period_ticks != dot_period_ticks() ||
+            !validate_dot_edges(slice, dot_period_ticks()))
             return false;
 
         auto edge_tick = slice.first_dot_edge_tick;
@@ -310,42 +320,14 @@ public:
     [[nodiscard]] auto for_each_master_event(
         const PsxMasterTimeSlice& slice,
         Callback&& callback) const noexcept -> bool {
-        if (!valid() || slice.begin_tick > slice.end_tick ||
+        if (!valid() || slice.cpu_cycle_ticks != cpu_cycle_ticks() ||
             slice.dot_period_ticks != dot_period_ticks() ||
-            slice.cpu_cycle_ticks != cpu_cycle_ticks())
+            !validate_dot_edges(slice, dot_period_ticks()) ||
+            slice.begin_tick > slice.end_tick)
             return false;
         const auto elapsed = slice.end_tick - slice.begin_tick;
         if (elapsed % slice.cpu_cycle_ticks != 0U) return false;
         const auto cpu_count = elapsed / slice.cpu_cycle_ticks;
-
-        if (slice.dot_edge_count == 0U) {
-            if (slice.first_dot_edge_tick != 0U ||
-                slice.last_dot_edge_tick != 0U)
-                return false;
-        } else {
-            if (slice.first_dot_edge_tick <= slice.begin_tick ||
-                slice.first_dot_edge_tick > slice.end_tick ||
-                slice.last_dot_edge_tick < slice.first_dot_edge_tick ||
-                (slice.last_dot_edge_tick - slice.first_dot_edge_tick) %
-                    slice.dot_period_ticks != 0U)
-                return false;
-            const auto first_period =
-                slice.begin_tick / slice.dot_period_ticks;
-            if (first_period >=
-                    std::numeric_limits<std::uint64_t>::max() /
-                        slice.dot_period_ticks ||
-                slice.first_dot_edge_tick !=
-                    (first_period + 1U) * slice.dot_period_ticks)
-                return false;
-            const auto expected_dot_count =
-                (slice.end_tick - slice.first_dot_edge_tick) /
-                    slice.dot_period_ticks + 1U;
-            if (expected_dot_count != slice.dot_edge_count ||
-                slice.first_dot_edge_tick +
-                    (slice.dot_edge_count - 1U) * slice.dot_period_ticks !=
-                        slice.last_dot_edge_tick)
-                return false;
-        }
 
         std::uint64_t cpu_index = 0U;
         std::uint64_t dot_index = 0U;
