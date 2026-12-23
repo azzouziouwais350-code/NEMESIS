@@ -602,7 +602,7 @@ auto test_cpu_internal_memory_load_execution() -> bool {
             live_cpu.in_delay_slot() ||
             live_cpu.has_pending_load() ||
             live_cpu.read_gpr(prior_load_register) != prior_load_value ||
-            live_cpu.read_gpr(2U) != 0x12345678U ||
+            live_cpu.read_gpr(2U) != expected_value ||
             (live_cpu.read_cop0(12U) & 0x3FU) != 0x04U)
             return false;
 
