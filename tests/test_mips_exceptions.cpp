@@ -1285,14 +1285,15 @@ auto test_mips_exceptions() -> bool {
     }
 
     // The same CU0 gate applies in user mode.
+    constexpr std::uint32_t user_cop0_branch_pc = 0x000103C0U;
     state.reset();
-    state.set_pc(cop0_branch_pc);
-    state.set_next_pc(cop0_branch_pc + 4U);
+    state.set_pc(user_cop0_branch_pc);
+    state.set_next_pc(user_cop0_branch_pc + 4U);
     state.write_cop0(cop0_status, cop0_status_ku_current);
-    if (memory.write32(cop0_branch_pc, 0x41000003U) != MemoryAccess::success ||
+    if (memory.write32(user_cop0_branch_pc, 0x41000003U) != MemoryAccess::success ||
         step_instruction(state, memory) != StepResult::exception_taken ||
         (state.read_cop0(cop0_cause) & 0x7CU) != (11U << 2U) ||
-        state.read_cop0(cop0_epc) != cop0_branch_pc)
+        state.read_cop0(cop0_epc) != user_cop0_branch_pc)
         return fail(__LINE__);
 
     // With CU0 enabled, the PS1 condition input is always false:
