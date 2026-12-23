@@ -8,6 +8,11 @@ namespace nemesis::mips {
 
 // Captured instruction context for a future resumable execution path.
 // This is data-only: it does not fetch, execute, access memory, or advance time.
+enum class CpuInstructionExceptionClass : std::uint8_t {
+    general,
+    debug
+};
+
 enum class CpuInstructionContinuationPhase : std::uint8_t {
     idle,
     captured,
@@ -18,6 +23,7 @@ enum class CpuInstructionContinuationPhase : std::uint8_t {
 
 struct CpuInstructionException final {
     bool valid{};
+    CpuInstructionExceptionClass exception_class{CpuInstructionExceptionClass::general};
     bool interrupt{};
     std::uint8_t code{};
     std::uint32_t epc{};
@@ -301,7 +307,9 @@ struct CpuInstructionContinuation final {
     std::uint32_t old_cause,
     std::uint32_t bad_vaddr,
     bool update_bad_vaddr,
-    CpuInstructionContinuation& state) noexcept -> bool {
+    CpuInstructionContinuation& state,
+    CpuInstructionExceptionClass exception_class =
+        CpuInstructionExceptionClass::general) noexcept -> bool {
     if (state.phase == CpuInstructionContinuationPhase::idle ||
         state.phase == CpuInstructionContinuationPhase::exception_pending ||
         // Once a memory instruction is suspended, its transaction is in
@@ -311,7 +319,11 @@ struct CpuInstructionContinuation final {
             state.phase != CpuInstructionContinuationPhase::captured) ||
         exception_code > 12U ||
         (exception_code != 0U && exception_code < 4U) ||
-        (interrupt != (exception_code == 0U)))
+        (interrupt != (exception_code == 0U)) ||
+        (exception_class != CpuInstructionExceptionClass::general &&
+            exception_class != CpuInstructionExceptionClass::debug) ||
+        (exception_class == CpuInstructionExceptionClass::debug &&
+            (exception_code != 9U || interrupt || update_bad_vaddr)))
         return false;
 
     const bool address_error = exception_code == 4U || exception_code == 5U;
@@ -323,6 +335,7 @@ struct CpuInstructionContinuation final {
     CpuInstructionException exception{};
     exception.valid = true;
     exception.interrupt = interrupt;
+    exception.exception_class = exception_class;
     exception.code = exception_code;
     exception.branch_delay = state.in_delay_slot;
     exception.epc = state.in_delay_slot
@@ -334,8 +347,10 @@ struct CpuInstructionContinuation final {
     if (exception.branch_delay) exception.cause |= 0x80000000U;
     exception.status = (old_status & ~0x3FU) |
         ((old_status << 2U) & 0x3FU);
-    exception.vector_pc = (old_status & (1U << 22U)) != 0U
-        ? 0xBFC00180U : 0x80000080U;
+    const bool bev = (old_status & (1U << 22U)) != 0U;
+    exception.vector_pc = exception_class == CpuInstructionExceptionClass::debug
+        ? (bev ? 0xBFC00140U : 0x80000040U)
+        : (bev ? 0xBFC00180U : 0x80000080U);
     exception.vector_next_pc = exception.vector_pc + 4U;
 
     state.effects = {};
