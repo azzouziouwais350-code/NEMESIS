@@ -109,6 +109,49 @@ auto test_cpu_state() -> bool {
             CpuPipelineFlushAction::exception_or_interrupt)
         return false;
 
+    // Applying a branch action preserves RD/older stages; applying an
+    // exception action clears every stage, fetch snapshot, and RAW history.
+    nemesis::mips::CpuPipelineState apply_branch_pipeline{};
+    auto& apply_branch_if = apply_branch_pipeline.stage(
+        nemesis::mips::CpuPipelineStage::fetch);
+    auto& apply_branch_rd = apply_branch_pipeline.stage(
+        nemesis::mips::CpuPipelineStage::decode);
+    auto& apply_branch_ex = apply_branch_pipeline.stage(
+        nemesis::mips::CpuPipelineStage::execute);
+    apply_branch_if.valid = true;
+    apply_branch_if.instruction_pc = 0x80006008U;
+    apply_branch_rd.valid = true;
+    apply_branch_rd.instruction_pc = 0x80006004U;
+    apply_branch_ex.valid = true;
+    apply_branch_ex.instruction_pc = 0x80006000U;
+    const auto apply_branch_rd_before = apply_branch_rd;
+    const auto apply_branch_ex_before = apply_branch_ex;
+    apply_branch_pipeline.apply_flush_action(
+        CpuPipelineFlushAction::branch_preserving_delay_slot);
+    if (apply_branch_if.valid ||
+        apply_branch_rd != apply_branch_rd_before ||
+        apply_branch_ex != apply_branch_ex_before)
+        return false;
+
+    nemesis::mips::CpuPipelineState apply_exception_pipeline{};
+    for (auto& latch : apply_exception_pipeline.stages()) {
+        latch.valid = true;
+        latch.instruction_pc = 0x80007000U;
+        latch.instruction = 0x24020001U;
+    }
+    apply_exception_pipeline.fetch_result() = {
+        true, 0x80007000U, 0x24020001U, 3U};
+    apply_exception_pipeline.last_completed_instruction() = {
+        true, 0x80007004U, 1U << 2U, 2U, true};
+    apply_exception_pipeline.apply_flush_action(
+        CpuPipelineFlushAction::exception_or_interrupt);
+    if (apply_exception_pipeline.fetch_result().valid ||
+        apply_exception_pipeline.last_completed_instruction().valid)
+        return false;
+    for (const auto& latch : apply_exception_pipeline.stages()) {
+        if (latch != nemesis::mips::CpuPipelineLatch{}) return false;
+    }
+
     nemesis::mips::CpuState state{};
 
     // The staged pipeline starts as five explicit bubbles.
