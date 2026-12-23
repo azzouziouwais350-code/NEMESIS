@@ -804,7 +804,7 @@ static auto execute_instruction_impl(
     case Operation::mfc0:
     case Operation::mtc0:
     case Operation::rfe: {
-        // PS1 COP0 registers 16-31 are the special "garbage" window:
+        // PS1 COP0 registers 16-31 are the non-existent register window:
         // MFC0/MTC0 access there is not gated by CU0. Ordinary registers
         // (0-15) and RFE still require kernel mode or Status.CU0.
         constexpr std::uint32_t cop0_status_cu0 = 1U << 28U;
