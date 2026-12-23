@@ -28,31 +28,43 @@ entry or discard the in-flight load.
 
 [V] The guarded continuation commit validates the captured instruction PC,
 next PC, delay-slot state, source/destination snapshots, and prior pending-load
-state. It then applies the completed load's architectural effects, advances
-PC, schedules the delayed GPR write, and publishes adjacent-instruction
-observer history exactly once.
+state. It commits the load transaction, advances PC, schedules the delayed GPR
+write in CpuState, and publishes adjacent-instruction observer history exactly
+once. The destination GPR is not updated immediately: the normal load-delay
+slot remains pending.
 
 ## Boundary conclusion
 
 [V] A maskable interrupt that becomes pending during a suspended internal load
-is therefore retained in Cause.IP2 while the current load remains the active
-instruction. The continuation is resumed and committed before the next
-instruction fetch/interrupt check. This preserves an instruction boundary:
-the interrupt does not preempt the middle of the load transaction, and the
-load is not silently discarded after its memory sample.
+is retained in Cause.IP2 while the current load remains active. The continuation
+is resumed and its memory transaction is committed before the next instruction
+fetch/interrupt check. The load result is then represented by CpuState's
+ordinary delayed-load slot, not yet by the destination GPR.
 
-[V] This is consistent with the existing fault-injection regression: an IRQ
-raised while a DMA-delayed load is suspended remains reflected in Cause.IP2
-when the load later takes a data-bus exception. That test exercises the
-faulting-load path, not successful retirement followed by interrupt entry.
+[V] The interrupt check occurs after the next instruction fetch but before
+decode/execution. The general exception-entry path calls `clear_pending_load()`.
+Consequently, a pending load produced by the just-resumed continuation may be
+cleared by interrupt entry before its value reaches the architectural GPR.
+This is a concrete boundary interaction that the existing successful-load
+path has not yet qualified; the fact that the bus transaction completed does
+not prove that its delayed GPR write is preserved.
+
+[V] The existing fault-injection regression proves that an IRQ raised while a
+DMA-delayed load is suspended remains reflected in Cause.IP2 when the load
+later takes a data-bus exception. It does not cover successful load retirement
+followed by interrupt entry, nor does it establish what happens to the load's
+pending GPR write.
 
 ## Coverage gap and next test
 
-[H] A focused end-to-end regression should still exercise the successful path:
+[H] A focused end-to-end regression should exercise the successful path:
 raise a maskable IRQ while a bus-backed load is waiting on DMA, allow the DMA
 owner to release the bus, resume and commit the load, then call the interpreter
 again and verify that the pending interrupt is taken before the successor
-instruction executes.
+instruction executes. It must explicitly determine whether the delayed load
+value is required to reach its destination GPR before exception entry, and
+compare that behavior with documented R3000A/PS1 exception semantics before
+changing production code.
 
 The regression should assert:
 
@@ -60,13 +72,18 @@ The regression should assert:
   throughout the wait.
 - Cause.IP2 becomes set while the load is suspended.
 - The memory sample occurs exactly once.
-- The completed load retires once and schedules its normal delayed write.
-- The next instruction is not executed when the pending interrupt is accepted.
+- The completed bus transaction is sampled and committed exactly once.
+- The pending-load slot and destination GPR are captured immediately before
+  interrupt entry and checked immediately afterward.
+- The next instruction is not decoded or executed when the pending interrupt
+  is accepted.
 - EPC/Cause/Status and the interrupt vector match the existing general
   interrupt-entry contract.
 - No DMA-owned bus waveform is cancelled or replayed by CPU interrupt entry.
 
-No production behavior is changed by this audit. In particular, do not move
-the interrupt check ahead of continuation resumption: doing so would allow
-exception entry to race with an instruction whose bus transaction is still
-owned or whose sample has already become irreversible.
+No production behavior is changed by this audit. Do not move the interrupt
+check ahead of continuation resumption: that would allow exception entry to
+race with an instruction whose bus transaction is still owned or whose sample
+has already become irreversible. Do not change pending-load exception behavior
+until the successful-path regression and hardware/reference semantics establish
+whether the current clearing behavior is correct.
