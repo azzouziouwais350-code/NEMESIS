@@ -341,6 +341,13 @@ auto test_mips_interpreter() -> bool {
         exception_state.write_cop0(nemesis::mips::cop0_cause, 0x0000A500U);
         exception_state.write_cop0(nemesis::mips::cop0_bad_vaddr, 0xDEADBEEFU);
         exception_state.schedule_load(8U, 0x12345678U);
+        auto& exception_history = exception_state.cpu_pipeline_state()
+            .last_completed_instruction();
+        exception_history.valid = true;
+        exception_history.successor_pc = 0x80012004U;
+        exception_history.gpr_write_mask = 1U << 8U;
+        exception_history.destination_register = 8U;
+        exception_history.writeback_pending = true;
         nemesis::mips::raise_exception(
             exception_state, nemesis::mips::ExceptionCode::address_error_load,
             0x00003003U, true);
@@ -355,8 +362,9 @@ auto test_mips_interpreter() -> bool {
             exception_state.read_cop0(nemesis::mips::cop0_bad_vaddr) == 0x00003003U &&
             exception_state.read_cop0(nemesis::mips::cop0_status) ==
                 ((0x15U & ~0x3FU) | ((0x15U << 2U) & 0x3FU)) &&
-            !exception_state.has_pending_load() && !exception_state.in_delay_slot(),
-            "exception entry records delay-slot EPC, Cause, Status and BadVAddr"))
+            !exception_state.has_pending_load() && !exception_state.in_delay_slot() &&
+            !exception_history.valid,
+            "exception entry records architectural state and invalidates shadow RAW history"))
             return false;
 
         exception_state.set_pc(0x80013000U);
