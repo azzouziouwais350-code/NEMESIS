@@ -156,3 +156,30 @@ timing are unchanged. The other four stage latches remain bubbles.
 Do not replace the interpreter in one step. Build a shadow pipeline in small,
 testable slices, retain the current interpreter as the reference, and promote
 the new backend only when equivalence and timing evidence are available.
+
+## Adjacent RAW dependency observation
+
+[V] The interpreter shadow observer now retains metadata for the immediately
+preceding instruction that completed successfully. It records that instruction's
+resolved successor PC, GPR write mask, destination register and whether its
+result was still pending load writeback.
+
+[V] When the next fetched instruction is exactly that resolved successor, the
+observer intersects the previous write mask with the current decoded read mask.
+The resulting register mask identifies an adjacent read-after-write (RAW)
+relationship. Register zero is excluded. A separate flag identifies a RAW edge
+whose producer was a pending load; the current instruction's captured source
+snapshot therefore remains the architecturally visible pre-load value, while
+the interpreter commits the older load at its normal boundary.
+
+[V] Regression coverage includes ALU-to-ALU dependency, an independent
+instruction, load-to-use with the normal delayed-load behavior, and exclusion
+of writes to r0. The observer uses the existing decoded metadata and architectural
+state only; it performs no additional fetch, memory access, register write,
+forwarding, or stall insertion.
+
+[H] This adjacent-instruction relation is useful input for a later pipeline
+model, but it does not establish cycle-level RAW hazard timing. It does not
+identify forwarding paths, interlock duration, or dependencies between
+simultaneously resident pipeline stages. Those require the staged R3000A
+pipeline and hardware-qualified timing tests.
