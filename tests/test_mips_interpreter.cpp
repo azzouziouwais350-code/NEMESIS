@@ -2892,12 +2892,13 @@ auto test_mips_interpreter() -> bool {
         struct MergePairCase final {
             std::uint32_t first;
             std::uint32_t second;
+            std::uint32_t intermediate;
             const char* label;
         };
         constexpr std::array<MergePairCase, 2U> cases{{
-            {0x88A20001U, 0x98A20002U,
+            {0x88A20001U, 0x98A20002U, 0x3344CCDDU,
                 "consecutive LWL then LWR forwards partial load shadow"},
-            {0x98A20002U, 0x88A20001U,
+            {0x98A20002U, 0x88A20001U, 0xAABB1122U,
                 "consecutive LWR then LWL forwards partial load shadow"}
         }};
         const auto verify_merge_pair = [&](auto& memory,
@@ -2930,11 +2931,11 @@ auto test_mips_interpreter() -> bool {
                 !cpu.has_pending_load() ||
                 cpu.pending_load_register() != 2U ||
                 cpu.pending_load_value() != 0x33441122U ||
-                cpu.read_gpr(2U) == 0x33441122U)
+                cpu.read_gpr(2U) != test_case.intermediate)
                 return false;
 
             if (step_instruction(cpu, memory) != StepResult::executed ||
-                cpu.read_gpr(3U) != cpu.read_gpr(2U) ||
+                cpu.read_gpr(3U) != test_case.intermediate ||
                 cpu.read_gpr(2U) != 0x33441122U ||
                 cpu.has_pending_load())
                 return false;
