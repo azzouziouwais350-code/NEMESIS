@@ -1548,6 +1548,47 @@ auto test_mips_exceptions() -> bool {
     }
 
 
+    // BC0F's resolved taken target and BC0T's resolved fall-through must
+    // both seed the data-break PC look-ahead window after their delay slot.
+    constexpr std::uint32_t cop0_lookahead_pc = base + 0x520U;
+    constexpr std::uint32_t cop0_lookahead_target = cop0_lookahead_pc + 16U;
+    for (const bool take_branch : {true, false}) {
+        state.reset();
+        state.set_pc(cop0_lookahead_pc);
+        state.set_next_pc(cop0_lookahead_pc + 4U);
+        state.write_cop0(cop0_status, 1U << 28U); // Kernel, CU0 enabled.
+        state.write_gpr(1U, watched_address);
+        state.write_cop0(cop0_bpc, take_branch
+            ? cop0_lookahead_target + 8U
+            : cop0_lookahead_pc + 16U);
+        state.write_cop0(cop0_bpcm, 0xFFFFFFFFU);
+        state.write_cop0(cop0_bda, watched_address);
+        state.write_cop0(cop0_bdam, 0xFFFFFFFFU);
+        state.write_cop0(cop0_tar, 0xCAFEBABEU);
+        state.write_cop0(cop0_dcic,
+            cop0_dcic_de | cop0_dcic_pce | cop0_dcic_dae |
+            cop0_dcic_dr | cop0_dcic_kd | cop0_dcic_tr);
+        if (memory.write32(cop0_lookahead_pc,
+                take_branch ? 0x41000003U : 0x41010003U) !=
+                MemoryAccess::success ||
+            memory.write32(cop0_lookahead_pc + 4U, 0x8C280000U) !=
+                MemoryAccess::success ||
+            step_instruction(state, memory) != StepResult::executed ||
+            !state.in_delay_slot() ||
+            state.next_pc() != (take_branch
+                ? cop0_lookahead_target : cop0_lookahead_pc + 8U) ||
+            step_instruction(state, memory) != StepResult::exception_taken ||
+            state.read_cop0(cop0_epc) != cop0_lookahead_pc ||
+            (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) == 0U ||
+            ((state.read_cop0(cop0_cause) & cop0_cause_branch_taken) != 0U) !=
+                take_branch ||
+            state.read_cop0(cop0_tar) != (take_branch
+                ? cop0_lookahead_target : 0xCAFEBABEU) ||
+            (state.read_cop0(cop0_dcic) & cop0_dcic_pc) == 0U)
+            return fail(__LINE__);
+    }
+
+
     // PS1 LWC0/SWC0 are unsupported coprocessor memory transfers and
     // always raise CpU (CE=0), independent of privilege mode and CU0.
     // They must not calculate/use the effective address or touch memory.
