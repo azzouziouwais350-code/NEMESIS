@@ -52,11 +52,12 @@ No production behavior is changed by this audit.
 
 - MTC0 accepts BPC (3), BDA (5), DCIC (7), BDAM (9) and BPCM (11) as full-width writes.
 - TAR (6) and EPC (14) are still accepted by the generic COP0 write path. This remains a known compatibility question; no hardware evidence has yet justified changing the behavior.
-- DCIC unused-bit normalization is implemented for the documented unused ranges in the MTC0 Status/control path; writable-but-unknown DCIC bits 14-15 are deliberately not normalized.
+- MTC0 now masks the documented unused DCIC ranges (bits 6-11 and 16-22) to zero. Writable-but-unknown DCIC bits 14-15 are deliberately preserved.
 - PC breakpoints are checked at the fetched-instruction boundary using BPC/BPCM, DE/PCE and KD/UD segment gating. TR selects debug exception entry versus status-only reporting.
 - Data-address breakpoints are implemented for aligned LB/LBU/LH/LHU/LW/SB/SH/SW operations, using BDA/BDAM, DE/DAE and DR/DW with KD/UD gating. LWL/LWR/SWL/SWR data breakpoint matching remains deferred.
 - Data-breakpoint checks run before synchronous access and before resumable internal RAM/scratchpad load sampling, avoiding duplicate device reads or publication of a trapped store.
 - DCIC bits 12-13 suppress SB/SH/SW/SWL/SWR without exception entry. SWC2 is outside this path. Unit tests currently verify RAM behavior; scratchpad and I/O coverage still needs to be expanded.
+- MTC0 DCIC writes clear unused bits 6-11 and 16-22 while preserving the undocumented writable bits 14-15. A focused regression test covers the mask.
 - Trace-event detection covers decoded conditional branches and jumps/calls (including J, JAL, JR and JALR), before the control-transfer instruction executes. TR selects debug exception entry versus status-only reporting.
 - General exceptions and COP0 debug exceptions use distinct staged exception classes and BEV-dependent vectors. Ordinary BREAK remains on the general exception path.
 - Branch-delay metadata is retained through the delay-slot instruction. Cause.BT and TAR are staged for exceptions in a taken-branch delay slot.
