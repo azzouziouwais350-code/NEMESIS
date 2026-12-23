@@ -65,6 +65,77 @@ auto test_mips_exceptions() -> bool {
         state.read_cop0(cop0_epc) != base + 4U ||
         (state.read_cop0(cop0_cause) & 0x7CU) != (9U << 2U)) return fail(__LINE__);
 
+    // A trapped PC breakpoint is recognized before execution and uses the
+    // dedicated debug vector while preserving the ordinary BREAK path above.
+    state.reset();
+    constexpr std::uint32_t pc_break_address = base + 0x20U;
+    state.set_pc(pc_break_address);
+    state.set_next_pc(pc_break_address + 4U);
+    state.write_gpr(8U, 0x12345678U);
+    state.write_cop0(cop0_bpc, pc_break_address);
+    state.write_cop0(cop0_bpcm, 0xFFFFFFFFU);
+    state.write_cop0(cop0_dcic,
+        cop0_dcic_de | cop0_dcic_pce | cop0_dcic_kd | cop0_dcic_tr);
+    if (memory.write32(pc_break_address, 0x24080007U) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.pc() != 0x80000040U ||
+        state.read_cop0(cop0_epc) != pc_break_address ||
+        (state.read_cop0(cop0_cause) & 0x7CU) != (9U << 2U) ||
+        (state.read_cop0(cop0_dcic) & (cop0_dcic_db | cop0_dcic_pc)) !=
+            (cop0_dcic_db | cop0_dcic_pc) ||
+        state.read_gpr(8U) != 0x12345678U)
+        return fail(__LINE__);
+
+    // With TR clear, a matching PC breakpoint sets status flags but does not
+    // prevent the fetched instruction from executing.
+    state.reset();
+    state.set_pc(pc_break_address);
+    state.set_next_pc(pc_break_address + 4U);
+    state.write_cop0(cop0_bpc, pc_break_address + 3U);
+    state.write_cop0(cop0_bpcm, 0xFFFFFFFCU);
+    state.write_cop0(cop0_dcic,
+        cop0_dcic_de | cop0_dcic_pce | cop0_dcic_kd);
+    if (memory.write32(pc_break_address, 0x24080009U) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::executed ||
+        state.read_gpr(8U) != 9U ||
+        state.pc() != pc_break_address + 4U ||
+        (state.read_cop0(cop0_dcic) & (cop0_dcic_db | cop0_dcic_pc)) !=
+            (cop0_dcic_db | cop0_dcic_pc))
+        return fail(__LINE__);
+
+    // KD/UD are selected by the address segment, not merely by current mode.
+    state.reset();
+    state.set_pc(pc_break_address);
+    state.set_next_pc(pc_break_address + 4U);
+    state.write_cop0(cop0_bpc, pc_break_address);
+    state.write_cop0(cop0_bpcm, 0xFFFFFFFFU);
+    state.write_cop0(cop0_dcic,
+        cop0_dcic_de | cop0_dcic_pce | cop0_dcic_ud | cop0_dcic_tr);
+    if (memory.write32(pc_break_address, 0x2408000BU) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::executed ||
+        state.read_gpr(8U) != 11U ||
+        (state.read_cop0(cop0_dcic) & (cop0_dcic_db | cop0_dcic_pc)) != 0U)
+        return fail(__LINE__);
+
+    // A PC breakpoint in a delay slot reports the branch as EPC and sets BD.
+    state.reset();
+    constexpr std::uint32_t pc_branch_address = base + 0x40U;
+    state.set_pc(pc_branch_address);
+    state.set_next_pc(pc_branch_address + 4U);
+    state.write_cop0(cop0_bpc, pc_branch_address + 4U);
+    state.write_cop0(cop0_bpcm, 0xFFFFFFFFU);
+    state.write_cop0(cop0_dcic,
+        cop0_dcic_de | cop0_dcic_pce | cop0_dcic_kd | cop0_dcic_tr);
+    if (memory.write32(pc_branch_address, 0x10000002U) != MemoryAccess::success ||
+        memory.write32(pc_branch_address + 4U, 0x2408000DU) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::executed ||
+        !state.in_delay_slot() ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.read_cop0(cop0_epc) != pc_branch_address ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) == 0U ||
+        state.read_gpr(8U) != 0U)
+        return fail(__LINE__);
+
     // Reserved encodings enter the non-BEV general exception vector.
     state.reset();
     state.set_pc(base + 8U);
