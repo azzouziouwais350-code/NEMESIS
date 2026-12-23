@@ -2993,7 +2993,7 @@ auto test_mips_interpreter() -> bool {
             if (step_instruction(cpu, memory) != StepResult::executed ||
                 !cpu.has_pending_load() ||
                 cpu.pending_load_register() != 3U ||
-                cpu.pending_load_value() != 0x33440000U ||
+                cpu.pending_load_value() != 0x3344CCDDU ||
                 cpu.read_gpr(2U) != sampled_word ||
                 cpu.read_gpr(3U) != initial_merge_value)
                 return false;
@@ -3002,11 +3002,11 @@ auto test_mips_interpreter() -> bool {
                 !cpu.has_pending_load() ||
                 cpu.pending_load_register() != 3U ||
                 cpu.pending_load_value() != 0x33441122U ||
-                cpu.read_gpr(3U) != 0x33440000U)
+                cpu.read_gpr(3U) != 0x3344CCDDU)
                 return false;
 
             return step_instruction(cpu, memory) == StepResult::executed &&
-                cpu.read_gpr(4U) == 0x33440000U &&
+                cpu.read_gpr(4U) == 0x3344CCDDU &&
                 cpu.read_gpr(3U) == 0x33441122U &&
                 !cpu.has_pending_load();
         };
