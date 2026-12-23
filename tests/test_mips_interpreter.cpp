@@ -451,6 +451,24 @@ auto test_mips_interpreter() -> bool {
                 "RFE restores the previous four-level Status stack"))
             return false;
 
+        CpuState cause_write_state{};
+        cause_write_state.write_cop0(nemesis::mips::cop0_cause, 0x0000A500U);
+        cause_write_state.write_gpr(10U, 0x00000300U);
+        if (!require(execute_instruction(cause_write_state, decode(0x408A6800U)) ==
+                StepResult::executed &&
+                cause_write_state.read_cop0(nemesis::mips::cop0_cause) == 0x0000A700U,
+                "MTC0 Cause changes only software interrupt pending bits"))
+            return false;
+
+        CpuState read_only_cop0_state{};
+        read_only_cop0_state.write_gpr(10U, 0xFFFFFFFFU);
+        if (!require(execute_instruction(read_only_cop0_state, decode(0x408A4000U)) ==
+                StepResult::reserved_instruction &&
+                execute_instruction(read_only_cop0_state, decode(0x408A7800U)) ==
+                    StepResult::reserved_instruction,
+                "MTC0 rejects read-only BadVAddr and PRId registers"))
+            return false;
+
         CpuState user_mode_state{};
         user_mode_state.write_cop0(
             nemesis::mips::cop0_status, nemesis::mips::cop0_status_ku_current);
