@@ -170,5 +170,37 @@ auto test_mips_decoder() -> bool {
         !nemesis::mips::reads_gpr(jr_dependencies, 9U) ||
         nemesis::mips::gpr_write_mask(jr_dependencies) != 0U) return false;
 
+
+    // Exact read/write masks across the remaining instruction families.
+    const auto has_dependencies = [](const auto& instruction,
+        std::uint32_t expected_reads, std::uint32_t expected_writes) {
+        return nemesis::mips::gpr_read_mask(instruction) == expected_reads &&
+            nemesis::mips::gpr_write_mask(instruction) == expected_writes;
+    };
+    constexpr std::uint32_t r8 = std::uint32_t{1U} << 8U;
+    constexpr std::uint32_t r9 = std::uint32_t{1U} << 9U;
+    constexpr std::uint32_t r10 = std::uint32_t{1U} << 10U;
+    constexpr std::uint32_t ra = std::uint32_t{1U} << 31U;
+    if (!has_dependencies(decode(0x00094080U), r9, r8) || // SLL
+        !has_dependencies(decode(0x012A4024U), r9 | r10, r8) || // SLLV
+        !has_dependencies(decode(0x01200008U), r9, 0U) || // JR
+        !has_dependencies(decode(0x0120F809U), r9, ra) || // JALR
+        !has_dependencies(decode(0x00004010U), 0U, r8) || // MFHI
+        !has_dependencies(decode(0x01200011U), r9, 0U) || // MTHI
+        !has_dependencies(decode(0x012A0018U), r9 | r10, 0U) || // MULT
+        !has_dependencies(decode(0x012A4021U), r9 | r10, r8) || // ADDU
+        !has_dependencies(decode(0x112A0001U), r9 | r10, 0U) || // BEQ
+        !has_dependencies(decode(0x19200001U), r9, 0U) || // BLEZ
+        !has_dependencies(decode(0x25280004U), r9, r8) || // ADDIU
+        !has_dependencies(decode(0x3C080123U), 0U, r8) || // LUI
+        !has_dependencies(decode(0x8D280010U), r9, r8) || // LW
+        !has_dependencies(decode(0x89280001U), r9 | r8, r8) || // LWL
+        !has_dependencies(decode(0xAD280010U), r9 | r8, 0U) || // SW
+        !has_dependencies(decode(0xA9280001U), r9 | r8, 0U) || // SWL
+        !has_dependencies(decode(0x40086000U), 0U, r8) || // MFC0
+        !has_dependencies(decode(0x40886000U), r8, 0U) || // MTC0
+        !has_dependencies(decode(0x0C123456U), 0U, ra) || // JAL
+        !has_dependencies(decode(0x05300001U), r9, ra)) return false; // BLTZAL
+
     return true;
 }
