@@ -1292,17 +1292,23 @@ static auto step_instruction_impl(
         return StepResult::exception_taken;
     }
 
-    const auto instruction = decode(word);
+    // Freeze the one authoritative fetch into a value record. Decode and
+    // the shadow RD observer both consume this exact PC/word pair; neither
+    // performs another cache or bus access.
+    const CpuInstructionFetchResult fetch_result{
+        true, instruction_address, word, fetch_cycles};
+    const auto instruction = decode(fetch_result.instruction_word);
 
-    // Non-invasive shadow observation: reuse the already-fetched word and
-    // decoded operand metadata. Only the RD latch is populated; no future
-    // instruction is fetched and no architectural or bus state is changed.
+    // Non-invasive shadow observation: retain the fetch result alongside
+    // the RD snapshot. This is diagnostic state only, not an independently
+    // advancing IF stage or a cycle-stepped fetch queue.
     auto& pipeline = state.cpu_pipeline_state();
     pipeline.clear_stages();
+    pipeline.fetch_result() = fetch_result;
     auto& decode_latch = pipeline.stage(CpuPipelineStage::decode);
     decode_latch.valid = true;
-    decode_latch.instruction_pc = instruction_address;
-    decode_latch.instruction = word;
+    decode_latch.instruction_pc = fetch_result.instruction_pc;
+    decode_latch.instruction = fetch_result.instruction_word;
     decode_latch.gpr_read_mask = gpr_read_mask(instruction);
     decode_latch.gpr_write_mask = gpr_write_mask(instruction);
 
