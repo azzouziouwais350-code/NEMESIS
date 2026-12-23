@@ -454,8 +454,8 @@ operation: `transfer_fetch_to_decode(decode_ready)`.
 - The operation does not fetch, decode, execute, advance a clock, arbitrate the
   bus, or shift EX/MEM/WB. Those responsibilities remain separate.
 
-[V] A compile-time regression exercises backpressure preservation, exact
-instruction identity transfer, and bubble acceptance. The transition remains
+[V] Runtime regressions in `tests/test_cpu_state.cpp` exercise backpressure
+preservation, exact instruction identity transfer, and bubble acceptance. The transition remains
 a state-only primitive and is not connected to `step_instruction_impl`.
 
 [H] This establishes the minimum one-entry handshake semantics, but it does
