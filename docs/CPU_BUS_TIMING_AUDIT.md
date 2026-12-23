@@ -646,3 +646,33 @@ The interpreter regression suite now exercises both merge-load directions while 
 This is functional regression coverage for the current deferred-load path, not a claim that OTC timing or the exact CPU sampling edge is hardware-cycle-accurate. The test covers one representative nonzero offset for each merge direction and a short OTC transfer. It does not qualify every byte lane, DMA channel, CPU-chopping window, simultaneous interrupt boundary, or interaction with a pre-existing pending load. Those combinations remain separate test/evidence work; do not infer them from this focused case.
 
 The test-only commit `e5a7bbee8fb81c4e9a0eac1c20cb818cd69ec8b8` passed the required Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC CI jobs. No production timing behavior changed in that commit.
+
+### DMA-delayed merge load with a pre-existing pending load — Linux/Windows CI
+
+A follow-up interpreter regression covers the cross-product of external-bus
+suspension and the architectural load shadow. It first issues an `LW` to a
+GPR, then starts OTC DMA while that load result is still pending, and attempts
+an `LWL` or `LWR` targeting the same GPR.
+
+The regression verifies that the merge instruction remains at its original PC
+while DMA blocks the data bus, the older pending load remains intact, and the
+GPR continues to expose its pre-load value. Once the bus is granted, the older
+load retires and the merge result becomes the new pending load. The following
+instruction observes the older loaded value, while the merged value is
+committed at the ordinary one-instruction load-delay boundary. Both merge
+directions are covered with representative nonzero byte offsets.
+
+Commit `8074cb54227fe407d5e24c8d3296299c57065eb8` passed GitHub Actions run
+`51365822338` on all required configurations:
+
+- Ubuntu/GCC — build and tests passed.
+- Ubuntu/Clang — build and tests passed.
+- Windows/MSVC — build and tests passed.
+
+Workflow: https://github.com/azzouziouwais350-code/NEMESIS/actions/runs/51365822338
+
+This test is regression evidence for the current continuation and load-shadow
+state transitions. It does not establish hardware-exact OTC transfer timing,
+all byte-lane cases, or behavior under every interrupt/exception boundary.
+No production code or timing constants changed in this test commit.
+
