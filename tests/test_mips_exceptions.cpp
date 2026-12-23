@@ -449,26 +449,26 @@ auto test_mips_exceptions() -> bool {
     // PS1 COP0 registers 16-31 bypass CU0 gating in user mode.
     // Writes are ignored; reads leave rt unchanged and schedule no load.
     constexpr std::uint32_t nonexistent_cop0_code = 0x00010068U;
-    state.set_pc(garbage_cop0_code);
-    state.set_next_pc(garbage_cop0_code + 4U);
+    state.set_pc(nonexistent_cop0_code);
+    state.set_next_pc(nonexistent_cop0_code + 4U);
     state.write_cop0(cop0_status, cop0_status_ku_current);
     state.write_gpr(9U, 0xDEADBEEFU);
-    if (memory.write32(garbage_cop0_code, 0x40898000U) !=
+    if (memory.write32(nonexistent_cop0_code, 0x40898000U) !=
             MemoryAccess::success)
         return fail(__LINE__);
-    state.instruction_cache().invalidate(garbage_cop0_code);
+    state.instruction_cache().invalidate(nonexistent_cop0_code);
     if (step_instruction(state, memory) != StepResult::executed ||
-        state.pc() != garbage_cop0_code + 4U ||
+        state.pc() != nonexistent_cop0_code + 4U ||
         state.read_cop0(cop0_status) != cop0_status_ku_current)
         return fail(__LINE__);
 
-    state.set_pc(garbage_cop0_code + 8U);
-    state.set_next_pc(garbage_cop0_code + 12U);
+    state.set_pc(nonexistent_cop0_code + 8U);
+    state.set_next_pc(nonexistent_cop0_code + 12U);
     state.write_gpr(8U, 0xA5A55A5AU);
-    if (memory.write32(garbage_cop0_code + 8U, 0x40088000U) !=
+    if (memory.write32(nonexistent_cop0_code + 8U, 0x40088000U) !=
             MemoryAccess::success)
         return fail(__LINE__);
-    state.instruction_cache().invalidate(garbage_cop0_code + 8U);
+    state.instruction_cache().invalidate(nonexistent_cop0_code + 8U);
     if (step_instruction(state, memory) != StepResult::executed ||
         state.has_pending_load() ||
         state.read_gpr(8U) != 0xA5A55A5AU)
