@@ -202,3 +202,19 @@ and the exact R3000A interlock schedule remain separate hardware-qualification
 items. Conditional taken/not-taken branch paths and exception-boundary
 history invalidation also remain to be covered before promoting the observer
 to a pipeline timing model.
+
+### Conditional branch successor coverage
+
+[V] Added paired BEQ cases for both outcomes. Each case writes a GPR in the
+delay slot and immediately consumes that value at the interpreter-resolved
+successor: the branch target when taken, or the fall-through address when not
+taken. The test checks the actual PC, result value, RAW register mask and
+source snapshot.
+
+[V] Together with the JAL case, the shadow observer is now tested across
+conditional taken/fall-through paths and an unconditional linked jump. It
+follows the interpreter's resolved control flow without speculative fetches.
+
+[H] This does not yet test every control-transfer class or exception entry
+boundary. In particular, JALR, JR, BC0F/BC0T and exceptions between a producer
+and its expected successor still need explicit history-continuity tests.
