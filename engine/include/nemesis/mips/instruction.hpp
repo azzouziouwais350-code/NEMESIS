@@ -11,7 +11,7 @@ enum class Operation : std::uint8_t {
     mfhi, mthi, mflo, mtlo, mult, multu, div, divu,
     add, addu, sub, subu, bit_and, bit_or, bit_xor, bit_nor, slt, sltu,
     bltz, bgez, bltzal, bgezal,
-    j, jal, beq, bne, blez, bgtz,
+    j, jal, beq, bne, blez, bgtz, bc0f, bc0t,
     addi, addiu, slti, sltiu, andi, ori, xori, lui,
     lb, lh, lwl, lw, lbu, lhu, lwr,
     sb, sh, swl, sw, swr,
@@ -294,6 +294,9 @@ struct DecodedInstruction final {
     case 0x10:
         if (result.rs == 0x00) result.operation = Operation::mfc0;
         else if (result.rs == 0x04) result.operation = Operation::mtc0;
+        else if (result.rs == 0x08 && (result.rt & 0x1CU) == 0U)
+            result.operation = (result.rt & 1U) == 0U
+                ? Operation::bc0f : Operation::bc0t;
         else if (result.rs == 0x10 && (word & 0x3FU) == 0x10)
             result.operation = Operation::rfe;
         break;
@@ -373,6 +376,11 @@ struct DecodedInstruction final {
     case Operation::mfc0:
     case Operation::mtc0:
         valid = (word & 0x7FFU) == 0U;
+        break;
+    case Operation::bc0f:
+    case Operation::bc0t:
+        // RT bit 1 is ignored by the PS1; bits 4..2 must be zero.
+        valid = (rt & 0x1CU) == 0U;
         break;
     case Operation::rfe:
         valid = word == 0x42000010U;
