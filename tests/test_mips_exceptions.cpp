@@ -19,6 +19,67 @@ auto read_cpu_load_probe(void* context, std::uint32_t& value) noexcept -> bool {
     ++probe.calls;
     if (!probe.succeeds) return false;
     value = probe.value;
+    // BC0F/BC0T require CU0 even in kernel mode. A disabled COP0
+    // raises Coprocessor Unusable (CE=0) before scheduling a branch.
+    constexpr std::uint32_t cop0_branch_pc = base + 0x3C0U;
+    constexpr std::uint32_t cop0_branch_target = cop0_branch_pc + 16U;
+    for (const auto opcode : {0x41000003U, 0x41010003U}) {
+        state.reset();
+        state.set_pc(cop0_branch_pc);
+        state.set_next_pc(cop0_branch_pc + 4U);
+        state.write_cop0(cop0_status, 0U); // Kernel, CU0 disabled.
+        if (memory.write32(cop0_branch_pc, opcode) != MemoryAccess::success ||
+            step_instruction(state, memory) != StepResult::exception_taken ||
+            state.pc() != normal_vector ||
+            state.read_cop0(cop0_epc) != cop0_branch_pc ||
+            (state.read_cop0(cop0_cause) & 0x7CU) != (11U << 2U) ||
+            (state.read_cop0(cop0_cause) & (3U << 28U)) != 0U ||
+            state.in_delay_slot())
+            return fail(__LINE__);
+    }
+
+    // The same CU0 gate applies in user mode.
+    state.reset();
+    state.set_pc(cop0_branch_pc);
+    state.set_next_pc(cop0_branch_pc + 4U);
+    state.write_cop0(cop0_status, cop0_status_ku_current);
+    if (memory.write32(cop0_branch_pc, 0x41000003U) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        (state.read_cop0(cop0_cause) & 0x7CU) != (11U << 2U) ||
+        state.read_cop0(cop0_epc) != cop0_branch_pc)
+        return fail(__LINE__);
+
+    // With CU0 enabled, the PS1 condition input is always false:
+    // BC0F always branches, BC0T never branches, and both execute a delay slot.
+    constexpr std::array<std::uint32_t, 4U> cop0_branch_opcodes{
+        0x41000003U, // BC0F
+        0x41010003U, // BC0T
+        0x41020003U, // BC0F, ignored RT bit 1
+        0x41030003U  // BC0T, ignored RT bit 1
+    };
+    for (std::size_t i = 0U; i < cop0_branch_opcodes.size(); ++i) {
+        const bool should_take = (i == 0U || i == 2U);
+        state.reset();
+        state.set_pc(cop0_branch_pc);
+        state.set_next_pc(cop0_branch_pc + 4U);
+        state.write_cop0(cop0_status, 1U << 28U); // Kernel, CU0 enabled.
+        if (memory.write32(cop0_branch_pc, cop0_branch_opcodes[i]) !=
+                MemoryAccess::success ||
+            memory.write32(cop0_branch_pc + 4U, 0x24080055U) !=
+                MemoryAccess::success ||
+            step_instruction(state, memory) != StepResult::executed ||
+            !state.in_delay_slot() ||
+            state.pc() != cop0_branch_pc + 4U ||
+            state.next_pc() != (should_take ? cop0_branch_target : cop0_branch_pc + 8U))
+            return fail(__LINE__);
+
+        if (step_instruction(state, memory) != StepResult::executed ||
+            state.in_delay_slot() ||
+            state.read_gpr(8U) != 0x55U ||
+            state.pc() != (should_take ? cop0_branch_target : cop0_branch_pc + 8U))
+            return fail(__LINE__);
+    }
+
     return true;
 }
 } // namespace
