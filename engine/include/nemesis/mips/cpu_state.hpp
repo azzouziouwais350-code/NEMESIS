@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nemesis/mips/cpu_load_execution.hpp>
+#include <nemesis/mips/cpu_pipeline_state.hpp>
 #include <nemesis/mips/cpu_internal_memory_load_execution.hpp>
 #include <nemesis/mips/cpu_shared_clock_scheduler.hpp>
 #include <nemesis/mips/instruction_cache.hpp>
@@ -34,6 +35,7 @@ public:
         cpu_load_execution_ = {};
         cpu_internal_memory_load_execution_ = {};
         cpu_shared_clock_scheduler_.reset_ledger();
+        cpu_pipeline_state_.reset();
         instruction_cache_.reset();
         write_queue_.clear();
         instruction_cache_refill_words_ = 4U;
@@ -138,6 +140,16 @@ public:
     [[nodiscard]] auto cpu_shared_clock_scheduler() const noexcept
         -> const CpuSharedClockScheduler& {
         return cpu_shared_clock_scheduler_;
+    }
+
+    // Shadow five-stage pipeline state. The interpreter does not consume it yet.
+    [[nodiscard]] auto cpu_pipeline_state() noexcept -> CpuPipelineState& {
+        return cpu_pipeline_state_;
+    }
+
+    [[nodiscard]] auto cpu_pipeline_state() const noexcept
+        -> const CpuPipelineState& {
+        return cpu_pipeline_state_;
     }
 
     // The W-buffer is CPU state and therefore persists across interpreter
@@ -269,6 +281,7 @@ private:
     CpuLoadExecutionState cpu_load_execution_{};
     CpuInternalMemoryLoadExecutionState cpu_internal_memory_load_execution_{};
     CpuSharedClockScheduler cpu_shared_clock_scheduler_{};
+    CpuPipelineState cpu_pipeline_state_{};
     InstructionCache instruction_cache_{};
     CpuWriteQueue write_queue_{};
     std::size_t instruction_cache_refill_words_{4U};
