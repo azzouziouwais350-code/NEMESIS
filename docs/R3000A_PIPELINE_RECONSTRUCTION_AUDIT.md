@@ -135,11 +135,21 @@ no second fetch, memory access, speculative decode, or architectural write.
 The observer clears the other four latches so the state cannot be mistaken
 for five simultaneously occupied pipeline stages.
 
-This is deliberately **decode observation only**. It does not yet model IF/RD
-overlap, stage occupancy across cycles, forwarding, ALU/MEM/WB progression,
-retirement, or pipeline stalls. The interpreter remains authoritative and
-its instruction ordering and timing are unchanged. Tests verify the captured
-instruction/dependencies and confirm the other stage latches remain bubbles.
+The observer now also records the outcome of that same authoritative
+execution in the RD record: successful execution, the resolved branch-taken
+flag/target, and the GPR writeback value. Delayed loads are explicitly marked
+as pending writeback and their sampled value is recorded without committing
+the destination GPR early. The observation occurs only after the interpreter
+has completed the operation; it does not reevaluate branches, repeat memory
+accesses, or publish architectural state.
+
+Tests cover an ALU result, a pending LW result (including the unchanged
+architectural destination register), and a taken branch target. This remains
+a **single-instruction shadow trace**, not a cycle-stepped pipeline: it does
+not yet model IF/RD overlap, stage occupancy across cycles, forwarding,
+independent ALU/MEM/WB progression, retirement queues, or pipeline stalls.
+The interpreter remains authoritative and its instruction ordering and
+timing are unchanged. The other four stage latches remain bubbles.
 
 ## Decision
 
