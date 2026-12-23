@@ -125,10 +125,21 @@ The pipeline must distinguish:
 - State tests cover the initial bubbles, stage isolation, one-cycle movement,
   explicit stage clearing, and reset.
 
-This remains a representation-only foundation. `step_instruction_impl`,
-instruction fetch, execution order, timing, and architectural retirement are
-unchanged. The next step is to qualify the state API on all supported CI
-compilers, then design a non-invasive shadow observer before populating it.
+The first non-invasive shadow-observer slice is now present in
+`step_instruction_impl`: immediately after the interpreter's existing
+instruction fetch and decode, it records the current instruction in the RD
+latch, including its PC, raw word, operation-derived GPR read/write masks,
+source register identifiers, and pre-execution source snapshots. This uses
+the already-fetched word and existing `CpuState` register reads; it performs
+no second fetch, memory access, speculative decode, or architectural write.
+The observer clears the other four latches so the state cannot be mistaken
+for five simultaneously occupied pipeline stages.
+
+This is deliberately **decode observation only**. It does not yet model IF/RD
+overlap, stage occupancy across cycles, forwarding, ALU/MEM/WB progression,
+retirement, or pipeline stalls. The interpreter remains authoritative and
+its instruction ordering and timing are unchanged. Tests verify the captured
+instruction/dependencies and confirm the other stage latches remain bubbles.
 
 ## Decision
 
