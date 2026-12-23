@@ -73,9 +73,10 @@ The pipeline must distinguish:
    invariants. Do not route execution through it yet. Test reset, bubble,
    valid-latch movement, and stable hold under stall. The first state model
    now exists in `cpu_pipeline_state.hpp`, is owned by `CpuState`, and exposes
-   explicit stage latches, `advance_one_cycle`, `clear_stage`, and `reset`.
-   Calling no advance operation leaves every latch unchanged; the model does
-   not yet schedule or resolve stalls itself.
+   explicit stage latches, `advance_one_cycle`, `hold_one_cycle`,
+   `clear_stage`, and `reset`. `hold_one_cycle` preserves every latch exactly;
+   the caller remains responsible for advancing the external clock and bus.
+   The model does not yet schedule or resolve stalls itself.
 2. **Shadow tracing.** Populate pipeline metadata alongside the existing
    interpreter for a restricted instruction subset. Compare the shadow
    retirement stream with the existing architectural result. No second fetch,
@@ -118,8 +119,8 @@ The pipeline must distinguish:
 - `CpuPipelineLatch` carries an explicit valid bit, instruction identity,
   operand snapshots, ALU/memory/branch metadata, and a staged writeback value.
 - `CpuPipelineState` owns five fixed stage latches, supports reset and explicit
-  bubble insertion, and advances latches one stage per requested modeled
-  cycle.
+  bubble insertion, advances latches one stage per requested modeled cycle,
+  and preserves all latches during an explicit hold cycle.
 - `CpuState` owns the pipeline state and clears it during reset.
 - State tests cover the initial bubbles, stage isolation, one-cycle movement,
   explicit stage clearing, and reset.
