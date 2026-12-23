@@ -481,3 +481,24 @@ record is cleared while the exact RD and EX records are preserved.
 The future cycle driver must prove when the delay-slot instruction has entered
 RD, prevent target fetch from overtaking it, and define exception/debug flush
 priority. The primitive is not wired into architectural branch execution.
+
+
+### Flush-event priority contract
+
+[V] The shadow pipeline now exposes a pure flush-arbitration decision:
+`arbitrate_cpu_pipeline_flush(exception_or_interrupt_pending,
+branch_redirect_pending)`. Its complete truth table is covered by runtime tests:
+
+- Neither request: no flush action.
+- Branch redirect only: select the delay-slot-preserving younger-fetch flush.
+- Exception/interrupt only: select exception/interrupt cancellation.
+- Both requests: exception/interrupt cancellation wins.
+
+[V] Arbitration is a decision-only helper. It does not mutate latches, sample
+hardware signals, enter an exception, or advance the interpreter. The caller
+must apply the selected action using the appropriate state transition.
+
+[H] This establishes deterministic software priority for the future shadow
+cycle driver, not hardware timing for simultaneous branch and interrupt events.
+The architectural sampling boundary and exception-versus-debug corner cases
+still require separate qualification before integration.
