@@ -463,10 +463,12 @@ auto test_mips_interpreter() -> bool {
         CpuState read_only_cop0_state{};
         read_only_cop0_state.write_gpr(10U, 0xFFFFFFFFU);
         if (!require(execute_instruction(read_only_cop0_state, decode(0x408A4000U)) ==
-                StepResult::reserved_instruction &&
+                StepResult::executed &&
                 execute_instruction(read_only_cop0_state, decode(0x408A7800U)) ==
-                    StepResult::reserved_instruction,
-                "MTC0 rejects read-only BadVAddr and PRId registers"))
+                    StepResult::executed &&
+                read_only_cop0_state.read_cop0(nemesis::mips::cop0_bad_vaddr) == 0U &&
+                read_only_cop0_state.read_cop0(15U) == 0U,
+                "MTC0 ignores writes to read-only BadVaddr and PRId registers"))
             return false;
 
         CpuState user_mode_state{};
