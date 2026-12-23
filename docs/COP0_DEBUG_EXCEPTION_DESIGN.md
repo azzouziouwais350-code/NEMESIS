@@ -89,13 +89,13 @@ PC breakpoint detection is implemented at the fetched-instruction boundary, befo
 
 ### 6. Remaining debug events
 
-Data breakpoints must be checked at the memory-operation boundary using the effective address and access direction. Trace events and their delay-slot interactions need separate tests.
+Data-address breakpoints are implemented for aligned LB/LBU/LH/LHU/LW/SB/SH/SW operations. LWL/LWR/SWL/SWR remain excluded pending qualification of the address/lane semantics. Trace detection is implemented for decoded conditional branches and jumps/calls, including J/JAL/JR/JALR; trace behavior involving delay-slot instructions and simultaneous debug events remains unqualified.
 
-The existing deferred-load and W-buffer paths impose additional ordering requirements:
-- a data breakpoint must not cause a memory read/write to happen twice;
+The implementation preserves the existing deferred-load and W-buffer ordering requirements:
+- a trapped data access must not cause a memory read/write to happen twice;
 - no exception may replace a suspended external-bus transaction before its ownership is resolved;
-- sampled deferred loads must retain their exactly-once sampling guarantee;
-- store suppression (DCIC bits 12-13) must be implemented independently from debug-vector entry and must not be mistaken for a breakpoint trap.
+- sampled deferred loads retain their exactly-once sampling guarantee;
+- store suppression (DCIC bits 12-13) is independent of debug-vector entry and does not act as a breakpoint trap.
 
 ## Hardware-evidence limits
 
@@ -120,4 +120,4 @@ These are qualification gaps, not evidence that the current tested behavior is i
 
 ## Current acceptance criteria
 
-The implemented PC-breakpoint, data-breakpoint, trace-event and ordinary-store-discard slices have focused regression coverage. The latest branch head has passed the three-platform CI matrix, including production builds with tests disabled. Remaining work is hardware qualification of trace behavior in delay slots, simultaneous breakpoint priority, merge-operation data-breakpoint semantics, and the conflicting older descriptions of MFC0 behavior for COP0 registers 16-31. BC0F/BC0T have an initial implementation based on the current PSX-SPX description, with CU0 and delay-slot regression coverage. LWC0/SWC0 have explicit CpU handling and regression coverage for kernel/user mode with CU0 both enabled and disabled. COP0 command opcodes now decode the low five command bits as documented: TLB commands 01/02/06/08 remain RI, RFE is command 10 (ignoring bit 5), and all other command values are no-ops. Unused COP0 transfer encodings are no-ops when CU0 is enabled; rs=0Ch is treated as the BC0F/BC0T alias. The resulting branch head `ab88e71` passed the complete Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC CI matrix, including production builds with tests disabled. MTC0 ignored-write behavior for read-only/N/A registers and CU0 bypass for COP0 registers 16-31 now have regression coverage, but still merit hardware corroboration. Store suppression remains an independent memory-side effect control.
+The implemented PC-breakpoint, aligned data-breakpoint, trace-event and ordinary-store-discard slices have focused regression coverage. Remaining qualification work is limited to trace behavior in delay slots, simultaneous breakpoint priority, and merge-operation data-breakpoint address/lane semantics. The current PSX-SPX development page specifies that MFC0 from COP0 registers 16-31 leaves `rt` unchanged without a delayed load; NEMESIS implements and tests that behavior. Older PSX-SPX PDF and PSX Wiki material describes timing-dependent garbage values, so the discrepancy between references remains documented rather than emulated speculatively. BC0F/BC0T implement the documented always-false condition input, CU0 gating and delay slot. LWC0/SWC0 explicitly raise CpU. COP0 command decoding uses the low five command bits: TLB commands 01/02/06/08 remain RI, command 10 is RFE (bit 5 ignored), and other command values are no-ops. Unused transfer encodings are inert when CU0 is available; rs=0Ch aliases BC0F/BC0T. The latest branch head and its three-platform CI result should be recorded in the repository release/CI metadata, not hard-coded here.
