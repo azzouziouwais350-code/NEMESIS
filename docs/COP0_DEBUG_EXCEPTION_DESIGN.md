@@ -12,6 +12,7 @@ Implementation is progressing on `feature/r3000a-multiply-divide`; the latest CO
 - DCIC bits 12-13 store-discard behavior for SB/SH/SW/SWL/SWR, independent of debug trap entry;
 - trace-event detection for conditional branches, jumps and calls using DE/TE and KD/UD, with TR trap-vs-status-only behavior;
 - data-breakpoint read/write status flags, TR trap-vs-status-only behavior, and KD/UD segment gating;
+- PS1-specific MTC0 behavior: writes to read-only/N/A registers are ignored, and MFC0/MTC0 accesses to COP0 registers 16-31 bypass ordinary CU0 gating in user mode;
 - privilege/address-error priority before data-breakpoint handling;
 - breakpoint checks before synchronous memory access and before resumable internal RAM/scratchpad loads;
 - branch-delay metadata retained through the delay-slot instruction;
@@ -20,7 +21,7 @@ Implementation is progressing on `feature/r3000a-multiply-divide`; the latest CO
 
 Data breakpoints for LWL/LWR/SWL/SWR remain deliberately deferred pending address-lane qualification. Trace detection is implemented for decoded conditional branches and jump instructions, including J, JAL, JR and JALR. Tests verify that a trapped trace event prevents the instruction from committing its link register. Trace events inside a delay slot still need hardware-qualified coverage. Store-discard behavior is implemented for the five ordinary CPU store operations; SWC2 is intentionally outside this path. The latest test and production-build CI matrix for commit `54bd14b` passed on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC. Store-discard regression coverage includes RAM, scratchpad and GPU GP0 suppression, plus a GP0 control write with suppression disabled.
 
-The preceding `COP0_DEBUG_REGISTERS_AUDIT.md` records the PS1 COP0 debug-register map and the hardware-evidence limits.
+The preceding `COP0_DEBUG_REGISTERS_AUDIT.md` records the PS1 COP0 debug-register map and the hardware-evidence limits. The special user-mode access window for COP0 registers 16-31 and ignored MTC0 writes to read-only/N/A registers are covered by regression tests and the latest three-platform CI run.
 
 ## Verified implementation constraints
 
@@ -116,4 +117,4 @@ These are qualification gaps, not evidence that the current tested behavior is i
 
 ## Current acceptance criteria
 
-The implemented PC-breakpoint, data-breakpoint, trace-event and ordinary-store-discard slices have focused regression coverage. The latest branch head has passed the three-platform CI matrix, including production builds with tests disabled. Remaining work is hardware qualification of trace behavior in delay slots, simultaneous breakpoint priority, merge-operation data-breakpoint semantics, and COP0 read-only-register write behavior. Store suppression remains an independent memory-side effect control.
+The implemented PC-breakpoint, data-breakpoint, trace-event and ordinary-store-discard slices have focused regression coverage. The latest branch head has passed the three-platform CI matrix, including production builds with tests disabled. Remaining work is hardware qualification of trace behavior in delay slots, simultaneous breakpoint priority, and merge-operation data-breakpoint semantics. MTC0 ignored-write behavior for read-only/N/A registers and CU0 bypass for COP0 registers 16-31 now have regression coverage, but still merit hardware corroboration. Store suppression remains an independent memory-side effect control.
