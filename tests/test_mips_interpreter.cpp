@@ -2800,5 +2800,84 @@ auto test_mips_interpreter() -> bool {
             return false;
     }
 
+
+    // PS1 R3000A special load-shadow forwarding: an immediately preceding
+    // delayed LW to rt is the merge base for LWL/LWR to that same rt. The
+    // ordinary GPR read remains old until retirement, and the merged result
+    // itself remains delayed for the following instruction.
+    {
+        constexpr std::uint32_t code = 0x00018300U;
+        constexpr std::uint32_t prior_data = 0x00002300U;
+        constexpr std::uint32_t merge_data = 0x00002310U;
+        constexpr std::uint32_t prior_value = 0xAABBCCDDU;
+        constexpr std::uint32_t merge_word = 0x11223344U;
+        struct MergeShadowCase final {
+            std::uint32_t instruction;
+            std::uint32_t expected;
+            const char* label;
+        };
+        const std::array<MergeShadowCase, 2U> cases{{
+            {0x88A20001U, 0x3344CCDDU, "LWL forwards prior delayed load as merge base"},
+            {0x98A20002U, 0xAABB1122U, "LWR forwards prior delayed load as merge base"}
+        }};
+        const auto verify_merge_shadow = [&](auto& memory,
+                const MergeShadowCase& test_case) {
+            CpuState cpu{};
+            if (memory.write32(code, 0x8C220000U) !=
+                    nemesis::mips::MemoryAccess::success || // LW r2, 0(r1)
+                memory.write32(code + 4U, test_case.instruction) !=
+                    nemesis::mips::MemoryAccess::success ||
+                memory.write32(code + 8U, 0x00401821U) !=
+                    nemesis::mips::MemoryAccess::success || // ADDU r3, r2, r0
+                memory.write32(code + 12U, 0x00402021U) !=
+                    nemesis::mips::MemoryAccess::success || // ADDU r4, r2, r0
+                memory.write32(prior_data, prior_value) !=
+                    nemesis::mips::MemoryAccess::success ||
+                memory.write32(merge_data, merge_word) !=
+                    nemesis::mips::MemoryAccess::success)
+                return false;
+
+            cpu.set_pc(0x80018300U);
+            cpu.set_next_pc(0x80018304U);
+            cpu.write_gpr(1U, prior_data);
+            cpu.write_gpr(2U, 0x55667788U);
+            cpu.write_gpr(5U, merge_data);
+
+            if (step_instruction(cpu, memory) != StepResult::executed ||
+                !cpu.has_pending_load() ||
+                cpu.pending_load_register() != 2U ||
+                cpu.pending_load_value() != prior_value ||
+                cpu.read_gpr(2U) != 0x55667788U)
+                return false;
+
+            if (step_instruction(cpu, memory) != StepResult::executed ||
+                !cpu.has_pending_load() ||
+                cpu.pending_load_register() != 2U ||
+                cpu.pending_load_value() != test_case.expected ||
+                cpu.read_gpr(2U) != prior_value)
+                return false;
+
+            if (step_instruction(cpu, memory) != StepResult::executed ||
+                cpu.read_gpr(3U) != prior_value ||
+                cpu.read_gpr(2U) != test_case.expected ||
+                cpu.has_pending_load())
+                return false;
+
+            return step_instruction(cpu, memory) == StepResult::executed &&
+                cpu.read_gpr(4U) == test_case.expected &&
+                !cpu.has_pending_load();
+        };
+
+        for (const auto& test_case : cases) {
+            GuestMemory reference_memory{};
+            nemesis::mips::PsxBus bus_memory{};
+            if (!require(verify_merge_shadow(reference_memory, test_case),
+                    test_case.label) ||
+                !require(verify_merge_shadow(bus_memory, test_case),
+                    "load-shadow merge is preserved by production PsxBus continuation"))
+                return false;
+        }
+    }
+
     return true;
 }
