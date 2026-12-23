@@ -3228,7 +3228,7 @@ auto test_mips_interpreter() -> bool {
             0xA4220002U, // SH r2, 2(r1)
             0xAC220000U, // SW r2, 0(r1)
             0xA8220001U, // SWL r2, 1(r1)
-            0xB0220002U  // SWR r2, 2(r1)
+            0xB8220002U  // SWR r2, 2(r1)
         }};
         PsxBus bus{};
         if (!require(bus.write32(data, initial) ==
