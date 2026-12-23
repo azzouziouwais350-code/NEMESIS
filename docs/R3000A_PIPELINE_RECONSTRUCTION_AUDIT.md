@@ -277,23 +277,20 @@ instruction fetch and before decode. Interrupt entry uses the common
 history. General and debug exception entry likewise clear that history.
 
 [V] The bus-backed internal-load continuation is resumed outside
-`step_instruction_impl`. Its completion currently returns directly from the
-continuation owner after committing the load. Consequently, the single-step
-shadow observer does not yet publish that resumed load as a completed
-instruction in `last_completed_instruction`. This is a coverage gap in the
-diagnostic RAW stream, not evidence of an architectural load/retirement bug:
-the continuation still owns the captured instruction, memory sample, and
-architectural commit.
+`step_instruction_impl`. Its successful guarded commit now publishes the
+original instruction's decoded GPR write mask, destination register, resolved
+successor PC, and pending-load status into `last_completed_instruction`.
+Publication occurs after architectural commit, not while the transaction is
+waiting or while a failed guarded commit is being retried.
 
-[R] Before using the shadow stream as input to any multi-stage occupancy
-model, add an explicit continuation-completion observation point. It must
-publish the original instruction identity and decoded GPR write metadata
-exactly once, after successful architectural commit, and must not repeat the
-memory sample or infer operands from post-commit state.
+[V] The continuation regression checks the resumed load's producer metadata,
+including the pending writeback, and verifies that a second commit attempt is
+rejected without changing the recorded history. The existing live-bus tests
+also exercise delayed completion and an interrupt becoming pending while the
+load is suspended.
 
-[H] A future regression should exercise a PsxBus-backed delayed load that
-waits for bus ownership, resumes, retires, and is immediately consumed by its
-successor. It should compare the architectural load-delay behavior with the
-shadow producer metadata and verify exactly-once completion. Interrupt arrival
-during the wait must remain governed by the existing continuation and
-instruction-boundary rules; no new interrupt preemption semantics are implied.
+[R] The next qualification step is an end-to-end adjacent consumer: resume a
+bus-backed load, execute its actual successor, and assert that the successor's
+shadow decode records the expected RAW edge from the pending load. This should
+compare against the synchronous interpreter path and preserve exactly-once
+memory sampling. No cycle-level forwarding or stall behavior is implied.
