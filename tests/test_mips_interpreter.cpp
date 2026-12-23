@@ -300,6 +300,64 @@ auto test_mips_interpreter() -> bool {
             StepResult::executed && logical_state.read_gpr(18U) == 0U,
             "SLTIU compares against sign-extended unsigned immediate")) return false;
 
+    // Conditional branch matrix: signed boundaries, equality, target
+    // calculation for positive/negative displacements, delay-slot state,
+    // and unconditional REGIMM link semantics.
+    {
+        struct BranchCase final {
+            std::uint32_t opcode;
+            std::uint32_t rs;
+            std::uint32_t rt;
+            std::uint32_t rs_value;
+            std::uint32_t rt_value;
+            std::int16_t displacement;
+            bool taken;
+            bool link;
+            const char* label;
+        };
+        constexpr std::array<BranchCase, 14U> cases{{
+            {0x04U, 8U, 9U, 7U, 7U, 2, true, false, "BEQ equal operands"},
+            {0x04U, 8U, 9U, 7U, 8U, 2, false, false, "BEQ unequal operands"},
+            {0x05U, 8U, 9U, 7U, 8U, 2, true, false, "BNE unequal operands"},
+            {0x05U, 8U, 9U, 7U, 7U, 2, false, false, "BNE equal operands"},
+            {0x06U, 8U, 0U, 0U, 0U, 2, true, false, "BLEZ zero boundary"},
+            {0x06U, 8U, 0U, 1U, 0U, 2, false, false, "BLEZ positive boundary"},
+            {0x06U, 8U, 0U, 0x80000000U, 0U, 2, true, false, "BLEZ negative signed boundary"},
+            {0x07U, 8U, 0U, 1U, 0U, 2, true, false, "BGTZ positive boundary"},
+            {0x07U, 8U, 0U, 0U, 0U, 2, false, false, "BGTZ zero boundary"},
+            {0x07U, 8U, 0U, 0x80000000U, 0U, 2, false, false, "BGTZ negative signed boundary"},
+            {0x01U, 8U, 0U, 0x80000000U, 0U, -2, true, false, "BLTZ negative branch displacement"},
+            {0x01U, 8U, 1U, 0U, 0U, 2, true, false, "BGEZ zero boundary"},
+            {0x01U, 8U, 16U, 1U, 0U, 2, false, true, "BLTZAL not-taken still links"},
+            {0x01U, 8U, 17U, 0U, 0U, 2, true, true, "BGEZAL taken links"}
+        }};
+        constexpr std::uint32_t branch_pc = 0x80011600U;
+        for (const auto& test : cases) {
+            CpuState branch_state{};
+            branch_state.set_pc(branch_pc);
+            branch_state.set_next_pc(branch_pc + 4U);
+            branch_state.write_gpr(8U, test.rs_value);
+            branch_state.write_gpr(9U, test.rt_value);
+            branch_state.write_gpr(31U, 0xDEADBEEFU);
+            const auto instruction_word = (test.opcode << 26U) |
+                (test.rs << 21U) | (test.rt << 16U) |
+                static_cast<std::uint16_t>(test.displacement);
+            const auto result = execute_instruction(branch_state, decode(instruction_word));
+            const auto expected_target = branch_pc + 4U +
+                (static_cast<std::uint32_t>(
+                    static_cast<std::int32_t>(test.displacement)) << 2U);
+            if (!require(result == StepResult::executed &&
+                    branch_state.pc() == branch_pc + 4U &&
+                    branch_state.next_pc() ==
+                        (test.taken ? expected_target : branch_pc + 8U) &&
+                    branch_state.in_delay_slot() &&
+                    branch_state.read_gpr(31U) ==
+                        (test.link ? branch_pc + 8U : 0xDEADBEEFU),
+                    test.label))
+                return false;
+        }
+    }
+
     state.write_gpr(10U, 0x7FFFFFFFU);
     const auto old_pc = state.pc();
     const auto old_next_pc = state.next_pc();
