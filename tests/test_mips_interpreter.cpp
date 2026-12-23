@@ -284,7 +284,7 @@ auto test_mips_interpreter() -> bool {
     if (!require(execute_instruction(logical_state, decode(0x350F00F0U)) ==
             StepResult::executed && logical_state.read_gpr(15U) == 0xFFFFFFFFU,
             "ORI zero-extends its immediate")) return false;
-    if (!require(execute_instruction(logical_state, decode(0x390FFFFFU)) ==
+    if (!require(execute_instruction(logical_state, decode(0x3910FFFFU)) ==
             StepResult::executed && logical_state.read_gpr(16U) == 0xFFFF0000U,
             "XORI zero-extends its immediate")) return false;
     if (!require(execute_instruction(logical_state, decode(0x0109882AU)) ==
