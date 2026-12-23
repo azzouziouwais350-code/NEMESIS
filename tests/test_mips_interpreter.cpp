@@ -222,32 +222,40 @@ auto test_mips_interpreter() -> bool {
     if (!require(execute_instruction(state, decode(0x01084821U)) == StepResult::executed &&
         state.read_gpr(9U) == 10U, "ADDU")) return false;
 
-    // Immediate shifts use shamt; variable shifts use only rs[4:0].
-    state.write_gpr(8U, 0x80000001U);
-    state.write_gpr(9U, 33U);
-    if (!require(execute_instruction(state, decode(0x000857C0U)) ==
-            StepResult::executed && state.read_gpr(10U) == 0x80000000U,
+    // Keep the shift matrix isolated from the preceding arithmetic
+    // sequence so each assertion starts from a known pipeline state.
+    CpuState shift_state{};
+    shift_state.set_pc(0x80011000U);
+    shift_state.set_next_pc(0x80011004U);
+    shift_state.write_gpr(8U, 0x80000001U);
+    shift_state.write_gpr(9U, 33U);
+    const auto sll = decode(0x000857C0U);
+    if (!require(sll.operation == Operation::sll && sll.rs == 0U &&
+            sll.rt == 8U && sll.rd == 10U && sll.shift_amount == 31U,
+            "SLL decoder extracts rs, rt, rd and shamt")) return false;
+    if (!require(execute_instruction(shift_state, sll) ==
+            StepResult::executed && shift_state.read_gpr(10U) == 0x80000000U,
             "SLL immediate shift amount 31")) return false;
-    if (!require(execute_instruction(state, decode(0x00085FC2U)) ==
-            StepResult::executed && state.read_gpr(11U) == 1U,
+    if (!require(execute_instruction(shift_state, decode(0x00085FC2U)) ==
+            StepResult::executed && shift_state.read_gpr(11U) == 1U,
             "SRL immediate shift amount 31")) return false;
-    if (!require(execute_instruction(state, decode(0x000867C3U)) ==
-            StepResult::executed && state.read_gpr(12U) == 0xFFFFFFFFU,
+    if (!require(execute_instruction(shift_state, decode(0x000867C3U)) ==
+            StepResult::executed && shift_state.read_gpr(12U) == 0xFFFFFFFFU,
             "SRA immediate sign extension")) return false;
 
-    if (!require(execute_instruction(state, decode(0x01285004U)) ==
-            StepResult::executed && state.read_gpr(10U) == 2U,
+    if (!require(execute_instruction(shift_state, decode(0x01285004U)) ==
+            StepResult::executed && shift_state.read_gpr(10U) == 2U,
             "SLLV masks shift count to five bits")) return false;
-    if (!require(execute_instruction(state, decode(0x01285806U)) ==
-            StepResult::executed && state.read_gpr(11U) == 0x40000000U,
+    if (!require(execute_instruction(shift_state, decode(0x01285806U)) ==
+            StepResult::executed && shift_state.read_gpr(11U) == 0x40000000U,
             "SRLV masks shift count to five bits")) return false;
-    if (!require(execute_instruction(state, decode(0x01286007U)) ==
-            StepResult::executed && state.read_gpr(12U) == 0xC0000000U,
+    if (!require(execute_instruction(shift_state, decode(0x01286007U)) ==
+            StepResult::executed && shift_state.read_gpr(12U) == 0xC0000000U,
             "SRAV preserves sign with variable shift")) return false;
 
-    state.write_gpr(0U, 0xFFFFFFFFU);
-    if (!require(execute_instruction(state, decode(0x00004080U)) ==
-            StepResult::executed && state.read_gpr(0U) == 0U,
+    shift_state.write_gpr(0U, 0xFFFFFFFFU);
+    if (!require(execute_instruction(shift_state, decode(0x00004080U)) ==
+            StepResult::executed && shift_state.read_gpr(0U) == 0U,
             "shift destination zero remains immutable")) return false;
 
     state.write_gpr(10U, 0x7FFFFFFFU);
