@@ -28,16 +28,22 @@ that window.
 
 ## Current implementation boundary
 
-The first look-ahead slice compares BPC/BPCM against the three sequential
-addresses instruction_address + 4, +8 and +12 when an aligned data breakpoint
-matches. It is an address-only comparator and performs no additional memory
-reads, cache fills, or cycle advancement.
+The look-ahead comparator uses CpuState::next_pc() as its first candidate,
+then checks that address and the following two word addresses. For an ordinary
+instruction, next_pc is the sequential successor, so this is equivalent to
+instruction_address + 4, +8 and +12. When the current instruction is a branch
+delay slot, next_pc already contains the resolved branch target (or the
+fall-through address for a not-taken branch); the comparator therefore follows
+that known control-flow decision without fetching or decoding future opcodes.
+It remains an address-only comparator and performs no additional memory reads,
+cache fills, or cycle advancement.
 
-This is a deliberately bounded approximation. It is valid as a straight-line
-address-window implementation, but it does not prove that the same three
-addresses are the actual in-flight opcodes when a branch or jump is present
-inside the window. The existing regression matrix covers +4, +8, +12 and a
-negative control at +16; it does not qualify control-flow redirection.
+This is still a deliberately bounded approximation. It handles a branch
+whose delay-slot instruction is the current data access, because that branch
+has already resolved. It does not prove the actual in-flight addresses when
+an unexecuted branch or jump lies among the next three candidates. The
+regression matrix covers ordinary +4, +8, +12 and a negative control at +16,
+plus a taken-branch delay-slot case that verifies the dynamic target window.
 
 ## Why speculative decoding is not an acceptable shortcut
 
