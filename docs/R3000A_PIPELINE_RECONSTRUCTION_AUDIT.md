@@ -771,3 +771,27 @@ sampling point, debug event, or hardware cycle timing.
 Expand differential coverage to other exception classes only where the
 interpreter's architectural contract and an independent expected result are
 clear; do not connect the shadow planner to live execution yet.
+
+
+### Reserved instruction in an architectural delay slot
+
+[V] Added a second synchronous-exception fixture: a taken BEQ followed by
+reserved instruction word `0xFFFFFFFF` in its delay slot. The test verifies
+`ExceptionCode::reserved_instruction`, EPC at the branch PC, Cause.BD and
+Cause.BT, TAR at the expected branch target, exception-vector PC/next-PC,
+and invalidation of delay-slot state, fetch observation, completed-instruction
+history, and all five shadow stage latches.
+
+[V] GitHub Actions run 51448682895 completed successfully on Ubuntu GCC,
+Ubuntu Clang, and Windows MSVC. All three jobs passed configure, build, test,
+and production-build steps.
+
+[H] This adds interpreter regression coverage for this reserved-instruction
+encoding and branch-delay context only. It does not hardware-qualify Cause.BT,
+TAR, exception timing, or other reserved encodings.
+
+[R] Keep the test as an architectural interpreter contract. Next, cover an
+interrupt becoming pending at a branch-delay boundary using the existing
+scheduler/COP0 path, while preserving the distinction between an interrupt
+recognized before a delay-slot instruction and a synchronous exception raised
+by that instruction.
