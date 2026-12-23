@@ -582,6 +582,27 @@ auto test_cpu_internal_memory_load_execution() -> bool {
             live_state.instruction.phase != CpuInstructionContinuationPhase::idle)
             return false;
 
+        // Probe the actual successor on an isolated CPU snapshot with CPU
+        // interrupts masked. The original live_cpu remains untouched for the
+        // interrupt-boundary comparison below.
+        constexpr std::uint32_t consumer_instruction = 0x00402021U; // ADDU r4,r2,r0
+        if (live_bus.write32(0x80006100U, consumer_instruction) !=
+            MemoryAccess::success)
+            return false;
+        CpuState consumer_cpu = live_cpu;
+        consumer_cpu.write_cop0(12U, consumer_cpu.read_cop0(12U) & ~1U);
+        if (step_instruction(consumer_cpu, live_bus) != StepResult::executed)
+            return false;
+        const auto& consumer_latch = consumer_cpu.cpu_pipeline_state().stage(
+            CpuPipelineStage::decode);
+        if (!consumer_latch.valid ||
+            !consumer_latch.raw_dependency ||
+            !consumer_latch.raw_dependency_from_pending_load ||
+            consumer_latch.raw_dependency_register_mask != (1U << 2U) ||
+            consumer_cpu.read_gpr(4U) != 0x12345678U ||
+            consumer_cpu.read_gpr(2U) != expected_value)
+            return false;
+
         // The DMA IRQ became pending while the load was suspended. The load
         // still retires once; the interrupt is recognized before the next
         // instruction, with EPC pointing at that next instruction.
