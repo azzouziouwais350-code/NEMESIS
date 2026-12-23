@@ -538,6 +538,32 @@ auto test_cpu_internal_memory_load_execution() -> bool {
                 live_request, live_state))
             return false;
 
+        // A suspended memory continuation must not advance, clear, or
+        // overwrite the observer's stage snapshot. Only successful guarded
+        // retirement may publish the completed-instruction history.
+        auto& pipeline = live_cpu.cpu_pipeline_state();
+        for (std::size_t index = 0U;
+             index < cpu_pipeline_stage_count; ++index) {
+            auto& latch = pipeline.stages()[index];
+            latch.valid = true;
+            latch.instruction_pc =
+                0x80007000U + static_cast<std::uint32_t>(index * 4U);
+            latch.instruction = 0x24080001U +
+                static_cast<std::uint32_t>(index);
+            latch.source_value_1 = 0x11110000U +
+                static_cast<std::uint32_t>(index);
+            latch.writeback_value = 0xAAAA0000U +
+                static_cast<std::uint32_t>(index);
+        }
+        auto& previous_history = pipeline.last_completed_instruction();
+        previous_history.valid = true;
+        previous_history.successor_pc = 0x80007004U;
+        previous_history.gpr_write_mask = 1U << 9U;
+        previous_history.destination_register = 9U;
+        previous_history.writeback_pending = false;
+        const auto stages_before_wait = pipeline.stages();
+        const auto history_before_wait = previous_history;
+
         const auto synchronize_live_irq = [&]() noexcept {
             constexpr std::size_t cause_register = 13U;
             constexpr std::uint32_t cause_ip2 = 1U << 10U;
@@ -558,7 +584,17 @@ auto test_cpu_internal_memory_load_execution() -> bool {
             if (live_step == CpuInternalMemoryStepResult::waiting)
                 ++wait_steps;
         }
-        if (live_step != CpuInternalMemoryStepResult::completed ||
+        if (pipeline.stages() != stages_before_wait ||
+            pipeline.last_completed_instruction().valid != history_before_wait.valid ||
+            pipeline.last_completed_instruction().successor_pc !=
+                history_before_wait.successor_pc ||
+            pipeline.last_completed_instruction().gpr_write_mask !=
+                history_before_wait.gpr_write_mask ||
+            pipeline.last_completed_instruction().destination_register !=
+                history_before_wait.destination_register ||
+            pipeline.last_completed_instruction().writeback_pending !=
+                history_before_wait.writeback_pending ||
+            live_step != CpuInternalMemoryStepResult::completed ||
             wait_steps != 6U || live_probe.prepares != 1U ||
             live_probe.grants != 7U || live_probe.reads != 1U ||
             live_scheduler.ledger().total_cycles != 6U ||
@@ -580,6 +616,13 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         std::uint32_t otc_word = 0U;
         if (!commit_cpu_internal_memory_load_execution(
                 live_cpu, live_result, live_state) ||
+            pipeline.stages() != stages_before_wait ||
+            !pipeline.last_completed_instruction().valid ||
+            pipeline.last_completed_instruction().successor_pc !=
+                live_request.next_pc ||
+            pipeline.last_completed_instruction().gpr_write_mask != (1U << 2U) ||
+            pipeline.last_completed_instruction().destination_register != 2U ||
+            !pipeline.last_completed_instruction().writeback_pending ||
             live_result.result_value != expected_value ||
             live_result.sampled_value != expected_value ||
             live_result.instruction_pc != live_request.instruction_pc ||
