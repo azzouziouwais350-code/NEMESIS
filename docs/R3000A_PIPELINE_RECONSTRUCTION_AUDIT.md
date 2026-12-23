@@ -268,3 +268,32 @@ preserved while the shadow history is invalidated.
 instruction-at-a-time observer. It does not model flushing younger in-flight
 instructions because the current shadow state still has no overlapping
 pipeline occupancy.
+
+### Interrupt and deferred-load continuation boundaries
+
+[V] The ordinary instruction path checks the pending COP0 interrupt after
+instruction fetch and before decode. Interrupt entry uses the common
+`raise_exception` path, which clears the retained adjacent-instruction
+history. General and debug exception entry likewise clear that history.
+
+[V] The bus-backed internal-load continuation is resumed outside
+`step_instruction_impl`. Its completion currently returns directly from the
+continuation owner after committing the load. Consequently, the single-step
+shadow observer does not yet publish that resumed load as a completed
+instruction in `last_completed_instruction`. This is a coverage gap in the
+diagnostic RAW stream, not evidence of an architectural load/retirement bug:
+the continuation still owns the captured instruction, memory sample, and
+architectural commit.
+
+[R] Before using the shadow stream as input to any multi-stage occupancy
+model, add an explicit continuation-completion observation point. It must
+publish the original instruction identity and decoded GPR write metadata
+exactly once, after successful architectural commit, and must not repeat the
+memory sample or infer operands from post-commit state.
+
+[H] A future regression should exercise a PsxBus-backed delayed load that
+waits for bus ownership, resumes, retires, and is immediately consumed by its
+successor. It should compare the architectural load-delay behavior with the
+shadow producer metadata and verify exactly-once completion. Interrupt arrival
+during the wait must remain governed by the existing continuation and
+instruction-boundary rules; no new interrupt preemption semantics are implied.
