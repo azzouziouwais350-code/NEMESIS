@@ -22,6 +22,7 @@ inline constexpr std::uint32_t cop0_dcic_pc = 1U << 1U;
 inline constexpr std::uint32_t cop0_dcic_da = 1U << 2U;
 inline constexpr std::uint32_t cop0_dcic_read = 1U << 3U;
 inline constexpr std::uint32_t cop0_dcic_write = 1U << 4U;
+inline constexpr std::uint32_t cop0_dcic_trace = 1U << 5U;
 inline constexpr std::uint32_t cop0_dcic_discard_stores_mask = 3U << 12U;
 inline constexpr std::uint32_t cop0_dcic_de = 1U << 23U;
 inline constexpr std::uint32_t cop0_dcic_pce = 1U << 24U;
