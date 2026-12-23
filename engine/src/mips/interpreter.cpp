@@ -803,6 +803,12 @@ static auto execute_instruction_impl(
         return StepResult::syscall_exception;
     case Operation::breakpoint:
         return StepResult::breakpoint_exception;
+    case Operation::lwc0:
+    case Operation::swc0:
+        // The PS1 has no usable COP0 load/store data path. Both encodings
+        // raise CpU regardless of CU0; no effective-address or bus access
+        // is performed.
+        return StepResult::coprocessor_unusable;
     case Operation::mfc0:
     case Operation::mtc0:
     case Operation::rfe: {
