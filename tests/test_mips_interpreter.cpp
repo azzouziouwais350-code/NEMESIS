@@ -432,7 +432,7 @@ auto test_mips_interpreter() -> bool {
     // MTC0 commits directly to COP0; RFE restores the low status stack.
     {
         CpuState cop0_write_state{};
-        constexpr std::uint32_t status_value = 0x0000002DU;
+        constexpr std::uint32_t status_value = 0x0000002CU;
         cop0_write_state.set_pc(0x80018420U);
         cop0_write_state.set_next_pc(0x80018424U);
         cop0_write_state.write_gpr(10U, status_value);
