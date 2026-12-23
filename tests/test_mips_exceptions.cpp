@@ -240,6 +240,37 @@ auto test_mips_exceptions() -> bool {
         state.has_pending_load())
         return fail(__LINE__);
 
+    // A data breakpoint reports PC-break status when BPC matches one of
+    // the next three sequential opcode addresses, without fetching them.
+    for (std::uint32_t distance = 1U; distance <= 4U; ++distance) {
+        state.reset();
+        constexpr std::uint32_t lookahead_pc = base + 0x340U;
+        constexpr std::uint32_t lookahead_data = 0x80020000U;
+        state.set_pc(lookahead_pc);
+        state.set_next_pc(lookahead_pc + 4U);
+        state.write_gpr(1U, lookahead_data);
+        state.write_cop0(cop0_bpc, lookahead_pc + distance * 4U);
+        state.write_cop0(cop0_bpcm, 0xFFFFFFFFU);
+        state.write_cop0(cop0_bda, lookahead_data);
+        state.write_cop0(cop0_bdam, 0xFFFFFFFFU);
+        state.write_cop0(cop0_dcic,
+            cop0_dcic_de | cop0_dcic_pce | cop0_dcic_dae |
+            cop0_dcic_dr | cop0_dcic_kd | cop0_dcic_tr);
+        if (memory.write32(lookahead_pc, 0x8C280000U) != MemoryAccess::success ||
+            memory.write32(lookahead_data, 0x76543210U) != MemoryAccess::success ||
+            step_instruction(state, memory) != StepResult::exception_taken)
+            return fail(__LINE__);
+        const auto expected_status = cop0_dcic_db | cop0_dcic_da |
+            cop0_dcic_read |
+            (distance <= 3U ? cop0_dcic_pc : 0U);
+        if ((state.read_cop0(cop0_dcic) &
+                (cop0_dcic_db | cop0_dcic_da | cop0_dcic_read | cop0_dcic_pc)) !=
+                expected_status ||
+            state.read_cop0(cop0_epc) != lookahead_pc ||
+            state.read_gpr(8U) != 0U || state.has_pending_load())
+            return fail(__LINE__);
+    }
+
     // A data-write breakpoint traps before a store reaches GuestMemory.
     state.reset();
     constexpr std::uint32_t data_write_pc = base + 0x320U;
