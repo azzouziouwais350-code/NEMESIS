@@ -329,22 +329,16 @@ perform a speculative next-PC read, or alter the architectural PC. The
 existing instruction cache remains responsible for fetch hits, refill work,
 and fetch-side faults.
 
-[V] This is still not an IF/RD pipeline boundary in the cycle-stepped sense.
-Fetch and decode both occur synchronously inside one interpreter step; the
-IF latch is not populated by this observer, and there is no independently
-resident fetch result that can wait behind a stalled decode stage. The
-five-latch `advance_one_cycle` API is not connected to this execution path.
-The deferred memory continuation also resumes outside this function and is
-not an IF/RD stall mechanism.
+[V] This remains a synchronous interpreter boundary, not a cycle-stepped
+IF/RD pipeline. Fetch and decode occur in one interpreter step. The five-latch
+`advance_one_cycle` API is not connected to this execution path, and the
+deferred memory continuation resumes through its own lifecycle rather than
+through an independently stalled RD stage.
 
-[R] The next safe increment is a test-only fetch/decode contract fixture
-around a counting instruction-memory/cache source. It should establish
-single-fetch behavior, exact PC/word identity in RD, no RD publication on
-fetch failure or an interrupt boundary, and no extra fetch when the same
-instruction is observed. Only after that contract is covered should a
-separate fetch-result record be designed. Do not populate IF by reading
-PC+4: control flow, cache refill, bus effects, and delay-slot semantics must
-continue to come from the authoritative fetch path.
+[V] A dedicated `CpuInstructionFetchResult` now records the one successful
+authoritative cache fetch. The decoder and RD observer consume that same
+PC/word pair. The record is a diagnostic snapshot of the current instruction,
+not an IF request queue and not an additional instruction source.
 
 [H] A future IF/RD split may need to model cache-refill completion and
 interrupt sampling as separate cycle boundaries. The current source ordering
@@ -380,10 +374,15 @@ future count-based contract must instrument that boundary itself, or use an
 uncached KSEG1 fetch with a controlled bus observer; counting backing-memory
 reads on a cached miss would measure refill traffic rather than fetch calls.
 
-[R] The next implementation step remains a narrow, side-effect-free fetch
-result record populated from the one existing cache fetch. Before adding it,
-retain this test evidence and define an observer seam that cannot issue a
-second fetch. Do not populate IF by reading a predicted sequential PC.
+[V] The fetch-result record has since been implemented from the one
+existing cache fetch. No predicted sequential PC is read and no second fetch
+is issued. The decoder consumes the frozen word, and RD copies the same PC
+and word.
+
+[R] Keep any future fetch instrumentation at this authoritative boundary.
+A backing-memory read counter alone is insufficient on cache misses because
+one cache fetch may legitimately refill multiple words. Do not introduce a
+second fetch path or predicted PC+4 access.
 
 
 ### Explicit authoritative fetch-result record
@@ -407,8 +406,33 @@ decode still occur synchronously in one interpreter call. The record cannot
 wait independently behind a stalled RD stage, and no claim of overlapping
 IF/RD execution or hardware-accurate cycle boundaries is made.
 
-[R] The next safe step is to qualify the record's lifetime across all
-non-retiring outcomes (debug traps, reserved instructions, suspended
-bus-backed loads, and continuation resume), then define explicit hold/consume
-semantics before connecting any cycle driver. Keep the interpreter as the
-architectural reference and do not issue predicted sequential fetches.
+### Fetch-result snapshot lifetime contract
+
+[V] The lifetime regressions now cover the key non-retiring and exceptional
+boundaries:
+
+- An instruction-fetch fault and an interrupt recognized after fetch both
+  enter the ordinary exception path and clear the record before RD publication.
+- A trapping PC breakpoint occurs after fetch/RD observation; debug exception
+  entry clears both the fetch record and RD latch before the opcode executes.
+- A reserved opcode is fetched and decoded, then its reserved-instruction
+  exception clears the fetch record and RD latch.
+- A bus-backed LW suspended by DMA retains the same valid fetch record
+  (instruction PC and raw word) during each wait return and after continuation
+  resume reaches architectural retirement. The load is not refetched merely
+  because the bus grant was unavailable.
+
+[V] The observed lifecycle is therefore a snapshot lifecycle, not a consumable
+queue protocol: a successful fetch replaces the previous per-step snapshot;
+exception entry/reset clears it; a suspended continuation preserves it until
+that instruction resumes. A normal completed instruction leaves the snapshot
+available for diagnostics until the next step replaces it. No independent
+"consume" event exists in the current interpreter.
+
+[R] Preserve this contract when designing a future cycle driver. A future
+IF/RD queue will need explicit ownership and valid/ready transfer semantics,
+but those semantics must be introduced as a separate execution model and
+qualified against the interpreter. Do not retrofit queue consumption onto this
+diagnostic snapshot, and do not connect `advance_one_cycle` to architectural
+execution until stalls, exceptions, delay slots, cache refill and continuation
+resume have a defined cycle model.
