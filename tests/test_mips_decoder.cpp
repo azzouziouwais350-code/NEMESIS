@@ -139,5 +139,36 @@ auto test_mips_decoder() -> bool {
         nemesis::mips::is_load_operation(Operation::unknown) ||
         nemesis::mips::is_store_operation(Operation::unknown)) return false;
 
+
+    // Complete control-transfer dependency metadata coverage.
+    const auto beq_dependencies = decode(0x112A0001U); // beq $t1, $t2, +1
+    const auto bne_dependencies = decode(0x152A0001U); // bne $t1, $t2, +1
+    const auto blez_dependencies = decode(0x19200001U); // blez $t1, +1
+    const auto bgtz_dependencies = decode(0x1D200001U); // bgtz $t1, +1
+    const auto bltz_dependencies = decode(0x05200001U); // bltz $t1, +1
+    const auto bgez_dependencies = decode(0x05210001U); // bgez $t1, +1
+    const auto bltzal_link_dependencies = decode(0x05300001U);
+    const auto j_dependencies = decode(0x08000001U);
+    const auto jr_dependencies = decode(0x01200008U); // jr $t1
+    if (!nemesis::mips::reads_gpr(beq_dependencies, 9U) ||
+        !nemesis::mips::reads_gpr(beq_dependencies, 10U) ||
+        nemesis::mips::writes_gpr(beq_dependencies, 31U) ||
+        !nemesis::mips::reads_gpr(bne_dependencies, 9U) ||
+        !nemesis::mips::reads_gpr(bne_dependencies, 10U) ||
+        nemesis::mips::writes_gpr(bne_dependencies, 31U) ||
+        !nemesis::mips::reads_gpr(blez_dependencies, 9U) ||
+        !nemesis::mips::reads_gpr(blez_dependencies, 0U) ||
+        nemesis::mips::writes_gpr(blez_dependencies, 31U) ||
+        !nemesis::mips::reads_gpr(bgtz_dependencies, 9U) ||
+        !nemesis::mips::reads_gpr(bltz_dependencies, 9U) ||
+        !nemesis::mips::reads_gpr(bgez_dependencies, 9U) ||
+        nemesis::mips::writes_gpr(bltz_dependencies, 31U) ||
+        !nemesis::mips::reads_gpr(bltzal_link_dependencies, 9U) ||
+        !nemesis::mips::writes_gpr(bltzal_link_dependencies, 31U) ||
+        nemesis::mips::gpr_read_mask(j_dependencies) != 0U ||
+        nemesis::mips::gpr_write_mask(j_dependencies) != 0U ||
+        !nemesis::mips::reads_gpr(jr_dependencies, 9U) ||
+        nemesis::mips::gpr_write_mask(jr_dependencies) != 0U) return false;
+
     return true;
 }
