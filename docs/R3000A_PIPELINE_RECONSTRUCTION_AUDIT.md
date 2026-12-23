@@ -680,3 +680,30 @@ Only after those pass should a separate cycle executor be considered.
 but cannot establish transistor- or cycle-accurate PS1 behavior. Hardware
 documentation, trusted hardware tests, and trace comparison would still be
 needed before promoting any timing claim or replacing interpreter semantics.
+
+### Pure cycle-event decision planner
+
+[V] A pure `plan_cpu_pipeline_cycle(inputs)` decision helper is now present
+beside the shadow pipeline model. Its inputs explicitly distinguish
+exception/interrupt cancellation, debug cancellation, suspended instruction
+continuation, branch redirect, proof that the delay slot has entered RD, and
+RD readiness. It returns one action without mutating any latch, fetch snapshot,
+instruction history, architectural register, bus, cache, or clock.
+
+[V] Runtime coverage checks normal advance, RD backpressure, an unqualified
+branch waiting for delay-slot admission, a qualified branch flush decision,
+continuation hold precedence, debug-boundary hold precedence, and
+exception/interrupt priority over all simultaneous requests. A separate
+immutability check snapshots the stage array, fetch result, and history
+before planning and verifies they remain unchanged.
+
+[H] This is an event-decision planner, not yet the complete atomic next-state
+planner described above. In particular, it does not shift stages, transfer IF
+to RD, retire WB, or apply the selected flush. Debug cancellation deliberately
+maps to a hold rather than a universal flush because PC/data breakpoints have
+different architectural boundaries. The action table is a conservative
+software contract and is not hardware-qualified timing.
+
+[R] The next gate is to define an immutable full next-state result for each
+action, then add differential fixtures against interpreter boundaries before
+any cycle executor is connected.
