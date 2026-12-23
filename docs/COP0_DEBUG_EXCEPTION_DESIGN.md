@@ -2,17 +2,27 @@
 
 ## Status
 
-Design note only. No CPU execution behavior is changed by this document.
+Implementation is in progress on `feature/r3000a-multiply-divide`.
 
-The preceding `COP0_DEBUG_REGISTERS_AUDIT.md` records the PS1 COP0 debug-register map and the current implementation gaps. This note narrows the next implementation boundary to exception entry; PC/data breakpoint detection and store suppression remain out of scope until this boundary is tested.
+[V] The current branch now has:
+- explicit general/debug exception classes and BEV-dependent debug vectors;
+- atomic DCIC debug-status publication on debug exception entry;
+- PC breakpoint matching using BPC/BPCM, DE/PCE and KD/UD;
+- branch-delay metadata retained through the delay-slot instruction;
+- Cause.BT and COP0 TAR updates for exceptions in taken-branch delay slots;
+- tests for trapped/non-trapped PC breakpoints, taken/not-taken delay slots and ordinary BREAK separation.
+
+Data-address breakpoints, trace events and DCIC store suppression remain unimplemented. CI validation for the latest branch head is pending.
+
+The preceding `COP0_DEBUG_REGISTERS_AUDIT.md` records the PS1 COP0 debug-register map and the hardware-evidence limits.
 
 ## Verified implementation constraints
 
 - `ExceptionCode::breakpoint` is currently the ordinary MIPS BREAK exception (ExcCode 9).
-- `raise_exception` always selects the general exception vector: `0x80000080` when BEV=0 and `0xBFC00180` when BEV=1.
-- `CpuInstructionException` is a staged, validated terminal outcome. It carries EPC, Cause, Status and the general vector, but has no exception-class discriminator, TAR update, or DCIC status update.
-- `stage_cpu_instruction_exception` derives EPC/BD from the captured instruction context and always stages the general vector.
-- `apply_cpu_instruction_exception` validates the staged general vector before mutating architectural state. This validation is an important atomicity boundary and must not be bypassed.
+- Ordinary `raise_exception` uses the general exception vector; staged debug exceptions use the dedicated debug vector.
+- `CpuInstructionException` now carries an explicit class, DCIC status flags, branch-taken state and optional TAR update.
+- `stage_cpu_instruction_exception` derives EPC/BD from captured instruction context and validates branch-taken metadata against delay-slot state.
+- `apply_cpu_instruction_exception` validates class, vector, Cause.BD/BT and TAR consistency before mutating architectural state.
 - The interpreter reports an ordinary BREAK through `StepResult::breakpoint_exception`; exception dispatch later maps it to ExcCode 9.
 
 ## Required distinction
@@ -30,17 +40,13 @@ The implementation must represent the exception class explicitly. It must not in
 
 ### 1. Extend the staged exception representation
 
-Add an explicit exception-vector/class discriminator to `CpuInstructionException`, defaulting to the existing general-exception class so existing callers preserve their behavior.
-
-The staged record must continue to carry the already-captured instruction PC, delay-slot state, old Status and old Cause. Add only the debug-specific architectural effects that are confirmed by the hardware reference and needed for atomic commit (at minimum the selected debug vector and any verified DCIC/Cause/TAR updates).
+An explicit exception-vector/class discriminator was added to `CpuInstructionException`, defaulting to the existing general-exception class. The staged record carries captured instruction PC, delay-slot state, old Status/Cause, debug status effects and verified branch-target metadata.
 
 Do not encode a debug exception as a magic vector alone: validation must be able to prove that the vector is consistent with the class and BEV state.
 
 ### 2. Keep exception staging and application atomic
 
-Update `stage_cpu_instruction_exception` through an explicit class-aware entry point or overload. Preserve the existing general-exception API for current call sites.
-
-Update `apply_cpu_instruction_exception` to validate all fields before the first state write:
+Class-aware staging and atomic application are implemented. The application path validates all fields before the first state write:
 - supported exception class and ExcCode;
 - BEV-dependent vector for that class;
 - EPC and Cause.BD consistency with the captured delay-slot metadata;
@@ -67,9 +73,13 @@ Test both BEV states for debug exception vector selection, and test general BREA
 
 Do not assert undocumented TAR values or clear unknown DCIC bits.
 
-### 5. Integrate debug event detection only after entry tests pass
+### 5. PC breakpoint integration
 
-PC breakpoints must be checked at the instruction boundary before execution. Data breakpoints must be checked at the memory-operation boundary using the effective address and access direction. Trace events and delay-slot interactions need separate tests.
+PC breakpoint detection is implemented at the fetched-instruction boundary, before opcode execution. Tests cover trapped and non-trapped matches, segment gating and delay-slot entry. The delay-slot exception path also records Cause.BT and TAR when the originating branch was taken.
+
+### 6. Remaining debug events
+
+Data breakpoints must be checked at the memory-operation boundary using the effective address and access direction. Trace events and their delay-slot interactions need separate tests.
 
 The existing deferred-load and W-buffer paths impose additional ordering requirements:
 - a data breakpoint must not cause a memory read/write to happen twice;
@@ -85,8 +95,6 @@ The implementation should follow the PS1-specific COP0 documentation captured in
 - do not assume TAR is generally writable;
 - do not change the existing EPC/TAR behavior until the debug-exception rules are represented and tested explicitly.
 
-## Acceptance criteria for the first code change
+## Current acceptance criteria
 
-The first production change should be limited to explicit debug-exception representation, vector selection and atomic exception application. It must not yet enable PC/data breakpoint detection or alter store execution.
-
-Required validation: focused exception tests, full CTest suite, production build with tests disabled, and CI on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
+The first PC-breakpoint slice is considered complete only when focused exception tests, full CTest, production builds with tests disabled, and CI on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC all pass for the same branch head. The next slice is data-address breakpoint detection; store suppression and trace remain separate changes.
