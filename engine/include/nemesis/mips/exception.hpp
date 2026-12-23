@@ -114,6 +114,8 @@ enum class ExceptionCode : std::uint8_t {
     state.set_next_pc(exception.vector_next_pc);
     state.set_in_delay_slot(false);
     state.clear_pending_load();
+    // Exception entry flushes the shadow pipeline observer before handler execution.
+    state.cpu_pipeline_state().clear_stages();
     state.cpu_pipeline_state().last_completed_instruction().clear();
     return true;
 }
