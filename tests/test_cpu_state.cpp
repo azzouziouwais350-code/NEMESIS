@@ -530,6 +530,40 @@ auto test_cpu_state() -> bool {
             first_step_cycles)
         return false;
 
+    // Differential boundary fixture: the live interpreter observer is a
+    // per-instruction RD snapshot, not a cycle-stepped five-stage trace.
+    // The second ADDIU consumes the first instruction's result and publishes
+    // its exact fetch/decode record plus the adjacent RAW edge.
+    const auto& observed_pipeline = clock_cpu.cpu_pipeline_state();
+    const auto& observed_decode = observed_pipeline.stage(
+        nemesis::mips::CpuPipelineStage::decode);
+    if (!observed_pipeline.fetch_result().valid ||
+        observed_pipeline.fetch_result().instruction_pc != 0x80000004U ||
+        observed_pipeline.fetch_result().instruction_word != 0x25090002U ||
+        !observed_decode.valid ||
+        observed_decode.instruction_pc != 0x80000004U ||
+        observed_decode.instruction != 0x25090002U ||
+        observed_decode.gpr_read_mask != (1U << 8U) ||
+        observed_decode.gpr_write_mask != (1U << 9U) ||
+        !observed_decode.raw_dependency ||
+        observed_decode.raw_dependency_register_mask != (1U << 8U) ||
+        observed_decode.raw_dependency_from_pending_load ||
+        !observed_decode.execution_completed ||
+        observed_decode.writeback_pending ||
+        observed_decode.writeback_value != 3U ||
+        !observed_pipeline.last_completed_instruction().valid ||
+        observed_pipeline.last_completed_instruction().successor_pc !=
+            0x80000008U ||
+        observed_pipeline.last_completed_instruction().gpr_write_mask !=
+            (1U << 9U))
+        return false;
+    for (const auto stage : {nemesis::mips::CpuPipelineStage::fetch,
+             nemesis::mips::CpuPipelineStage::execute,
+             nemesis::mips::CpuPipelineStage::memory,
+             nemesis::mips::CpuPipelineStage::writeback}) {
+        if (observed_pipeline.stage(stage).valid) return false;
+    }
+
     // Reset must clear the scheduler owned by the same CPU that advanced it.
     clock_cpu.reset();
     if (clock_cpu.cpu_shared_clock_scheduler().ledger().total_cycles != 0U ||
