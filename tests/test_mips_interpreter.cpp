@@ -231,7 +231,7 @@ auto test_mips_interpreter() -> bool {
     if (!require(execute_instruction(state, decode(0x00085FC2U)) ==
             StepResult::executed && state.read_gpr(11U) == 1U,
             "SRL immediate shift amount 31")) return false;
-    if (!require(execute_instruction(state, decode(0x00086603U)) ==
+    if (!require(execute_instruction(state, decode(0x000867C3U)) ==
             StepResult::executed && state.read_gpr(12U) == 0xFFFFFFFFU,
             "SRA immediate sign extension")) return false;
 
