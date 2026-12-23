@@ -401,6 +401,34 @@ auto test_mips_interpreter() -> bool {
             return false;
     }
 
+    // MFC0 uses the architectural load-delay slot just like memory loads.
+    {
+        CpuState cop0_load_state{};
+        constexpr std::uint32_t cop0_value = 0x12345678U;
+        cop0_load_state.set_pc(0x80018400U);
+        cop0_load_state.set_next_pc(0x80018404U);
+        cop0_load_state.write_cop0(nemesis::mips::cop0_status, cop0_value);
+        cop0_load_state.write_gpr(2U, 0xA5A5A5A5U);
+        if (!require(execute_instruction(cop0_load_state, decode(0x40026000U)) ==
+                StepResult::executed &&
+                cop0_load_state.has_pending_load() &&
+                cop0_load_state.read_gpr(2U) == 0xA5A5A5A5U,
+                "MFC0 schedules a delayed GPR load"))
+            return false;
+        if (!require(execute_instruction(cop0_load_state, decode(0x00401821U)) ==
+                StepResult::executed &&
+                cop0_load_state.read_gpr(3U) == 0xA5A5A5A5U &&
+                cop0_load_state.read_gpr(2U) == cop0_value &&
+                !cop0_load_state.has_pending_load(),
+                "instruction after MFC0 observes old GPR before load retirement"))
+            return false;
+        if (!require(execute_instruction(cop0_load_state, decode(0x00402021U)) ==
+                StepResult::executed &&
+                cop0_load_state.read_gpr(4U) == cop0_value,
+                "subsequent instruction observes retired MFC0 value"))
+            return false;
+    }
+
     state.write_gpr(10U, 0x7FFFFFFFU);
     const auto old_pc = state.pc();
     const auto old_next_pc = state.next_pc();
