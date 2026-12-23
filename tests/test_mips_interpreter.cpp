@@ -535,6 +535,34 @@ auto test_mips_interpreter() -> bool {
     }
 
     {
+        auto interrupt_bus = std::make_unique<PsxBus>();
+        CpuState interrupt_state{};
+        constexpr std::uint32_t interrupt_pc = 0x80014000U;
+        if (!require(interrupt_bus->write32(interrupt_pc, 0x00C72821U) ==
+                nemesis::mips::MemoryAccess::success,
+                "interrupt RAW-history fixture setup"))
+            return false;
+        interrupt_state.set_pc(interrupt_pc);
+        interrupt_state.set_next_pc(interrupt_pc + 4U);
+        interrupt_state.write_cop0(nemesis::mips::cop0_status,
+            1U | (1U << 10U));
+        auto& interrupt_history = interrupt_state.cpu_pipeline_state()
+            .last_completed_instruction();
+        interrupt_history.valid = true;
+        interrupt_history.successor_pc = interrupt_pc;
+        interrupt_history.gpr_write_mask = 1U << 7U;
+        interrupt_history.destination_register = 7U;
+        interrupt_bus->interrupts().request(1U << 3U);
+        interrupt_bus->interrupts().write_mask(1U << 3U);
+        if (!require(step_instruction(interrupt_state, *interrupt_bus) ==
+                StepResult::exception_taken &&
+                interrupt_state.read_cop0(nemesis::mips::cop0_epc) == interrupt_pc &&
+                !interrupt_history.valid,
+                "interrupt entry invalidates adjacent RAW history before decode"))
+            return false;
+    }
+
+    {
         // A data-bus fault in a real bus-backed branch delay slot must retain
         // the branch PC in EPC and set Cause.BD while entering the exception.
         auto bus = std::make_unique<PsxBus>();
