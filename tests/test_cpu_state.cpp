@@ -36,6 +36,12 @@ auto test_cpu_state() -> bool {
         state.cpu_pipeline_state().stage(
             nemesis::mips::CpuPipelineStage::decode).valid)
         return false;
+    // A held cycle must preserve all stage contents exactly.
+    const auto held_pipeline = state.cpu_pipeline_state().stages();
+    state.cpu_pipeline_state().hold_one_cycle();
+    if (state.cpu_pipeline_state().stages() != held_pipeline)
+        return false;
+
     // Advancing moves each valid latch exactly one stage downstream.
     state.cpu_pipeline_state().advance_one_cycle();
     if (state.cpu_pipeline_state().stage(
