@@ -205,9 +205,17 @@ auto differential_load_case(
         return false;
 
     const auto committed_history = resumed_history;
-    if (commit_cpu_internal_memory_load_execution(deferred, result, execution) ||
-        deferred.cpu_pipeline_state().last_completed_instruction() !=
-            committed_history)
+    if (commit_cpu_internal_memory_load_execution(deferred, result, execution))
+        return false;
+    const auto& history_after_duplicate =
+        deferred.cpu_pipeline_state().last_completed_instruction();
+    if (history_after_duplicate.valid != committed_history.valid ||
+        history_after_duplicate.successor_pc != committed_history.successor_pc ||
+        history_after_duplicate.gpr_write_mask != committed_history.gpr_write_mask ||
+        history_after_duplicate.destination_register !=
+            committed_history.destination_register ||
+        history_after_duplicate.writeback_pending !=
+            committed_history.writeback_pending)
         return false;
 
     if (deferred.pc() != synchronous.pc() ||
