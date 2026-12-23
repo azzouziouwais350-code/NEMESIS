@@ -54,8 +54,8 @@ No production behavior is changed by this audit.
 - TAR (6) and EPC (14) are still accepted by the generic COP0 write path. This remains a known compatibility question; no hardware evidence has yet justified changing the behavior.
 - MTC0 now masks the documented unused DCIC ranges (bits 6-11 and 16-22) to zero. Writable-but-unknown DCIC bits 14-15 are deliberately preserved.
 - MTC0 writes to read-only COP0 registers (TAR, BadVaddr, EPC, PRID) and N/A registers are ignored rather than raising Reserved Instruction; regression tests cover these cases, including COP0 register 16.
-- COP0 access privilege gating distinguishes registers 0-15 from the PS1 special register window 16-31: ordinary COP0 accesses and RFE require kernel mode or CU0, while MFC0/MTC0 to registers 16-31 bypass CU0 gating. Tests cover user-mode MTC0/MFC0 in that window without CU0.
-- **Known fidelity gap:** `CpuState::read_cop0()` returns zero for indices outside the 16 implemented register slots. Therefore MFC0 from registers 16-31 currently completes without exception but returns zero. PSX-SPX documents these reads as timing-dependent garbage values, often related to a recent valid COP0 read. The exact latch/timing behavior is not modeled yet; do not treat zero as hardware-accurate.
+- COP0 access privilege gating distinguishes registers 0-15 from the PS1 special register window 16-31. PSX-SPX explicitly documents that MFC0 reads from registers 16-31 bypass CU0 gating in user mode; ordinary COP0 reads and RFE do not. The current shared interpreter gate also lets MTC0 to 16-31 pass CU0, but the available PS1 reference does not establish MTC0 semantics for this window. NEMESIS currently ignores those writes without exception; treat that write behavior as an implementation choice awaiting hardware qualification, not a verified PS1 fact. Tests currently cover user-mode MTC0/MFC0 in that window without CU0.
+- **Known read-fidelity gap:** `CpuState::read_cop0()` returns zero for indices outside the 16 implemented register slots. Therefore MFC0 from registers 16-31 currently completes without exception but returns zero. PSX-SPX documents timing-dependent garbage values: a read shortly after a valid COP0 read often returns that valid value, while later reads may return values such as `0x20`, `0x40` or `0x100`. The source explicitly says the cause is unknown. No reliable cycle threshold, decay rule or latch ownership has been established, so a timing/latch implementation would currently be speculative; do not treat zero as hardware-accurate.
 - PC breakpoints are checked at the fetched-instruction boundary using BPC/BPCM, DE/PCE and KD/UD segment gating. TR selects debug exception entry versus status-only reporting.
 - Data-address breakpoints are implemented for aligned LB/LBU/LH/LHU/LW/SB/SH/SW operations, using BDA/BDAM, DE/DAE and DR/DW with KD/UD gating. LWL/LWR/SWL/SWR data breakpoint matching remains deferred.
 - Data-breakpoint checks run before synchronous access and before resumable internal RAM/scratchpad load sampling, avoiding duplicate device reads or publication of a trapped store.
@@ -84,7 +84,7 @@ No production behavior is changed by this audit.
 
 ## References
 
-1. PSX-SPX, CPU Specifications, COP0 Debug Registers and exception vectors:
+1. PSX-SPX, CPU Specifications, COP0 register summary and `cop0r16-r31 - Garbage` note, plus COP0 debug registers and exception vectors:
    https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/
    Primary PS1-specific source for DCIC, BPC/BPCM, BDA/BDAM, breakpoint vectors, TAR and store suppression.
 
