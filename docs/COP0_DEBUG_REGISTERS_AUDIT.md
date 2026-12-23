@@ -55,6 +55,7 @@ No production behavior is changed by this audit.
 - MTC0 now masks the documented unused DCIC ranges (bits 6-11 and 16-22) to zero. Writable-but-unknown DCIC bits 14-15 are deliberately preserved.
 - MTC0 writes to read-only COP0 registers (TAR, BadVaddr, EPC, PRID) and N/A registers are ignored rather than raising Reserved Instruction; regression tests cover these cases, including COP0 register 16.
 - COP0 access privilege gating distinguishes registers 0-15 from the PS1 special register window 16-31: ordinary COP0 accesses and RFE require kernel mode or CU0, while MFC0/MTC0 to registers 16-31 bypass CU0 gating. Tests cover user-mode MTC0/MFC0 in that window without CU0.
+- **Known fidelity gap:** `CpuState::read_cop0()` returns zero for indices outside the 16 implemented register slots. Therefore MFC0 from registers 16-31 currently completes without exception but returns zero. PSX-SPX documents these reads as timing-dependent garbage values, often related to a recent valid COP0 read. The exact latch/timing behavior is not modeled yet; do not treat zero as hardware-accurate.
 - PC breakpoints are checked at the fetched-instruction boundary using BPC/BPCM, DE/PCE and KD/UD segment gating. TR selects debug exception entry versus status-only reporting.
 - Data-address breakpoints are implemented for aligned LB/LBU/LH/LHU/LW/SB/SH/SW operations, using BDA/BDAM, DE/DAE and DR/DW with KD/UD gating. LWL/LWR/SWL/SWR data breakpoint matching remains deferred.
 - Data-breakpoint checks run before synchronous access and before resumable internal RAM/scratchpad load sampling, avoiding duplicate device reads or publication of a trapped store.
@@ -69,7 +70,7 @@ No production behavior is changed by this audit.
 
 ## Compatibility and correctness implications
 
-[V] The debug-register implementation is now functional for the documented first slices, but this does not establish complete PS1 debug-hardware fidelity. The supported instruction set and known gaps are listed above.
+[V] The debug-register implementation is now functional for the documented first slices, but this does not establish complete PS1 debug-hardware fidelity. The supported instruction set and known gaps are listed above. The COP0 16-31 read-data behavior is a separate CPU-state fidelity gap, despite the now-correct privilege and no-exception behavior.
 
 [V] PSX-SPX documents uses of BPC, BDA and BDAM as hidden storage for LibCrypt-related data, and cheat devices use COP0 breakpoints as boot hooks. Incorrectly normalizing or clearing unknown writable fields could therefore break software that uses these registers as storage.
 
@@ -97,4 +98,4 @@ No production behavior is changed by this audit.
 
 ## Status
 
-Audit refreshed on 2026-12-23 to reflect the current branch implementation. This commit changes documentation only; production behavior is covered by the implementation and regression-test commits listed in the repository history. DCIC unused-bit masking, expanded store-discard behavior, ignored MTC0 writes to read-only/N/A registers, and user-mode access to COP0 registers 16-31 are CI-validated. Commits `54bd14b`, `a109650` and `10cda519` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
+Audit refreshed on 2026-12-23 to reflect the current branch implementation. This commit changes documentation only; production behavior is covered by the implementation and regression-test commits listed in the repository history. DCIC unused-bit masking, expanded store-discard behavior, ignored MTC0 writes to read-only/N/A registers, and user-mode access to COP0 registers 16-31 are CI-validated. Commits `54bd14b`, `a109650` and `10cda519` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC. The current zero-valued result for COP0 garbage-register reads is explicitly recorded as unverified/non-hardware-accurate.
