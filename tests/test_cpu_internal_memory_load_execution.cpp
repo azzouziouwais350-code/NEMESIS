@@ -555,6 +555,12 @@ auto test_cpu_internal_memory_load_execution() -> bool {
             latch.writeback_value = 0xAAAA0000U +
                 static_cast<std::uint32_t>(index);
         }
+        auto& fetch_snapshot = pipeline.fetch_result();
+        fetch_snapshot.valid = true;
+        fetch_snapshot.instruction_pc = live_request.instruction_pc;
+        fetch_snapshot.instruction_word = live_instruction.raw;
+        fetch_snapshot.elapsed_cycles = 1U;
+        const auto fetch_snapshot_before_wait = fetch_snapshot;
         auto& previous_history = pipeline.last_completed_instruction();
         previous_history.valid = true;
         previous_history.successor_pc = 0x80007004U;
@@ -585,6 +591,7 @@ auto test_cpu_internal_memory_load_execution() -> bool {
                 ++wait_steps;
         }
         if (pipeline.stages() != stages_before_wait ||
+            pipeline.fetch_result() != fetch_snapshot_before_wait ||
             pipeline.last_completed_instruction().valid != history_before_wait.valid ||
             pipeline.last_completed_instruction().successor_pc !=
                 history_before_wait.successor_pc ||
@@ -617,6 +624,7 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         if (!commit_cpu_internal_memory_load_execution(
                 live_cpu, live_result, live_state) ||
             pipeline.stages() != stages_before_wait ||
+            pipeline.fetch_result() != fetch_snapshot_before_wait ||
             !pipeline.last_completed_instruction().valid ||
             pipeline.last_completed_instruction().successor_pc !=
                 live_request.next_pc ||
