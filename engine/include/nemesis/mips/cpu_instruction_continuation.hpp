@@ -36,6 +36,9 @@ struct CpuInstructionException final {
     std::uint32_t vector_next_pc{};
     bool cancel_pending_load{true};
     std::uint32_t debug_status_set_bits{};
+    bool branch_taken{};
+    bool target_address_valid{};
+    std::uint32_t target_address{};
 };
 
 struct CpuInstructionContinuationEffects final {
@@ -311,7 +314,9 @@ struct CpuInstructionContinuation final {
     CpuInstructionContinuation& state,
     CpuInstructionExceptionClass exception_class =
         CpuInstructionExceptionClass::general,
-    std::uint32_t debug_status_set_bits = 0U) noexcept -> bool {
+    std::uint32_t debug_status_set_bits = 0U,
+    bool branch_taken = false,
+    std::uint32_t target_address = 0U) noexcept -> bool {
     if (state.phase == CpuInstructionContinuationPhase::idle ||
         state.phase == CpuInstructionContinuationPhase::exception_pending ||
         // Once a memory instruction is suspended, its transaction is in
@@ -328,7 +333,8 @@ struct CpuInstructionContinuation final {
             (exception_code != 9U || interrupt || update_bad_vaddr ||
                 (debug_status_set_bits & ~0x3FU) != 0U)) ||
         (exception_class == CpuInstructionExceptionClass::general &&
-            debug_status_set_bits != 0U))
+            debug_status_set_bits != 0U) ||
+        (branch_taken && !state.in_delay_slot))
         return false;
 
     const bool address_error = exception_code == 4U || exception_code == 5U;
@@ -350,6 +356,10 @@ struct CpuInstructionContinuation final {
     exception.cause = old_cause & 0x0000FF00U;
     exception.cause |= static_cast<std::uint32_t>(exception_code) << 2U;
     if (exception.branch_delay) exception.cause |= 0x80000000U;
+    exception.branch_taken = exception.branch_delay && branch_taken;
+    exception.target_address_valid = exception.branch_taken;
+    exception.target_address = exception.branch_taken ? target_address : 0U;
+    if (exception.branch_taken) exception.cause |= 0x40000000U;
     exception.status = (old_status & ~0x3FU) |
         ((old_status << 2U) & 0x3FU);
     const bool bev = (old_status & (1U << 22U)) != 0U;
