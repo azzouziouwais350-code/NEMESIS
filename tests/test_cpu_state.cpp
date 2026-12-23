@@ -69,6 +69,33 @@ auto test_cpu_state() -> bool {
         handshake_rd.instruction != 0U)
         return false;
 
+    // A taken-branch flush removes the younger IF entry but retains the
+    // already-positioned architectural delay-slot instruction in RD.
+    nemesis::mips::CpuPipelineState branch_flush_pipeline{};
+    auto& branch_if = branch_flush_pipeline.stage(
+        nemesis::mips::CpuPipelineStage::fetch);
+    auto& branch_rd = branch_flush_pipeline.stage(
+        nemesis::mips::CpuPipelineStage::decode);
+    auto& branch_ex = branch_flush_pipeline.stage(
+        nemesis::mips::CpuPipelineStage::execute);
+    branch_if.valid = true;
+    branch_if.instruction_pc = 0x80004008U;
+    branch_if.instruction = 0x24030003U;
+    branch_rd.valid = true;
+    branch_rd.instruction_pc = 0x80004004U;
+    branch_rd.instruction = 0x24020002U;
+    branch_ex.valid = true;
+    branch_ex.instruction_pc = 0x80004000U;
+    branch_ex.branch_taken = true;
+    branch_ex.branch_target = 0x80005000U;
+    const auto delay_slot_before_flush = branch_rd;
+    const auto branch_before_flush = branch_ex;
+    branch_flush_pipeline.flush_fetch_preserving_delay_slot();
+    if (branch_if.valid || branch_if.instruction_pc != 0U ||
+        branch_rd != delay_slot_before_flush ||
+        branch_ex != branch_before_flush)
+        return false;
+
     nemesis::mips::CpuState state{};
 
     // The staged pipeline starts as five explicit bubbles.
