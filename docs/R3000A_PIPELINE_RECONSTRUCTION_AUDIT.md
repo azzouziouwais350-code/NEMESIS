@@ -71,7 +71,11 @@ The pipeline must distinguish:
 
 1. **State-only foundation.** Add a data-only pipeline-latch type and
    invariants. Do not route execution through it yet. Test reset, bubble,
-   valid-latch movement, and stable hold under stall.
+   valid-latch movement, and stable hold under stall. The first state model
+   now exists in `cpu_pipeline_state.hpp`, is owned by `CpuState`, and exposes
+   explicit stage latches, `advance_one_cycle`, `clear_stage`, and `reset`.
+   Calling no advance operation leaves every latch unchanged; the model does
+   not yet schedule or resolve stalls itself.
 2. **Shadow tracing.** Populate pipeline metadata alongside the existing
    interpreter for a restricted instruction subset. Compare the shadow
    retirement stream with the existing architectural result. No second fetch,
@@ -109,10 +113,21 @@ The pipeline must distinguish:
 
 ## First implementation boundary
 
-The next safe code change should implement and test only the state-only
-pipeline-latch foundation. It must not change `step_instruction_impl`,
-instruction fetch, execution order, timing, or architectural retirement.
-This isolates representation and invariants before any semantic migration.
+[V] The state-only pipeline foundation is implemented on the working branch:
+
+- `CpuPipelineLatch` carries an explicit valid bit, instruction identity,
+  operand snapshots, ALU/memory/branch metadata, and a staged writeback value.
+- `CpuPipelineState` owns five fixed stage latches, supports reset and explicit
+  bubble insertion, and advances latches one stage per requested modeled
+  cycle.
+- `CpuState` owns the pipeline state and clears it during reset.
+- State tests cover the initial bubbles, stage isolation, one-cycle movement,
+  explicit stage clearing, and reset.
+
+This remains a representation-only foundation. `step_instruction_impl`,
+instruction fetch, execution order, timing, and architectural retirement are
+unchanged. The next step is to qualify the state API on all supported CI
+compilers, then design a non-invasive shadow observer before populating it.
 
 ## Decision
 
