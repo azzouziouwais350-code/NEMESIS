@@ -30,6 +30,8 @@ struct CpuPipelineLatch final {
     bool branch_taken{};
     std::uint32_t branch_target{};
 
+    bool execution_completed{};
+    bool writeback_pending{};
     std::uint32_t writeback_value{};
 
     auto clear() noexcept -> void { *this = {}; }
