@@ -1364,5 +1364,47 @@ auto test_mips_exceptions() -> bool {
         }
     }
 
+
+    // PS1 COP0 command decoding: TLB commands raise RI, command 10h is
+    // RFE, and other command values retire as no-ops. Bit 5 is ignored.
+    constexpr std::uint32_t cop0_command_pc = base + 0x480U;
+    for (const auto command : {0x01U, 0x02U, 0x06U, 0x08U}) {
+        state.reset();
+        state.set_pc(cop0_command_pc);
+        state.set_next_pc(cop0_command_pc + 4U);
+        state.write_cop0(cop0_status, 0U);
+        if (memory.write32(cop0_command_pc, 0x42000000U | command) !=
+                MemoryAccess::success ||
+            step_instruction(state, memory) != StepResult::exception_taken ||
+            state.pc() != normal_vector ||
+            state.read_cop0(cop0_epc) != cop0_command_pc ||
+            (state.read_cop0(cop0_cause) & 0x7CU) != (10U << 2U))
+            return fail(__LINE__);
+    }
+
+    // An unused COP0 command is inert with COP0 enabled and raises CpU
+    // when issued from user mode with CU0 disabled.
+    state.reset();
+    state.set_pc(cop0_command_pc);
+    state.set_next_pc(cop0_command_pc + 4U);
+    state.write_cop0(cop0_status, 0U);
+    if (memory.write32(cop0_command_pc, 0x42000000U) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::executed ||
+        state.pc() != cop0_command_pc + 4U)
+        return fail(__LINE__);
+
+    constexpr std::uint32_t user_cop0_command_pc = 0x00010480U;
+    state.reset();
+    state.set_pc(user_cop0_command_pc);
+    state.set_next_pc(user_cop0_command_pc + 4U);
+    state.write_cop0(cop0_status, cop0_status_ku_current);
+    if (memory.write32(user_cop0_command_pc, 0x42000000U) !=
+            MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.pc() != normal_vector ||
+        state.read_cop0(cop0_epc) != user_cop0_command_pc ||
+        (state.read_cop0(cop0_cause) & 0x7CU) != (11U << 2U))
+        return fail(__LINE__);
+
     return true;
 }
