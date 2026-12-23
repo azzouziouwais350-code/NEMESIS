@@ -87,3 +87,47 @@ race with an instruction whose bus transaction is still owned or whose sample
 has already become irreversible. Do not change pending-load exception behavior
 until the successful-path regression and hardware/reference semantics establish
 whether the current clearing behavior is correct.
+
+
+## External reference qualification (2026-12-23)
+
+The following references were reviewed to separate documented exception behavior
+from the unresolved delayed-load question:
+
+- [PSX-SPX CPU specifications — COP0 exception handling](https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/):
+  documents Cause.BD/BT, interrupt exception code, the PS1 interrupt line
+  mapping, and EPC behavior. In particular, interrupt return uses EPC as
+  recorded; when BD is set, EPC points to the branch rather than the delay-slot
+  instruction.
+- [Inside the PlayStation — exception handling](https://psx.arthus.net/docs/PSX.pdf):
+  describes R3000A exceptions as suspending normal instruction flow and
+  transferring control to the kernel, including externally generated
+  interrupts.
+
+These references establish the architectural exception context, but the
+reviewed passages do **not** specify whether an R3000A load-delay result that
+is pending at the instant an interrupt is accepted must be committed to its
+destination GPR, discarded, or otherwise preserved. They therefore do not
+justify changing the current `clear_pending_load()` behavior.
+
+A separate software implementation description reports a model in which an
+exception lets the pending load land:
+[XSPE MIPS model notes](https://scarletnx.github.io/manual/xspe/mips/).
+This is useful as a differential-test lead only. It is not primary hardware
+documentation and is not treated as proof of PS1 silicon behavior.
+
+## Revised evidence status
+
+[V] The PS1 references support the general COP0 interrupt, EPC, and branch-delay
+rules described above.
+
+[V] The reviewed public references do not settle the pending-load retirement
+question at interrupt entry.
+
+[H] A future differential test against an independently validated R3000A model
+may help narrow the behavior, but agreement between software models alone
+would still not constitute hardware qualification.
+
+[R] Keep production exception/load behavior unchanged until a primary
+R3000A/PS1 source, hardware trace, or sufficiently strong independent
+qualification establishes the pending-load rule.
