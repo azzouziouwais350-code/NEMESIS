@@ -225,7 +225,7 @@ auto test_mips_interpreter() -> bool {
     // Immediate shifts use shamt; variable shifts use only rs[4:0].
     state.write_gpr(8U, 0x80000001U);
     state.write_gpr(9U, 33U);
-    if (!require(execute_instruction(state, decode(0x00085FC0U)) ==
+    if (!require(execute_instruction(state, decode(0x000857C0U)) ==
             StepResult::executed && state.read_gpr(10U) == 0x80000000U,
             "SLL immediate shift amount 31")) return false;
     if (!require(execute_instruction(state, decode(0x00085FC2U)) ==
