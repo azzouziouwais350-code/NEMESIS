@@ -863,6 +863,8 @@ static auto execute_instruction_impl(
         }
         const auto aligned_address = address & ~3U;
         const auto offset = address & 3U;
+        const bool discard_cpu_stores =
+            (state.read_cop0(cop0_dcic) & cop0_dcic_discard_stores_mask) != 0U;
         auto access = MemoryAccess::success;
         std::uint8_t byte_value = 0U;
         std::uint16_t half_value = 0U;
@@ -996,15 +998,17 @@ static auto execute_instruction_impl(
             schedule_load = true;
             break;
         case Operation::sb:
-            access = write_byte(address, static_cast<std::uint8_t>(rt_value));
+            if (!discard_cpu_stores)
+                access = write_byte(address, static_cast<std::uint8_t>(rt_value));
             break;
         case Operation::sh:
             if ((address & 1U) != 0U) return StepResult::address_error;
-            access = write_half(address, static_cast<std::uint16_t>(rt_value));
+            if (!discard_cpu_stores)
+                access = write_half(address, static_cast<std::uint16_t>(rt_value));
             break;
         case Operation::sw:
             if ((address & 3U) != 0U) return StepResult::address_error;
-            access = write_word(address, rt_value);
+            if (!discard_cpu_stores) access = write_word(address, rt_value);
             break;
         case Operation::swl: {
             std::uint8_t byte_enable = 0U;
@@ -1012,7 +1016,8 @@ static auto execute_instruction_impl(
             else if (offset == 1U) { word_value = rt_value >> 16U; byte_enable = 0x03U; }
             else if (offset == 2U) { word_value = rt_value >> 8U; byte_enable = 0x07U; }
             else { word_value = rt_value; byte_enable = 0x0FU; }
-            access = write_masked_word(aligned_address, word_value, byte_enable);
+            if (!discard_cpu_stores)
+                access = write_masked_word(aligned_address, word_value, byte_enable);
             break;
         }
         case Operation::swr: {
@@ -1021,7 +1026,8 @@ static auto execute_instruction_impl(
             else if (offset == 1U) { word_value = rt_value << 8U; byte_enable = 0x0EU; }
             else if (offset == 2U) { word_value = rt_value << 16U; byte_enable = 0x0CU; }
             else { word_value = rt_value << 24U; byte_enable = 0x08U; }
-            access = write_masked_word(aligned_address, word_value, byte_enable);
+            if (!discard_cpu_stores)
+                access = write_masked_word(aligned_address, word_value, byte_enable);
             break;
         }
         default:
