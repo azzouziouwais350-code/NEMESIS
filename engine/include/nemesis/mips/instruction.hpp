@@ -16,7 +16,7 @@ enum class Operation : std::uint8_t {
     lb, lh, lwl, lw, lbu, lhu, lwr,
     sb, sh, swl, sw, swr,
     lwc0, swc0,
-    mfc0, mtc0, rfe
+    cop0_nop, mfc0, mtc0, rfe
 };
 
 struct DecodedInstruction final {
@@ -293,13 +293,40 @@ struct DecodedInstruction final {
         result.immediate = static_cast<std::int32_t>(word & 0xFFFFU);
         break;
     case 0x10:
-        if (result.rs == 0x00) result.operation = Operation::mfc0;
-        else if (result.rs == 0x04) result.operation = Operation::mtc0;
-        else if (result.rs == 0x08 && (result.rt & 0x1CU) == 0U)
-            result.operation = (result.rt & 1U) == 0U
-                ? Operation::bc0f : Operation::bc0t;
-        else if (result.rs == 0x10 && (word & 0x3FU) == 0x10)
-            result.operation = Operation::rfe;
+        if ((word & (1U << 25U)) != 0U) {
+            // PS1 COP0 command encoding decodes only command bits 0-4.
+            // TLB commands 01/02/06/08 remain unsupported (RI); RFE is
+            // command 10; every other command value is a no-op.
+            switch (word & 0x1FU) {
+            case 0x01:
+            case 0x02:
+            case 0x06:
+            case 0x08:
+                break;
+            case 0x10:
+                result.operation = Operation::rfe;
+                break;
+            default:
+                result.operation = Operation::cop0_nop;
+                break;
+            }
+        } else {
+            switch (result.rs) {
+            case 0x00: result.operation = Operation::mfc0; break;
+            case 0x04: result.operation = Operation::mtc0; break;
+            case 0x08:
+            case 0x0C: // PS1 decodes 0Ch as an alias of 08h.
+                if ((result.rt & 0x1CU) == 0U)
+                    result.operation = (result.rt & 1U) == 0U
+                        ? Operation::bc0f : Operation::bc0t;
+                break;
+            // CFC0/CTC0 and the other unused COP0 transfer encodings
+            // execute as no-ops when COP0 is enabled.
+            default:
+                result.operation = Operation::cop0_nop;
+                break;
+            }
+        }
         break;
     case 0x20: result.operation = Operation::lb; break;
     case 0x21: result.operation = Operation::lh; break;
@@ -386,7 +413,8 @@ struct DecodedInstruction final {
         valid = (rt & 0x1CU) == 0U;
         break;
     case Operation::rfe:
-        valid = word == 0x42000010U;
+        // Only command bits 0-4 are decoded by the PS1 COP0 command path.
+        valid = (word & (1U << 25U)) != 0U && (word & 0x1FU) == 0x10U;
         break;
     default:
         break;
