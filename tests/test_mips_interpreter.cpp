@@ -258,6 +258,48 @@ auto test_mips_interpreter() -> bool {
             StepResult::executed && shift_state.read_gpr(0U) == 0U,
             "shift destination zero remains immutable")) return false;
 
+    // Logical and comparison operations: exercise all R-format bitwise
+    // operations, zero-extended logical immediates, and signed/unsigned
+    // comparisons at the negative-value boundary.
+    CpuState logical_state{};
+    logical_state.set_pc(0x80011500U);
+    logical_state.set_next_pc(0x80011504U);
+    logical_state.write_gpr(8U, 0xFFFFFFFFU);
+    logical_state.write_gpr(9U, 0x00000001U);
+    if (!require(execute_instruction(logical_state, decode(0x01095024U)) ==
+            StepResult::executed && logical_state.read_gpr(10U) == 1U,
+            "AND computes bitwise intersection")) return false;
+    if (!require(execute_instruction(logical_state, decode(0x01095825U)) ==
+            StepResult::executed && logical_state.read_gpr(11U) == 0xFFFFFFFFU,
+            "OR computes bitwise union")) return false;
+    if (!require(execute_instruction(logical_state, decode(0x01096026U)) ==
+            StepResult::executed && logical_state.read_gpr(12U) == 0xFFFFFFFEU,
+            "XOR computes bitwise difference")) return false;
+    if (!require(execute_instruction(logical_state, decode(0x01096827U)) ==
+            StepResult::executed && logical_state.read_gpr(13U) == 0U,
+            "NOR computes complemented bitwise union")) return false;
+    if (!require(execute_instruction(logical_state, decode(0x310E0FF0U)) ==
+            StepResult::executed && logical_state.read_gpr(14U) == 0x0000FFF0U,
+            "ANDI zero-extends its immediate")) return false;
+    if (!require(execute_instruction(logical_state, decode(0x350F00F0U)) ==
+            StepResult::executed && logical_state.read_gpr(15U) == 0xFFFFFFFFU,
+            "ORI zero-extends its immediate")) return false;
+    if (!require(execute_instruction(logical_state, decode(0x390FFFFFU)) ==
+            StepResult::executed && logical_state.read_gpr(16U) == 0x00000000U,
+            "XORI zero-extends its immediate")) return false;
+    if (!require(execute_instruction(logical_state, decode(0x0109882AU)) ==
+            StepResult::executed && logical_state.read_gpr(17U) == 1U,
+            "SLT compares signed negative and positive operands")) return false;
+    if (!require(execute_instruction(logical_state, decode(0x0109902BU)) ==
+            StepResult::executed && logical_state.read_gpr(18U) == 0U,
+            "SLTU compares operands as unsigned")) return false;
+    if (!require(execute_instruction(logical_state, decode(0x29110001U)) ==
+            StepResult::executed && logical_state.read_gpr(17U) == 1U,
+            "SLTI sign-extends and compares signed immediate")) return false;
+    if (!require(execute_instruction(logical_state, decode(0x2D120001U)) ==
+            StepResult::executed && logical_state.read_gpr(18U) == 0U,
+            "SLTIU compares against sign-extended unsigned immediate")) return false;
+
     state.write_gpr(10U, 0x7FFFFFFFU);
     const auto old_pc = state.pc();
     const auto old_next_pc = state.next_pc();
