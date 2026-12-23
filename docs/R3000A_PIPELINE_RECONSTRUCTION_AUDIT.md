@@ -236,6 +236,21 @@ additional memory access, or pipeline timing behavior is introduced.
 cycle-level indirect-branch operand timing, target-generation latency, or
 forwarding/interlock behavior.
 
+### COP0 conditional branch successor coverage
+
+[V] Added execution-level observer regressions for the PlayStation COP0
+condition branch pair. With CU0 enabled, BC0F follows its taken target and
+BC0T follows its fall-through successor; both execute the delay-slot producer,
+and the resolved successor consumes that result. The tests assert the actual
+successor PC, architectural result, RAW mask, and source snapshot.
+
+[V] This is consistent with the interpreter's existing PS1 COP0 condition
+input model (hardwired false). It does not claim general R3000A COP0 condition
+behavior or qualify branch resolution timing.
+
+[H] No independent hardware trace is available here to establish cycle-level
+BC0 branch operand timing or forwarding/interlock behavior.
+
 ### Exception-boundary RAW history invalidation
 
 [V] Successful general and debug exception entry now invalidates the shadow
