@@ -98,10 +98,16 @@ auto test_mips_decoder() -> bool {
 
     const auto mfc0_dependencies = decode(0x40086000U);
     const auto mtc0_dependencies = decode(0x40886000U);
+    const auto mfc0_absent_dependencies = decode(0x40088000U);
+    const auto mtc0_absent_dependencies = decode(0x40888000U);
     if (nemesis::mips::gpr_read_mask(mfc0_dependencies) != 0U ||
         !nemesis::mips::writes_gpr(mfc0_dependencies, 8U) ||
         !nemesis::mips::reads_gpr(mtc0_dependencies, 8U) ||
-        nemesis::mips::gpr_write_mask(mtc0_dependencies) != 0U) return false;
+        nemesis::mips::gpr_write_mask(mtc0_dependencies) != 0U ||
+        nemesis::mips::gpr_write_mask(mfc0_absent_dependencies) != 0U ||
+        nemesis::mips::writes_gpr(mfc0_absent_dependencies, 8U) ||
+        nemesis::mips::gpr_read_mask(mtc0_absent_dependencies) != 0U ||
+        nemesis::mips::reads_gpr(mtc0_absent_dependencies, 8U)) return false;
 
     const auto jal_dependencies = decode(0x0C123456U);
     const auto jalr_dependencies = decode(0x0120F809U); // jalr $ra, $t1
