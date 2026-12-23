@@ -244,11 +244,18 @@ template <typename Bus, typename Cpu, typename Scheduler, typename InterruptSync
         return false;
 
     std::uint32_t transformed = 0U;
+    const auto& architectural = state.architectural_request;
+    const auto operation = state.instruction.instruction.operation;
+    const bool merge = operation == Operation::lwl || operation == Operation::lwr;
+    const auto merge_base = merge && architectural.pending_load_valid &&
+            architectural.pending_load_register == architectural.destination_register
+        ? architectural.pending_load_value
+        : state.instruction.destination_value_before;
     if (!transform_cpu_memory_load(
-            state.instruction.instruction.operation,
+            operation,
             state.instruction.effective_address,
             state.instruction.sampled_value,
-            state.instruction.destination_value_before,
+            merge_base,
             transformed))
         return false;
 
