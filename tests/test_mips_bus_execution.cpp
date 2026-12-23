@@ -132,6 +132,78 @@ auto test_mips_bus_execution() -> bool {
     constexpr std::uint32_t i_mask = 0x1F801074U;
     constexpr std::uint32_t vblank = 1U;
 
+    // DCIC store-discard must stop ordinary CPU stores before they reach
+    // either scratchpad RAM or a mapped I/O device.
+    {
+        constexpr std::uint32_t store_code = code + 0x800U;
+        constexpr std::uint32_t scratchpad = 0x1F800100U;
+        constexpr std::uint32_t scratch_initial = 0x13579BDFU;
+        constexpr std::uint32_t store_value = 0x2468ACE0U;
+        constexpr std::array<std::uint32_t, 2U> discard_bits{
+            1U << 12U, 1U << 13U};
+
+        PsxBus scratch_bus{};
+        CpuState scratch_cpu{};
+        for (std::size_t i = 0U; i < discard_bits.size(); ++i) {
+            const auto instruction_address = store_code +
+                static_cast<std::uint32_t>(i * 4U);
+            if (scratch_bus.write32(scratchpad, scratch_initial) !=
+                    MemoryAccess::success ||
+                scratch_bus.write32(instruction_address,
+                    i_type(0x2BU, 1U, 2U, 0U)) != MemoryAccess::success)
+                return fail(__LINE__);
+            scratch_cpu.reset();
+            scratch_cpu.set_pc(instruction_address);
+            scratch_cpu.set_next_pc(instruction_address + 4U);
+            scratch_cpu.write_gpr(1U, scratchpad);
+            scratch_cpu.write_gpr(2U, store_value);
+            scratch_cpu.write_cop0(cop0_dcic, discard_bits[i]);
+            scratch_cpu.instruction_cache().invalidate(instruction_address);
+            std::uint32_t observed = 0U;
+            if (step_instruction(scratch_cpu, scratch_bus) != StepResult::executed ||
+                scratch_bus.read32(scratchpad, observed) != MemoryAccess::success ||
+                observed != scratch_initial)
+                return fail(__LINE__);
+        }
+
+        BusExecutionGpuSink gpu_sink{};
+        PsxBus gpu_bus{&gpu_sink};
+        CpuState gpu_cpu{};
+        constexpr std::uint32_t gp0 = 0x1F801810U;
+        for (std::size_t i = 0U; i < discard_bits.size(); ++i) {
+            const auto instruction_address = store_code + 0x20U +
+                static_cast<std::uint32_t>(i * 4U);
+            if (gpu_bus.write32(instruction_address,
+                    i_type(0x2BU, 1U, 2U, 0U)) != MemoryAccess::success)
+                return fail(__LINE__);
+            gpu_cpu.reset();
+            gpu_cpu.set_pc(instruction_address);
+            gpu_cpu.set_next_pc(instruction_address + 4U);
+            gpu_cpu.write_gpr(1U, gp0);
+            gpu_cpu.write_gpr(2U, store_value);
+            gpu_cpu.write_cop0(cop0_dcic, discard_bits[i]);
+            gpu_cpu.instruction_cache().invalidate(instruction_address);
+            if (step_instruction(gpu_cpu, gpu_bus) != StepResult::executed ||
+                gpu_sink.count != 0U)
+                return fail(__LINE__);
+        }
+
+        // Control case: with both discard bits clear, SW reaches GP0.
+        const auto control_address = store_code + 0x40U;
+        if (gpu_bus.write32(control_address,
+                i_type(0x2BU, 1U, 2U, 0U)) != MemoryAccess::success)
+            return fail(__LINE__);
+        gpu_cpu.reset();
+        gpu_cpu.set_pc(control_address);
+        gpu_cpu.set_next_pc(control_address + 4U);
+        gpu_cpu.write_gpr(1U, gp0);
+        gpu_cpu.write_gpr(2U, store_value);
+        gpu_cpu.instruction_cache().invalidate(control_address);
+        if (step_instruction(gpu_cpu, gpu_bus) != StepResult::executed ||
+            gpu_sink.count != 1U || gpu_sink.words[0] != store_value)
+            return fail(__LINE__);
+    }
+
     // Differential scheduler/device clock oracle: compare every cycle,
     // including the exact boundary where Timer 0 asserts its IRQ. The callback
     // mirrors the live interrupt-controller level into COP0 Cause.IP2.
