@@ -36,6 +36,26 @@ auto test_cpu_state() -> bool {
         state.cpu_pipeline_state().stage(
             nemesis::mips::CpuPipelineStage::decode).valid)
         return false;
+    // Advancing moves each valid latch exactly one stage downstream.
+    state.cpu_pipeline_state().advance_one_cycle();
+    if (state.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::fetch).valid ||
+        !state.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::decode).valid ||
+        state.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::decode).instruction_pc !=
+            0x80001000U ||
+        !state.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::writeback).valid ||
+        state.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::writeback).memory_address !=
+            0x80002000U)
+        return false;
+    state.cpu_pipeline_state().clear_stage(
+        nemesis::mips::CpuPipelineStage::decode);
+    if (state.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::decode).valid)
+        return false;
     state.cpu_pipeline_state().reset();
     if (state.cpu_pipeline_state().stage(
             nemesis::mips::CpuPipelineStage::fetch).valid ||
