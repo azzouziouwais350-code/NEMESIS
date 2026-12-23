@@ -436,3 +436,31 @@ qualified against the interpreter. Do not retrofit queue consumption onto this
 diagnostic snapshot, and do not connect `advance_one_cycle` to architectural
 execution until stalls, exceptions, delay slots, cache refill and continuation
 resume have a defined cycle model.
+
+## IF-to-RD valid/ready transfer contract
+
+[V] The shadow state now exposes one explicit, isolated IF-to-RD transfer
+operation: `transfer_fetch_to_decode(decode_ready)`.
+
+- If RD is not ready, the operation returns `false` and preserves both IF
+  and RD latches exactly. The IF entry remains available for retry.
+- If RD is ready and IF is valid, the complete IF latch (including PC and
+  instruction word) is copied to RD, IF is cleared, and the operation returns
+  `true`.
+- If RD is ready and IF is invalid, RD is cleared to an explicit bubble, IF
+  remains clear, and the operation returns `false`.
+- The return value means an instruction was transferred; it is not a generic
+  indication that RD accepted a cycle.
+- The operation does not fetch, decode, execute, advance a clock, arbitrate the
+  bus, or shift EX/MEM/WB. Those responsibilities remain separate.
+
+[V] A compile-time regression exercises backpressure preservation, exact
+instruction identity transfer, and bubble acceptance. The transition remains
+a state-only primitive and is not connected to `step_instruction_impl`.
+
+[H] This establishes the minimum one-entry handshake semantics, but it does
+not yet prove a complete elastic pipeline. Before integrating a cycle driver,
+the next qualification work must define same-cycle RD retirement and IF refill,
+branch/delay-slot flush priority, interrupt/debug cancellation, and how the
+existing deferred-load continuation blocks or resumes transfer. Until those
+rules are independently tested, no architectural pipeline overlap is enabled.
