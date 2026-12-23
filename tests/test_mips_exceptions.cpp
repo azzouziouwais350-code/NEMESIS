@@ -751,5 +751,92 @@ auto test_mips_exceptions() -> bool {
         read_probe.calls != 2U)
         return fail(__LINE__);
 
+
+    // COP0 debug exceptions use a distinct vector even though ExcCode is 9.
+    // The ordinary BREAK instruction must continue to use the general vector.
+    state.reset();
+    state.set_pc(base + 0x1C0U);
+    state.set_next_pc(base + 0x1C4U);
+    state.write_cop0(cop0_status, cop0_status_bev);
+    if (memory.write32(base + 0x1C0U, 0x0000000DU) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.pc() != bev_vector ||
+        (state.read_cop0(cop0_cause) & 0x7CU) != (9U << 2U))
+        return fail(__LINE__);
+
+    constexpr std::array<std::uint32_t, 2U> debug_statuses{
+        0x00000015U, cop0_status_bev | 0x00000015U};
+    constexpr std::array<std::uint32_t, 2U> debug_vectors{
+        0x80000040U, 0xBFC00140U};
+    for (std::size_t i = 0U; i < debug_statuses.size(); ++i) {
+        CpuInstructionContinuation debug_continuation{};
+        CpuInstructionException debug_exception{};
+        const auto old_status = debug_statuses[i];
+        constexpr std::uint32_t old_cause = 0x0000A500U;
+        state.reset();
+        state.set_pc(base + 0x200U);
+        state.set_next_pc(base + 0x204U);
+        state.set_in_delay_slot(true);
+        if (!capture_cpu_instruction_continuation(
+                decode(0x24080001U), base + 0x200U, base + 0x204U,
+                true, 0U, 0U, debug_continuation) ||
+            !stage_cpu_instruction_exception(
+                9U, false, old_status, old_cause, 0U, false,
+                debug_continuation, CpuInstructionExceptionClass::debug) ||
+            !take_cpu_instruction_exception(
+                debug_exception, debug_continuation) ||
+            debug_exception.exception_class !=
+                CpuInstructionExceptionClass::debug ||
+            !apply_cpu_instruction_exception(debug_exception, state) ||
+            state.read_cop0(cop0_epc) != base + 0x1FCU ||
+            state.read_cop0(cop0_cause) !=
+                (old_cause | (9U << 2U) | cop0_cause_branch_delay) ||
+            state.read_cop0(cop0_status) !=
+                ((old_status & ~0x3FU) | ((old_status << 2U) & 0x3FU)) ||
+            state.pc() != debug_vectors[i] ||
+            state.next_pc() != debug_vectors[i] + 4U ||
+            state.in_delay_slot())
+            return fail(__LINE__);
+    }
+
+    // A malformed debug-class record is rejected atomically; debug class
+    // cannot be used to disguise a different ExcCode or an ordinary BREAK.
+    CpuInstructionException invalid_debug{};
+    invalid_debug.valid = true;
+    invalid_debug.exception_class = CpuInstructionExceptionClass::debug;
+    invalid_debug.code = 8U;
+    invalid_debug.cause = 8U << 2U;
+    invalid_debug.status = 0U;
+    invalid_debug.vector_pc = 0x80000040U;
+    invalid_debug.vector_next_pc = 0x80000044U;
+    state.reset();
+    state.set_pc(base + 0x220U);
+    state.set_next_pc(base + 0x224U);
+    state.write_cop0(cop0_status, 0x15U);
+    state.write_cop0(cop0_cause, 0x00005500U);
+    if (apply_cpu_instruction_exception(invalid_debug, state) ||
+        state.pc() != base + 0x220U ||
+        state.next_pc() != base + 0x224U ||
+        state.read_cop0(cop0_status) != 0x15U ||
+        state.read_cop0(cop0_cause) != 0x00005500U)
+        return fail(__LINE__);
+
+    // A staged general BREAK exception remains on the general vector.
+    CpuInstructionContinuation general_break_continuation{};
+    CpuInstructionException general_break_exception{};
+    if (!capture_cpu_instruction_continuation(
+            decode(0x0000000DU), base + 0x224U, base + 0x228U,
+            false, 0U, 0U, general_break_continuation) ||
+        !stage_cpu_instruction_exception(
+            9U, false, cop0_status_bev, 0U, 0U, false,
+            general_break_continuation) ||
+        !take_cpu_instruction_exception(
+            general_break_exception, general_break_continuation) ||
+        general_break_exception.exception_class !=
+            CpuInstructionExceptionClass::general ||
+        !apply_cpu_instruction_exception(general_break_exception, state) ||
+        state.pc() != bev_vector)
+        return fail(__LINE__);
+
     return true;
 }
