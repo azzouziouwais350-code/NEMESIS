@@ -40,7 +40,7 @@ struct CpuPipelineLatch final {
     bool raw_dependency_from_pending_load{};
     std::uint32_t raw_dependency_register_mask{};
 
-    auto clear() noexcept -> void { *this = {}; }
+    constexpr auto clear() noexcept -> void { *this = {}; }
 
     friend auto operator==(const CpuPipelineLatch&, const CpuPipelineLatch&)
         -> bool = default;
@@ -117,12 +117,12 @@ public:
         return last_completed_instruction_;
     }
 
-    [[nodiscard]] auto stage(CpuPipelineStage stage) noexcept
+    [[nodiscard]] constexpr auto stage(CpuPipelineStage stage) noexcept
         -> CpuPipelineLatch& {
         return stages_[static_cast<std::size_t>(stage)];
     }
 
-    [[nodiscard]] auto stage(CpuPipelineStage stage) const noexcept
+    [[nodiscard]] constexpr auto stage(CpuPipelineStage stage) const noexcept
         -> const CpuPipelineLatch& {
         return stages_[static_cast<std::size_t>(stage)];
     }
