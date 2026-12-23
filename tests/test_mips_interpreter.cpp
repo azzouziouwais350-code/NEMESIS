@@ -3251,13 +3251,19 @@ auto test_mips_interpreter() -> bool {
             discarded.write_gpr(2U, replacement);
             discarded.write_cop0(nemesis::mips::cop0_dcic, 1U << 12U);
             std::uint32_t observed = 0U;
-            if (!require(step_instruction(discarded, bus) == StepResult::executed &&
-                    discarded.write_queue().empty() &&
-                    bus.read32(data, observed) ==
-                        nemesis::mips::MemoryAccess::success &&
-                    observed == initial,
-                    "DCIC-discarded store neither mutates RAM nor enters W-buffer"))
+            const auto store_result = step_instruction(discarded, bus);
+            const auto read_result = bus.read32(data, observed);
+            if (store_result != StepResult::executed ||
+                !discarded.write_queue().empty() ||
+                read_result != nemesis::mips::MemoryAccess::success ||
+                observed != initial) {
+                std::cerr << "[FAIL] DCIC W-buffer store index=" << index
+                    << " opcode=0x" << std::hex << stores[index]
+                    << " result=" << static_cast<unsigned>(store_result)
+                    << " queue=" << std::dec << discarded.write_queue().size()
+                    << " read=0x" << std::hex << observed << std::dec << '\\n';
                 return false;
+            }
         }
 
         CpuState normal{};
