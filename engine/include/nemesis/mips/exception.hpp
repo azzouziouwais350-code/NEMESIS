@@ -35,6 +35,15 @@ enum class ExceptionCode : std::uint8_t {
         (status & cause & 0x0000FF00U) != 0U;
 }
 
+// The pending load belongs to an older, already-retired instruction. A
+// precise exception flushes younger work but must preserve that older
+// instruction's register writeback.
+inline auto retire_pending_load_before_exception(CpuState& state) noexcept -> void {
+    if (state.has_pending_load())
+        state.write_gpr(state.pending_load_register(), state.pending_load_value());
+    state.clear_pending_load();
+}
+
 // Apply a previously staged exception outcome to architectural CPU state.
 // Validation happens before the first write so malformed records are atomic no-ops.
 [[nodiscard]] inline auto apply_cpu_instruction_exception(
@@ -51,7 +60,7 @@ enum class ExceptionCode : std::uint8_t {
     if (!exception.valid || !supported_code ||
         exception.interrupt != (code == 0U) ||
         (exception.bad_vaddr_valid && !address_error) ||
-        !exception.cancel_pending_load ||
+        !exception.retire_pending_load ||
         (exception.interrupt &&
             ((exception.status & 0x4U) == 0U ||
              (exception.status & exception.cause & 0x0000FF00U) == 0U)) ||
@@ -70,7 +79,7 @@ enum class ExceptionCode : std::uint8_t {
     state.set_pc(exception.vector_pc);
     state.set_next_pc(exception.vector_next_pc);
     state.set_in_delay_slot(false);
-    state.clear_pending_load();
+    retire_pending_load_before_exception(state);
     return true;
 }
 
@@ -189,7 +198,7 @@ inline auto raise_exception(
     state.set_pc(vector);
     state.set_next_pc(vector + 4U);
     state.set_in_delay_slot(false);
-    state.clear_pending_load();
+    retire_pending_load_before_exception(state);
 }
 
 } // namespace nemesis::mips
