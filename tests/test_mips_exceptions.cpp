@@ -19,6 +19,31 @@ auto read_cpu_load_probe(void* context, std::uint32_t& value) noexcept -> bool {
     ++probe.calls;
     if (!probe.succeeds) return false;
     value = probe.value;
+    // Trace trapping also covers absolute jumps and register-indirect jumps.
+    // JAL/JALR must not publish their link register when the trace trap wins.
+    constexpr std::array<std::uint32_t, 4> traced_jump_opcodes{
+        0x08000004U, // J
+        0x0C000004U, // JAL
+        0x00200008U, // JR r1
+        0x0020F809U  // JALR r31, r1
+    };
+    for (const auto opcode : traced_jump_opcodes) {
+        state.reset();
+        state.set_pc(trace_pc);
+        state.set_next_pc(trace_pc + 4U);
+        state.write_gpr(1U, 0x80018000U);
+        state.write_gpr(31U, 0x13579BDFU);
+        state.write_cop0(cop0_dcic,
+            cop0_dcic_de | cop0_dcic_te | cop0_dcic_kd | cop0_dcic_tr);
+        if (memory.write32(trace_pc, opcode) != MemoryAccess::success ||
+            step_instruction(state, memory) != StepResult::exception_taken ||
+            state.pc() != 0x80000040U ||
+            state.read_cop0(cop0_epc) != trace_pc ||
+            state.read_gpr(31U) != 0x13579BDFU ||
+            (state.read_cop0(cop0_dcic) & trace_flags) != trace_flags)
+            return fail(__LINE__);
+    }
+
     return true;
 }
 } // namespace
