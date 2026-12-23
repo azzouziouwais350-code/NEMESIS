@@ -1,0 +1,121 @@
+# R3000A Pipeline Reconstruction Architecture Audit
+
+## Status
+
+This is an architecture audit and migration plan. It does not claim that the
+current interpreter is a cycle-accurate five-stage pipeline, and it makes no
+production-code changes.
+
+## Verified current architecture
+
+[V] The current CPU execution path is instruction-at-a-time:
+
+- `step_instruction_impl` reads the architectural `CpuState::pc()`.
+- It validates the fetch address, fetches one word through the instruction
+  cache, checks pending interrupts, decodes the word, evaluates COP0 debug
+  events, and then executes the decoded instruction.
+- `execute_instruction_impl` computes instruction effects and publishes
+  architectural state at the end of the instruction.
+- Branches update `pc`, `next_pc`, and delay-slot metadata at retirement.
+- `CpuState` stores architectural PC/next-PC and one branch-delay context;
+  it does not store independent IF, RD, ALU, MEM, or WB latches.
+- The deferred-load continuation captures one decoded instruction, its
+  operands, address, sampled value, staged effects, and exception state. It is
+  a resumable transaction boundary, not a general five-stage pipeline.
+- The shared clock scheduler advances bus/peripheral and HI/LO time after the
+  eager instruction path or during deferred work. It does not itself represent
+  pipeline occupancy or forwarding.
+
+## Consequences
+
+[V] The current representation can model architectural delay slots, load
+interlocks, bus stalls, instruction-cache refill timing, and selected
+instruction latencies. It cannot directly answer questions that require
+simultaneous in-flight instruction identities or operand snapshots.
+
+In particular, deriving the next three dynamic instruction addresses by
+adding four to a PC is not sufficient when a branch or jump is already in an
+unretired fetch/decode/execute stage. Fetching future words speculatively from
+the interpreter would also be unsafe: instruction fetch may touch the bus,
+incur cache/refill latency, or fault, and decoding a future branch without its
+correct operand snapshot cannot determine its eventual target.
+
+## Proposed pipeline model
+
+[R] Introduce an explicit, fixed-size pipeline state owned by `CpuState`,
+separate from architectural registers and from the existing deferred bus
+transaction:
+
+- IF: fetch request/address and fetch result state.
+- RD: instruction word, decoded operation, PC, and captured source-register
+  values.
+- ALU: operation and operand snapshot, computed result/address, branch
+  decision, and target.
+- MEM: memory request/result state, byte enables, and bus ownership/stall
+  metadata.
+- WB: staged architectural effects awaiting retirement.
+
+Each latch must have an explicit valid bit and instruction PC. A bubble is an
+invalid latch, not a fabricated NOP. A stalled stage must retain its complete
+latch unchanged until its downstream resource is available.
+
+The pipeline must distinguish:
+- instruction identity and age;
+- architectural retirement from speculative/intermediate work;
+- synchronous exception detection from exception publication;
+- bus request ownership from pipeline-stage occupancy;
+- branch resolution from delay-slot execution;
+- a completed memory sample from a memory request that is merely pending.
+
+## Migration sequence
+
+1. **State-only foundation.** Add a data-only pipeline-latch type and
+   invariants. Do not route execution through it yet. Test reset, bubble,
+   valid-latch movement, and stable hold under stall.
+2. **Shadow tracing.** Populate pipeline metadata alongside the existing
+   interpreter for a restricted instruction subset. Compare the shadow
+   retirement stream with the existing architectural result. No second fetch,
+   memory access, or side-effecting decode is permitted.
+3. **Fetch/decode boundary.** Move instruction fetch and decode into explicit
+   IF/RD progression while preserving the existing interpreter as the
+   reference backend. Validate cache refill, fetch faults, and interrupts.
+4. **Execute/branch boundary.** Introduce operand snapshots, forwarding and
+   branch resolution with delay-slot tests. Preserve exact load-delay and
+   exception metadata.
+5. **Memory-stage integration.** Attach the existing resumable load and bus
+   transaction owners to MEM. A stall must not duplicate a bus access or
+   publish a load/store early.
+6. **Retirement and exceptions.** Publish GPR, HI/LO, COP0, PC, and memory
+   effects only at the validated retirement boundary. Flush younger work on
+   exceptions using explicit instruction age and branch-delay metadata.
+7. **Differential qualification.** Run the same instruction traces through
+   the legacy interpreter and the pipeline backend; compare architectural
+   state, memory, exceptions, bus transactions, and cycle ledgers.
+8. **Backend promotion.** Only after broad differential and hardware-backed
+   timing coverage should the pipeline backend replace the instruction-at-a-
+   time path.
+
+## Non-negotiable invariants
+
+- No speculative MMIO, DMA-register, BIOS, or external-bus reads.
+- No duplicated memory sample when a stage resumes after a stall.
+- No store becomes externally visible before its defined commit point.
+- No GPR/COP0/HI/LO result is published twice.
+- Exceptions preserve EPC, Cause.BD/BT, BadVAddr, Status stack, and debug
+  metadata for the correct in-flight instruction.
+- A branch's delay slot and its dynamic successor remain distinct.
+- Existing production behavior remains available until differential evidence
+  justifies changing it.
+
+## First implementation boundary
+
+The next safe code change should implement and test only the state-only
+pipeline-latch foundation. It must not change `step_instruction_impl`,
+instruction fetch, execution order, timing, or architectural retirement.
+This isolates representation and invariants before any semantic migration.
+
+## Decision
+
+Do not replace the interpreter in one step. Build a shadow pipeline in small,
+testable slices, retain the current interpreter as the reference, and promote
+the new backend only when equivalence and timing evidence are available.
