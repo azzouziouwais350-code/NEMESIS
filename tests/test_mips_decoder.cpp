@@ -1,6 +1,7 @@
 #include <nemesis/mips/instruction.hpp>
 
 #include <cstdint>
+#include <initializer_list>
 
 auto test_mips_decoder() -> bool {
     using nemesis::mips::Operation;
