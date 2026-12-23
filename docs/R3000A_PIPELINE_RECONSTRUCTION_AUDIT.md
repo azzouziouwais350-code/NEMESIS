@@ -737,3 +737,12 @@ boundary fixtures before any live-state commit path is added.
 [R] Next qualification gate: differential tests for the exact pipeline
 snapshots at interpreter instruction boundaries, especially taken/untaken
 branches, delay slots, debug breakpoints, and DMA continuations.
+
+
+### Interpreter-boundary observer fixture and differential scope
+
+[V] Added a deterministic two-instruction interpreter fixture using consecutive ADDIU operations. The second instruction consumes the first instruction's architectural result. The test verifies the exact authoritative fetch PC/word, the RD observer's PC/word and GPR read/write masks, the adjacent RAW dependency on register 8, the completed writeback value, the resolved successor PC, and that IF/EX/MEM/WB remain invalid in the current observer representation.
+
+[V] This confirms an important representation boundary in the existing code: `step_instruction()` clears the stage snapshot at each ordinary fetch and publishes the just-fetched instruction into RD. It does not expose a live five-stage trace at each instruction boundary. The five-stage transition planner therefore cannot be compared directly to the interpreter's stage array without a separately specified projection/adapter.
+
+[R] Keep this fixture as the interpreter-side reference point. The next differential work must compare architectural state and event outcomes (PC/next-PC, GPRs, pending-load state, exception/COP0 state, fetch identity, and bus/scheduler effects) while treating the current RD observer as a diagnostic projection. Do not claim cycle-by-cycle equivalence or connect the planner to `step_instruction()` based on this fixture alone.
