@@ -58,7 +58,7 @@ No production behavior is changed by this audit.
 - MTC0 writes to read-only COP0 registers (TAR, BadVaddr, EPC, PRID) and N/A registers are ignored rather than raising Reserved Instruction; regression tests cover these cases, including COP0 register 16.
 - COP0 access privilege gating distinguishes registers 0-15 from the PS1 non-existent register window 16-31. The current PSX-SPX development page documents that MFC0/MTC0 accesses there bypass CU0 gating in user mode; MFC0 leaves `rt` unchanged without a delayed load, and MTC0 writes are ignored. Older PSX-SPX PDF material and PSX Wiki describe timing-dependent garbage values, so the references conflict; the current development page is treated as the more recently maintained specification. Tests cover user-mode access without CU0.
 - PC breakpoints are checked at the fetched-instruction boundary using BPC/BPCM, DE/PCE and KD/UD segment gating. TR selects debug exception entry versus status-only reporting.
-- Data-address breakpoints are implemented for aligned LB/LBU/LH/LHU/LW/SB/SH/SW operations, using BDA/BDAM, DE/DAE and DR/DW with KD/UD gating. LWL/LWR/SWL/SWR data breakpoint matching remains deferred.
+- Data-address breakpoints are implemented for aligned LB/LBU/LH/LHU/LW/SB/SH/SW operations, using BDA/BDAM, DE/DAE and DR/DW with KD/UD gating. LWL/LWR/SWL/SWR data breakpoint matching remains deferred. The current PSX-SPX rule compares an `addr` value against BDA/BDAM, while its merge-operation section says LWL/LWR/SWL/SWR force-align the memory address and use byte lanes; it does not identify which address signal feeds the breakpoint comparator for these operations.
 - Data-breakpoint checks run before synchronous access and before resumable internal RAM/scratchpad load sampling, avoiding duplicate device reads or publication of a trapped store.
 - DCIC bits 12-13 suppress SB/SH/SW/SWL/SWR without exception entry. SWC2 is outside this path. Regression tests verify RAM, scratchpad and GPU GP0 behavior; the GP0 control case confirms that normal writes still occur when suppression is disabled.
 - MTC0 DCIC writes clear unused bits 6-11 and 16-22 while preserving the undocumented writable bits 14-15. A focused regression test covers the mask.
@@ -84,7 +84,7 @@ No production behavior is changed by this audit.
 
 [R] Keep DCIC bits 12-13 store suppression independent of debug trap enable. Maintain coverage for SB/SH/SW/SWL/SWR and ensure SWC2 remains outside this path.
 
-[H] The current implementation order for simultaneous PC, trace and data matches is not a hardware-qualified priority. Additional primary evidence or hardware traces are needed before asserting the priority as PS1 behavior.
+[H] The current implementation order for simultaneous PC, trace and data matches is not a complete hardware-qualified priority model. PSX-SPX does describe specific PC/data interactions (PC break before the instruction, then data break on re-execution; a nearby PC break may already set its status flag when a data break occurs), but does not establish a general priority involving trace. Additional qualification is needed before asserting broader priority rules. For LWL/LWR/SWL/SWR, the unresolved question is whether BDA/BDAM compare the original effective address, the forced-aligned word address, or individual active byte lanes; no implementation assumption should be promoted to hardware fact without evidence.
 
 ## References
 
