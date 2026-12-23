@@ -1243,6 +1243,27 @@ static auto step_instruction_impl(
         state.write_cop0(cop0_dcic, dcic | debug_flags);
     }
 
+    // PS1 COP0 trace breaks occur before a branch/jump/call executes,
+    // regardless of whether a conditional branch will be taken.
+    const auto trace_dcic = state.read_cop0(cop0_dcic);
+    const bool trace_segment_enabled =
+        (pc_in_kuseg && (trace_dcic & cop0_dcic_ud) != 0U) ||
+        (pc_in_kseg && (trace_dcic & cop0_dcic_kd) != 0U);
+    const bool trace_enabled =
+        (trace_dcic & (cop0_dcic_de | cop0_dcic_te)) ==
+            (cop0_dcic_de | cop0_dcic_te);
+    if (is_control_transfer(instruction.operation) &&
+        trace_enabled && trace_segment_enabled) {
+        constexpr std::uint32_t trace_flags = cop0_dcic_db | (1U << 5U);
+        if ((trace_dcic & cop0_dcic_tr) != 0U) {
+            if (timing != nullptr) timing->cycles = fetch_cycles;
+            if (!raise_debug_exception(state, trace_flags))
+                return StepResult::continuation_conflict;
+            return StepResult::exception_taken;
+        }
+        state.write_cop0(cop0_dcic, trace_dcic | trace_flags);
+    }
+
     // Data-address breakpoints are evaluated after privilege/fetch checks but
     // before either the synchronous access path or the resumable RAM-load path.
     // This guarantees that a trapped load cannot sample a device twice and a
