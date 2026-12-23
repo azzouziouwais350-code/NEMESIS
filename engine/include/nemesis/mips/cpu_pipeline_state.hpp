@@ -18,6 +18,8 @@ struct CpuPipelineLatch final {
     std::uint8_t destination_register{};
     std::uint32_t source_value_1{};
     std::uint32_t source_value_2{};
+    std::uint32_t gpr_read_mask{};
+    std::uint32_t gpr_write_mask{};
 
     std::uint32_t alu_result{};
     std::uint32_t memory_address{};
