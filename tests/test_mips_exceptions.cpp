@@ -197,6 +197,17 @@ auto test_mips_exceptions() -> bool {
         return fail(__LINE__);
     }
 
+    // CU0 explicitly permits COP0 access from user mode on the PlayStation.
+    state.set_pc(user_code + 4U);
+    state.set_next_pc(user_code + 8U);
+    state.write_cop0(cop0_status, cop0_status_ku_current | (1U << 28U));
+    if (memory.write32(user_code + 4U, 0x40086000U) != MemoryAccess::success)
+        return fail(__LINE__);
+    state.instruction_cache().invalidate(user_code + 4U);
+    if (step_instruction(state, memory) != StepResult::executed ||
+        !state.has_pending_load())
+        return fail(__LINE__);
+
     // Interrupts require global enable and an enabled pending Cause bit.
     state.reset();
     state.set_pc(base + 44U);
