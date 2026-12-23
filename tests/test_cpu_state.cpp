@@ -152,6 +152,26 @@ auto test_cpu_state() -> bool {
         if (latch != nemesis::mips::CpuPipelineLatch{}) return false;
     }
 
+    // The combined operation must apply exception priority, not merely
+    // report it: even with a simultaneous branch redirect, no delay-slot
+    // latch or fetch snapshot may survive the exception flush.
+    nemesis::mips::CpuPipelineState combined_flush_pipeline{};
+    for (auto& latch : combined_flush_pipeline.stages()) {
+        latch.valid = true;
+        latch.instruction_pc = 0x80008000U;
+    }
+    combined_flush_pipeline.fetch_result() = {
+        true, 0x80008000U, 0x24020001U, 1U};
+    combined_flush_pipeline.last_completed_instruction().valid = true;
+    if (combined_flush_pipeline.apply_arbitrated_flush(true, true) !=
+            CpuPipelineFlushAction::exception_or_interrupt ||
+        combined_flush_pipeline.fetch_result().valid ||
+        combined_flush_pipeline.last_completed_instruction().valid)
+        return false;
+    for (const auto& latch : combined_flush_pipeline.stages()) {
+        if (latch != nemesis::mips::CpuPipelineLatch{}) return false;
+    }
+
     nemesis::mips::CpuState state{};
 
     // The staged pipeline starts as five explicit bubbles.
