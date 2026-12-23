@@ -687,6 +687,50 @@ auto test_cpu_state() -> bool {
         if (latch != nemesis::mips::CpuPipelineLatch{}) return false;
     }
 
+    // An enabled interrupt recognized at the delay-slot fetch boundary
+    // must cancel the slot before its opcode executes, while retaining the
+    // branch-delay exception context.
+    nemesis::mips::CpuState interrupt_cpu{};
+    nemesis::mips::PsxBus interrupt_bus{};
+    constexpr std::uint32_t interrupt_branch_pc = 0x80013000U;
+    constexpr std::uint32_t interrupt_line = 1U << 10U;
+    if (interrupt_bus.write32(interrupt_branch_pc, 0x10000002U) !=
+            nemesis::mips::MemoryAccess::success ||
+        interrupt_bus.write32(interrupt_branch_pc + 4U, 0x24080007U) !=
+            nemesis::mips::MemoryAccess::success)
+        return false;
+    interrupt_cpu.set_pc(interrupt_branch_pc);
+    interrupt_cpu.set_next_pc(interrupt_branch_pc + 4U);
+    if (nemesis::mips::step_instruction(interrupt_cpu, interrupt_bus) !=
+            nemesis::mips::StepResult::executed ||
+        !interrupt_cpu.in_delay_slot())
+        return false;
+    interrupt_cpu.write_cop0(nemesis::mips::cop0_status,
+        1U | interrupt_line);
+    interrupt_cpu.write_cop0(nemesis::mips::cop0_cause, interrupt_line);
+    if (!nemesis::mips::interrupt_pending(interrupt_cpu) ||
+        nemesis::mips::step_instruction(interrupt_cpu, interrupt_bus) !=
+            nemesis::mips::StepResult::exception_taken ||
+        interrupt_cpu.read_gpr(8U) != 0U ||
+        interrupt_cpu.read_cop0(nemesis::mips::cop0_epc) !=
+            interrupt_branch_pc ||
+        (interrupt_cpu.read_cop0(nemesis::mips::cop0_cause) & 0x7CU) != 0U ||
+        (interrupt_cpu.read_cop0(nemesis::mips::cop0_cause) &
+            nemesis::mips::cop0_cause_branch_delay) == 0U ||
+        (interrupt_cpu.read_cop0(nemesis::mips::cop0_cause) &
+            nemesis::mips::cop0_cause_branch_taken) == 0U ||
+        interrupt_cpu.read_cop0(nemesis::mips::cop0_tar) !=
+            interrupt_branch_pc + 12U ||
+        interrupt_cpu.pc() != 0x80000080U ||
+        interrupt_cpu.next_pc() != 0x80000084U ||
+        interrupt_cpu.in_delay_slot() ||
+        interrupt_cpu.cpu_pipeline_state().fetch_result().valid ||
+        interrupt_cpu.cpu_pipeline_state().last_completed_instruction().valid)
+        return false;
+    for (const auto& latch : interrupt_cpu.cpu_pipeline_state().stages()) {
+        if (latch != nemesis::mips::CpuPipelineLatch{}) return false;
+    }
+
     // Reset must clear the scheduler owned by the same CPU that advanced it.
     clock_cpu.reset();
     if (clock_cpu.cpu_shared_clock_scheduler().ledger().total_cycles != 0U ||
