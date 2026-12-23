@@ -95,4 +95,4 @@ No production behavior is changed by this audit.
 
 ## Status
 
-Audit complete; documentation-only commit. No production code or existing test behavior changed.
+Audit refreshed on 2026-12-23 to reflect the current branch implementation. This commit changes documentation only; production behavior is covered by the implementation and regression-test commits listed in the repository history. The latest DCIC mask regression test is pending CI validation.
