@@ -763,6 +763,10 @@ auto test_cpu_state() -> bool {
         1U | untaken_interrupt_line);
     untaken_interrupt_bus.interrupts().request(untaken_interrupt_line);
     untaken_interrupt_bus.interrupts().write_mask(untaken_interrupt_line);
+    // Keep the CPU's sampled Cause.IP state explicit, matching the established
+    // interrupt-boundary fixture; the controller owns the hardware request.
+    untaken_interrupt_cpu.write_cop0(
+        nemesis::mips::cop0_cause, untaken_interrupt_line);
     if (!nemesis::mips::interrupt_pending(untaken_interrupt_cpu) ||
         nemesis::mips::step_instruction(
             untaken_interrupt_cpu, untaken_interrupt_bus) !=
