@@ -648,6 +648,45 @@ auto test_cpu_state() -> bool {
         if (latch != nemesis::mips::CpuPipelineLatch{}) return false;
     }
 
+    // A reserved instruction in a taken branch delay slot must report RI
+    // while retaining the branch EPC/BD metadata and flushing shadow state.
+    nemesis::mips::CpuState reserved_cpu{};
+    nemesis::mips::PsxBus reserved_bus{};
+    constexpr std::uint32_t reserved_branch_pc = 0x80012000U;
+    if (reserved_bus.write32(reserved_branch_pc, 0x10000002U) !=
+            nemesis::mips::MemoryAccess::success ||
+        reserved_bus.write32(reserved_branch_pc + 4U, 0xFFFFFFFFU) !=
+            nemesis::mips::MemoryAccess::success)
+        return false;
+    reserved_cpu.set_pc(reserved_branch_pc);
+    reserved_cpu.set_next_pc(reserved_branch_pc + 4U);
+    if (nemesis::mips::step_instruction(reserved_cpu, reserved_bus) !=
+            nemesis::mips::StepResult::executed ||
+        !reserved_cpu.in_delay_slot())
+        return false;
+    if (nemesis::mips::step_instruction(reserved_cpu, reserved_bus) !=
+            nemesis::mips::StepResult::exception_taken ||
+        reserved_cpu.read_cop0(nemesis::mips::cop0_epc) !=
+            reserved_branch_pc ||
+        (reserved_cpu.read_cop0(nemesis::mips::cop0_cause) & 0x7CU) !=
+            (static_cast<std::uint32_t>(
+                nemesis::mips::ExceptionCode::reserved_instruction) << 2U) ||
+        (reserved_cpu.read_cop0(nemesis::mips::cop0_cause) &
+            nemesis::mips::cop0_cause_branch_delay) == 0U ||
+        (reserved_cpu.read_cop0(nemesis::mips::cop0_cause) &
+            nemesis::mips::cop0_cause_branch_taken) == 0U ||
+        reserved_cpu.read_cop0(nemesis::mips::cop0_tar) !=
+            reserved_branch_pc + 12U ||
+        reserved_cpu.pc() != 0x80000080U ||
+        reserved_cpu.next_pc() != 0x80000084U ||
+        reserved_cpu.in_delay_slot() ||
+        reserved_cpu.cpu_pipeline_state().fetch_result().valid ||
+        reserved_cpu.cpu_pipeline_state().last_completed_instruction().valid)
+        return false;
+    for (const auto& latch : reserved_cpu.cpu_pipeline_state().stages()) {
+        if (latch != nemesis::mips::CpuPipelineLatch{}) return false;
+    }
+
     // Reset must clear the scheduler owned by the same CPU that advanced it.
     clock_cpu.reset();
     if (clock_cpu.cpu_shared_clock_scheduler().ledger().total_cycles != 0U ||
