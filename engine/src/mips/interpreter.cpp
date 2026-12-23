@@ -760,6 +760,14 @@ static auto execute_instruction_impl(
             write_cop0 = true;
             cop0_destination = reg;
             cop0_value = rt_value;
+            if (reg == cop0_status) {
+                // PS1 COP0 Status bits 6-7, 20-21 and 23-27 are
+                // unimplemented and read back as zero.
+                constexpr std::uint32_t unused_status_bits =
+                    (0x3U << 6U) | (1U << 20U) | (1U << 21U) |
+                    (0x1FU << 23U);
+                cop0_value &= ~unused_status_bits;
+            }
             if (reg == cop0_cause) {
                 cop0_value = (state.read_cop0(cop0_cause) & ~0x300U) |
                     (rt_value & 0x300U);
