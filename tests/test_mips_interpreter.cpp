@@ -282,6 +282,57 @@ auto test_mips_interpreter() -> bool {
     }
 
     {
+        // Both outcomes of a conditional branch must select the successor
+        // used by the adjacent RAW observer after the delay slot.
+        for (const bool taken : std::array<bool, 2>{true, false}) {
+            GuestMemory memory{};
+            CpuState cpu{};
+            const std::uint32_t base = taken ? 0x80006000U : 0x80006100U;
+            const std::uint32_t successor = taken ? base + 16U : base + 8U;
+            const std::uint32_t branch = 0x10220003U; // BEQ r1,r2,+3
+            constexpr std::uint32_t delay_producer = 0x00A61821U; // ADDU r3,r5,r6
+            constexpr std::uint32_t successor_consumer = 0x00602021U; // ADDU r4,r3,r0
+            if (!require(
+                    memory.write32(base & 0x1FFFFFFFU, branch) ==
+                        nemesis::mips::MemoryAccess::success &&
+                    memory.write32((base + 4U) & 0x1FFFFFFFU, delay_producer) ==
+                        nemesis::mips::MemoryAccess::success &&
+                    memory.write32((successor) & 0x1FFFFFFFU, successor_consumer) ==
+                        nemesis::mips::MemoryAccess::success,
+                    "shadow conditional-branch RAW fixture setup"))
+                return false;
+            cpu.set_pc(base);
+            cpu.set_next_pc(base + 4U);
+            cpu.write_gpr(1U, 1U);
+            cpu.write_gpr(2U, taken ? 1U : 2U);
+            cpu.write_gpr(5U, 0x50U);
+            cpu.write_gpr(6U, 0x60U);
+            if (!require(step_instruction(cpu, memory) == StepResult::executed &&
+                    cpu.in_delay_slot() && cpu.delay_slot_branch_taken() == taken,
+                    "conditional branch resolves expected path"))
+                return false;
+            if (!require(step_instruction(cpu, memory) == StepResult::executed &&
+                    cpu.pc() == successor && cpu.read_gpr(3U) == 0xB0U,
+                    "delay slot retires onto resolved conditional successor"))
+                return false;
+            if (!require(step_instruction(cpu, memory) == StepResult::executed &&
+                    cpu.read_gpr(4U) == 0xB0U,
+                    "resolved conditional successor consumes delay-slot result"))
+                return false;
+            const auto& latch = cpu.cpu_pipeline_state().stage(
+                nemesis::mips::CpuPipelineStage::decode);
+            if (!require(latch.raw_dependency &&
+                    latch.raw_dependency_register_mask == (1U << 3U) &&
+                    latch.source_register_1 == 3U &&
+                    latch.source_value_1 == 0xB0U,
+                    taken
+                        ? "taken branch target retains delay-slot RAW edge"
+                        : "not-taken branch fallthrough retains delay-slot RAW edge"))
+                return false;
+        }
+    }
+
+    {
         CpuState exception_state{};
         exception_state.set_pc(0x80012004U);
         exception_state.set_next_pc(0x80012008U);
