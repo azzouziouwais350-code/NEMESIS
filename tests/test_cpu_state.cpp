@@ -564,6 +564,56 @@ auto test_cpu_state() -> bool {
         if (observed_pipeline.stage(stage).valid) return false;
     }
 
+    // Architectural control-flow fixture: a taken BEQ must execute its
+    // delay slot, skip the sequential instruction, and fetch the branch target.
+    nemesis::mips::CpuState branch_cpu{};
+    nemesis::mips::PsxBus branch_bus{};
+    branch_cpu.set_pc(0x80010000U);
+    branch_cpu.set_next_pc(0x80010004U);
+    if (branch_bus.write32(0x80010000U, 0x10000002U) !=
+            nemesis::mips::MemoryAccess::success ||
+        branch_bus.write32(0x80010004U, 0x24080001U) !=
+            nemesis::mips::MemoryAccess::success ||
+        branch_bus.write32(0x80010008U, 0x24090002U) !=
+            nemesis::mips::MemoryAccess::success ||
+        branch_bus.write32(0x8001000CU, 0x240A0003U) !=
+            nemesis::mips::MemoryAccess::success)
+        return false;
+    if (nemesis::mips::step_instruction(branch_cpu, branch_bus) !=
+            nemesis::mips::StepResult::executed ||
+        branch_cpu.pc() != 0x80010004U ||
+        branch_cpu.next_pc() != 0x8001000CU ||
+        !branch_cpu.in_delay_slot() ||
+        branch_cpu.cpu_pipeline_state().fetch_result().instruction_pc !=
+            0x80010000U ||
+        branch_cpu.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::decode).instruction !=
+            0x10000002U)
+        return false;
+    if (nemesis::mips::step_instruction(branch_cpu, branch_bus) !=
+            nemesis::mips::StepResult::executed ||
+        branch_cpu.read_gpr(8U) != 1U ||
+        branch_cpu.read_gpr(9U) != 0U ||
+        branch_cpu.pc() != 0x8001000CU ||
+        branch_cpu.next_pc() != 0x80010010U ||
+        branch_cpu.in_delay_slot() ||
+        branch_cpu.cpu_pipeline_state().fetch_result().instruction_pc !=
+            0x80010004U ||
+        branch_cpu.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::decode).instruction !=
+            0x24080001U)
+        return false;
+    if (nemesis::mips::step_instruction(branch_cpu, branch_bus) !=
+            nemesis::mips::StepResult::executed ||
+        branch_cpu.read_gpr(10U) != 3U ||
+        branch_cpu.read_gpr(9U) != 0U ||
+        branch_cpu.cpu_pipeline_state().fetch_result().instruction_pc !=
+            0x8001000CU ||
+        branch_cpu.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::decode).instruction !=
+            0x240A0003U)
+        return false;
+
     // Reset must clear the scheduler owned by the same CPU that advanced it.
     clock_cpu.reset();
     if (clock_cpu.cpu_shared_clock_scheduler().ledger().total_cycles != 0U ||
