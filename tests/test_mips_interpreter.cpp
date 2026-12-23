@@ -2347,5 +2347,116 @@ auto test_mips_interpreter() -> bool {
         }
     }
 
+    // R3000A load-delay semantics: the instruction immediately after a
+    // load reads the old GPR value, then the loaded value becomes visible.
+    // Exercise both the synchronous reference memory and production PsxBus
+    // internal-RAM continuation path with identical instruction sequences.
+    {
+        constexpr std::uint32_t code = 0x00018000U;
+        constexpr std::uint32_t data = 0x00002000U;
+        constexpr std::uint32_t old_value = 0x11223344U;
+        constexpr std::uint32_t loaded_value = 0xA1B2C3D4U;
+        const auto verify_load_delay = [&](auto& memory) {
+            CpuState cpu{};
+            if (memory.write32(code, 0x8C220000U) !=
+                    nemesis::mips::MemoryAccess::success || // LW r2, 0(r1)
+                memory.write32(code + 4U, 0x00401821U) !=
+                    nemesis::mips::MemoryAccess::success || // ADDU r3, r2, r0
+                memory.write32(code + 8U, 0x00402021U) !=
+                    nemesis::mips::MemoryAccess::success || // ADDU r4, r2, r0
+                memory.write32(data, loaded_value) !=
+                    nemesis::mips::MemoryAccess::success)
+                return false;
+            cpu.set_pc(0x80018000U);
+            cpu.set_next_pc(0x80018004U);
+            cpu.write_gpr(1U, data);
+            cpu.write_gpr(2U, old_value);
+            if (step_instruction(cpu, memory) != StepResult::executed ||
+                !cpu.has_pending_load() ||
+                cpu.pending_load_register() != 2U ||
+                cpu.pending_load_value() != loaded_value ||
+                cpu.read_gpr(2U) != old_value)
+                return false;
+            if (step_instruction(cpu, memory) != StepResult::executed ||
+                cpu.read_gpr(3U) != old_value ||
+                cpu.read_gpr(2U) != loaded_value ||
+                cpu.has_pending_load())
+                return false;
+            if (step_instruction(cpu, memory) != StepResult::executed ||
+                cpu.read_gpr(4U) != loaded_value)
+                return false;
+
+            // A write by the delay-slot instruction wins over the retiring
+            // load to the same destination register.
+            CpuState overwrite_cpu{};
+            if (memory.write32(code, 0x8C220000U) !=
+                    nemesis::mips::MemoryAccess::success ||
+                memory.write32(code + 4U, 0x24020007U) !=
+                    nemesis::mips::MemoryAccess::success) // ADDIU r2, r0, 7
+                return false;
+            overwrite_cpu.set_pc(0x80018000U);
+            overwrite_cpu.set_next_pc(0x80018004U);
+            overwrite_cpu.write_gpr(1U, data);
+            overwrite_cpu.write_gpr(2U, old_value);
+            return step_instruction(overwrite_cpu, memory) == StepResult::executed &&
+                step_instruction(overwrite_cpu, memory) == StepResult::executed &&
+                overwrite_cpu.read_gpr(2U) == 7U &&
+                !overwrite_cpu.has_pending_load();
+        };
+
+        GuestMemory reference_memory{};
+        nemesis::mips::PsxBus bus_memory{};
+        if (!require(verify_load_delay(reference_memory),
+                "load delay is preserved in synchronous reference interpreter") ||
+            !require(verify_load_delay(bus_memory),
+                "load delay is preserved in production PsxBus interpreter"))
+            return false;
+    }
+
+    // A load in a branch delay slot still has its own one-instruction load
+    // delay: the branch target instruction observes the pre-load GPR value.
+    {
+        constexpr std::uint32_t code = 0x00018100U;
+        constexpr std::uint32_t data = 0x00002100U;
+        constexpr std::uint32_t old_value = 0x55667788U;
+        constexpr std::uint32_t loaded_value = 0xCAFEBABEU;
+        const auto verify_branch_slot_load = [&](auto& memory) {
+            CpuState cpu{};
+            if (memory.write32(code, 0x10000002U) !=
+                    nemesis::mips::MemoryAccess::success || // BEQ r0, r0, +2
+                memory.write32(code + 4U, 0x8C220000U) !=
+                    nemesis::mips::MemoryAccess::success || // delay-slot LW r2, 0(r1)
+                memory.write32(code + 12U, 0x00401821U) !=
+                    nemesis::mips::MemoryAccess::success || // target: ADDU r3, r2, r0
+                memory.write32(data, loaded_value) !=
+                    nemesis::mips::MemoryAccess::success)
+                return false;
+            cpu.set_pc(0x80018100U);
+            cpu.set_next_pc(0x80018104U);
+            cpu.write_gpr(1U, data);
+            cpu.write_gpr(2U, old_value);
+            if (step_instruction(cpu, memory) != StepResult::executed ||
+                !cpu.in_delay_slot() || cpu.pc() != 0x80018104U ||
+                cpu.next_pc() != 0x8001810CU)
+                return false;
+            if (step_instruction(cpu, memory) != StepResult::executed ||
+                cpu.in_delay_slot() || cpu.pc() != 0x8001810CU ||
+                !cpu.has_pending_load() || cpu.read_gpr(2U) != old_value)
+                return false;
+            return step_instruction(cpu, memory) == StepResult::executed &&
+                cpu.read_gpr(3U) == old_value &&
+                cpu.read_gpr(2U) == loaded_value &&
+                !cpu.has_pending_load();
+        };
+
+        GuestMemory reference_memory{};
+        nemesis::mips::PsxBus bus_memory{};
+        if (!require(verify_branch_slot_load(reference_memory),
+                "branch-delay-slot load delay is correct in reference interpreter") ||
+            !require(verify_branch_slot_load(bus_memory),
+                "branch-delay-slot load delay is correct in production PsxBus path"))
+            return false;
+    }
+
     return true;
 }
