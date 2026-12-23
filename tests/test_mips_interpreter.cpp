@@ -3216,5 +3216,49 @@ auto test_mips_interpreter() -> bool {
             return false;
     }
 
+    // DCIC store-discard must stop the store before the timed PsxBus adapter
+    // can enqueue it in the CPU W-buffer. The control case confirms that the
+    // same SW reaches the queue when discard is disabled.
+    {
+        constexpr std::uint32_t code = 0x80018600U;
+        constexpr std::uint32_t data = 0x80002600U;
+        constexpr std::uint32_t initial = 0x11223344U;
+        constexpr std::uint32_t replacement = 0xAABBCCDDU;
+        PsxBus bus{};
+        if (!require(bus.write32(code, 0xAC220000U) ==
+                nemesis::mips::MemoryAccess::success, // SW r2, 0(r1)
+                "DCIC W-buffer regression instruction setup") ||
+            !require(bus.write32(data, initial) ==
+                nemesis::mips::MemoryAccess::success,
+                "DCIC W-buffer regression data setup"))
+            return false;
+
+        CpuState discarded{};
+        discarded.set_pc(code);
+        discarded.set_next_pc(code + 4U);
+        discarded.write_gpr(1U, data);
+        discarded.write_gpr(2U, replacement);
+        discarded.write_cop0(nemesis::mips::cop0_dcic, 1U << 12U);
+        std::uint32_t observed = 0U;
+        if (!require(step_instruction(discarded, bus) == StepResult::executed &&
+                discarded.write_queue().empty() &&
+                bus.read32(data, observed) == nemesis::mips::MemoryAccess::success &&
+                observed == initial,
+                "DCIC-discarded SW neither mutates RAM nor enters CPU W-buffer"))
+            return false;
+
+        CpuState normal{};
+        normal.set_pc(code);
+        normal.set_next_pc(code + 4U);
+        normal.write_gpr(1U, data);
+        normal.write_gpr(2U, replacement);
+        if (!require(step_instruction(normal, bus) == StepResult::executed &&
+                normal.write_queue().size() == 1U &&
+                normal.write_queue().front() != nullptr &&
+                normal.write_queue().front()->value == replacement,
+                "ordinary SW still enters CPU W-buffer when DCIC discard is clear"))
+            return false;
+    }
+
     return true;
 }
