@@ -9,6 +9,7 @@ Implementation is in progress on `feature/r3000a-multiply-divide`.
 - atomic DCIC debug-status publication on debug exception entry;
 - PC breakpoint matching using BPC/BPCM, DE/PCE and KD/UD;
 - data-address breakpoint matching for aligned LB/LBU/LH/LHU/LW/SB/SH/SW operations;
+- DCIC bits 12-13 store-discard behavior for SB/SH/SW/SWL/SWR, independent of debug trap entry;
 - data-breakpoint read/write status flags, TR trap-vs-status-only behavior, and KD/UD segment gating;
 - privilege/address-error priority before data-breakpoint handling;
 - breakpoint checks before synchronous memory access and before resumable internal RAM/scratchpad loads;
@@ -16,7 +17,7 @@ Implementation is in progress on `feature/r3000a-multiply-divide`.
 - Cause.BT and COP0 TAR updates for exceptions in taken-branch delay slots;
 - tests for trapped/non-trapped PC breakpoints, data reads/writes, status-only behavior, user-mode address-error priority, taken-branch delay slots and ordinary BREAK separation.
 
-Data breakpoints for LWL/LWR/SWL/SWR remain deliberately deferred pending address-lane qualification. Trace events and DCIC store suppression remain unimplemented. The newest CI runs for the data-breakpoint slice are in progress.
+Data breakpoints for LWL/LWR/SWL/SWR remain deliberately deferred pending address-lane qualification. Trace events remain unimplemented. Store-discard behavior is implemented for the five ordinary CPU store operations; SWC2 is intentionally outside this path. The newest CI runs for the data-breakpoint slice are in progress.
 
 The preceding `COP0_DEBUG_REGISTERS_AUDIT.md` records the PS1 COP0 debug-register map and the hardware-evidence limits.
 
@@ -101,4 +102,4 @@ The implementation should follow the PS1-specific COP0 documentation captured in
 
 ## Current acceptance criteria
 
-The first PC-breakpoint slice is considered complete only when focused exception tests, full CTest, production builds with tests disabled, and CI on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC all pass for the same branch head. The next slice is data-address breakpoint detection; store suppression and trace remain separate changes.
+The first PC-breakpoint slice is considered complete only when focused exception tests, full CTest, production builds with tests disabled, and CI on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC all pass for the same branch head. The next slice is trace-event detection and its delay-slot behavior. Store suppression is implemented as an independent memory-side effect control.
