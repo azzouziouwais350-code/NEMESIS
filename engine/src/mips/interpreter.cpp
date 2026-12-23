@@ -74,19 +74,22 @@ namespace {
 }
 
 // PS1 debug hardware also reports a PC breakpoint in the next three
-// sequential opcode slots alongside a data breakpoint. This is an address
-// comparator look-ahead only: it must not fetch instructions or touch memory.
+// dynamic opcode slots alongside a data breakpoint. CpuState::next_pc()
+// already represents the next instruction after the current one, including
+// a resolved branch target when the current instruction is a delay slot.
+// This is an address-comparator look-ahead only: it performs no fetch or
+// memory access and does not resolve branches that have not executed yet.
 [[nodiscard]] auto pc_breakpoint_lookahead_status_bits(
-    const CpuState& state, std::uint32_t instruction_address) noexcept
-    -> std::uint32_t {
+    const CpuState& state) noexcept -> std::uint32_t {
     const auto dcic = state.read_cop0(cop0_dcic);
     const auto required = cop0_dcic_de | cop0_dcic_pce;
     if ((dcic & required) != required) return 0U;
 
     const auto bpc = state.read_cop0(cop0_bpc);
     const auto bpcm = state.read_cop0(cop0_bpcm);
-    for (std::uint32_t distance = 1U; distance <= 3U; ++distance) {
-        const auto candidate = instruction_address + distance * 4U;
+    const auto first_candidate = state.next_pc();
+    for (std::uint32_t distance = 0U; distance < 3U; ++distance) {
+        const auto candidate = first_candidate + distance * 4U;
         const bool in_kuseg = candidate < 0x80000000U;
         const bool in_kseg01 = candidate >= 0x80000000U &&
             candidate <= 0xBFFFFFFFU;
@@ -1351,7 +1354,7 @@ static auto step_instruction_impl(
             data_breakpoint_status_bits(state, instruction.operation, address);
         if (data_flags != 0U) {
             const auto combined_flags = data_flags |
-                pc_breakpoint_lookahead_status_bits(state, instruction_address);
+                pc_breakpoint_lookahead_status_bits(state);
             const auto current_dcic = state.read_cop0(cop0_dcic);
             if ((current_dcic & cop0_dcic_tr) != 0U) {
                 if (timing != nullptr) timing->cycles = fetch_cycles;
