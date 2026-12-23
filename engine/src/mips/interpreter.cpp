@@ -819,8 +819,13 @@ static auto execute_instruction_impl(
         }
         if (operation == Operation::mfc0) {
             write_register = false;
-            schedule_load = true;
-            load_value = state.read_cop0(instruction.coprocessor_register);
+            // PS1 COP0 registers 16-31 do not exist. MFC0 from this
+            // window neither faults nor modifies rt; it does not schedule
+            // a delayed load. Keep the special no-CU0 access behavior.
+            if (cop0_reg < 16U) {
+                schedule_load = true;
+                load_value = state.read_cop0(cop0_reg);
+            }
         } else if (operation == Operation::mtc0) {
             const auto reg = instruction.coprocessor_register;
             // Only the implemented PS1 COP0 write registers accept MTC0.
