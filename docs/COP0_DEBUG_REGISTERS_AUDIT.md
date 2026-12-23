@@ -30,7 +30,7 @@ No production behavior is changed by this audit.
 
 - Bits 0-5: debug/status flags (DB, PC, DA, read, write, trace).
 - Bits 6-11: unused and read as zero.
-- Bits 12-13: nonzero values suppress ordinary CPU stores. The documented behavior applies to SB, SH, SW, SWL and SWR, including RAM, scratchpad and tested I/O ports; it does not raise an exception. SWC2 is explicitly excluded.
+- Bits 12-13: nonzero values suppress ordinary CPU stores. The documented behavior applies to SB, SH, SW, SWL and SWR, including RAM, scratchpad and I/O ports; it does not raise an exception. SWC2 is explicitly excluded.
 - Bits 14-15: unknown/read-write; they are not the store-suppression control.
 - Bits 16-22: unused and read as zero.
 - Bit 23: debug enable for bits 24-31.
@@ -56,7 +56,7 @@ No production behavior is changed by this audit.
 - PC breakpoints are checked at the fetched-instruction boundary using BPC/BPCM, DE/PCE and KD/UD segment gating. TR selects debug exception entry versus status-only reporting.
 - Data-address breakpoints are implemented for aligned LB/LBU/LH/LHU/LW/SB/SH/SW operations, using BDA/BDAM, DE/DAE and DR/DW with KD/UD gating. LWL/LWR/SWL/SWR data breakpoint matching remains deferred.
 - Data-breakpoint checks run before synchronous access and before resumable internal RAM/scratchpad load sampling, avoiding duplicate device reads or publication of a trapped store.
-- DCIC bits 12-13 suppress SB/SH/SW/SWL/SWR without exception entry. SWC2 is outside this path. Unit tests currently verify RAM behavior; scratchpad and I/O coverage still needs to be expanded.
+- DCIC bits 12-13 suppress SB/SH/SW/SWL/SWR without exception entry. SWC2 is outside this path. Regression tests verify RAM, scratchpad and GPU GP0 behavior; the GP0 control case confirms that normal writes still occur when suppression is disabled.
 - MTC0 DCIC writes clear unused bits 6-11 and 16-22 while preserving the undocumented writable bits 14-15. A focused regression test covers the mask.
 - Trace-event detection covers decoded conditional branches and jumps/calls (including J, JAL, JR and JALR), before the control-transfer instruction executes. TR selects debug exception entry versus status-only reporting.
 - General exceptions and COP0 debug exceptions use distinct staged exception classes and BEV-dependent vectors. Ordinary BREAK remains on the general exception path.
@@ -95,4 +95,4 @@ No production behavior is changed by this audit.
 
 ## Status
 
-Audit refreshed on 2026-12-23 to reflect the current branch implementation. This commit changes documentation only; production behavior is covered by the implementation and regression-test commits listed in the repository history. The latest DCIC mask regression test is pending CI validation.
+Audit refreshed on 2026-12-23 to reflect the current branch implementation. This commit changes documentation only; production behavior is covered by the implementation and regression-test commits listed in the repository history. The DCIC unused-bit mask regression and the expanded store-discard tests are CI-validated. Commit `54bd14b` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
