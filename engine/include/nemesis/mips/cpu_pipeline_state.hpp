@@ -46,6 +46,20 @@ struct CpuPipelineLatch final {
         -> bool = default;
 };
 
+// Exact result of the one authoritative instruction-cache fetch.
+// This is an observation record, not a queued request or a second fetch path.
+struct CpuInstructionFetchResult final {
+    bool valid{};
+    std::uint32_t instruction_pc{};
+    std::uint32_t instruction_word{};
+    std::uint32_t elapsed_cycles{};
+
+    auto clear() noexcept -> void { *this = {}; }
+
+    friend auto operator==(const CpuInstructionFetchResult&,
+        const CpuInstructionFetchResult&) -> bool = default;
+};
+
 struct CpuPipelineInstructionHistory final {
     bool valid{};
     std::uint32_t successor_pc{};
@@ -81,6 +95,16 @@ public:
         for (auto& latch : stages_) {
             latch.clear();
         }
+        fetch_result_.clear();
+    }
+
+    [[nodiscard]] auto fetch_result() noexcept -> CpuInstructionFetchResult& {
+        return fetch_result_;
+    }
+
+    [[nodiscard]] auto fetch_result() const noexcept
+        -> const CpuInstructionFetchResult& {
+        return fetch_result_;
     }
 
     [[nodiscard]] auto last_completed_instruction() noexcept
@@ -134,6 +158,7 @@ public:
 private:
     std::array<CpuPipelineLatch, cpu_pipeline_stage_count> stages_{};
     CpuPipelineInstructionHistory last_completed_instruction_{};
+    CpuInstructionFetchResult fetch_result_{};
 };
 
 } // namespace nemesis::mips
