@@ -195,6 +195,15 @@ auto differential_load_case(
         execution.instruction.phase != CpuInstructionContinuationPhase::idle)
         return false;
 
+    const auto& resumed_history =
+        deferred.cpu_pipeline_state().last_completed_instruction();
+    if (!resumed_history.valid ||
+        resumed_history.successor_pc != next_pc ||
+        resumed_history.gpr_write_mask != (1U << 2U) ||
+        resumed_history.destination_register != 2U ||
+        !resumed_history.writeback_pending)
+        return false;
+
     if (deferred.pc() != synchronous.pc() ||
         deferred.next_pc() != synchronous.next_pc() ||
         deferred.in_delay_slot() != synchronous.in_delay_slot() ||
