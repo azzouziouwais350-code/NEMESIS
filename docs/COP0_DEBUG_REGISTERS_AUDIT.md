@@ -66,29 +66,17 @@ No production behavior is changed by this audit.
 
 ## Compatibility and correctness implications
 
-[V] Merely storing BPC/BDA/DCIC/BDAM/BPCM values does not implement breakpoints. The current CPU can retain those values but does not act on them.
+[V] The debug-register implementation is now functional for the documented first slices, but this does not establish complete PS1 debug-hardware fidelity. The supported instruction set and known gaps are listed above.
 
-[V] This is observable beyond debugging tools: PSX-SPX documents games that use BPC, BDA and BDAM as hidden storage for LibCrypt-related data, and cheat devices that use COP0 breakpoints as boot hooks. Incorrectly normalizing or clearing unknown writable fields could therefore break software that uses these registers as storage.
+[V] PSX-SPX documents uses of BPC, BDA and BDAM as hidden storage for LibCrypt-related data, and cheat devices use COP0 breakpoints as boot hooks. Incorrectly normalizing or clearing unknown writable fields could therefore break software that uses these registers as storage.
 
 [R] Preserve full-width storage for BPC, BDA, BDAM and BPCM until a PS1-specific write mask is established. Do not invent masks for them.
 
-[R] Implement the debug path as a separate exception class/vector, not by changing the existing BREAK instruction behavior.
+[R] Keep ordinary BREAK separate from COP0 debug exception entry. Both report ExcCode 9, but their exception vectors and DCIC effects differ.
 
-[R] Before implementing DCIC, model and test the documented bit-12/13 store suppression separately from breakpoint trap enable. The store suppression must cover the documented CPU store operations and must not accidentally suppress SWC2.
+[R] Keep DCIC bits 12-13 store suppression independent of debug trap enable. Maintain coverage for SB/SH/SW/SWL/SWR and ensure SWC2 remains outside this path.
 
-[R] Breakpoint checks must be integrated at architectural boundaries:
-- PC break before executing the matching instruction;
-- data break at the documented load/store boundary, with correct EPC/BD behavior;
-- trace break on the documented control-transfer cases.
-
-[H] The exact interaction among PC break, data break, trace break, delayed loads, the write buffer, DMA arbitration and deferred memory operations requires dedicated tests and may require more precise hardware traces.
-
-## Work deliberately deferred
-
-- No MTC0 write policy change for TAR/EPC: read-only classification does not alone prove whether a write is ignored or faults.
-- No DCIC reserved-bit write mask: bits 14-15 are explicitly unknown and the documentation does not establish a complete write mask.
-- No breakpoint execution implementation: the current interpreter's exception structure needs a separate debug exception path first.
-- No attempt to emulate undocumented jump-redirection behavior. Current PSX-SPX documentation identifies bits 12-13 as store suppression and reports no confirmed load/jump redirection sequence.
+[H] The current implementation order for simultaneous PC, trace and data matches is not a hardware-qualified priority. Additional primary evidence or hardware traces are needed before asserting the priority as PS1 behavior.
 
 ## References
 
