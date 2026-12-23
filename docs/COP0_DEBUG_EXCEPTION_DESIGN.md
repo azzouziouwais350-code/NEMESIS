@@ -2,7 +2,7 @@
 
 ## Status
 
-Implementation is in progress on `feature/r3000a-multiply-divide`.
+Implementation is progressing on `feature/r3000a-multiply-divide`; the latest trace-jump test commit is CI-validated on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
 
 [V] The current branch now has:
 - explicit general/debug exception classes and BEV-dependent debug vectors;
@@ -18,7 +18,7 @@ Implementation is in progress on `feature/r3000a-multiply-divide`.
 - Cause.BT and COP0 TAR updates for exceptions in taken-branch delay slots;
 - tests for trapped/non-trapped PC breakpoints, data reads/writes, status-only behavior, user-mode address-error priority, taken-branch delay slots and ordinary BREAK separation.
 
-Data breakpoints for LWL/LWR/SWL/SWR remain deliberately deferred pending address-lane qualification. Trace detection is implemented for decoded control-transfer instructions; trace events inside a delay slot still need hardware-qualified coverage. Store-discard behavior is implemented for the five ordinary CPU store operations; SWC2 is intentionally outside this path. The newest CI runs for the data-breakpoint slice are in progress.
+Data breakpoints for LWL/LWR/SWL/SWR remain deliberately deferred pending address-lane qualification. Trace detection is implemented for decoded conditional branches and jump instructions, including J, JAL, JR and JALR. Tests verify that a trapped trace event prevents the instruction from committing its link register. Trace events inside a delay slot still need hardware-qualified coverage. Store-discard behavior is implemented for the five ordinary CPU store operations; SWC2 is intentionally outside this path. The latest test and production-build CI matrix passed on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
 
 The preceding `COP0_DEBUG_REGISTERS_AUDIT.md` records the PS1 COP0 debug-register map and the hardware-evidence limits.
 
