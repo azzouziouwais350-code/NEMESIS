@@ -809,6 +809,16 @@ static auto execute_instruction_impl(
         // raise CpU regardless of CU0; no effective-address or bus access
         // is performed.
         return StepResult::coprocessor_unusable;
+    case Operation::cop0_nop: {
+        // Unused COP0 transfer/command encodings are inert, but still pass
+        // through the normal COP0 enable check.
+        constexpr std::uint32_t cop0_status_cu0 = 1U << 28U;
+        const auto status = state.read_cop0(cop0_status);
+        if ((status & cop0_status_ku_current) != 0U &&
+            (status & cop0_status_cu0) == 0U)
+            return StepResult::coprocessor_unusable;
+        break;
+    }
     case Operation::mfc0:
     case Operation::mtc0:
     case Operation::rfe: {
