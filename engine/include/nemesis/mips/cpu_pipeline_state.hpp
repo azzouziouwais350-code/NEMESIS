@@ -1,0 +1,80 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+namespace nemesis::mips {
+
+// Shadow representation of one in-flight R3000A instruction.
+// This structure records data only; it performs no fetches or side effects.
+struct CpuPipelineLatch final {
+    bool valid{};
+    std::uint32_t instruction_pc{};
+    std::uint32_t instruction{};
+
+    std::uint8_t source_register_1{};
+    std::uint8_t source_register_2{};
+    std::uint8_t destination_register{};
+    std::uint32_t source_value_1{};
+    std::uint32_t source_value_2{};
+
+    std::uint32_t alu_result{};
+    std::uint32_t memory_address{};
+    std::uint32_t memory_write_data{};
+    std::uint32_t memory_read_data{};
+    std::uint8_t memory_byte_enable{};
+
+    bool branch_taken{};
+    std::uint32_t branch_target{};
+
+    std::uint32_t writeback_value{};
+
+    auto clear() noexcept -> void { *this = {}; }
+};
+
+enum class CpuPipelineStage : std::uint8_t {
+    fetch = 0U,
+    decode = 1U,
+    execute = 2U,
+    memory = 3U,
+    writeback = 4U
+};
+
+inline constexpr std::size_t cpu_pipeline_stage_count = 5U;
+
+// Five fixed stage latches for a future cycle-stepped CPU pipeline.
+// The current instruction-at-a-time interpreter remains authoritative.
+class CpuPipelineState final {
+public:
+    auto reset() noexcept -> void {
+        for (auto& latch : stages_) {
+            latch.clear();
+        }
+    }
+
+    [[nodiscard]] auto stage(CpuPipelineStage stage) noexcept
+        -> CpuPipelineLatch& {
+        return stages_[static_cast<std::size_t>(stage)];
+    }
+
+    [[nodiscard]] auto stage(CpuPipelineStage stage) const noexcept
+        -> const CpuPipelineLatch& {
+        return stages_[static_cast<std::size_t>(stage)];
+    }
+
+    [[nodiscard]] auto stages() noexcept
+        -> std::array<CpuPipelineLatch, cpu_pipeline_stage_count>& {
+        return stages_;
+    }
+
+    [[nodiscard]] auto stages() const noexcept
+        -> const std::array<CpuPipelineLatch, cpu_pipeline_stage_count>& {
+        return stages_;
+    }
+
+private:
+    std::array<CpuPipelineLatch, cpu_pipeline_stage_count> stages_{};
+};
+
+} // namespace nemesis::mips
