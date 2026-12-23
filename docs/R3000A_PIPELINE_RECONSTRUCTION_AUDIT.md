@@ -289,8 +289,16 @@ rejected without changing the recorded history. The existing live-bus tests
 also exercise delayed completion and an interrupt becoming pending while the
 load is suspended.
 
-[R] The next qualification step is an end-to-end adjacent consumer: resume a
-bus-backed load, execute its actual successor, and assert that the successor's
-shadow decode records the expected RAW edge from the pending load. This should
-compare against the synchronous interpreter path and preserve exactly-once
-memory sampling. No cycle-level forwarding or stall behavior is implied.
+[V] An end-to-end adjacent-consumer regression now resumes a bus-backed
+load, executes its actual successor through the live PsxBus path, and verifies
+that the successor's shadow decode records the RAW edge from the pending-load
+producer. The fixture checks the dependency mask, the pending-load marker, and
+the source snapshot: the consumer observes the architecturally required old
+GPR value, while the delayed load's new value is committed at its normal
+boundary. The resumed continuation's guarded commit remains exactly-once.
+
+[H] This validates observer continuity across this specific bus-backed load
+continuation and its immediate successor. It does not qualify cycle-level
+forwarding, stall duration, all interrupt interleavings, or every continuation
+backend. Those remain separate test targets before any pipeline execution
+semantics are introduced.
