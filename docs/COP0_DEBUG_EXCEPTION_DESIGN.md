@@ -12,8 +12,8 @@ Implementation is progressing on `feature/r3000a-multiply-divide`; the latest CO
 - DCIC bits 12-13 store-discard behavior for SB/SH/SW/SWL/SWR, independent of debug trap entry;
 - trace-event detection for conditional branches, jumps and calls using DE/TE and KD/UD, with TR trap-vs-status-only behavior;
 - data-breakpoint read/write status flags, TR trap-vs-status-only behavior, and KD/UD segment gating;
-- PS1-specific MTC0 behavior: writes to read-only/N/A registers are ignored, and MFC0/MTC0 accesses to COP0 registers 16-31 bypass ordinary CU0 gating in user mode;
-- an explicitly documented remaining limitation: MFC0 from COP0 registers 16-31 currently returns zero because the architectural state container has only 16 COP0 slots; PS1 hardware returns timing-dependent garbage, which needs a separately qualified latch model;
+- PS1-specific MTC0 behavior: writes to read-only/N/A registers are ignored; PSX-SPX explicitly documents MFC0 reads from COP0 registers 16-31 as bypassing ordinary CU0 gating. The current interpreter also permits MTC0 to that window and ignores the write, but that write behavior is not established by the available PS1 reference;
+- an explicitly documented remaining limitation: MFC0 from COP0 registers 16-31 currently returns zero because the architectural state container has only 16 COP0 slots; PS1 hardware returns timing-dependent garbage, and the reference says its cause is unknown, so a latch model needs additional evidence;
 - privilege/address-error priority before data-breakpoint handling;
 - breakpoint checks before synchronous memory access and before resumable internal RAM/scratchpad loads;
 - branch-delay metadata retained through the delay-slot instruction;
@@ -22,7 +22,7 @@ Implementation is progressing on `feature/r3000a-multiply-divide`; the latest CO
 
 Data breakpoints for LWL/LWR/SWL/SWR remain deliberately deferred pending address-lane qualification. Trace detection is implemented for decoded conditional branches and jump instructions, including J, JAL, JR and JALR. Tests verify that a trapped trace event prevents the instruction from committing its link register. Trace events inside a delay slot still need hardware-qualified coverage. Store-discard behavior is implemented for the five ordinary CPU store operations; SWC2 is intentionally outside this path. The latest test and production-build CI matrix for commit `54bd14b` passed on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC. Store-discard regression coverage includes RAM, scratchpad and GPU GP0 suppression, plus a GP0 control write with suppression disabled.
 
-The preceding `COP0_DEBUG_REGISTERS_AUDIT.md` records the PS1 COP0 debug-register map and the hardware-evidence limits. The special user-mode access window for COP0 registers 16-31 and ignored MTC0 writes to read-only/N/A registers are covered by regression tests and the latest three-platform CI run.
+The preceding `COP0_DEBUG_REGISTERS_AUDIT.md` records the PS1 COP0 debug-register map and the hardware-evidence limits. The MFC0 user-mode access window for COP0 registers 16-31 and ignored MTC0 writes to read-only/N/A registers are covered by regression tests and the latest three-platform CI run. MTC0 behavior for registers 16-31 remains an implementation choice pending hardware qualification.
 
 ## Verified implementation constraints
 
