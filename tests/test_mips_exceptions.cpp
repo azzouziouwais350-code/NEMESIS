@@ -1327,5 +1327,41 @@ auto test_mips_exceptions() -> bool {
             return fail(__LINE__);
     }
 
+
+    // PS1 LWC0/SWC0 are unsupported coprocessor memory transfers and
+    // always raise CpU (CE=0), independent of privilege mode and CU0.
+    // They must not calculate/use the effective address or touch memory.
+    constexpr std::uint32_t unsupported_cop0_pc = base + 0x440U;
+    constexpr std::array<std::uint32_t, 2U> unsupported_cop0_memory_opcodes{
+        0xC0220000U, // LWC0 r2,0(r1)
+        0xE0220000U  // SWC0 r2,0(r1)
+    };
+    constexpr std::array<std::uint32_t, 4U> unsupported_cop0_status_values{
+        0U, 1U << 28U, cop0_status_ku_current,
+        cop0_status_ku_current | (1U << 28U)
+    };
+    for (const auto opcode : unsupported_cop0_memory_opcodes) {
+        for (const auto status_value : unsupported_cop0_status_values) {
+            state.reset();
+            state.set_pc(unsupported_cop0_pc);
+            state.set_next_pc(unsupported_cop0_pc + 4U);
+            state.write_cop0(cop0_status, status_value);
+            // Deliberately misaligned/unmapped effective address: CpU must
+            // win before address checking or any memory-side effect.
+            state.write_gpr(1U, 0x1F801003U);
+            state.write_gpr(2U, 0xA5A55A5AU);
+            if (memory.write32(unsupported_cop0_pc, opcode) !=
+                    MemoryAccess::success ||
+                step_instruction(state, memory) != StepResult::exception_taken ||
+                state.pc() != normal_vector ||
+                state.read_cop0(cop0_epc) != unsupported_cop0_pc ||
+                (state.read_cop0(cop0_cause) & 0x7CU) != (11U << 2U) ||
+                (state.read_cop0(cop0_cause) & (3U << 28U)) != 0U ||
+                state.read_gpr(2U) != 0xA5A55A5AU ||
+                state.in_delay_slot())
+                return fail(__LINE__);
+        }
+    }
+
     return true;
 }
