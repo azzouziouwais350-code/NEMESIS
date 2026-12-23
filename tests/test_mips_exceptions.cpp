@@ -133,7 +133,43 @@ auto test_mips_exceptions() -> bool {
         step_instruction(state, memory) != StepResult::exception_taken ||
         state.read_cop0(cop0_epc) != pc_branch_address ||
         (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) == 0U ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_taken) == 0U ||
+        state.read_cop0(cop0_tar) != pc_branch_address + 12U ||
         state.read_gpr(8U) != 0U)
+        return fail(__LINE__);
+
+    // A not-taken branch sets BD but not BT and leaves TAR unchanged.
+    state.reset();
+    state.set_pc(pc_branch_address);
+    state.set_next_pc(pc_branch_address + 4U);
+    state.write_cop0(cop0_tar, 0xCAFEBABEU);
+    state.write_cop0(cop0_bpc, pc_branch_address + 4U);
+    state.write_cop0(cop0_bpcm, 0xFFFFFFFFU);
+    state.write_cop0(cop0_dcic,
+        cop0_dcic_de | cop0_dcic_pce | cop0_dcic_kd | cop0_dcic_tr);
+    if (memory.write32(pc_branch_address, 0x14000002U) != MemoryAccess::success ||
+        memory.write32(pc_branch_address + 4U, 0x2408000FU) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::executed ||
+        !state.in_delay_slot() ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.read_cop0(cop0_epc) != pc_branch_address ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) == 0U ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_taken) != 0U ||
+        state.read_cop0(cop0_tar) != 0xCAFEBABEU)
+        return fail(__LINE__);
+
+    // General exceptions in a taken branch delay slot also publish BT and TAR.
+    state.reset();
+    state.set_pc(pc_branch_address);
+    state.set_next_pc(pc_branch_address + 4U);
+    if (memory.write32(pc_branch_address, 0x10000002U) != MemoryAccess::success ||
+        memory.write32(pc_branch_address + 4U, 0x0000000CU) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::executed ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.read_cop0(cop0_epc) != pc_branch_address ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) == 0U ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_taken) == 0U ||
+        state.read_cop0(cop0_tar) != pc_branch_address + 12U)
         return fail(__LINE__);
 
     // Reserved encodings enter the non-BEV general exception vector.
