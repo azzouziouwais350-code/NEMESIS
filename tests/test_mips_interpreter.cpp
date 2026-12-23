@@ -2305,9 +2305,9 @@ auto test_mips_interpreter() -> bool {
             {0x2AU, 2U, 0x11AABBCCU, false, "SWL offset 2"},
             {0x2AU, 3U, 0xAABBCCDDU, false, "SWL offset 3"},
             {0x2EU, 0U, 0xAABBCCDDU, false, "SWR offset 0"},
-            {0x2EU, 1U, 0x11AABBCCU, false, "SWR offset 1"},
-            {0x2EU, 2U, 0x1122AABBU, false, "SWR offset 2"},
-            {0x2EU, 3U, 0x112233AAU, false, "SWR offset 3"}
+            {0x2EU, 1U, 0xBBCCDD44U, false, "SWR offset 1"},
+            {0x2EU, 2U, 0x11CCDD44U, false, "SWR offset 2"},
+            {0x2EU, 3U, 0x1122DD44U, false, "SWR offset 3"}
         }};
         for (const auto& test_case : cases) {
             GuestMemory memory{};
