@@ -415,6 +415,9 @@ auto test_mips_exceptions() -> bool {
             << std::hex << dcic_mask_value << std::dec << '\n';
         return fail(__LINE__);
     }
+    // The all-ones DCIC fixture also enables breakpoints; clear it so the
+    // following user-mode COP0 test reaches the privilege check.
+    state.write_cop0(cop0_dcic, 0U);
 
     // COP0 access from user mode raises Coprocessor Unusable. Execute
     // from KUSEG so the segment privilege check does not take precedence.
