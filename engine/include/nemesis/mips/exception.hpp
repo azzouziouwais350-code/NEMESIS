@@ -43,12 +43,20 @@ enum class ExceptionCode : std::uint8_t {
     const auto code = exception.code;
     const bool supported_code = code == 0U || (code >= 4U && code <= 12U);
     const bool address_error = code == 4U || code == 5U;
-    const auto expected_vector =
-        (exception.status & cop0_status_bev) != 0U
-            ? 0xBFC00180U : 0x80000080U;
+    const bool bev = (exception.status & cop0_status_bev) != 0U;
+    const bool general_class =
+        exception.exception_class == CpuInstructionExceptionClass::general;
+    const bool debug_class =
+        exception.exception_class == CpuInstructionExceptionClass::debug;
+    const auto expected_vector = debug_class
+        ? (bev ? 0xBFC00140U : 0x80000040U)
+        : (bev ? 0xBFC00180U : 0x80000080U);
     const auto expected_cause =
         static_cast<std::uint32_t>(code) << 2U;
     if (!exception.valid || !supported_code ||
+        (!general_class && !debug_class) ||
+        (debug_class && (code != 9U || exception.interrupt ||
+            exception.bad_vaddr_valid)) ||
         exception.interrupt != (code == 0U) ||
         (exception.bad_vaddr_valid && !address_error) ||
         !exception.cancel_pending_load ||
