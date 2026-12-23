@@ -746,3 +746,28 @@ branches, delay slots, debug breakpoints, and DMA continuations.
 [V] This confirms an important representation boundary in the existing code: `step_instruction()` clears the stage snapshot at each ordinary fetch and publishes the just-fetched instruction into RD. It does not expose a live five-stage trace at each instruction boundary. The five-stage transition planner therefore cannot be compared directly to the interpreter's stage array without a separately specified projection/adapter.
 
 [R] Keep this fixture as the interpreter-side reference point. The next differential work must compare architectural state and event outcomes (PC/next-PC, GPRs, pending-load state, exception/COP0 state, fetch identity, and bus/scheduler effects) while treating the current RD observer as a diagnostic projection. Do not claim cycle-by-cycle equivalence or connect the planner to `step_instruction()` based on this fixture alone.
+
+
+### Synchronous exception in an architectural delay slot
+
+[V] Added an interpreter-boundary regression fixture with a taken BEQ followed
+by SYSCALL in its architectural delay slot. The test verifies that the branch
+retires into the delay-slot boundary, then the SYSCALL raises an exception with
+COP0.EPC pointing to the branch instruction and Cause.BD set. It also checks
+the exception vector PC/next-PC, clears the delay-slot flag, and confirms that
+the shadow IF/RD/EX/MEM/WB latches, fetch observation, and completed-instruction
+history are invalidated on exception entry.
+
+[V] The corrected test includes the COP0 exception definitions and passed the
+GitHub Actions matrix on Ubuntu GCC, Ubuntu Clang, and Windows MSVC. Each job
+completed build, test, and production-build steps successfully (run
+51447252395).
+
+[H] This qualifies the tested synchronous SYSCALL-in-delay-slot path only. It
+does not establish behavior for every synchronous exception class, interrupt
+sampling point, debug event, or hardware cycle timing.
+
+[R] Keep exception entry as the highest-priority shadow cancellation event.
+Expand differential coverage to other exception classes only where the
+interpreter's architectural contract and an independent expected result are
+clear; do not connect the shadow planner to live execution yet.
