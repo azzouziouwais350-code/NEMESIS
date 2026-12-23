@@ -176,6 +176,24 @@ public:
         clear_stage(CpuPipelineStage::fetch);
     }
 
+    // Apply a previously arbitrated shadow flush. Exception/interrupt
+    // cancellation invalidates every in-flight observation and adjacent
+    // history; branch redirection discards only younger IF. No architectural
+    // exception entry, register update, fetch, or clock advancement occurs.
+    auto apply_flush_action(CpuPipelineFlushAction action) noexcept -> void {
+        switch (action) {
+        case CpuPipelineFlushAction::none:
+            break;
+        case CpuPipelineFlushAction::branch_preserving_delay_slot:
+            flush_fetch_preserving_delay_slot();
+            break;
+        case CpuPipelineFlushAction::exception_or_interrupt:
+            clear_stages();
+            last_completed_instruction_.clear();
+            break;
+        }
+    }
+
     // Explicitly preserve every latch during a modeled stall cycle.
     // No clock or bus is advanced here; the cycle driver owns that work.
     auto hold_one_cycle() noexcept -> void {}
