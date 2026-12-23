@@ -559,3 +559,24 @@ permitted instruction boundary in the current interpreter model.
 bus-backed LW / DMA / delay-slot interleaving. It does not independently
 qualify every load width, every DMA channel, all debug-event combinations,
 or hardware-exact interrupt sampling cycles.
+
+### Combined arbitration and shadow flush application
+
+[V] The shadow pipeline now provides `apply_arbitrated_flush(exception_pending,
+branch_redirect_pending)`. It computes the established priority decision and
+applies the selected shadow action in one call, returning the selected action
+for diagnostics. This removes a caller-side gap in which a future cycle driver
+could compute exception priority correctly but accidentally apply a different
+action.
+
+[V] Runtime coverage exercises the simultaneous exception/interrupt plus
+branch-redirect case through the combined operation. It verifies that the
+exception action wins and clears all stage latches, the authoritative fetch
+snapshot, and adjacent completed-instruction history. The lower-level
+truth-table and individual action tests remain in place.
+
+[R] Keep this helper shadow-only until the cycle driver has explicit ownership
+of branch resolution, delay-slot admission, and exception cancellation. The
+helper does not enter COP0 exceptions, alter architectural PC/GPR state, or
+advance clocks; callers remain responsible for supplying correctly qualified
+pending-event signals.
