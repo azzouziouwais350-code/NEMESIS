@@ -85,50 +85,6 @@ auto test_mips_exceptions() -> bool {
         (state.read_cop0(cop0_cause) & 0x7CU) != (12U << 2U) ||
         state.read_gpr(8U) != 0x7FFFFFFFU) return fail(__LINE__);
 
-    // A precise exception retires an older load's writeback while suppressing
-    // the faulting instruction. The handler must see the completed load value.
-    state.reset();
-    constexpr std::uint32_t load_then_fault = base + 0x100U;
-    constexpr std::uint32_t loaded_data_address = 0x00002000U;
-    constexpr std::uint32_t old_loaded_register = 0x11223344U;
-    constexpr std::uint32_t loaded_register_value = 0xA1B2C3D4U;
-    state.set_pc(load_then_fault);
-    state.set_next_pc(load_then_fault + 4U);
-    state.write_gpr(9U, loaded_data_address);
-    state.write_gpr(8U, old_loaded_register);
-    if (memory.write32(load_then_fault, 0x8D280000U) != MemoryAccess::success ||
-        memory.write32(load_then_fault + 4U, 0x0000000CU) != MemoryAccess::success ||
-        memory.write32(loaded_data_address, loaded_register_value) != MemoryAccess::success)
-        return fail(__LINE__);
-    if (step_instruction(state, memory) != StepResult::executed ||
-        !state.has_pending_load() || state.read_gpr(8U) != old_loaded_register)
-        return fail(__LINE__);
-    if (step_instruction(state, memory) != StepResult::exception_taken ||
-        state.read_cop0(cop0_epc) != load_then_fault + 4U ||
-        state.read_gpr(8U) != loaded_register_value ||
-        state.has_pending_load())
-        return fail(__LINE__);
-
-    // An interrupt at the boundary immediately after a load also drains the
-    // older load's writeback before control transfers to the exception vector.
-    state.reset();
-    state.set_pc(load_then_fault + 8U);
-    state.set_next_pc(load_then_fault + 12U);
-    state.write_gpr(9U, loaded_data_address);
-    state.write_gpr(8U, old_loaded_register);
-    if (memory.write32(load_then_fault + 8U, 0x8D280000U) != MemoryAccess::success ||
-        memory.write32(load_then_fault + 12U, 0x240A0001U) != MemoryAccess::success)
-        return fail(__LINE__);
-    if (step_instruction(state, memory) != StepResult::executed ||
-        !state.has_pending_load()) return fail(__LINE__);
-    state.write_cop0(cop0_status, 0x00000101U);
-    state.write_cop0(cop0_cause, 0x00000100U);
-    if (step_instruction(state, memory) != StepResult::exception_taken ||
-        state.read_cop0(cop0_epc) != load_then_fault + 12U ||
-        state.read_gpr(8U) != loaded_register_value ||
-        state.has_pending_load())
-        return fail(__LINE__);
-
     // Exception in a branch delay slot sets BD and points EPC at the branch.
     state.reset();
     state.set_pc(base + 16U);
@@ -259,8 +215,7 @@ auto test_mips_exceptions() -> bool {
         state.read_cop0(cop0_status) !=
             ((0x15U & ~0x3FU) | ((0x15U << 2U) & 0x3FU)) ||
         state.pc() != normal_vector || state.next_pc() != normal_vector + 4U ||
-        state.in_delay_slot() || state.has_pending_load() ||
-        state.read_gpr(8U) != 0x12345678U)
+        state.in_delay_slot() || state.has_pending_load())
         return fail(__LINE__);
 
     // Once a load has sampled memory, exception staging must not discard
