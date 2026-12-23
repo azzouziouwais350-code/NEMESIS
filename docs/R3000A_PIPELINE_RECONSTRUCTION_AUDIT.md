@@ -611,3 +611,72 @@ combination, including whether a newly accepted IF record may replace RD in
 the same cycle that RD retires. Keep the interpreter authoritative until
 those transitions pass differential tests against it and bus/cache side
 effects are proven not to duplicate.
+
+
+### Proposed atomic cycle-transition contract (design only)
+
+[H] The following is a conservative software design proposal, not a claim about
+hardware-exact R3000A timing. It is intentionally not implemented or connected
+to the interpreter. Its purpose is to make ownership and event precedence
+reviewable before a cycle driver is written.
+
+#### Inputs sampled for one transition
+
+A future transition should consume one immutable input snapshot containing:
+RD retirement/acceptance eligibility, IF validity and payload, branch redirect
+and its delay-slot qualification, synchronous exception or interrupt
+cancellation, debug cancellation, and instruction-continuation suspension.
+The transition should produce a complete next-state snapshot; it must not
+mutate live latches incrementally while deciding later priorities.
+
+#### Conservative event policy
+
+| Condition | Proposed pipeline action | Architectural owner |
+|---|---|---|
+| Exception/interrupt cancellation | Clear all in-flight stage records and fetch observation; invalidate adjacent RAW history | Existing interpreter exception path |
+| Debug cancellation | Freeze admission and request a separately qualified debug flush policy; do not infer exception equivalence | Existing COP0/debug path |
+| Suspended instruction continuation | Hold CPU instruction latches and fetch observation; allow only the existing scheduler/bus continuation to progress | Existing continuation and shared scheduler |
+| Qualified branch redirect with delay slot already admitted to RD | Preserve RD and older stages; discard younger IF | Existing branch/delay-slot interpreter semantics |
+| RD cannot accept a new record | Hold RD and prevent upstream overwrite; propagate backpressure only after a complete stall policy is defined | Future cycle driver |
+| RD retires and no higher-priority event applies | Permit one next-state transfer into RD; compute all stage movement from the same pre-cycle snapshot | Future cycle driver |
+
+The table is a priority-oriented design aid, not a complete hardware truth
+table. In particular, debug breakpoints can have distinct before-fetch,
+after-fetch, and before-execute boundaries; those cases must be classified
+from the existing interpreter behavior rather than collapsed into one
+universal debug flush.
+
+#### Required atomicity invariants
+
+1. Every next-state latch is derived from the same pre-cycle snapshot. No
+   helper may observe a partially updated state from the current transition.
+2. A valid RD record is never overwritten unless the transition explicitly
+   retires it or a higher-priority cancellation invalidates it.
+3. A branch redirect may discard younger sequential fetch state only after
+   the architectural delay-slot record is proven to reside in RD.
+4. Exception/interrupt cancellation cannot leave a younger IF/RD record or
+   stale adjacent RAW observation available to a later cycle.
+5. A suspended continuation cannot replay a completed bus sample or publish
+   instruction retirement early. Scheduler progress during DMA wait is not
+   equivalent to CPU pipeline advancement.
+6. IF refill, RD replacement, and downstream stage movement must be committed
+   together. Calling `transfer_fetch_to_decode()` and
+   `advance_one_cycle()` sequentially is not an atomic substitute.
+7. Debug cancellation remains a distinct input until each breakpoint class
+   has an explicit, tested cancellation boundary.
+
+#### Qualification gates before implementation
+
+[R] First, build a pure transition planner that accepts copied state plus
+explicit event inputs and returns a proposed next state without touching
+architectural registers, memory, cache, bus, COP0, or clocks. Unit-test every
+priority pair and the invariants above. Then add focused interpreter-vs-planner
+differential fixtures for ordinary sequential instructions, taken and
+untaken branches with delay slots, synchronous exceptions, interrupt
+boundaries, each debug breakpoint boundary, and suspended DMA continuations.
+Only after those pass should a separate cycle executor be considered.
+
+[H] A pure planner can validate state ownership and deterministic arbitration,
+but cannot establish transistor- or cycle-accurate PS1 behavior. Hardware
+documentation, trusted hardware tests, and trace comparison would still be
+needed before promoting any timing claim or replacing interpreter semantics.
