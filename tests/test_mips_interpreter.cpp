@@ -230,7 +230,7 @@ auto test_mips_interpreter() -> bool {
     shift_state.write_gpr(8U, 0x80000001U);
     shift_state.write_gpr(9U, 33U);
     const auto sll = decode(0x000857C0U);
-    if (!require(sll.operation == Operation::sll && sll.rs == 0U &&
+    if (!require(sll.operation == nemesis::mips::Operation::sll && sll.rs == 0U &&
             sll.rt == 8U && sll.rd == 10U && sll.shift_amount == 31U,
             "SLL decoder extracts rs, rt, rd and shamt")) return false;
     if (!require(execute_instruction(shift_state, sll) ==
