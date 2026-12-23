@@ -1210,6 +1210,92 @@ auto test_mips_interpreter() -> bool {
             return false;
     }
 
+    // Merge loads must use the aligned RAM transaction for DMA arbitration,
+    // retain their original byte offset, and publish the merged value only
+    // after the DMA grant. The following instruction still observes the
+    // architectural one-instruction load delay.
+    {
+        struct DmaMergeCase final {
+            std::uint32_t instruction;
+            std::uint32_t expected;
+            const char* label;
+        };
+        constexpr std::array<DmaMergeCase, 2U> cases{{
+            {0x88220001U, 0x3344CCDDU, "DMA-delayed LWL preserves untouched low lanes"},
+            {0x98220002U, 0xAABB1122U, "DMA-delayed LWR preserves untouched high lanes"}
+        }};
+        constexpr std::uint32_t code = 0x80040800U;
+        constexpr std::uint32_t data_address = 0x80000180U;
+        constexpr std::uint32_t memory_word = 0x11223344U;
+        constexpr std::uint32_t initial_value = 0xAABBCCDDU;
+        constexpr std::uint32_t dma_madr = 0x1F8010E0U;
+        constexpr std::uint32_t dma_bcr = 0x1F8010E4U;
+        constexpr std::uint32_t dma_chcr = 0x1F8010E8U;
+        constexpr std::uint32_t dma_dpcr = 0x1F8010F0U;
+        constexpr std::uint32_t otc_destination = 0x00003400U;
+        for (const auto& test_case : cases) {
+            nemesis::mips::PsxBus dma_bus{};
+            CpuState dma_cpu{};
+            if (!require(
+                    dma_bus.memory().write32(code, 0x24080001U) ==
+                        nemesis::mips::MemoryAccess::success &&
+                    dma_bus.memory().write32(code + 4U, test_case.instruction) ==
+                        nemesis::mips::MemoryAccess::success &&
+                    dma_bus.memory().write32(code + 8U, 0x00401821U) ==
+                        nemesis::mips::MemoryAccess::success &&
+                    dma_bus.memory().write32(data_address, memory_word) ==
+                        nemesis::mips::MemoryAccess::success,
+                    "DMA merge-load fixture setup")) return false;
+            dma_cpu.set_pc(code);
+            dma_cpu.set_next_pc(code + 4U);
+            dma_cpu.write_gpr(1U, data_address);
+            dma_cpu.write_gpr(2U, initial_value);
+            if (!require(
+                    nemesis::mips::step_instruction(dma_cpu, dma_bus) ==
+                        StepResult::executed &&
+                    dma_cpu.pc() == code + 4U,
+                    "DMA merge-load primes instruction cache")) return false;
+            if (!require(
+                    dma_bus.write32(dma_madr, otc_destination) ==
+                        nemesis::mips::MemoryAccess::success &&
+                    dma_bus.write32(dma_bcr, 3U) ==
+                        nemesis::mips::MemoryAccess::success &&
+                    dma_bus.write32(dma_chcr, 0x11000000U) ==
+                        nemesis::mips::MemoryAccess::success &&
+                    dma_bus.write32(dma_dpcr, 0x08000000U) ==
+                        nemesis::mips::MemoryAccess::success &&
+                    !dma_bus.cpu_bus_available(),
+                    "DMA merge-load starts OTC bus ownership")) return false;
+
+            auto result = nemesis::mips::step_instruction(dma_cpu, dma_bus);
+            std::uint32_t waits = 0U;
+            while (result == StepResult::waiting && waits < 16U) {
+                if (!require(dma_cpu.pc() == code + 4U &&
+                        dma_cpu.read_gpr(2U) == initial_value &&
+                        !dma_cpu.has_pending_load(),
+                        "DMA-suspended merge load has no early architectural effect"))
+                    return false;
+                ++waits;
+                result = nemesis::mips::step_instruction(dma_cpu, dma_bus);
+            }
+            if (!require(result == StepResult::executed && waits != 0U &&
+                    dma_cpu.pc() == code + 8U &&
+                    dma_cpu.has_pending_load() &&
+                    dma_cpu.pending_load_register() == 2U &&
+                    dma_cpu.pending_load_value() == test_case.expected &&
+                    dma_cpu.read_gpr(2U) == initial_value,
+                    test_case.label)) return false;
+            if (!require(
+                    nemesis::mips::step_instruction(dma_cpu, dma_bus) ==
+                        StepResult::executed &&
+                    dma_cpu.read_gpr(3U) == initial_value &&
+                    dma_cpu.read_gpr(2U) == test_case.expected &&
+                    !dma_cpu.has_pending_load(),
+                    "DMA merge result retires at the following instruction boundary"))
+                return false;
+        }
+    }
+
     // Production deferred-load adapter must retire the FIFO prefix through
     // the newest store in the read's 64-byte region, including older stores
     // from intervening regions, while leaving later unrelated stores queued.
