@@ -71,6 +71,60 @@ namespace {
     }
 }
 
+// Return the DCIC status flags for the first supported data-address
+// breakpoint slice. Merge operations are deliberately excluded until the
+// PS1 comparator's address-lane behavior for LWL/LWR/SWL/SWR is qualified.
+[[nodiscard]] constexpr auto data_breakpoint_status_bits(
+    const CpuState& state, Operation operation, std::uint32_t address) noexcept
+    -> std::uint32_t {
+    bool is_read = false;
+    switch (operation) {
+    case Operation::lb:
+    case Operation::lbu:
+        is_read = true;
+        break;
+    case Operation::lh:
+    case Operation::lhu:
+        if ((address & 1U) != 0U) return 0U;
+        is_read = true;
+        break;
+    case Operation::lw:
+        if ((address & 3U) != 0U) return 0U;
+        is_read = true;
+        break;
+    case Operation::sb:
+        break;
+    case Operation::sh:
+        if ((address & 1U) != 0U) return 0U;
+        break;
+    case Operation::sw:
+        if ((address & 3U) != 0U) return 0U;
+        break;
+    default:
+        return 0U;
+    }
+
+    const auto dcic = state.read_cop0(cop0_dcic);
+    const auto required = cop0_dcic_de | cop0_dcic_dae |
+        (is_read ? cop0_dcic_dr : cop0_dcic_dw);
+    if ((dcic & required) != required) return 0U;
+
+    const bool in_kuseg = address < 0x80000000U;
+    const bool in_kseg01 = address >= 0x80000000U &&
+        address <= 0xBFFFFFFFU;
+    const bool segment_enabled =
+        (in_kuseg && (dcic & cop0_dcic_ud) != 0U) ||
+        (in_kseg01 && (dcic & cop0_dcic_kd) != 0U);
+    if (!segment_enabled) return 0U;
+
+    const auto bda = state.read_cop0(cop0_bda);
+    const auto bdam = state.read_cop0(cop0_bdam);
+    if (((address ^ bda) & bdam) != 0U) return 0U;
+
+    return cop0_dcic_db | cop0_dcic_da |
+        (is_read ? cop0_dcic_read : cop0_dcic_write);
+}
+
 struct InternalLoadAttempt final {
     bool handled{};
     StepResult result{StepResult::executed};
@@ -1177,6 +1231,27 @@ static auto step_instruction_impl(
         }
         // With TR clear, hardware records the cause and lets the opcode run.
         state.write_cop0(cop0_dcic, dcic | debug_flags);
+    }
+
+    // Data-address breakpoints are evaluated after privilege/fetch checks but
+    // before either the synchronous access path or the resumable RAM-load path.
+    // This guarantees that a trapped load cannot sample a device twice and a
+    // trapped store cannot enqueue or publish a write.
+    if (is_memory_access_operation(instruction.operation)) {
+        const auto address = state.read_gpr(instruction.rs) +
+            static_cast<std::uint32_t>(instruction.immediate);
+        const auto data_flags =
+            data_breakpoint_status_bits(state, instruction.operation, address);
+        if (data_flags != 0U) {
+            const auto current_dcic = state.read_cop0(cop0_dcic);
+            if ((current_dcic & cop0_dcic_tr) != 0U) {
+                if (timing != nullptr) timing->cycles = fetch_cycles;
+                if (!raise_debug_exception(state, data_flags))
+                    return StepResult::continuation_conflict;
+                return StepResult::exception_taken;
+            }
+            state.write_cop0(cop0_dcic, current_dcic | data_flags);
+        }
     }
 
     std::uint32_t instruction_cycles = 1U;
