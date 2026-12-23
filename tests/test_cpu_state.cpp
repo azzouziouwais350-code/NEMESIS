@@ -6,6 +6,37 @@
 #include <cstdint>
 
 auto test_cpu_state() -> bool {
+    // Every occupied stage must move exactly one position, preserving the
+    // complete instruction record; the outgoing WB record is retired.
+    nemesis::mips::CpuPipelineState transition_pipeline{};
+    for (std::size_t index = 0U;
+         index < nemesis::mips::cpu_pipeline_stage_count; ++index) {
+        auto& latch = transition_pipeline.stages()[index];
+        latch.valid = true;
+        latch.instruction_pc =
+            0x80001000U + static_cast<std::uint32_t>(index * 4U);
+        latch.instruction =
+            0x24080001U + static_cast<std::uint32_t>(index);
+        latch.source_value_1 = 0x11110000U +
+            static_cast<std::uint32_t>(index);
+        latch.writeback_value = 0xAAAA0000U +
+            static_cast<std::uint32_t>(index);
+        latch.gpr_read_mask = 1U << static_cast<unsigned>(index);
+        latch.gpr_write_mask = 1U <<
+            static_cast<unsigned>((index + 1U) % 32U);
+    }
+    const auto transition_before = transition_pipeline.stages();
+    transition_pipeline.advance_one_cycle();
+    if (transition_pipeline.stages()[0U] !=
+            nemesis::mips::CpuPipelineLatch{})
+        return false;
+    for (std::size_t index = 1U;
+         index < nemesis::mips::cpu_pipeline_stage_count; ++index) {
+        if (transition_pipeline.stages()[index] !=
+            transition_before[index - 1U])
+            return false;
+    }
+
     nemesis::mips::CpuState state{};
 
     // The staged pipeline starts as five explicit bubbles.
