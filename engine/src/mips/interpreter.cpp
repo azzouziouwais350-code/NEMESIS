@@ -496,6 +496,15 @@ static auto execute_instruction_impl(
 
     const auto rs_value = state.read_gpr(instruction.rs);
     const auto rt_value = state.read_gpr(instruction.rt);
+    // R3000A forwards an immediately preceding delayed load into a same-
+    // register LWL/LWR merge, even though ordinary instructions still see
+    // the old architectural GPR value during the load delay slot.
+    const auto merge_base_value =
+        (operation == Operation::lwl || operation == Operation::lwr) &&
+        state.has_pending_load() &&
+        state.pending_load_register() == instruction.rt
+            ? state.pending_load_value()
+            : rt_value;
     const auto signed_rs = signed_value(rs_value);
     const auto signed_rt = signed_value(rt_value);
     const auto immediate_bits = static_cast<std::uint32_t>(instruction.immediate);
@@ -910,7 +919,7 @@ static auto execute_instruction_impl(
             access = read_word(aligned_address, word_value);
             if (access != MemoryAccess::success) return StepResult::unmapped_memory;
             if (!transform_cpu_memory_load(
-                    operation, address, word_value, rt_value, load_value))
+                    operation, address, word_value, merge_base_value, load_value))
                 return StepResult::address_error;
             schedule_load = true;
             break;
