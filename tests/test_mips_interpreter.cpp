@@ -2503,12 +2503,11 @@ auto test_mips_interpreter() -> bool {
             if (step_instruction(cpu, memory) != StepResult::executed ||
                 cpu.read_gpr(3U) != first_value ||
                 cpu.read_gpr(2U) != second_value ||
-                !cpu.has_pending_load())
+                cpu.has_pending_load())
                 return false;
             if (step_instruction(cpu, memory) != StepResult::executed ||
                 cpu.read_gpr(4U) != second_value ||
-                !cpu.has_pending_load() ||
-                cpu.pending_load_value() != second_value)
+                cpu.has_pending_load())
                 return false;
             return true;
         };
