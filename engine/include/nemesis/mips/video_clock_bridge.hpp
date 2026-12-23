@@ -77,40 +77,6 @@ public:
     }
 
 private:
-    [[nodiscard]] static auto validate_dot_edges(
-        const PsxMasterTimeSlice& slice,
-        std::uint64_t period) noexcept -> bool {
-        if (period == 0U || slice.begin_tick > slice.end_tick)
-            return false;
-
-        const auto first_period = slice.begin_tick / period;
-        const auto maximum = std::numeric_limits<std::uint64_t>::max();
-        const bool first_edge_representable =
-            first_period < maximum / period;
-        const auto first_edge = first_edge_representable
-            ? (first_period + 1U) * period : maximum;
-
-        if (slice.dot_edge_count == 0U) {
-            return slice.first_dot_edge_tick == 0U &&
-                slice.last_dot_edge_tick == 0U &&
-                (!first_edge_representable || first_edge > slice.end_tick);
-        }
-
-        if (!first_edge_representable || first_edge > slice.end_tick ||
-            slice.first_dot_edge_tick != first_edge ||
-            slice.last_dot_edge_tick < first_edge ||
-            (slice.last_dot_edge_tick - first_edge) % period != 0U)
-            return false;
-
-        const auto expected_count =
-            (slice.end_tick - first_edge) / period + 1U;
-        if (expected_count != slice.dot_edge_count)
-            return false;
-        const auto edge_offset = (slice.dot_edge_count - 1U) * period;
-        return edge_offset <= maximum - first_edge &&
-            first_edge + edge_offset == slice.last_dot_edge_tick;
-    }
-
     PsxVideoRegion region_{PsxVideoRegion::ntsc};
     std::uint64_t phase_numerator_{};
 };
@@ -358,6 +324,41 @@ public:
     }
 
 private:
+    [[nodiscard]] static auto validate_dot_edges(
+        const PsxMasterTimeSlice& slice,
+        std::uint64_t period) noexcept -> bool {
+        if (period == 0U || slice.begin_tick > slice.end_tick)
+            return false;
+
+        const auto first_period = slice.begin_tick / period;
+        const auto maximum = std::numeric_limits<std::uint64_t>::max();
+        const bool first_edge_representable =
+            first_period < maximum / period;
+        const auto first_edge = first_edge_representable
+            ? (first_period + 1U) * period : maximum;
+
+        if (slice.dot_edge_count == 0U) {
+            return slice.first_dot_edge_tick == 0U &&
+                slice.last_dot_edge_tick == 0U &&
+                (!first_edge_representable || first_edge > slice.end_tick);
+        }
+
+        if (!first_edge_representable || first_edge > slice.end_tick ||
+            slice.first_dot_edge_tick != first_edge ||
+            slice.last_dot_edge_tick < first_edge ||
+            (slice.last_dot_edge_tick - first_edge) % period != 0U)
+            return false;
+
+        const auto expected_count =
+            (slice.end_tick - first_edge) / period + 1U;
+        if (expected_count != slice.dot_edge_count)
+            return false;
+        const auto edge_offset = (slice.dot_edge_count - 1U) * period;
+        return edge_offset <= maximum - first_edge &&
+            first_edge + edge_offset == slice.last_dot_edge_tick;
+    }
+
+
     PsxVideoRegion region_{PsxVideoRegion::ntsc};
     std::uint8_t dot_divider_{};
     std::uint64_t now_ticks_{};
