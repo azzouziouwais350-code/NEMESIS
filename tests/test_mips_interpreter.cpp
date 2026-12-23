@@ -2956,5 +2956,69 @@ auto test_mips_interpreter() -> bool {
         }
     }
 
+
+    // A pending load to a different GPR must not become the merge base for
+    // LWL/LWR. The merge pair must instead forward its own destination shadow.
+    {
+        constexpr std::uint32_t code = 0x00018500U;
+        constexpr std::uint32_t data = 0x00002500U;
+        constexpr std::uint32_t initial_merge_value = 0xAABBCCDDU;
+        constexpr std::uint32_t sampled_word = 0x11223344U;
+        const auto verify_distinct_destinations = [&](auto& memory) {
+            CpuState cpu{};
+            if (memory.write32(code, 0x8CA20000U) !=
+                    nemesis::mips::MemoryAccess::success || // LW r2, 0(r5)
+                memory.write32(code + 4U, 0x88A30001U) !=
+                    nemesis::mips::MemoryAccess::success || // LWL r3, 1(r5)
+                memory.write32(code + 8U, 0x98A30002U) !=
+                    nemesis::mips::MemoryAccess::success || // LWR r3, 2(r5)
+                memory.write32(code + 12U, 0x00602021U) !=
+                    nemesis::mips::MemoryAccess::success || // ADDU r4, r3, r0
+                memory.write32(data, sampled_word) !=
+                    nemesis::mips::MemoryAccess::success)
+                return false;
+
+            cpu.set_pc(0x80018500U);
+            cpu.set_next_pc(0x80018504U);
+            cpu.write_gpr(2U, 0x55667788U);
+            cpu.write_gpr(3U, initial_merge_value);
+            cpu.write_gpr(5U, data);
+
+            if (step_instruction(cpu, memory) != StepResult::executed ||
+                !cpu.has_pending_load() ||
+                cpu.pending_load_register() != 2U ||
+                cpu.read_gpr(2U) != 0x55667788U)
+                return false;
+
+            if (step_instruction(cpu, memory) != StepResult::executed ||
+                !cpu.has_pending_load() ||
+                cpu.pending_load_register() != 3U ||
+                cpu.pending_load_value() != 0x33440000U ||
+                cpu.read_gpr(2U) != sampled_word ||
+                cpu.read_gpr(3U) != initial_merge_value)
+                return false;
+
+            if (step_instruction(cpu, memory) != StepResult::executed ||
+                !cpu.has_pending_load() ||
+                cpu.pending_load_register() != 3U ||
+                cpu.pending_load_value() != 0x33441122U ||
+                cpu.read_gpr(3U) != 0x33440000U)
+                return false;
+
+            return step_instruction(cpu, memory) == StepResult::executed &&
+                cpu.read_gpr(4U) == 0x33440000U &&
+                cpu.read_gpr(3U) == 0x33441122U &&
+                !cpu.has_pending_load();
+        };
+
+        GuestMemory reference_memory{};
+        nemesis::mips::PsxBus bus_memory{};
+        if (!require(verify_distinct_destinations(reference_memory),
+                "merge forwarding stays isolated from a different pending-load GPR") ||
+            !require(verify_distinct_destinations(bus_memory),
+                "distinct-destination merge forwarding survives production PsxBus path"))
+            return false;
+    }
+
     return true;
 }
