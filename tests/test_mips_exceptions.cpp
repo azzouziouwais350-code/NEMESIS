@@ -1057,5 +1057,63 @@ auto test_mips_exceptions() -> bool {
         state.pc() != bev_vector)
         return fail(__LINE__);
 
+    // DCIC bits 12-13 discard ordinary CPU stores without an exception.
+    // Cover byte/half/word and both merge-store forms; each instruction still
+    // retires normally while RAM remains unchanged.
+    constexpr std::uint32_t discard_store_pc = base + 0x280U;
+    constexpr std::uint32_t discard_store_address = base + 0x300U;
+    constexpr std::uint32_t discard_store_value = 0xA1B2C3D4U;
+    constexpr std::uint32_t original_store_value = 0x55667788U;
+    constexpr std::array<std::uint32_t, 5U> discarded_store_opcodes{
+        0xA0220000U, // SB r2,0(r1)
+        0xA4220000U, // SH r2,0(r1)
+        0xAC220000U, // SW r2,0(r1)
+        0xA8220000U, // SWL r2,0(r1)
+        0xB8220000U  // SWR r2,0(r1)
+    };
+    constexpr std::array<std::uint32_t, 5U> discarded_store_addresses{
+        discard_store_address, discard_store_address,
+        discard_store_address, discard_store_address + 1U,
+        discard_store_address + 2U
+    };
+    constexpr std::array<std::uint32_t, 2U> discard_controls{
+        1U << 12U, 1U << 13U
+    };
+    for (std::size_t i = 0U; i < discarded_store_opcodes.size(); ++i) {
+        for (const auto discard_bits : discard_controls) {
+            state.reset();
+            state.set_pc(discard_store_pc);
+            state.set_next_pc(discard_store_pc + 4U);
+            state.write_gpr(1U, discarded_store_addresses[i]);
+            state.write_gpr(2U, discard_store_value);
+            state.write_cop0(cop0_dcic, discard_bits);
+            if (memory.write32(discard_store_address, original_store_value) !=
+                    MemoryAccess::success ||
+                memory.write32(discard_store_pc, discarded_store_opcodes[i]) !=
+                    MemoryAccess::success ||
+                step_instruction(state, memory) != StepResult::executed ||
+                state.pc() != discard_store_pc + 4U ||
+                memory.read32(discard_store_address, word_value) !=
+                    MemoryAccess::success ||
+                word_value != original_store_value)
+                return fail(__LINE__);
+        }
+    }
+
+    // With both discard bits clear, a normal SW still reaches memory.
+    state.reset();
+    state.set_pc(discard_store_pc);
+    state.set_next_pc(discard_store_pc + 4U);
+    state.write_gpr(1U, discard_store_address);
+    state.write_gpr(2U, discard_store_value);
+    state.write_cop0(cop0_dcic, 0U);
+    if (memory.write32(discard_store_address, original_store_value) !=
+            MemoryAccess::success ||
+        memory.write32(discard_store_pc, 0xAC220000U) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::executed ||
+        memory.read32(discard_store_address, word_value) != MemoryAccess::success ||
+        word_value != discard_store_value)
+        return fail(__LINE__);
+
     return true;
 }
