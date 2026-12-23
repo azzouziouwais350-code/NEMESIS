@@ -104,6 +104,13 @@ namespace {
         return 0U;
     }
 
+    const auto status = state.read_cop0(cop0_status);
+    // Privilege violations take the ordinary address-error path before a
+    // data watchpoint can observe the access.
+    if ((status & cop0_status_ku_current) != 0U &&
+        address > 0x7FFFFFFFU)
+        return 0U;
+
     const auto dcic = state.read_cop0(cop0_dcic);
     const auto required = cop0_dcic_de | cop0_dcic_dae |
         (is_read ? cop0_dcic_dr : cop0_dcic_dw);
