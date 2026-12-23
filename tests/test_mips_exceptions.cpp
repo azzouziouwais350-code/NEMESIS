@@ -367,6 +367,32 @@ auto test_mips_exceptions() -> bool {
         (state.read_cop0(cop0_dcic) & cop0_dcic_pc) == 0U)
         return fail(__LINE__);
 
+    // A not-taken branch delay slot advances the look-ahead window from
+    // the fall-through PC, not from the branch target.
+    state.reset();
+    constexpr std::uint32_t data_not_taken_pc = base + 0x380U;
+    state.set_pc(data_not_taken_pc);
+    state.set_next_pc(data_not_taken_pc + 4U);
+    state.write_gpr(1U, watched_address);
+    state.write_cop0(cop0_bpc, data_not_taken_pc + 16U);
+    state.write_cop0(cop0_bpcm, 0xFFFFFFFFU);
+    state.write_cop0(cop0_bda, watched_address);
+    state.write_cop0(cop0_bdam, 0xFFFFFFFFU);
+    state.write_cop0(cop0_dcic,
+        cop0_dcic_de | cop0_dcic_pce | cop0_dcic_dae |
+        cop0_dcic_dr | cop0_dcic_kd | cop0_dcic_tr);
+    if (memory.write32(data_not_taken_pc, 0x14000002U) != MemoryAccess::success ||
+        memory.write32(data_not_taken_pc + 4U, 0x8C280000U) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::executed ||
+        !state.in_delay_slot() ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.read_cop0(cop0_epc) != data_not_taken_pc ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) == 0U ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_taken) != 0U ||
+        state.read_cop0(cop0_tar) != 0U ||
+        (state.read_cop0(cop0_dcic) & cop0_dcic_pc) == 0U)
+        return fail(__LINE__);
+
     // Reserved encodings enter the non-BEV general exception vector.
     state.reset();
     state.set_pc(base + 8U);
