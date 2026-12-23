@@ -34,10 +34,26 @@ struct CpuPipelineLatch final {
     bool writeback_pending{};
     std::uint32_t writeback_value{};
 
+    // Adjacent architectural instruction dependency, observed from the
+    // previous completed instruction. This is not a forwarding decision.
+    bool raw_dependency{};
+    bool raw_dependency_from_pending_load{};
+    std::uint32_t raw_dependency_register_mask{};
+
     auto clear() noexcept -> void { *this = {}; }
 
     friend auto operator==(const CpuPipelineLatch&, const CpuPipelineLatch&)
         -> bool = default;
+};
+
+struct CpuPipelineInstructionHistory final {
+    bool valid{};
+    std::uint32_t successor_pc{};
+    std::uint32_t gpr_write_mask{};
+    std::uint8_t destination_register{};
+    bool writeback_pending{};
+
+    auto clear() noexcept -> void { *this = {}; }
 };
 
 enum class CpuPipelineStage : std::uint8_t {
@@ -55,9 +71,26 @@ inline constexpr std::size_t cpu_pipeline_stage_count = 5U;
 class CpuPipelineState final {
 public:
     auto reset() noexcept -> void {
+        clear_stages();
+        last_completed_instruction_.clear();
+    }
+
+    // Clear the per-step stage snapshot while retaining the immediately
+    // preceding completed instruction for adjacent RAW observation.
+    auto clear_stages() noexcept -> void {
         for (auto& latch : stages_) {
             latch.clear();
         }
+    }
+
+    [[nodiscard]] auto last_completed_instruction() noexcept
+        -> CpuPipelineInstructionHistory& {
+        return last_completed_instruction_;
+    }
+
+    [[nodiscard]] auto last_completed_instruction() const noexcept
+        -> const CpuPipelineInstructionHistory& {
+        return last_completed_instruction_;
     }
 
     [[nodiscard]] auto stage(CpuPipelineStage stage) noexcept
@@ -100,6 +133,7 @@ public:
 
 private:
     std::array<CpuPipelineLatch, cpu_pipeline_stage_count> stages_{};
+    CpuPipelineInstructionHistory last_completed_instruction_{};
 };
 
 } // namespace nemesis::mips
