@@ -1482,6 +1482,52 @@ auto test_mips_exceptions() -> bool {
             return fail(__LINE__);
     }
 
+    // COP0 trace treats BC0F and BC0T as control transfers before execution.
+    // The trap path must not schedule either branch; the status-only path
+    // records T and then preserves the PS1 always-false condition behavior.
+    constexpr std::uint32_t trace_cop0_branch_pc = base + 0x5C0U;
+    constexpr std::array<std::uint32_t, 2U> traced_cop0_branches{
+        0x41000003U, // BC0F: always taken
+        0x41010003U  // BC0T: never taken
+    };
+    for (std::size_t i = 0U; i < traced_cop0_branches.size(); ++i) {
+        const bool should_take = (i == 0U);
+        state.reset();
+        state.set_pc(trace_cop0_branch_pc);
+        state.set_next_pc(trace_cop0_branch_pc + 4U);
+        state.write_cop0(cop0_status, 1U << 28U); // CU0 enabled.
+        state.write_cop0(cop0_tar, 0xCAFEBABEU);
+        state.write_cop0(cop0_dcic,
+            cop0_dcic_de | cop0_dcic_te | cop0_dcic_kd | cop0_dcic_tr);
+        if (memory.write32(trace_cop0_branch_pc, traced_cop0_branches[i]) !=
+                MemoryAccess::success ||
+            step_instruction(state, memory) != StepResult::exception_taken ||
+            state.pc() != 0x80000040U ||
+            state.read_cop0(cop0_epc) != trace_cop0_branch_pc ||
+            (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) != 0U ||
+            state.read_cop0(cop0_tar) != 0xCAFEBABEU ||
+            (state.read_cop0(cop0_dcic) & trace_flags) != trace_flags)
+            return fail(__LINE__);
+
+        state.reset();
+        state.set_pc(trace_cop0_branch_pc);
+        state.set_next_pc(trace_cop0_branch_pc + 4U);
+        state.write_cop0(cop0_status, 1U << 28U); // CU0 enabled.
+        state.write_cop0(cop0_dcic,
+            cop0_dcic_de | cop0_dcic_te | cop0_dcic_kd);
+        if (memory.write32(trace_cop0_branch_pc, traced_cop0_branches[i]) !=
+                MemoryAccess::success ||
+            memory.write32(trace_cop0_branch_pc + 4U, 0x24080066U) !=
+                MemoryAccess::success ||
+            step_instruction(state, memory) != StepResult::executed ||
+            !state.in_delay_slot() ||
+            state.next_pc() != (should_take
+                ? trace_cop0_branch_pc + 16U : trace_cop0_branch_pc + 8U) ||
+            (state.read_cop0(cop0_dcic) & trace_flags) != trace_flags)
+            return fail(__LINE__);
+    }
+
+
     // BC0F/BC0T require CU0 even in kernel mode. A disabled COP0
     // raises Coprocessor Unusable (CE=0) before scheduling a branch.
     constexpr std::uint32_t cop0_branch_pc = base + 0x3C0U;
