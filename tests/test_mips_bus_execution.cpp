@@ -4671,7 +4671,7 @@ auto test_mips_bus_execution() -> bool {
         struct ReadProbe final {
             std::uint32_t address{};
             std::uint32_t calls{};
-        } probe{0x80006000U, 0U};
+        } probe{irq_data, 0U};
         auto irq_bus_storage = std::make_unique<PsxBus>();
         PsxBus& irq_bus = *irq_bus_storage;
         CpuState irq_cpu{};
@@ -4716,6 +4716,9 @@ auto test_mips_bus_execution() -> bool {
             if (irq_cpu.pc() != irq_code || irq_cpu.read_gpr(2U) != 0U ||
                 irq_cpu.has_pending_load())
                 return fail(__LINE__);
+            // Raise the interrupt while the external load is suspended. The
+            // shared-clock callback must publish it before continuation resume.
+            irq_bus.interrupts().request(irq_timer_mask);
             ++wait_cycles;
             irq_result = step_instruction(irq_cpu, irq_bus);
         }
