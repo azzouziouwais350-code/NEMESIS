@@ -15,6 +15,7 @@ enum class Operation : std::uint8_t {
     addi, addiu, slti, sltiu, andi, ori, xori, lui,
     lb, lh, lwl, lw, lbu, lhu, lwr,
     sb, sh, swl, sw, swr,
+    lwc0, swc0,
     mfc0, mtc0, rfe
 };
 
@@ -312,6 +313,8 @@ struct DecodedInstruction final {
     case 0x2A: result.operation = Operation::swl; break;
     case 0x2B: result.operation = Operation::sw; break;
     case 0x2E: result.operation = Operation::swr; break;
+    case 0x30: result.operation = Operation::lwc0; break;
+    case 0x38: result.operation = Operation::swc0; break;
     default: break;
     }
 
