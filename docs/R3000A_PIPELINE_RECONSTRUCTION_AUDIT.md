@@ -220,6 +220,22 @@ boundary. In particular, JALR, JR, BC0F/BC0T and exceptions between a producer
 and its expected successor still need explicit history-continuity tests.
 
 
+### Indirect control-transfer successor coverage
+
+[V] Added execution-level shadow-observer regressions for both JR and JALR.
+The JALR case verifies the link-register dependency in its delay slot and a
+second RAW edge from the delay-slot result at the resolved indirect target.
+The JR case verifies that the delay-slot producer remains adjacent to the
+instruction at the resolved register target.
+
+[V] Both fixtures use the interpreter's actual resolved target and assert the
+architectural destination values. No target prediction, speculative fetch,
+additional memory access, or pipeline timing behavior is introduced.
+
+[H] This expands control-flow continuity coverage, but does not qualify
+cycle-level indirect-branch operand timing, target-generation latency, or
+forwarding/interlock behavior.
+
 ### Exception-boundary RAW history invalidation
 
 [V] Successful general and debug exception entry now invalidates the shadow
