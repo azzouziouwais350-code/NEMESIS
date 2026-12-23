@@ -199,6 +199,64 @@ auto test_mips_interpreter() -> bool {
         state.pc() == 0x800048D0U && state.next_pc() == 0x800048D4U,
         "JAL delay slot")) return false;
 
+    // JALR uses the encoded rd field and captures rs before writing the link.
+    state.set_pc(0x80021000U);
+    state.set_next_pc(0x80021004U);
+    state.write_gpr(9U, 0x80051000U);
+    state.write_gpr(10U, 0xDEADBEEFU);
+    if (!require(execute_instruction(state, decode(0x01205009U)) ==
+            StepResult::executed &&
+        state.read_gpr(10U) == 0x80021008U &&
+        state.next_pc() == 0x80051000U && state.in_delay_slot(),
+        "JALR writes encoded rd and branches to captured rs")) return false;
+    if (!require(execute_instruction(state, decode(0x00000000U)) ==
+            StepResult::executed &&
+        state.pc() == 0x80051000U && !state.in_delay_slot(),
+        "JALR delay slot")) return false;
+
+    // When rd aliases rs, the branch target must remain the pre-link value.
+    state.set_pc(0x80022000U);
+    state.set_next_pc(0x80022004U);
+    state.write_gpr(9U, 0x80052000U);
+    if (!require(execute_instruction(state, decode(0x01204809U)) ==
+            StepResult::executed &&
+        state.read_gpr(9U) == 0x80022008U &&
+        state.next_pc() == 0x80052000U && state.in_delay_slot(),
+        "JALR rd equals rs preserves pre-link branch target")) return false;
+    if (!require(execute_instruction(state, decode(0x00000000U)) ==
+            StepResult::executed &&
+        state.pc() == 0x80052000U && !state.in_delay_slot(),
+        "JALR rd-equals-rs delay slot")) return false;
+
+    // A JALR to $zero still performs the jump but discards the link.
+    state.set_pc(0x80023000U);
+    state.set_next_pc(0x80023004U);
+    state.write_gpr(9U, 0x80053000U);
+    if (!require(execute_instruction(state, decode(0x01200009U)) ==
+            StepResult::executed &&
+        state.read_gpr(0U) == 0U &&
+        state.next_pc() == 0x80053000U && state.in_delay_slot(),
+        "JALR rd zero branches without changing zero register")) return false;
+    if (!require(execute_instruction(state, decode(0x00000000U)) ==
+            StepResult::executed &&
+        state.pc() == 0x80053000U && !state.in_delay_slot(),
+        "JALR rd-zero delay slot")) return false;
+
+    // JR transfers control without producing a link value.
+    state.set_pc(0x80024000U);
+    state.set_next_pc(0x80024004U);
+    state.write_gpr(9U, 0x80054000U);
+    state.write_gpr(31U, 0xCAFEBABEU);
+    if (!require(execute_instruction(state, decode(0x01200008U)) ==
+            StepResult::executed &&
+        state.read_gpr(31U) == 0xCAFEBABEU &&
+        state.next_pc() == 0x80054000U && state.in_delay_slot(),
+        "JR branches without writing a link")) return false;
+    if (!require(execute_instruction(state, decode(0x00000000U)) ==
+            StepResult::executed &&
+        state.pc() == 0x80054000U && !state.in_delay_slot(),
+        "JR delay slot")) return false;
+
     // R3000A signed/unsigned multiply and divide update HI/LO.
     state.set_pc(0x80040000U);
     state.set_next_pc(0x80040004U);
