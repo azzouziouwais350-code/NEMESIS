@@ -2,7 +2,7 @@
 
 ## Status
 
-Implementation is progressing on `feature/r3000a-multiply-divide`; the latest trace-jump test commit is CI-validated on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
+Implementation is progressing on `feature/r3000a-multiply-divide`; the latest COP0 store-discard regression-test commit (`54bd14b`) is CI-validated on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
 
 [V] The current branch now has:
 - explicit general/debug exception classes and BEV-dependent debug vectors;
@@ -18,7 +18,7 @@ Implementation is progressing on `feature/r3000a-multiply-divide`; the latest tr
 - Cause.BT and COP0 TAR updates for exceptions in taken-branch delay slots;
 - tests for trapped/non-trapped PC breakpoints, data reads/writes, status-only behavior, user-mode address-error priority, taken-branch delay slots and ordinary BREAK separation.
 
-Data breakpoints for LWL/LWR/SWL/SWR remain deliberately deferred pending address-lane qualification. Trace detection is implemented for decoded conditional branches and jump instructions, including J, JAL, JR and JALR. Tests verify that a trapped trace event prevents the instruction from committing its link register. Trace events inside a delay slot still need hardware-qualified coverage. Store-discard behavior is implemented for the five ordinary CPU store operations; SWC2 is intentionally outside this path. The latest test and production-build CI matrix passed on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
+Data breakpoints for LWL/LWR/SWL/SWR remain deliberately deferred pending address-lane qualification. Trace detection is implemented for decoded conditional branches and jump instructions, including J, JAL, JR and JALR. Tests verify that a trapped trace event prevents the instruction from committing its link register. Trace events inside a delay slot still need hardware-qualified coverage. Store-discard behavior is implemented for the five ordinary CPU store operations; SWC2 is intentionally outside this path. The latest test and production-build CI matrix for commit `54bd14b` passed on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC. Store-discard regression coverage includes RAM, scratchpad and GPU GP0 suppression, plus a GP0 control write with suppression disabled.
 
 The preceding `COP0_DEBUG_REGISTERS_AUDIT.md` records the PS1 COP0 debug-register map and the hardware-evidence limits.
 
@@ -116,4 +116,4 @@ These are qualification gaps, not evidence that the current tested behavior is i
 
 ## Current acceptance criteria
 
-The first PC-breakpoint slice is considered complete only when focused exception tests, full CTest, production builds with tests disabled, and CI on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC all pass for the same branch head. The next slice is trace-event delay-slot qualification and broader COP0 acceptance testing. Store suppression is implemented as an independent memory-side effect control.
+The implemented PC-breakpoint, data-breakpoint, trace-event and ordinary-store-discard slices have focused regression coverage. The latest branch head has passed the three-platform CI matrix, including production builds with tests disabled. Remaining work is hardware qualification of trace behavior in delay slots, simultaneous breakpoint priority, merge-operation data-breakpoint semantics, and COP0 read-only-register write behavior. Store suppression remains an independent memory-side effect control.
