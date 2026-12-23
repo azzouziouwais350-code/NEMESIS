@@ -400,8 +400,10 @@ auto test_mips_exceptions() -> bool {
     state.set_pc(base + 40U);
     state.set_next_pc(base + 44U);
     state.write_gpr(9U, 0xFFFFFFFFU);
-    if (memory.write32(base + 40U, 0x40893800U) != MemoryAccess::success ||
-        step_instruction(state, memory) != StepResult::executed ||
+    if (memory.write32(base + 40U, 0x40893800U) != MemoryAccess::success)
+        return fail(__LINE__);
+    state.instruction_cache().invalidate(base + 40U);
+    if (step_instruction(state, memory) != StepResult::executed ||
         state.read_cop0(cop0_dcic) != 0xFF80F03FU)
         return fail(__LINE__);
 
