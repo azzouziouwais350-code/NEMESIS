@@ -152,10 +152,10 @@ auto test_rational_phase_accumulator() -> bool {
         sub_tick_edges[1].fractional_numerator != 4U ||
         sub_tick_edges[1].denominator != 5U ||
         sub_tick_edges[2].tick != 1U ||
-        sub_tick_edges[2].fractional_numerator != 2U ||
+        sub_tick_edges[2].fractional_numerator != 1U ||
         sub_tick_edges[2].denominator != 5U ||
         sub_tick_edges[3].tick != 1U ||
-        sub_tick_edges[3].fractional_numerator != 4U ||
+        sub_tick_edges[3].fractional_numerator != 3U ||
         sub_tick_edges[3].denominator != 5U ||
         sub_tick_edges[4].tick != 2U ||
         sub_tick_edges[4].fractional_numerator != 0U ||
