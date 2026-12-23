@@ -351,3 +351,36 @@ interrupt sampling as separate cycle boundaries. The current source ordering
 does not by itself establish the hardware sampling cycle for interrupts
 relative to instruction-cache refill or decode. No cycle-accurate claim is
 made here.
+
+
+### IF/RD failure-boundary regression coverage
+
+[V] The interpreter regression suite now seeds all five shadow stage latches
+and a prior completed-instruction record before exercising an unmapped
+physical instruction fetch. The fixture uses KSEG0 address `0x80800000`,
+which maps to physical `0x00800000` outside the PS1 main-RAM window; the
+previous candidate address `0x80013C00` was unsuitable because it aliases
+valid main RAM. The test verifies an instruction-bus exception, exception
+vector entry, invalidated completed-instruction history, and cleared stage
+latches.
+
+[V] The interrupt-boundary fixture likewise seeds every stage and adjacent
+history, asserts a pending enabled interrupt, and verifies exception entry
+clears the shadow observer before a new decode is published.
+
+[V] These tests cover the two failure boundaries identified by the IF/RD
+audit: fetch failure and interrupt recognition after fetch but before decode.
+They complement the existing successful instruction/decode observer tests.
+
+[H] They do not prove a single underlying memory callback per architectural
+fetch: a cached instruction miss legitimately invokes the reader for multiple
+words during line refill. They also do not yet expose an independently
+counted `InstructionCache::fetch` invocation through the interpreter. Any
+future count-based contract must instrument that boundary itself, or use an
+uncached KSEG1 fetch with a controlled bus observer; counting backing-memory
+reads on a cached miss would measure refill traffic rather than fetch calls.
+
+[R] The next implementation step remains a narrow, side-effect-free fetch
+result record populated from the one existing cache fetch. Before adding it,
+retain this test evidence and define an observer seam that cannot issue a
+second fetch. Do not populate IF by reading a predicted sequential PC.
