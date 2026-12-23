@@ -1298,13 +1298,29 @@ static auto step_instruction_impl(
     // decoded operand metadata. Only the RD latch is populated; no future
     // instruction is fetched and no architectural or bus state is changed.
     auto& pipeline = state.cpu_pipeline_state();
-    pipeline.reset();
+    pipeline.clear_stages();
     auto& decode_latch = pipeline.stage(CpuPipelineStage::decode);
     decode_latch.valid = true;
     decode_latch.instruction_pc = instruction_address;
     decode_latch.instruction = word;
     decode_latch.gpr_read_mask = gpr_read_mask(instruction);
     decode_latch.gpr_write_mask = gpr_write_mask(instruction);
+
+    // Compare only with the immediately preceding instruction that actually
+    // completed and whose resolved successor is this instruction's PC.
+    // Register zero is architecturally constant and never creates a RAW edge.
+    auto& previous = pipeline.last_completed_instruction();
+    if (previous.valid && previous.successor_pc != instruction_address)
+        previous.clear();
+    if (previous.valid) {
+        decode_latch.raw_dependency_register_mask =
+            previous.gpr_write_mask & decode_latch.gpr_read_mask & ~1U;
+        decode_latch.raw_dependency =
+            decode_latch.raw_dependency_register_mask != 0U;
+        decode_latch.raw_dependency_from_pending_load =
+            decode_latch.raw_dependency && previous.writeback_pending;
+    }
+
     if (reads_gpr(instruction, instruction.rs)) {
         decode_latch.source_register_1 = instruction.rs;
         decode_latch.source_value_1 = state.read_gpr(instruction.rs);
@@ -1462,6 +1478,11 @@ static auto step_instruction_impl(
             decode_latch.writeback_value = decode_latch.writeback_pending
                 ? state.pending_load_value() : state.read_gpr(destination);
         }
+        previous.valid = true;
+        previous.successor_pc = state.pc();
+        previous.gpr_write_mask = decode_latch.gpr_write_mask;
+        previous.destination_register = decode_latch.destination_register;
+        previous.writeback_pending = decode_latch.writeback_pending;
     }
 
     if (result != StepResult::executed) instruction_cycles = 1U;
