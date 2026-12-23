@@ -399,6 +399,9 @@ auto test_mips_exceptions() -> bool {
     // Bits 14-15 are unknown but writable, so preserve them.
     state.set_pc(base + 40U);
     state.set_next_pc(base + 44U);
+    // The preceding RFE test leaves the status stack in user mode.
+    // Restore kernel mode before testing MTC0 DCIC semantics.
+    state.write_cop0(cop0_status, 0U);
     state.write_gpr(9U, 0xFFFFFFFFU);
     if (memory.write32(base + 40U, 0x40893800U) != MemoryAccess::success)
         return fail(__LINE__);
