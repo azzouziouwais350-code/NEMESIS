@@ -85,6 +85,49 @@ auto test_mips_exceptions() -> bool {
         (state.read_cop0(cop0_cause) & 0x7CU) != (12U << 2U) ||
         state.read_gpr(8U) != 0x7FFFFFFFU) return fail(__LINE__);
 
+    // ADD and SUB overflow use the same precise exception path as ADDI.
+    state.reset();
+    state.set_pc(base + 0x100U);
+    state.set_next_pc(base + 0x104U);
+    state.write_gpr(8U, 0x7FFFFFFFU);
+    state.write_gpr(9U, 1U);
+    state.write_gpr(10U, 0xA5A5A5A5U);
+    if (memory.write32(base + 0x100U, 0x01095020U) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.read_cop0(cop0_epc) != base + 0x100U ||
+        (state.read_cop0(cop0_cause) & 0x7CU) != (12U << 2U) ||
+        state.read_gpr(10U) != 0xA5A5A5A5U)
+        return fail(__LINE__);
+
+    state.reset();
+    state.set_pc(base + 0x108U);
+    state.set_next_pc(base + 0x10CU);
+    state.write_gpr(8U, 0x80000000U);
+    state.write_gpr(9U, 1U);
+    state.write_gpr(10U, 0x5A5A5A5AU);
+    if (memory.write32(base + 0x108U, 0x01095022U) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.read_cop0(cop0_epc) != base + 0x108U ||
+        (state.read_cop0(cop0_cause) & 0x7CU) != (12U << 2U) ||
+        state.read_gpr(10U) != 0x5A5A5A5AU)
+        return fail(__LINE__);
+
+    // An overflow in a branch delay slot must report the branch as EPC.
+    state.reset();
+    state.set_pc(base + 0x110U);
+    state.set_next_pc(base + 0x114U);
+    state.write_gpr(8U, 0x7FFFFFFFU);
+    if (memory.write32(base + 0x110U, 0x10000001U) != MemoryAccess::success ||
+        memory.write32(base + 0x114U, 0x21080001U) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::executed ||
+        !state.in_delay_slot() ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.read_cop0(cop0_epc) != base + 0x110U ||
+        (state.read_cop0(cop0_cause) & 0x7CU) != (12U << 2U) ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) == 0U ||
+        state.read_gpr(8U) != 0x7FFFFFFFU)
+        return fail(__LINE__);
+
     // Exception in a branch delay slot sets BD and points EPC at the branch.
     state.reset();
     state.set_pc(base + 16U);
