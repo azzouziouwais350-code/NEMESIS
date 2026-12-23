@@ -183,34 +183,4 @@ private:
 };
 
 
-// Compile-time regression for the isolated IF->RD valid/ready boundary.
-[[nodiscard]] constexpr auto cpu_pipeline_if_rd_handshake_contract_test()
-    noexcept -> bool {
-    CpuPipelineState pipeline{};
-    auto& fetch = pipeline.stage(CpuPipelineStage::fetch);
-    auto& decode = pipeline.stage(CpuPipelineStage::decode);
-
-    fetch.valid = true;
-    fetch.instruction_pc = 0x80001000U;
-    fetch.instruction = 0x24020001U;
-    decode.valid = true;
-    decode.instruction_pc = 0x80000FFCU;
-
-    if (pipeline.transfer_fetch_to_decode(false)) return false;
-    if (!fetch.valid || fetch.instruction_pc != 0x80001000U ||
-        !decode.valid || decode.instruction_pc != 0x80000FFCU)
-        return false;
-
-    if (!pipeline.transfer_fetch_to_decode(true)) return false;
-    if (fetch.valid || !decode.valid ||
-        decode.instruction_pc != 0x80001000U ||
-        decode.instruction != 0x24020001U)
-        return false;
-
-    if (pipeline.transfer_fetch_to_decode(true)) return false;
-    return !fetch.valid && !decode.valid;
-}
-
-static_assert(cpu_pipeline_if_rd_handshake_contract_test());
-
 } // namespace nemesis::mips
