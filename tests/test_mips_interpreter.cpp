@@ -55,8 +55,11 @@ auto test_mips_interpreter() -> bool {
                 decode_latch.source_value_2 == 0x22U &&
                 decode_latch.destination_register == 3U &&
                 decode_latch.gpr_read_mask == ((1U << 1U) | (1U << 2U)) &&
-                decode_latch.gpr_write_mask == (1U << 3U),
-                "shadow decode captures PC, instruction, operands and dependencies"))
+                decode_latch.gpr_write_mask == (1U << 3U) &&
+                decode_latch.execution_completed &&
+                !decode_latch.writeback_pending &&
+                decode_latch.writeback_value == 0x33U,
+                "shadow observer captures decode dependencies and ALU writeback"))
             return false;
         if (!require(!cpu.cpu_pipeline_state().stage(
                 nemesis::mips::CpuPipelineStage::fetch).valid &&
@@ -67,6 +70,66 @@ auto test_mips_interpreter() -> bool {
                 !cpu.cpu_pipeline_state().stage(
                 nemesis::mips::CpuPipelineStage::writeback).valid,
                 "shadow observer does not fabricate in-flight stage occupancy"))
+            return false;
+    }
+
+    {
+        // A load result is observed as pending writeback, not as an already
+        // committed GPR value. The observer must not retire it early.
+        GuestMemory memory{};
+        CpuState cpu{};
+        constexpr std::uint32_t instruction_pc = 0x80002000U;
+        constexpr std::uint32_t instruction_word = 0x8C220000U; // LW r2,0(r1)
+        constexpr std::uint32_t loaded_value = 0x12345678U;
+        if (!require(
+                memory.write32(0x00002000U, instruction_word) ==
+                    nemesis::mips::MemoryAccess::success &&
+                memory.write32(0x00003000U, loaded_value) ==
+                    nemesis::mips::MemoryAccess::success,
+                "shadow pending-load fixture setup"))
+            return false;
+        cpu.set_pc(instruction_pc);
+        cpu.set_next_pc(instruction_pc + 4U);
+        cpu.write_gpr(1U, 0x00003000U);
+        if (!require(step_instruction(cpu, memory) == StepResult::executed &&
+                cpu.has_pending_load() && cpu.read_gpr(2U) == 0U,
+                "interpreter retains normal delayed-load architectural state"))
+            return false;
+        const auto& load_latch = cpu.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::decode);
+        if (!require(load_latch.execution_completed &&
+                load_latch.writeback_pending &&
+                load_latch.destination_register == 2U &&
+                load_latch.writeback_value == loaded_value,
+                "shadow observer records pending load without early GPR commit"))
+            return false;
+    }
+
+    {
+        // Branch outcome is observed after the interpreter resolves it; the
+        // shadow path does not independently evaluate or redirect the branch.
+        GuestMemory memory{};
+        CpuState cpu{};
+        constexpr std::uint32_t instruction_pc = 0x80004000U;
+        constexpr std::uint32_t instruction_word = 0x10220001U; // BEQ r1,r2,+1
+        if (!require(memory.write32(0x00004000U, instruction_word) ==
+                nemesis::mips::MemoryAccess::success,
+                "shadow branch fixture setup"))
+            return false;
+        cpu.set_pc(instruction_pc);
+        cpu.set_next_pc(instruction_pc + 4U);
+        cpu.write_gpr(1U, 7U);
+        cpu.write_gpr(2U, 7U);
+        if (!require(step_instruction(cpu, memory) == StepResult::executed &&
+                cpu.in_delay_slot() && cpu.delay_slot_branch_taken(),
+                "interpreter resolves taken branch and schedules delay slot"))
+            return false;
+        const auto& branch_latch = cpu.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::decode);
+        if (!require(branch_latch.execution_completed &&
+                branch_latch.branch_taken &&
+                branch_latch.branch_target == instruction_pc + 8U,
+                "shadow observer records resolved branch outcome and target"))
             return false;
     }
 
