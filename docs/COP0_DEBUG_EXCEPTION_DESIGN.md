@@ -106,16 +106,23 @@ The implementation should follow the PS1-specific COP0 documentation captured in
 
 ## Open hardware-qualification questions
 
-The PS1-specific CPU reference describes TE as a trace break on branch, jump and call instructions, whether taken or not. It also documents that a PC breakpoint on a delay-slot instruction reports the branch address in EPC and sets Cause.BD. The available reference does not establish a complete priority order for simultaneous PC, trace and data-break events, nor does it fully specify all interactions between trace detection and delay-slot bookkeeping.
+The current PSX-SPX CPU reference provides a more specific PC/data-break interaction than the earlier audit captured:
+
+- [V] If a PC breakpoint and data breakpoint match the same instruction, the PC breakpoint occurs first, before the instruction executes. When the instruction is retried, the data breakpoint can then occur.
+- [V] If the PC breakpoint is on one of the next three opcodes after a data-access instruction, the data-break exception can already report both corresponding DCIC status flags, even though execution has not yet reached the PC-break address. If the handler disables only the data breakpoint and returns, the later PC breakpoint still occurs at its instruction.
+- [V] The reference says PC and trace breaks report the instruction that caused the break before it executes; a PC breakpoint in a delay slot reports the branch address in EPC and sets Cause.BD.
+- [H] The current interpreter's fetch-boundary PC check does not, by itself, establish that this documented three-opcode look-ahead/status behavior is modeled. It must be treated as an implementation gap until the pipeline interaction is audited and covered.
+- [V] The reference does not define the complete priority/order for simultaneous PC and trace matches, nor whether a delay-slot instruction itself generates a separate trace event.
 
 Until hardware traces or stronger primary documentation are available:
 
-- Do not invent a priority between simultaneous PC, trace and data-address matches.
+- Preserve the documented same-instruction PC-before-data ordering; do not generalize it into a guessed PC-versus-trace priority.
 - Do not infer that a delay-slot instruction itself generates a separate trace event merely because its parent branch was traced.
 - Keep the currently tested pre-execution trace check explicit and isolated.
-- Add tests for a priority rule only after its hardware semantics are established; otherwise document the case as unresolved.
+- Treat the three-opcode PC-break look-ahead/status interaction as an explicit qualification target, not as implemented behavior.
+- Add tests for unresolved trace/delay-slot combinations only after their hardware semantics are established.
 
-These are qualification gaps, not evidence that the current tested behavior is incorrect.
+Primary reference: PSX-SPX, CPU Specifications, COP0 Debug Registers, especially the PC/data interaction and trace notes: https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/ (lines 974–978). These are qualification gaps, not evidence that the current tested behavior is incorrect.
 
 ## Current acceptance criteria
 
