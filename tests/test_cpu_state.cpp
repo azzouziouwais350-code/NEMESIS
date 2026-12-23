@@ -707,6 +707,11 @@ auto test_cpu_state() -> bool {
         return false;
     interrupt_cpu.write_cop0(nemesis::mips::cop0_status,
         1U | interrupt_line);
+    // The PsxBus step adapter refreshes Cause.IP2 from the interrupt
+    // controller, so drive the real controller source and mask as well as
+    // the COP0 status enable instead of synthesizing Cause alone.
+    interrupt_bus.interrupts().request(interrupt_line);
+    interrupt_bus.interrupts().write_mask(interrupt_line);
     interrupt_cpu.write_cop0(nemesis::mips::cop0_cause, interrupt_line);
     if (!nemesis::mips::interrupt_pending(interrupt_cpu) ||
         nemesis::mips::step_instruction(interrupt_cpu, interrupt_bus) !=
