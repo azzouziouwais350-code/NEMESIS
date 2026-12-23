@@ -3388,6 +3388,55 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+    // LWL/LWR are exercised through the timed PSX bus for every byte lane.
+    // The destination register must retain its old value until the following
+    // instruction retires the deferred load.
+    {
+        constexpr std::uint32_t merge_code = 0x800E0000U;
+        constexpr std::uint32_t merge_code_uncached = 0xA00E0000U;
+        constexpr std::uint32_t merge_data = 0x00002000U;
+        constexpr std::uint32_t initial_rt = 0xA1B2C3D4U;
+        constexpr std::uint32_t memory_word = 0x11223344U;
+        constexpr std::array<std::uint32_t, 4U> lwl_expected{
+            0x44B2C3D4U, 0x3344C3D4U, 0x223344D4U, 0x11223344U};
+        constexpr std::array<std::uint32_t, 4U> lwr_expected{
+            0x11223344U, 0xA1112233U, 0xA1B21122U, 0xA1B2C311U};
+        auto merge_bus_storage = std::make_unique<PsxBus>();
+        PsxBus& merge_bus = *merge_bus_storage;
+        if (merge_bus.write32(merge_data, memory_word) != MemoryAccess::success)
+            return fail(__LINE__);
+
+        for (std::uint32_t operation = 0U; operation < 2U; ++operation) {
+            const auto opcode = operation == 0U ? 0x22U : 0x26U;
+            const auto& expected = operation == 0U ? lwl_expected : lwr_expected;
+            for (std::uint32_t offset = 0U; offset < 4U; ++offset) {
+                const auto slot = operation * 4U + offset;
+                const auto instruction_address = merge_code + slot * 8U;
+                if (merge_bus.write32(merge_code_uncached + slot * 8U,
+                        i_type(opcode, 1U, 2U,
+                            static_cast<std::uint16_t>(offset))) != MemoryAccess::success ||
+                    merge_bus.write32(merge_code_uncached + slot * 8U + 4U, 0U) !=
+                        MemoryAccess::success)
+                    return fail(__LINE__);
+
+                CpuState merge_cpu{};
+                merge_cpu.set_pc(instruction_address);
+                merge_cpu.set_next_pc(instruction_address + 4U);
+                merge_cpu.write_gpr(1U, merge_data);
+                merge_cpu.write_gpr(2U, initial_rt);
+                if (step_until_complete(merge_cpu, merge_bus) != StepResult::executed ||
+                    !merge_cpu.has_pending_load() ||
+                    merge_cpu.pending_load_register() != 2U ||
+                    merge_cpu.pending_load_value() != expected[offset] ||
+                    merge_cpu.read_gpr(2U) != initial_rt ||
+                    step_until_complete(merge_cpu, merge_bus) != StepResult::executed ||
+                    merge_cpu.has_pending_load() ||
+                    merge_cpu.read_gpr(2U) != expected[offset])
+                    return fail(__LINE__);
+            }
+        }
+    }
+
     // SWL/SWR use their individual byte-enable masks on the timed CPU bus.
     constexpr std::uint32_t partial_code = 0x80050000U;
     constexpr std::uint32_t partial_code_uncached = 0xA0050000U;
