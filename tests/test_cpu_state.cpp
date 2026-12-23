@@ -225,6 +225,84 @@ auto test_cpu_state() -> bool {
             planner_history_before.valid)
         return false;
 
+    // The full transition planner returns a complete immutable next-state
+    // proposal. Ordinary advance shifts all stages; branch resolution moves
+    // the admitted delay slot downstream and drops only younger IF; holds
+    // preserve the exact snapshot; exceptions clear all observations.
+    nemesis::mips::CpuPipelineState transition_source{};
+    auto& source_if = transition_source.stage(
+        nemesis::mips::CpuPipelineStage::fetch);
+    auto& source_rd = transition_source.stage(
+        nemesis::mips::CpuPipelineStage::decode);
+    auto& source_ex = transition_source.stage(
+        nemesis::mips::CpuPipelineStage::execute);
+    auto& source_mem = transition_source.stage(
+        nemesis::mips::CpuPipelineStage::memory);
+    auto& source_wb = transition_source.stage(
+        nemesis::mips::CpuPipelineStage::writeback);
+    source_if = {true, 0x8000A008U, 0x24040004U};
+    source_rd = {true, 0x8000A004U, 0x24030003U};
+    source_ex = {true, 0x8000A000U, 0x24020002U};
+    source_mem = {true, 0x80009FFCU, 0x24010001U};
+    source_wb = {true, 0x80009FF8U, 0x24080008U};
+    transition_source.fetch_result() = {
+        true, 0x8000A008U, 0x24040004U, 2U};
+    transition_source.last_completed_instruction() = {
+        true, 0x8000A00CU, 1U << 8U, 8U, false};
+    const auto source_snapshot = transition_source.stages();
+    const auto source_fetch = transition_source.fetch_result();
+    const auto source_history =
+        transition_source.last_completed_instruction();
+
+    const auto normal_plan = nemesis::mips::plan_cpu_pipeline_transition(
+        transition_source, {});
+    if (normal_plan.action != CpuPipelineCycleAction::advance ||
+        normal_plan.stages[1U] != source_snapshot[0U] ||
+        normal_plan.stages[2U] != source_snapshot[1U] ||
+        normal_plan.stages[3U] != source_snapshot[2U] ||
+        normal_plan.stages[4U] != source_snapshot[3U] ||
+        normal_plan.stages[0U] != nemesis::mips::CpuPipelineLatch{} ||
+        normal_plan.fetch_result != source_fetch ||
+        normal_plan.last_completed_instruction != source_history)
+        return false;
+
+    const auto branch_plan = nemesis::mips::plan_cpu_pipeline_transition(
+        transition_source, {.branch_redirect_pending = true,
+                            .delay_slot_admitted_to_decode = true});
+    if (branch_plan.action !=
+            CpuPipelineCycleAction::flush_younger_fetch_for_branch ||
+        branch_plan.stages[0U] != nemesis::mips::CpuPipelineLatch{} ||
+        branch_plan.stages[1U] != nemesis::mips::CpuPipelineLatch{} ||
+        branch_plan.stages[2U] != source_snapshot[1U] ||
+        branch_plan.stages[3U] != source_snapshot[2U] ||
+        branch_plan.stages[4U] != source_snapshot[3U] ||
+        branch_plan.fetch_result != source_fetch ||
+        branch_plan.last_completed_instruction != source_history)
+        return false;
+
+    const auto hold_plan = nemesis::mips::plan_cpu_pipeline_transition(
+        transition_source, {.continuation_suspended = true});
+    if (hold_plan.action != CpuPipelineCycleAction::hold_for_continuation ||
+        hold_plan.stages != source_snapshot ||
+        hold_plan.fetch_result != source_fetch ||
+        hold_plan.last_completed_instruction != source_history)
+        return false;
+
+    const auto exception_plan = nemesis::mips::plan_cpu_pipeline_transition(
+        transition_source, {.exception_or_interrupt_pending = true});
+    if (exception_plan.action !=
+            CpuPipelineCycleAction::cancel_for_exception_or_interrupt ||
+        exception_plan.stages !=
+            std::array<nemesis::mips::CpuPipelineLatch,
+                nemesis::mips::cpu_pipeline_stage_count>{} ||
+        exception_plan.fetch_result.valid ||
+        exception_plan.last_completed_instruction.valid)
+        return false;
+    if (transition_source.stages() != source_snapshot ||
+        transition_source.fetch_result() != source_fetch ||
+        transition_source.last_completed_instruction() != source_history)
+        return false;
+
     nemesis::mips::CpuState state{};
 
     // The staged pipeline starts as five explicit bubbles.
