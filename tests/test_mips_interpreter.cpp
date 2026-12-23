@@ -107,6 +107,56 @@ auto test_mips_interpreter() -> bool {
             return false;
     }
 
+    {
+        // A misaligned SW in a real branch delay slot must report the
+        // effective virtual address and preserve branch-delay exception state.
+        GuestMemory alignment_memory{};
+        CpuState alignment_cpu{};
+        constexpr std::uint32_t branch_pc = 0x80018000U;
+        constexpr std::uint32_t delay_pc = branch_pc + 4U;
+        constexpr std::uint32_t base_address = 0x00001000U;
+        constexpr std::uint32_t sentinel = 0xA55AA55AU;
+        if (!require(
+                alignment_memory.write32(branch_pc, 0x10000002U) ==
+                    nemesis::mips::MemoryAccess::success &&
+                alignment_memory.write32(delay_pc, 0xAC220001U) ==
+                    nemesis::mips::MemoryAccess::success &&
+                alignment_memory.write32(base_address, sentinel) ==
+                    nemesis::mips::MemoryAccess::success,
+                "delay-slot address-error fixture setup"))
+            return false;
+        alignment_cpu.set_pc(branch_pc);
+        alignment_cpu.set_next_pc(delay_pc);
+        alignment_cpu.write_gpr(1U, base_address);
+        alignment_cpu.write_gpr(2U, 0x12345678U);
+        if (!require(step_instruction(alignment_cpu, alignment_memory) ==
+                StepResult::executed &&
+                alignment_cpu.pc() == delay_pc &&
+                alignment_cpu.in_delay_slot(),
+                "branch schedules misaligned store delay slot"))
+            return false;
+        if (!require(step_instruction(alignment_cpu, alignment_memory) ==
+                StepResult::exception_taken &&
+                alignment_cpu.pc() == 0x80000080U &&
+                alignment_cpu.next_pc() == 0x80000084U &&
+                alignment_cpu.read_cop0(nemesis::mips::cop0_epc) == branch_pc &&
+                (alignment_cpu.read_cop0(nemesis::mips::cop0_cause) &
+                    nemesis::mips::cop0_cause_branch_delay) != 0U &&
+                (alignment_cpu.read_cop0(nemesis::mips::cop0_cause) & 0x7CU) ==
+                    (static_cast<std::uint32_t>(
+                        nemesis::mips::ExceptionCode::address_error_store) << 2U) &&
+                alignment_cpu.read_cop0(nemesis::mips::cop0_bad_vaddr) ==
+                    base_address + 1U,
+                "misaligned SW records AdES, effective BadVAddr, EPC and BD"))
+            return false;
+        std::uint32_t stored_value = 0U;
+        if (!require(alignment_memory.read32(base_address, stored_value) ==
+                nemesis::mips::MemoryAccess::success &&
+                stored_value == sentinel,
+                "misaligned delay-slot SW has no memory side effect"))
+            return false;
+    }
+
     CpuState state{};
     state.set_pc(0x80010000U);
     state.set_next_pc(0x80010004U);
