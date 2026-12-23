@@ -504,6 +504,15 @@ auto test_mips_interpreter() -> bool {
         auto& exception_decode_latch = exception_state.cpu_pipeline_state().stage(
             nemesis::mips::CpuPipelineStage::decode);
         exception_decode_latch.valid = true;
+        auto& exception_execute_latch = exception_state.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::execute);
+        exception_execute_latch.valid = true;
+        auto& exception_memory_latch = exception_state.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::memory);
+        exception_memory_latch.valid = true;
+        auto& exception_writeback_latch = exception_state.cpu_pipeline_state().stage(
+            nemesis::mips::CpuPipelineStage::writeback);
+        exception_writeback_latch.valid = true;
         nemesis::mips::raise_exception(
             exception_state, nemesis::mips::ExceptionCode::address_error_load,
             0x00003003U, true);
@@ -520,8 +529,9 @@ auto test_mips_interpreter() -> bool {
                 ((0x15U & ~0x3FU) | ((0x15U << 2U) & 0x3FU)) &&
             !exception_state.has_pending_load() && !exception_state.in_delay_slot() &&
             !exception_history.valid && !exception_fetch_latch.valid &&
-            !exception_decode_latch.valid,
-            "exception entry records architectural state and invalidates shadow RAW history"))
+            !exception_decode_latch.valid && !exception_execute_latch.valid &&
+            !exception_memory_latch.valid && !exception_writeback_latch.valid,
+            "exception entry flushes all five shadow stages and adjacent RAW history"))
             return false;
 
         exception_state.set_pc(0x80013000U);
