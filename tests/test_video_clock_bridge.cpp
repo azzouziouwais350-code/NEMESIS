@@ -413,6 +413,26 @@ auto test_video_clock_bridge() -> bool {
             }) || malformed_callbacks != 0U)
         return fail(__LINE__);
 
+    // A forged slice cannot erase real edges by claiming an empty edge list.
+    auto omitted_edges_slice = slice;
+    omitted_edges_slice.dot_edge_count = 0U;
+    omitted_edges_slice.first_dot_edge_tick = 0U;
+    omitted_edges_slice.last_dot_edge_tick = 0U;
+    malformed_callbacks = 0U;
+    if (timer_master.for_each_dot_edge(omitted_edges_slice,
+            [&](std::uint64_t) noexcept {
+                ++malformed_callbacks;
+                return true;
+            }) || malformed_callbacks != 0U)
+        return fail(__LINE__);
+    std::uint64_t malformed_master_callbacks = 0U;
+    if (merged_master.for_each_master_event(omitted_edges_slice,
+            [&](const nemesis::mips::PsxMasterTimeEvent&) noexcept {
+                ++malformed_master_callbacks;
+                return true;
+            }) || malformed_master_callbacks != 0U)
+        return fail(__LINE__);
+
     // A controller cannot silently mix legacy master-cycle timestamps with
     // the exact master-tick domain after the latter has been selected.
     if (master_tick_bus.advance_video_timing_event({
