@@ -28,6 +28,8 @@ public:
         pc_ = 0U;
         next_pc_ = 0U;
         in_delay_slot_ = false;
+        delay_slot_branch_taken_ = false;
+        delay_slot_target_address_ = 0U;
         clear_pending_load();
         cpu_load_execution_ = {};
         cpu_internal_memory_load_execution_ = {};
@@ -210,7 +212,24 @@ public:
     auto set_next_pc(std::uint32_t value) noexcept -> void { next_pc_ = value; }
 
     [[nodiscard]] auto in_delay_slot() const noexcept -> bool { return in_delay_slot_; }
-    auto set_in_delay_slot(bool value) noexcept -> void { in_delay_slot_ = value; }
+    auto set_in_delay_slot(bool value) noexcept -> void {
+        in_delay_slot_ = value;
+        if (!value) {
+            delay_slot_branch_taken_ = false;
+            delay_slot_target_address_ = 0U;
+        }
+    }
+    [[nodiscard]] auto delay_slot_branch_taken() const noexcept -> bool {
+        return in_delay_slot_ && delay_slot_branch_taken_;
+    }
+    [[nodiscard]] auto delay_slot_target_address() const noexcept -> std::uint32_t {
+        return delay_slot_target_address_;
+    }
+    auto set_delay_slot_branch(bool taken, std::uint32_t target) noexcept -> void {
+        if (!in_delay_slot_) return;
+        delay_slot_branch_taken_ = taken;
+        delay_slot_target_address_ = taken ? target : 0U;
+    }
 
     [[nodiscard]] auto has_pending_load() const noexcept -> bool { return pending_load_valid_; }
     [[nodiscard]] auto pending_load_register() const noexcept -> std::uint8_t {
@@ -242,6 +261,8 @@ private:
     std::uint32_t pc_{};
     std::uint32_t next_pc_{};
     bool in_delay_slot_{};
+    bool delay_slot_branch_taken_{};
+    std::uint32_t delay_slot_target_address_{};
     bool pending_load_valid_{};
     std::uint8_t pending_load_register_{};
     std::uint32_t pending_load_value_{};
