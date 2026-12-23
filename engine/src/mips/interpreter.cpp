@@ -745,7 +745,12 @@ static auto execute_instruction_impl(
     case Operation::mfc0:
     case Operation::mtc0:
     case Operation::rfe: {
-        if ((state.read_cop0(cop0_status) & cop0_status_ku_current) != 0U) {
+        // On the PS1, CU0 permits COP0 access from user mode; kernel mode
+        // retains access regardless of CU0.
+        constexpr std::uint32_t cop0_status_cu0 = 1U << 28U;
+        const auto status = state.read_cop0(cop0_status);
+        if ((status & cop0_status_ku_current) != 0U &&
+            (status & cop0_status_cu0) == 0U) {
             return StepResult::coprocessor_unusable;
         }
         if (operation == Operation::mfc0) {
