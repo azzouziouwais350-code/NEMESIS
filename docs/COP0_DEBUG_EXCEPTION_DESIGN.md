@@ -96,6 +96,8 @@ The implementation preserves the existing deferred-load and W-buffer ordering re
 - sampled deferred loads retain their exactly-once sampling guarantee;
 - store suppression (DCIC bits 12-13) is independent of debug-vector entry and does not act as a breakpoint trap.
 
+The unresolved merge-operation BDA comparator question is tracked separately in [COP0_MERGE_DATA_BREAKPOINT_AUDIT.md](COP0_MERGE_DATA_BREAKPOINT_AUDIT.md). Do not implement LWL/LWR/SWL/SWR data breaks based only on the aligned memory transaction address.
+
 ## Hardware-evidence limits
 
 The implementation should follow the PS1-specific COP0 documentation captured in the audit. Do not import generic MIPS R3000 assumptions where the PS1 documentation differs. In particular:
