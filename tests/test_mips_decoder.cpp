@@ -62,6 +62,25 @@ auto test_mips_decoder() -> bool {
         swc0.operation != Operation::swc0 || swc0.rs != 1U ||
         swc0.rt != 2U || swc0.immediate != 16) return false;
 
+    // PS1 COP0 command decoding: only command bits 0-4 are significant.
+    if (decode(0x42000010U).operation != Operation::rfe ||
+        decode(0x42000030U).operation != Operation::rfe ||
+        decode(0x42000000U).operation != Operation::cop0_nop ||
+        decode(0x43FFFFFFU).operation != Operation::cop0_nop)
+        return false;
+    for (const auto command : {0x01U, 0x02U, 0x06U, 0x08U}) {
+        if (decode(0x42000000U | command).supported()) return false;
+    }
+    if (decode(0x41800003U).operation != Operation::bc0f ||
+        decode(0x41810003U).operation != Operation::bc0t)
+        return false; // rs=0Ch alias of BC0F/BC0T.
+
+    // Unused COP0 transfer encodings are inert.
+    for (const auto rs : {1U, 2U, 3U, 5U, 6U, 7U, 9U, 10U, 11U, 13U, 14U, 15U}) {
+        const auto instruction = decode(0x40000000U | (rs << 21U));
+        if (instruction.operation != Operation::cop0_nop) return false;
+    }
+
     // Reserved-field validation for SPECIAL encodings.
     if (decode(0x00200000U).supported()) return false; // SLL with rs != 0
     if (decode(0x00200002U).supported()) return false; // SRL with rs != 0
@@ -79,9 +98,9 @@ auto test_mips_decoder() -> bool {
     if (decode(0x3D080001U).supported()) return false; // LUI with rs != 0
     if (decode(0x40086001U).supported()) return false; // MFC0 low reserved bits
     if (decode(0x40886001U).supported()) return false; // MTC0 low reserved bits
-    if (decode(0x42000011U).supported()) return false; // malformed RFE
+    if (decode(0x42000011U).operation != Operation::cop0_nop) return false; // unused command
     if (decode(0x41040001U).supported()) return false; // BC0 RT reserved bits
-    if (decode(0x41200001U).supported()) return false; // unsupported COP0 branch rs
+    if (decode(0x41200001U).operation != Operation::cop0_nop) return false; // unused COP0 transfer encoding
     if (decode(0xFC000000U).supported()) return false;
 
     // Operation-aware GPR dependency metadata used by CPU hazard modeling.
