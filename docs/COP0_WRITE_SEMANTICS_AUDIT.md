@@ -4,49 +4,49 @@ Date: 2026-12-23
 
 ## Scope
 
-This audit isolates one unresolved point in the R3000A interpreter: what the PlayStation CPU does when software executes `MTC0` with a COP0 register that is documented as read-only.
-
-This is not a claim of full COP0 or CPU hardware accuracy.
+This audit records the current PlayStation-specific policy for MTC0 instructions that target read-only COP0 registers. It distinguishes the implemented emulator behavior from the remaining need for physical-console corroboration.
 
 ## Verified register properties
 
-- [V] The PlayStation COP0 register table identifies register 8 (`BadVAddr`) as read-only.
-- [V] The same table identifies register 15 (`PRId`) as read-only.
-- [V] The PlayStation `Cause` register is read-only except for software interrupt pending bits 8 and 9.
-- [V] The R3000 family manual describes `PRId` as a read-only register and defines `MTC0` as the instruction that loads a COP0 register from a GPR.
-- [V] The cited documentation does **not** establish that an `MTC0` targeting a read-only register raises Reserved Instruction (RI), nor does it explicitly establish whether the write is ignored or has another implementation-specific effect.
+- [V] The PlayStation COP0 register table identifies TAR (6), BadVAddr (8), EPC (14) and PRID (15) as read-only.
+- [V] Cause (13) is read-only except for software interrupt pending bits 8 and 9.
+- [V] BPC (3), BDA (5), DCIC (7), BDAM (9), BPCM (11) and Status (12) are implemented writable registers.
+- [V] The current PSX-SPX development page classifies registers 16–31 as N/A and specifies that writes are ignored; reads do not modify `rt`. Older PSX-SPX PDF material and PSX Wiki describe timing-dependent garbage reads, so the read behavior references conflict.
 
 ## Current implementation
 
-In `engine/src/mips/interpreter.cpp`, the current interpreter returns `StepResult::reserved_instruction` for `MTC0` targeting COP0 register 8 or 15.
+In `engine/src/mips/interpreter.cpp`, MTC0 stages a COP0 write only for registers 3, 5, 7, 9, 11, 12 and 13. Writes to read-only registers 6, 8, 14 and 15 and to N/A register numbers are ignored. Cause writes affect only bits 8–9. The documented unused Status and DCIC bit ranges are masked.
 
-In `tests/test_mips_interpreter.cpp`, the test added in commit `b61d17f` asserts that behavior.
+Regression coverage in `tests/test_mips_interpreter.cpp` verifies ignored MTC0 writes to BadVAddr and PRID. `tests/test_mips_exceptions.cpp` additionally verifies ignored writes to TAR, BadVAddr, EPC, PRID and register 16, preserving the original COP0 values.
 
-The implementation and test are consistent with each other, but the result is not hardware-qualified by the sources listed below. A read-only register classification alone does not prove that the instruction encoding itself is reserved.
+## Interpretation and remaining uncertainty
+
+The PS1-specific register map establishes which registers are read-only, but a register's R-only label alone does not fully describe the physical bus response to MTC0. NEMESIS currently implements ignored writes as its explicit compatibility policy. The tests prove that the implementation is internally consistent; they are not physical-console measurements.
+
+The generic R3000 family manual must not be used to infer a PS1 Reserved Instruction exception for MTC0 to a read-only register unless a PlayStation-specific source or hardware test explicitly supports that conclusion.
 
 ## Decision
 
-- [V] Keep the existing behavior unchanged for now; changing CPU exception behavior without a reliable hardware reference would be speculative.
-- [R] Treat the `MTC0 BadVAddr/PRId -> RI` rule as a provisional interpreter policy, not as verified R3000A hardware behavior.
-- [R] Do not extend this rule to other read-only COP0 registers by analogy.
-- [H] Resolve the behavior with a focused trace on real PlayStation hardware or a source that explicitly documents the effect of `MTC0` to these registers.
-- [R] When evidence becomes available, update the implementation and regression test together, then validate Linux/GCC, Linux/Clang, and Windows/MSVC CI.
+- [V] The current interpreter ignores MTC0 writes to read-only and N/A COP0 registers.
+- [V] Focused tests cover the four named read-only registers and an N/A register.
+- [R] Preserve this policy unless stronger PS1-specific evidence contradicts it; update production code and tests together if the behavior changes.
+- [R] Do not describe the ignored-write behavior as physical-hardware proven solely because the regression tests pass.
+- [H] A focused trace on real PlayStation hardware or a trusted instruction-level test suite could further qualify the behavior.
 
 ## References
 
-1. *Everything You Have Always Wanted to Know about the PlayStation*, COP0 register table and Cause description:
-   https://romhacking.it/upload/docs/%5B49%5DInsidePSx.pdf#page=19
-   The table marks BadVAddr (8) and PRID (15) read-only and Cause (13) read-only; the Cause description separately identifies the software interrupt field.
-   This document is community-authored and explicitly cautions that parts may be estimates, so it is used for the PlayStation-specific register map, not as proof of the write-fault behavior.
+1. PSX-SPX, CPU specifications, COP0 register summary and current `cop0r16-r31 - N/A` note:
+   https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/
+   Primary PlayStation-specific source for the register map and the special non-existent register window.
 
-2. *MIPS R3000 Family Software Reference Manual*, Chapter 3:
+2. PSX Wiki, System Control Coprocessor:
+   https://psx.wiki/hardware/cpu/cop0/
+   Independent overview of the PS1 COP0 register set.
+
+3. *MIPS R3000 Family Software Reference Manual*, Chapter 3:
    https://student.cs.uwaterloo.ca/~cs350/common/r3000-manual.pdf#page=37
-   Defines `MTC0` as loading a COP0 register from a GPR and describes PRId as read-only. This is a general R3000-family reference; PlayStation-specific modifications still take precedence.
-
-3. PSX Wiki, CPU instruction set:
-   https://psx.wiki/hardware/cpu/instruction-set/
-   Documents reserved-instruction handling for undefined/reserved opcodes. It does not establish that writing a read-only COP0 register through MTC0 is itself a reserved instruction.
+   General R3000-family reference. It does not override PlayStation-specific behavior.
 
 ## Status
 
-Audit complete; no production code changed. The uncertainty is now recorded explicitly so future work does not silently convert a read-only property into an unsupported RI claim.
+Audit refreshed on 2026-12-23 against the current interpreter and regression tests. The previous statement that MTC0 to BadVAddr/PRID raises RI was stale and has been removed. The current ignored-write policy is implemented and tested, with physical-hardware corroboration still open.
