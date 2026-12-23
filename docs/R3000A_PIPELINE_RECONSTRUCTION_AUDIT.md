@@ -502,3 +502,24 @@ must apply the selected action using the appropriate state transition.
 cycle driver, not hardware timing for simultaneous branch and interrupt events.
 The architectural sampling boundary and exception-versus-debug corner cases
 still require separate qualification before integration.
+
+
+### Applying the selected shadow flush action
+
+[V] The pipeline state now applies the result of the pure flush arbiter
+through `apply_flush_action(action)`:
+
+- `none` leaves all state untouched.
+- `branch_preserving_delay_slot` clears IF only, preserving RD and older
+  stages.
+- `exception_or_interrupt` clears all five stage latches, the authoritative
+  fetch snapshot, and adjacent RAW history.
+
+[V] Runtime tests seed occupied latches and diagnostic history, then verify
+both branch preservation and full observer invalidation. The operation has no
+architectural side effects and does not invoke exception entry or advance time.
+
+[H] This applies shadow-state policy only. The real interpreter continues to
+own exception entry and instruction timing; no cycle-stepped pipeline has
+been enabled. Debug-event ordering and the interaction with suspended DMA
+continuations remain separate integration constraints.
