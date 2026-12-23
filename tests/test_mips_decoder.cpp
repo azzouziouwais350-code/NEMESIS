@@ -157,7 +157,7 @@ auto test_mips_decoder() -> bool {
         !nemesis::mips::reads_gpr(bne_dependencies, 10U) ||
         nemesis::mips::writes_gpr(bne_dependencies, 31U) ||
         !nemesis::mips::reads_gpr(blez_dependencies, 9U) ||
-        !nemesis::mips::reads_gpr(blez_dependencies, 0U) ||
+        nemesis::mips::reads_gpr(blez_dependencies, 0U) ||
         nemesis::mips::writes_gpr(blez_dependencies, 31U) ||
         !nemesis::mips::reads_gpr(bgtz_dependencies, 9U) ||
         !nemesis::mips::reads_gpr(bltz_dependencies, 9U) ||
