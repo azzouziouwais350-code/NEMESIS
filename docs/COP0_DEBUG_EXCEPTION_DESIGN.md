@@ -13,6 +13,7 @@ Implementation is progressing on `feature/r3000a-multiply-divide`; the latest CO
 - trace-event detection for conditional branches, jumps and calls using DE/TE and KD/UD, with TR trap-vs-status-only behavior;
 - data-breakpoint read/write status flags, TR trap-vs-status-only behavior, and KD/UD segment gating;
 - PS1-specific MTC0 behavior: writes to read-only/N/A registers are ignored, and MFC0/MTC0 accesses to COP0 registers 16-31 bypass ordinary CU0 gating in user mode;
+- an explicitly documented remaining limitation: MFC0 from COP0 registers 16-31 currently returns zero because the architectural state container has only 16 COP0 slots; PS1 hardware returns timing-dependent garbage, which needs a separately qualified latch model;
 - privilege/address-error priority before data-breakpoint handling;
 - breakpoint checks before synchronous memory access and before resumable internal RAM/scratchpad loads;
 - branch-delay metadata retained through the delay-slot instruction;
@@ -117,4 +118,4 @@ These are qualification gaps, not evidence that the current tested behavior is i
 
 ## Current acceptance criteria
 
-The implemented PC-breakpoint, data-breakpoint, trace-event and ordinary-store-discard slices have focused regression coverage. The latest branch head has passed the three-platform CI matrix, including production builds with tests disabled. Remaining work is hardware qualification of trace behavior in delay slots, simultaneous breakpoint priority, and merge-operation data-breakpoint semantics. MTC0 ignored-write behavior for read-only/N/A registers and CU0 bypass for COP0 registers 16-31 now have regression coverage, but still merit hardware corroboration. Store suppression remains an independent memory-side effect control.
+The implemented PC-breakpoint, data-breakpoint, trace-event and ordinary-store-discard slices have focused regression coverage. The latest branch head has passed the three-platform CI matrix, including production builds with tests disabled. Remaining work is hardware qualification of trace behavior in delay slots, simultaneous breakpoint priority, merge-operation data-breakpoint semantics, and the timing-dependent data returned by MFC0 from COP0 registers 16-31. MTC0 ignored-write behavior for read-only/N/A registers and CU0 bypass for COP0 registers 16-31 now have regression coverage, but still merit hardware corroboration. Store suppression remains an independent memory-side effect control.
