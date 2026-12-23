@@ -37,6 +37,38 @@ auto test_cpu_state() -> bool {
             return false;
     }
 
+    // IF->RD uses valid/ready transfer: backpressure preserves both
+    // records, acceptance moves the exact payload, and an empty IF inserts
+    // a bubble when RD is ready.
+    nemesis::mips::CpuPipelineState handshake_pipeline{};
+    auto& handshake_if = handshake_pipeline.stage(
+        nemesis::mips::CpuPipelineStage::fetch);
+    auto& handshake_rd = handshake_pipeline.stage(
+        nemesis::mips::CpuPipelineStage::decode);
+    handshake_if.valid = true;
+    handshake_if.instruction_pc = 0x80003000U;
+    handshake_if.instruction = 0x24020001U;
+    handshake_if.gpr_read_mask = 1U << 1U;
+    handshake_rd.valid = true;
+    handshake_rd.instruction_pc = 0x80002FFCU;
+    handshake_rd.writeback_value = 0xCAFEBABEU;
+    const auto held_if = handshake_if;
+    const auto held_rd = handshake_rd;
+    if (handshake_pipeline.transfer_fetch_to_decode(false) ||
+        handshake_if != held_if || handshake_rd != held_rd)
+        return false;
+    if (!handshake_pipeline.transfer_fetch_to_decode(true) ||
+        handshake_if.valid || !handshake_rd.valid ||
+        handshake_rd.instruction_pc != 0x80003000U ||
+        handshake_rd.instruction != 0x24020001U ||
+        handshake_rd.gpr_read_mask != (1U << 1U))
+        return false;
+    if (handshake_pipeline.transfer_fetch_to_decode(true) ||
+        handshake_if.valid || handshake_rd.valid ||
+        handshake_rd.instruction_pc != 0U ||
+        handshake_rd.instruction != 0U)
+        return false;
+
     nemesis::mips::CpuState state{};
 
     // The staged pipeline starts as five explicit bubbles.
