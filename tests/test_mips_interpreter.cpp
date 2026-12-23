@@ -2879,5 +2879,81 @@ auto test_mips_interpreter() -> bool {
         }
     }
 
+
+    // Consecutive LWL/LWR instructions to the same GPR must merge through
+    // the load shadow, in either instruction order. The first partial value
+    // retires while the second merged value remains pending for one more
+    // instruction.
+    {
+        constexpr std::uint32_t code = 0x00018400U;
+        constexpr std::uint32_t data = 0x00002400U;
+        constexpr std::uint32_t memory_word = 0x11223344U;
+        constexpr std::uint32_t initial_value = 0xAABBCCDDU;
+        struct MergePairCase final {
+            std::uint32_t first;
+            std::uint32_t second;
+            const char* label;
+        };
+        constexpr std::array<MergePairCase, 2U> cases{{
+            {0x88A20001U, 0x98A20002U,
+                "consecutive LWL then LWR forwards partial load shadow"},
+            {0x98A20002U, 0x88A20001U,
+                "consecutive LWR then LWL forwards partial load shadow"}
+        }};
+        const auto verify_merge_pair = [&](auto& memory,
+                const MergePairCase& test_case) {
+            CpuState cpu{};
+            if (memory.write32(code, test_case.first) !=
+                    nemesis::mips::MemoryAccess::success ||
+                memory.write32(code + 4U, test_case.second) !=
+                    nemesis::mips::MemoryAccess::success ||
+                memory.write32(code + 8U, 0x00401821U) !=
+                    nemesis::mips::MemoryAccess::success || // ADDU r3, r2, r0
+                memory.write32(code + 12U, 0x00402021U) !=
+                    nemesis::mips::MemoryAccess::success || // ADDU r4, r2, r0
+                memory.write32(data, memory_word) !=
+                    nemesis::mips::MemoryAccess::success)
+                return false;
+
+            cpu.set_pc(0x80018400U);
+            cpu.set_next_pc(0x80018404U);
+            cpu.write_gpr(2U, initial_value);
+            cpu.write_gpr(5U, data);
+
+            if (step_instruction(cpu, memory) != StepResult::executed ||
+                !cpu.has_pending_load() ||
+                cpu.pending_load_register() != 2U ||
+                cpu.read_gpr(2U) != initial_value)
+                return false;
+
+            if (step_instruction(cpu, memory) != StepResult::executed ||
+                !cpu.has_pending_load() ||
+                cpu.pending_load_register() != 2U ||
+                cpu.pending_load_value() != 0x33441122U ||
+                cpu.read_gpr(2U) == 0x33441122U)
+                return false;
+
+            if (step_instruction(cpu, memory) != StepResult::executed ||
+                cpu.read_gpr(3U) != cpu.read_gpr(2U) ||
+                cpu.read_gpr(2U) != 0x33441122U ||
+                cpu.has_pending_load())
+                return false;
+
+            return step_instruction(cpu, memory) == StepResult::executed &&
+                cpu.read_gpr(4U) == 0x33441122U &&
+                !cpu.has_pending_load();
+        };
+
+        for (const auto& test_case : cases) {
+            GuestMemory reference_memory{};
+            nemesis::mips::PsxBus bus_memory{};
+            if (!require(verify_merge_pair(reference_memory, test_case),
+                    test_case.label) ||
+                !require(verify_merge_pair(bus_memory, test_case),
+                    "consecutive merge forwarding survives production PsxBus path"))
+                return false;
+        }
+    }
+
     return true;
 }
