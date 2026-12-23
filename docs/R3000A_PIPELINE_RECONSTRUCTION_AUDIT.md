@@ -218,3 +218,22 @@ follows the interpreter's resolved control flow without speculative fetches.
 [H] This does not yet test every control-transfer class or exception entry
 boundary. In particular, JALR, JR, BC0F/BC0T and exceptions between a producer
 and its expected successor still need explicit history-continuity tests.
+
+
+### Exception-boundary RAW history invalidation
+
+[V] Successful general and debug exception entry now invalidates the shadow
+observer's retained adjacent-instruction history. The history is diagnostic
+metadata only; clearing it does not alter architectural registers, exception
+vectors, pending bus ownership, or instruction timing. A handler instruction
+therefore cannot be misclassified as the sequential successor of the
+interrupted instruction, even if its address happens to match that successor.
+
+[V] A regression seeds a pending producer record, enters a delay-slot address
+exception, and verifies that the normal EPC/Cause/Status/BadVAddr behavior is
+preserved while the shadow history is invalidated.
+
+[H] This closes the exception-entry stale-history case for the current
+instruction-at-a-time observer. It does not model flushing younger in-flight
+instructions because the current shadow state still has no overlapping
+pipeline occupancy.
