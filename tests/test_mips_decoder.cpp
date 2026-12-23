@@ -55,6 +55,13 @@ auto test_mips_decoder() -> bool {
         bc0t_bit1.operation != Operation::bc0t) return false;
 
 
+    const auto lwc0 = decode(0xC0220010U); // LWC0 rt,16(rs)
+    const auto swc0 = decode(0xE0220010U); // SWC0 rt,16(rs)
+    if (lwc0.operation != Operation::lwc0 || lwc0.rs != 1U ||
+        lwc0.rt != 2U || lwc0.immediate != 16 ||
+        swc0.operation != Operation::swc0 || swc0.rs != 1U ||
+        swc0.rt != 2U || swc0.immediate != 16) return false;
+
     // Reserved-field validation for SPECIAL encodings.
     if (decode(0x00200000U).supported()) return false; // SLL with rs != 0
     if (decode(0x00200002U).supported()) return false; // SRL with rs != 0
