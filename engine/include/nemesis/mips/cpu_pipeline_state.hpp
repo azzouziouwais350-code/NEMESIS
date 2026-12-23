@@ -127,6 +127,27 @@ public:
         return stages_[static_cast<std::size_t>(stage)];
     }
 
+    // Transfer the IF entry into RD only when RD advertises readiness.
+    // A ready RD also accepts an IF bubble, clearing its previous contents.
+    // When RD is blocked, both latches remain byte-for-byte unchanged.
+    // This state transition does not fetch, advance clocks, or move later
+    // stages; the future cycle driver owns those independent decisions.
+    [[nodiscard]] constexpr auto transfer_fetch_to_decode(
+        bool decode_ready) noexcept -> bool {
+        if (!decode_ready) return false;
+
+        auto& fetch = stage(CpuPipelineStage::fetch);
+        auto& decode = stage(CpuPipelineStage::decode);
+        const bool transferred_instruction = fetch.valid;
+        if (transferred_instruction) {
+            decode = fetch;
+        } else {
+            decode.clear();
+        }
+        fetch.clear();
+        return transferred_instruction;
+    }
+
     // Explicitly preserve every latch during a modeled stall cycle.
     // No clock or bus is advanced here; the cycle driver owns that work.
     auto hold_one_cycle() noexcept -> void {}
@@ -160,5 +181,36 @@ private:
     CpuPipelineInstructionHistory last_completed_instruction_{};
     CpuInstructionFetchResult fetch_result_{};
 };
+
+
+// Compile-time regression for the isolated IF->RD valid/ready boundary.
+[[nodiscard]] constexpr auto cpu_pipeline_if_rd_handshake_contract_test()
+    noexcept -> bool {
+    CpuPipelineState pipeline{};
+    auto& fetch = pipeline.stage(CpuPipelineStage::fetch);
+    auto& decode = pipeline.stage(CpuPipelineStage::decode);
+
+    fetch.valid = true;
+    fetch.instruction_pc = 0x80001000U;
+    fetch.instruction = 0x24020001U;
+    decode.valid = true;
+    decode.instruction_pc = 0x80000FFCU;
+
+    if (pipeline.transfer_fetch_to_decode(false)) return false;
+    if (!fetch.valid || fetch.instruction_pc != 0x80001000U ||
+        !decode.valid || decode.instruction_pc != 0x80000FFCU)
+        return false;
+
+    if (!pipeline.transfer_fetch_to_decode(true)) return false;
+    if (fetch.valid || !decode.valid ||
+        decode.instruction_pc != 0x80001000U ||
+        decode.instruction != 0x24020001U)
+        return false;
+
+    if (pipeline.transfer_fetch_to_decode(true)) return false;
+    return !fetch.valid && !decode.valid;
+}
+
+static_assert(cpu_pipeline_if_rd_handshake_contract_test());
 
 } // namespace nemesis::mips
