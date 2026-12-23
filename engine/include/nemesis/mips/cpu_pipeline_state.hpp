@@ -148,6 +148,15 @@ public:
         return transferred_instruction;
     }
 
+    // When a branch resolves with its architectural delay-slot
+    // instruction already in RD, discard only the younger sequential IF
+    // entry. RD and all older stages remain untouched. This is a shadow-state
+    // primitive; the cycle driver must establish that RD really is the delay
+    // slot before calling it.
+    auto flush_fetch_preserving_delay_slot() noexcept -> void {
+        clear_stage(CpuPipelineStage::fetch);
+    }
+
     // Explicitly preserve every latch during a modeled stall cycle.
     // No clock or bus is advanced here; the cycle driver owns that work.
     auto hold_one_cycle() noexcept -> void {}
