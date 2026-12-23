@@ -1,0 +1,92 @@
+# COP0 Debug Exception Integration Design
+
+## Status
+
+Design note only. No CPU execution behavior is changed by this document.
+
+The preceding `COP0_DEBUG_REGISTERS_AUDIT.md` records the PS1 COP0 debug-register map and the current implementation gaps. This note narrows the next implementation boundary to exception entry; PC/data breakpoint detection and store suppression remain out of scope until this boundary is tested.
+
+## Verified implementation constraints
+
+- `ExceptionCode::breakpoint` is currently the ordinary MIPS BREAK exception (ExcCode 9).
+- `raise_exception` always selects the general exception vector: `0x80000080` when BEV=0 and `0xBFC00180` when BEV=1.
+- `CpuInstructionException` is a staged, validated terminal outcome. It carries EPC, Cause, Status and the general vector, but has no exception-class discriminator, TAR update, or DCIC status update.
+- `stage_cpu_instruction_exception` derives EPC/BD from the captured instruction context and always stages the general vector.
+- `apply_cpu_instruction_exception` validates the staged general vector before mutating architectural state. This validation is an important atomicity boundary and must not be bypassed.
+- The interpreter reports an ordinary BREAK through `StepResult::breakpoint_exception`; exception dispatch later maps it to ExcCode 9.
+
+## Required distinction
+
+The PS1 debug exception is not interchangeable with the ordinary BREAK instruction, even though both report ExcCode 9.
+
+| Exception class | BEV=0 vector | BEV=1 vector | Trigger |
+|---|---:|---:|---|
+| General exception (including BREAK) | `0x80000080` | `0xBFC00180` | Normal exception path |
+| COP0 debug exception | `0x80000040` | `0xBFC00140` | Enabled debug event with DCIC.TR set |
+
+The implementation must represent the exception class explicitly. It must not infer the debug vector from ExcCode 9, because that would incorrectly redirect ordinary BREAK instructions.
+
+## Proposed implementation sequence
+
+### 1. Extend the staged exception representation
+
+Add an explicit exception-vector/class discriminator to `CpuInstructionException`, defaulting to the existing general-exception class so existing callers preserve their behavior.
+
+The staged record must continue to carry the already-captured instruction PC, delay-slot state, old Status and old Cause. Add only the debug-specific architectural effects that are confirmed by the hardware reference and needed for atomic commit (at minimum the selected debug vector and any verified DCIC/Cause/TAR updates).
+
+Do not encode a debug exception as a magic vector alone: validation must be able to prove that the vector is consistent with the class and BEV state.
+
+### 2. Keep exception staging and application atomic
+
+Update `stage_cpu_instruction_exception` through an explicit class-aware entry point or overload. Preserve the existing general-exception API for current call sites.
+
+Update `apply_cpu_instruction_exception` to validate all fields before the first state write:
+- supported exception class and ExcCode;
+- BEV-dependent vector for that class;
+- EPC and Cause.BD consistency with the captured delay-slot metadata;
+- permitted BadVAddr updates;
+- class-specific DCIC/TAR effects;
+- pending-load cancellation rules.
+
+A malformed debug record must remain an atomic no-op, just like a malformed general exception record.
+
+### 3. Preserve ordinary BREAK semantics
+
+The `Operation::breakpoint` execution result must continue to stage a *general* exception. Add a regression assertion that BREAK with BEV clear and set still uses the general vector, not the debug vector.
+
+### 4. Add direct exception-entry tests before breakpoint detection
+
+Test both BEV states for debug exception vector selection, and test general BREAK separately. Also cover:
+- exception in a branch delay slot (EPC points to the branch; Cause.BD is set);
+- non-delay-slot exception (EPC points to the current instruction; Cause.BD is clear);
+- preservation of Cause interrupt-pending bits;
+- correct Status mode-stack shift;
+- verified DCIC debug status flag updates;
+- TAR behavior only for the documented branch-delay/BT case;
+- rejection of malformed class/vector combinations without partial state mutation.
+
+Do not assert undocumented TAR values or clear unknown DCIC bits.
+
+### 5. Integrate debug event detection only after entry tests pass
+
+PC breakpoints must be checked at the instruction boundary before execution. Data breakpoints must be checked at the memory-operation boundary using the effective address and access direction. Trace events and delay-slot interactions need separate tests.
+
+The existing deferred-load and W-buffer paths impose additional ordering requirements:
+- a data breakpoint must not cause a memory read/write to happen twice;
+- no exception may replace a suspended external-bus transaction before its ownership is resolved;
+- sampled deferred loads must retain their exactly-once sampling guarantee;
+- store suppression (DCIC bits 12-13) must be implemented independently from debug-vector entry and must not be mistaken for a breakpoint trap.
+
+## Hardware-evidence limits
+
+The implementation should follow the PS1-specific COP0 documentation captured in the audit. Do not import generic MIPS R3000 assumptions where the PS1 documentation differs. In particular:
+- do not treat DCIC bits 12-13 as jump redirection; the current PS1 reference describes ordinary CPU-store suppression;
+- do not mask writable-but-unknown DCIC bits 14-15;
+- do not assume TAR is generally writable;
+- do not change the existing EPC/TAR behavior until the debug-exception rules are represented and tested explicitly.
+
+## Acceptance criteria for the first code change
+
+The first production change should be limited to explicit debug-exception representation, vector selection and atomic exception application. It must not yet enable PC/data breakpoint detection or alter store execution.
+
+Required validation: focused exception tests, full CTest suite, production build with tests disabled, and CI on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
