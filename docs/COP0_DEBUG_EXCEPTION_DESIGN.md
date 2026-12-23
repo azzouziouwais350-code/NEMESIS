@@ -101,6 +101,19 @@ The implementation should follow the PS1-specific COP0 documentation captured in
 - do not assume TAR is generally writable;
 - do not change the existing EPC/TAR behavior until the debug-exception rules are represented and tested explicitly.
 
+## Open hardware-qualification questions
+
+The PS1-specific CPU reference describes TE as a trace break on branch, jump and call instructions, whether taken or not. It also documents that a PC breakpoint on a delay-slot instruction reports the branch address in EPC and sets Cause.BD. The available reference does not establish a complete priority order for simultaneous PC, trace and data-break events, nor does it fully specify all interactions between trace detection and delay-slot bookkeeping.
+
+Until hardware traces or stronger primary documentation are available:
+
+- Do not invent a priority between simultaneous PC, trace and data-address matches.
+- Do not infer that a delay-slot instruction itself generates a separate trace event merely because its parent branch was traced.
+- Keep the currently tested pre-execution trace check explicit and isolated.
+- Add tests for a priority rule only after its hardware semantics are established; otherwise document the case as unresolved.
+
+These are qualification gaps, not evidence that the current tested behavior is incorrect.
+
 ## Current acceptance criteria
 
 The first PC-breakpoint slice is considered complete only when focused exception tests, full CTest, production builds with tests disabled, and CI on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC all pass for the same branch head. The next slice is trace-event delay-slot qualification and broader COP0 acceptance testing. Store suppression is implemented as an independent memory-side effect control.
