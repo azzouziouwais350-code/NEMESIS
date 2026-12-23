@@ -173,17 +173,18 @@ auto test_mips_exceptions() -> bool {
         state.read_cop0(cop0_tar) != pc_branch_address + 12U)
         return fail(__LINE__);
 
+    constexpr std::uint32_t simultaneous_watched_address = 0x80020000U;
     // When PC and data breakpoints match the same opcode, PC wins first.
     // Retrying after the handler disables only PCE must then expose the data break.
     state.reset();
     constexpr std::uint32_t simultaneous_break_pc = base + 0x2E0U;
     state.set_pc(simultaneous_break_pc);
     state.set_next_pc(simultaneous_break_pc + 4U);
-    state.write_gpr(1U, watched_address);
+    state.write_gpr(1U, simultaneous_watched_address);
     state.write_gpr(8U, 0xA5A5A5A5U);
     state.write_cop0(cop0_bpc, simultaneous_break_pc);
     state.write_cop0(cop0_bpcm, 0xFFFFFFFFU);
-    state.write_cop0(cop0_bda, watched_address);
+    state.write_cop0(cop0_bda, simultaneous_watched_address);
     state.write_cop0(cop0_bdam, 0xFFFFFFFFU);
     state.write_cop0(cop0_dcic,
         cop0_dcic_de | cop0_dcic_pce | cop0_dcic_dae |
