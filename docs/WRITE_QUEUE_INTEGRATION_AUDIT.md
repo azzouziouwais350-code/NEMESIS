@@ -52,6 +52,7 @@ The four-entry `CpuWriteQueue` primitive is now connected to timed CPU execution
 - [x] CPU `LH` read from interrupt-controller I_STAT and `SH` write to I_MASK wait for DMA6 OTC bus ownership to end; the integration regression passed all four CI environments in workflow `50615727778`.
 - [x] CPU `LBU` read from the CD-ROM status register waits for DMA6 OTC bus ownership to end; the integration regression passed all four CI environments in workflow `50615991482`.
 - [x] CPU `SB` write to the SIO1 data register waits for DMA6 OTC bus ownership to end; the integration regression passed all four CI environments in workflow `50616187713`.
+- DCIC store-discard integration regression: timed `SW` with DCIC bit 12 set must neither modify RAM nor enqueue a W-buffer entry; the control case verifies that ordinary `SW` still enqueues. Added in commit `7b6cc67b`; Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC CI passed in workflow `51369581933`.
 - [ ] Determine DMA read visibility/order relative to CPU stores still pending in the W-buffer, and validate W-buffer retirement during each DMA interruption mode against reliable hardware traces or established reference tests.
 - [ ] Timing calibration against reliable hardware measurements or established reference tests.
 
