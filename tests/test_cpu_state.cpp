@@ -172,6 +172,59 @@ auto test_cpu_state() -> bool {
         if (latch != nemesis::mips::CpuPipelineLatch{}) return false;
     }
 
+    // The pure cycle planner gives cancellation and preservation events
+    // deterministic precedence without mutating any pipeline state.
+    using nemesis::mips::CpuPipelineCycleAction;
+    using nemesis::mips::CpuPipelineCycleInputs;
+    if (nemesis::mips::plan_cpu_pipeline_cycle({}) !=
+            CpuPipelineCycleAction::advance ||
+        nemesis::mips::plan_cpu_pipeline_cycle(
+            {.decode_ready = false}) !=
+            CpuPipelineCycleAction::hold_for_decode_backpressure ||
+        nemesis::mips::plan_cpu_pipeline_cycle(
+            {.branch_redirect_pending = true}) !=
+            CpuPipelineCycleAction::hold_for_delay_slot_admission ||
+        nemesis::mips::plan_cpu_pipeline_cycle(
+            {.branch_redirect_pending = true,
+             .delay_slot_admitted_to_decode = true}) !=
+            CpuPipelineCycleAction::flush_younger_fetch_for_branch ||
+        nemesis::mips::plan_cpu_pipeline_cycle(
+            {.continuation_suspended = true,
+             .branch_redirect_pending = true,
+             .delay_slot_admitted_to_decode = true}) !=
+            CpuPipelineCycleAction::hold_for_continuation ||
+        nemesis::mips::plan_cpu_pipeline_cycle(
+            {.debug_cancellation_pending = true,
+             .continuation_suspended = true}) !=
+            CpuPipelineCycleAction::hold_for_debug_boundary ||
+        nemesis::mips::plan_cpu_pipeline_cycle(
+            {.exception_or_interrupt_pending = true,
+             .debug_cancellation_pending = true,
+             .continuation_suspended = true,
+             .branch_redirect_pending = true,
+             .delay_slot_admitted_to_decode = true}) !=
+            CpuPipelineCycleAction::cancel_for_exception_or_interrupt)
+        return false;
+
+    nemesis::mips::CpuPipelineState planner_immutability{};
+    planner_immutability.stage(nemesis::mips::CpuPipelineStage::fetch) = {
+        true, 0x80009000U, 0x24020001U};
+    const auto planner_before = planner_immutability.stages();
+    const auto planner_fetch_before = planner_immutability.fetch_result();
+    const auto planner_history_before =
+        planner_immutability.last_completed_instruction();
+    const auto planner_action =
+        nemesis::mips::plan_cpu_pipeline_cycle(CpuPipelineCycleInputs{
+            .branch_redirect_pending = true,
+            .delay_slot_admitted_to_decode = true});
+    if (planner_action !=
+            CpuPipelineCycleAction::flush_younger_fetch_for_branch ||
+        planner_immutability.stages() != planner_before ||
+        planner_immutability.fetch_result() != planner_fetch_before ||
+        planner_immutability.last_completed_instruction().valid !=
+            planner_history_before.valid)
+        return false;
+
     nemesis::mips::CpuState state{};
 
     // The staged pipeline starts as five explicit bubbles.
