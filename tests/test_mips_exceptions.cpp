@@ -419,6 +419,33 @@ auto test_mips_exceptions() -> bool {
     // following user-mode COP0 test reaches the privilege check.
     state.write_cop0(cop0_dcic, 0U);
 
+    // PS1 MTC0 writes to read-only and N/A COP0 registers are ignored.
+    state.write_cop0(cop0_tar, 0x11223344U);
+    state.write_cop0(cop0_bad_vaddr, 0x22334455U);
+    state.write_cop0(cop0_epc, 0x33445566U);
+    state.write_cop0(15U, 0x44556677U);
+    state.write_gpr(9U, 0xA5A5A5A5U);
+    const auto execute_mtc0_ignored_write = [&](std::uint32_t pc,
+            std::uint32_t cop0_register) noexcept {
+        state.set_pc(pc);
+        state.set_next_pc(pc + 4U);
+        const auto instruction = 0x40890000U | (cop0_register << 11U);
+        if (memory.write32(pc, instruction) != MemoryAccess::success)
+            return false;
+        state.instruction_cache().invalidate(pc);
+        return step_instruction(state, memory) == StepResult::executed;
+    };
+    if (!execute_mtc0_ignored_write(base + 44U, 6U) ||
+        !execute_mtc0_ignored_write(base + 48U, 8U) ||
+        !execute_mtc0_ignored_write(base + 52U, 14U) ||
+        !execute_mtc0_ignored_write(base + 56U, 15U) ||
+        !execute_mtc0_ignored_write(base + 60U, 16U) ||
+        state.read_cop0(cop0_tar) != 0x11223344U ||
+        state.read_cop0(cop0_bad_vaddr) != 0x22334455U ||
+        state.read_cop0(cop0_epc) != 0x33445566U ||
+        state.read_cop0(15U) != 0x44556677U)
+        return fail(__LINE__);
+
     // COP0 access from user mode raises Coprocessor Unusable. Execute
     // from KUSEG so the segment privilege check does not take precedence.
     constexpr std::uint32_t user_code = 0x00010028U;
