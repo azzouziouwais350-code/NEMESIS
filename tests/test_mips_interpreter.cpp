@@ -3223,17 +3223,12 @@ auto test_mips_interpreter() -> bool {
         constexpr std::uint32_t data = 0x80002600U;
         constexpr std::uint32_t initial = 0x11223344U;
         constexpr std::uint32_t replacement = 0xAABBCCDDU;
-        struct StoreCase final {
-            std::uint32_t opcode;
-            std::uint32_t address_offset;
-            const char* name;
-        };
-        constexpr std::array<StoreCase, 5U> stores{{
-            {0xA0220000U, 0U, "SB"},
-            {0xA4220000U, 2U, "SH"},
-            {0xAC220000U, 0U, "SW"},
-            {0xA8220001U, 1U, "SWL"},
-            {0xB0220002U, 2U, "SWR"}
+        constexpr std::array<std::uint32_t, 5U> stores{{
+            0xA0220000U, // SB r2, 0(r1)
+            0xA4220002U, // SH r2, 2(r1)
+            0xAC220000U, // SW r2, 0(r1)
+            0xA8220001U, // SWL r2, 1(r1)
+            0xB0220002U  // SWR r2, 2(r1)
         }};
         PsxBus bus{};
         if (!require(bus.write32(data, initial) ==
