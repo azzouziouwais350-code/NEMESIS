@@ -221,6 +221,27 @@ auto test_mips_exceptions() -> bool {
         word_value != 0xCAFEBABEU)
         return fail(__LINE__);
 
+    // A user-mode access to KSEG raises the architectural address error;
+    // KD must not convert that privilege fault into a data breakpoint.
+    state.reset();
+    constexpr std::uint32_t user_code_pc = 0x00010000U;
+    state.set_pc(user_code_pc);
+    state.set_next_pc(user_code_pc + 4U);
+    state.write_cop0(cop0_status, cop0_status_ku_current);
+    state.write_gpr(1U, watched_address);
+    state.write_cop0(cop0_bda, watched_address);
+    state.write_cop0(cop0_bdam, 0xFFFFFFFFU);
+    state.write_cop0(cop0_dcic,
+        cop0_dcic_de | cop0_dcic_dae | cop0_dcic_dr |
+        cop0_dcic_kd | cop0_dcic_tr);
+    if (memory.write32(user_code_pc, 0x8C280000U) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        (state.read_cop0(cop0_cause) & 0x7CU) != (4U << 2U) ||
+        state.read_cop0(cop0_bad_vaddr) != watched_address ||
+        (state.read_cop0(cop0_dcic) &
+            (cop0_dcic_db | cop0_dcic_da | cop0_dcic_read)) != 0U)
+        return fail(__LINE__);
+
     // With TR clear, a matching read only records status and the load proceeds.
     state.reset();
     constexpr std::uint32_t data_status_pc = base + 0x340U;
