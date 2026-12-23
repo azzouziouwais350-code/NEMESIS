@@ -11,6 +11,16 @@ inline constexpr std::uint8_t cop0_bad_vaddr = 8U;
 inline constexpr std::uint8_t cop0_status = 12U;
 inline constexpr std::uint8_t cop0_cause = 13U;
 inline constexpr std::uint8_t cop0_epc = 14U;
+inline constexpr std::uint8_t cop0_bpc = 3U;
+inline constexpr std::uint8_t cop0_dcic = 7U;
+inline constexpr std::uint8_t cop0_bpcm = 11U;
+inline constexpr std::uint32_t cop0_dcic_db = 1U << 0U;
+inline constexpr std::uint32_t cop0_dcic_pc = 1U << 1U;
+inline constexpr std::uint32_t cop0_dcic_de = 1U << 23U;
+inline constexpr std::uint32_t cop0_dcic_pce = 1U << 24U;
+inline constexpr std::uint32_t cop0_dcic_kd = 1U << 29U;
+inline constexpr std::uint32_t cop0_dcic_ud = 1U << 30U;
+inline constexpr std::uint32_t cop0_dcic_tr = 1U << 31U;
 inline constexpr std::uint32_t cop0_status_bev = 1U << 22U;
 inline constexpr std::uint32_t cop0_status_ku_current = 1U << 1U;
 inline constexpr std::uint32_t cop0_cause_branch_delay = 1U << 31U;
@@ -56,7 +66,9 @@ enum class ExceptionCode : std::uint8_t {
     if (!exception.valid || !supported_code ||
         (!general_class && !debug_class) ||
         (debug_class && (code != 9U || exception.interrupt ||
-            exception.bad_vaddr_valid)) ||
+            exception.bad_vaddr_valid ||
+            (exception.debug_status_set_bits & ~0x3FU) != 0U)) ||
+        (general_class && exception.debug_status_set_bits != 0U) ||
         exception.interrupt != (code == 0U) ||
         (exception.bad_vaddr_valid && !address_error) ||
         !exception.cancel_pending_load ||
@@ -70,6 +82,9 @@ enum class ExceptionCode : std::uint8_t {
         exception.vector_next_pc != expected_vector + 4U)
         return false;
 
+    if (debug_class)
+        state.write_cop0(cop0_dcic, state.read_cop0(cop0_dcic) |
+            exception.debug_status_set_bits);
     state.write_cop0(cop0_epc, exception.epc);
     state.write_cop0(cop0_cause, exception.cause);
     if (exception.bad_vaddr_valid)
@@ -80,6 +95,27 @@ enum class ExceptionCode : std::uint8_t {
     state.set_in_delay_slot(false);
     state.clear_pending_load();
     return true;
+}
+
+// Enter a COP0 debug exception through the same staged, validated path as
+// ordinary exceptions. Debug status flags are published atomically with entry.
+[[nodiscard]] inline auto raise_debug_exception(
+    CpuState& state,
+    std::uint32_t debug_status_set_bits) noexcept -> bool {
+    CpuInstructionContinuation continuation{};
+    continuation.phase = CpuInstructionContinuationPhase::captured;
+    continuation.instruction_pc = state.pc();
+    continuation.in_delay_slot = state.in_delay_slot();
+
+    CpuInstructionException exception{};
+    if (!stage_cpu_instruction_exception(
+            static_cast<std::uint8_t>(ExceptionCode::breakpoint), false,
+            state.read_cop0(cop0_status), state.read_cop0(cop0_cause),
+            0U, false, continuation, CpuInstructionExceptionClass::debug,
+            debug_status_set_bits) ||
+        !take_cpu_instruction_exception(exception, continuation))
+        return false;
+    return apply_cpu_instruction_exception(exception, state);
 }
 
 // Exception application coupled to the resumable CPU-load lifecycle.
