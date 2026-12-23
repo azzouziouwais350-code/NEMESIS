@@ -523,3 +523,39 @@ architectural side effects and does not invoke exception entry or advance time.
 own exception entry and instruction timing; no cycle-stepped pipeline has
 been enabled. Debug-event ordering and the interaction with suspended DMA
 continuations remain separate integration constraints.
+
+### Suspended DMA load and interrupt-retirement boundary
+
+[V] The live PsxBus regression in `test_cpu_internal_memory_load_execution.cpp`
+starts a bus-backed LW while DMA owns the RAM bus. The continuation remains
+suspended while the shared scheduler advances; the test verifies that the
+shadow stage snapshot and previous completed-instruction history remain
+unchanged throughout the waits. The RAM read is prepared once, granted after
+the modeled wait interval, and sampled exactly once.
+
+[V] The same fixture enables the CPU interrupt input and allows the DMA IRQ
+to become pending during the suspended load. Once the memory sample exists,
+the continuation cannot be cancelled as an unstarted request. It completes
+its guarded architectural commit exactly once, publishes its adjacent RAW
+producer history only after that commit, and leaves the interrupt pending.
+The following ordinary `step_instruction` recognizes the IRQ before the
+successor executes. Because the suspended LW was modeled in a branch delay
+slot, the test verifies that the resolved branch target is the interrupt EPC
+and that exception entry clears the pending delayed load.
+
+[V] A paired synchronous reference path checks the same architectural
+interrupt boundary. The test also executes the actual successor on an
+interrupt-masked snapshot and verifies that it observes the old GPR value
+while the delayed load's new value is committed at the normal boundary.
+
+[R] Preserve this ordering when introducing a cycle driver: DMA wait cycles
+may advance peripherals and synchronize Cause.IP2, but they must not publish
+instruction retirement, discard the captured fetch snapshot, replay a sampled
+read, or inject an interrupt between the atomic continuation's sample and
+its guarded commit. Interrupt recognition belongs to the next architecturally
+permitted instruction boundary in the current interpreter model.
+
+[H] This regression establishes the current software contract for this
+bus-backed LW / DMA / delay-slot interleaving. It does not independently
+qualify every load width, every DMA channel, all debug-event combinations,
+or hardware-exact interrupt sampling cycles.
