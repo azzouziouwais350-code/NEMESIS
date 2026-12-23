@@ -2458,5 +2458,87 @@ auto test_mips_interpreter() -> bool {
             return false;
     }
 
+    // Consecutive loads to the same GPR retire in pipeline order: the
+    // first result becomes visible while the second remains pending.
+    // Register zero must never retain a pending load or accept a write.
+    {
+        constexpr std::uint32_t code = 0x00018200U;
+        constexpr std::uint32_t first_data = 0x00002200U;
+        constexpr std::uint32_t second_data = 0x00002204U;
+        constexpr std::uint32_t initial = 0x13572468U;
+        constexpr std::uint32_t first_value = 0x24681357U;
+        constexpr std::uint32_t second_value = 0x89ABCDEFU;
+        const auto verify_consecutive_loads = [&](auto& memory) {
+            CpuState cpu{};
+            if (memory.write32(code, 0x8C220000U) !=
+                    nemesis::mips::MemoryAccess::success || // LW r2, 0(r1)
+                memory.write32(code + 4U, 0x8CA20000U) !=
+                    nemesis::mips::MemoryAccess::success || // LW r2, 0(r5)
+                memory.write32(code + 8U, 0x00401821U) !=
+                    nemesis::mips::MemoryAccess::success || // ADDU r3, r2, r0
+                memory.write32(code + 12U, 0x00402021U) !=
+                    nemesis::mips::MemoryAccess::success || // ADDU r4, r2, r0
+                memory.write32(first_data, first_value) !=
+                    nemesis::mips::MemoryAccess::success ||
+                memory.write32(second_data, second_value) !=
+                    nemesis::mips::MemoryAccess::success)
+                return false;
+            cpu.set_pc(0x80018200U);
+            cpu.set_next_pc(0x80018204U);
+            cpu.write_gpr(1U, first_data);
+            cpu.write_gpr(5U, second_data);
+            cpu.write_gpr(2U, initial);
+            if (step_instruction(cpu, memory) != StepResult::executed ||
+                !cpu.has_pending_load() ||
+                cpu.pending_load_register() != 2U ||
+                cpu.pending_load_value() != first_value ||
+                cpu.read_gpr(2U) != initial)
+                return false;
+            if (step_instruction(cpu, memory) != StepResult::executed ||
+                !cpu.has_pending_load() ||
+                cpu.pending_load_register() != 2U ||
+                cpu.pending_load_value() != second_value ||
+                cpu.read_gpr(2U) != first_value)
+                return false;
+            if (step_instruction(cpu, memory) != StepResult::executed ||
+                cpu.read_gpr(3U) != first_value ||
+                cpu.read_gpr(2U) != second_value ||
+                !cpu.has_pending_load())
+                return false;
+            if (step_instruction(cpu, memory) != StepResult::executed ||
+                cpu.read_gpr(4U) != second_value ||
+                !cpu.has_pending_load() ||
+                cpu.pending_load_value() != second_value)
+                return false;
+            return true;
+        };
+
+        const auto verify_zero_register_load = [&](auto& memory) {
+            CpuState cpu{};
+            if (memory.write32(code, 0x8C200000U) !=
+                    nemesis::mips::MemoryAccess::success || // LW r0, 0(r1)
+                memory.write32(first_data, first_value) !=
+                    nemesis::mips::MemoryAccess::success)
+                return false;
+            cpu.set_pc(0x80018200U);
+            cpu.set_next_pc(0x80018204U);
+            cpu.write_gpr(1U, first_data);
+            return step_instruction(cpu, memory) == StepResult::executed &&
+                cpu.read_gpr(0U) == 0U && !cpu.has_pending_load();
+        };
+
+        GuestMemory reference_memory{};
+        nemesis::mips::PsxBus bus_memory{};
+        if (!require(verify_consecutive_loads(reference_memory),
+                "consecutive same-register loads retire in order in reference interpreter") ||
+            !require(verify_consecutive_loads(bus_memory),
+                "consecutive same-register loads retire in order in production PsxBus path") ||
+            !require(verify_zero_register_load(reference_memory),
+                "load to GPR zero does not create pending state in reference interpreter") ||
+            !require(verify_zero_register_load(bus_memory),
+                "load to GPR zero does not create pending state in production PsxBus path"))
+            return false;
+    }
+
     return true;
 }
