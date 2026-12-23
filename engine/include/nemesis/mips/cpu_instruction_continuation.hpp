@@ -35,6 +35,7 @@ struct CpuInstructionException final {
     std::uint32_t vector_pc{};
     std::uint32_t vector_next_pc{};
     bool cancel_pending_load{true};
+    std::uint32_t debug_status_set_bits{};
 };
 
 struct CpuInstructionContinuationEffects final {
@@ -309,7 +310,8 @@ struct CpuInstructionContinuation final {
     bool update_bad_vaddr,
     CpuInstructionContinuation& state,
     CpuInstructionExceptionClass exception_class =
-        CpuInstructionExceptionClass::general) noexcept -> bool {
+        CpuInstructionExceptionClass::general,
+    std::uint32_t debug_status_set_bits = 0U) noexcept -> bool {
     if (state.phase == CpuInstructionContinuationPhase::idle ||
         state.phase == CpuInstructionContinuationPhase::exception_pending ||
         // Once a memory instruction is suspended, its transaction is in
@@ -323,7 +325,10 @@ struct CpuInstructionContinuation final {
         (exception_class != CpuInstructionExceptionClass::general &&
             exception_class != CpuInstructionExceptionClass::debug) ||
         (exception_class == CpuInstructionExceptionClass::debug &&
-            (exception_code != 9U || interrupt || update_bad_vaddr)))
+            (exception_code != 9U || interrupt || update_bad_vaddr ||
+                (debug_status_set_bits & ~0x3FU) != 0U)) ||
+        (exception_class == CpuInstructionExceptionClass::general &&
+            debug_status_set_bits != 0U))
         return false;
 
     const bool address_error = exception_code == 4U || exception_code == 5U;
@@ -352,6 +357,7 @@ struct CpuInstructionContinuation final {
         ? (bev ? 0xBFC00140U : 0x80000040U)
         : (bev ? 0xBFC00180U : 0x80000080U);
     exception.vector_next_pc = exception.vector_pc + 4U;
+    exception.debug_status_set_bits = debug_status_set_bits;
 
     state.effects = {};
     state.exception = exception;
