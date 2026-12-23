@@ -409,7 +409,7 @@ auto test_mips_exceptions() -> bool {
         dcic_mask_value != 0xFF80F03FU) {
         std::cerr << "[MIPS-EXCEPTION-TEST] DCIC mask result="
             << static_cast<unsigned>(dcic_mask_result) << " value=0x"
-            << std::hex << dcic_mask_value << std::dec << '\\n';
+            << std::hex << dcic_mask_value << std::dec << '\n';
         return fail(__LINE__);
     }
 
