@@ -580,3 +580,34 @@ of branch resolution, delay-slot admission, and exception cancellation. The
 helper does not enter COP0 exceptions, alter architectural PC/GPR state, or
 advance clocks; callers remain responsible for supplying correctly qualified
 pending-event signals.
+
+
+### IF-to-RD handshake boundary and cycle-driver gate
+
+[V] The current `transfer_fetch_to_decode(decode_ready)` operation implements
+one bounded state transition. When RD is not ready, it preserves both IF and
+RD exactly. When RD is ready, it transfers the complete IF record and clears
+IF; if IF is invalid, it clears RD to an explicit bubble. Its boolean result
+reports whether an instruction record moved, not whether RD accepted a cycle.
+
+[V] The caller-provided `decode_ready` value is an admission decision. The
+helper does not calculate RD readiness, retire RD, or prove that replacing an
+occupied RD latch is safe. A future driver must derive readiness from its
+own retirement/hold decision and must not pass `true` while RD contents still
+belong to an instruction that has not been consumed or intentionally flushed.
+
+[H] This helper is not a complete ready/valid channel implementation. It has
+no same-cycle consume-and-replace semantics, no simultaneous IF refill, no
+branch-target injection, and no global stall propagation. In particular,
+calling it and then `advance_one_cycle()` in the same modeled cycle has no
+defined architectural contract yet; the order of those independent state
+mutations must not be treated as a cycle schedule.
+
+[R] Before adding a cycle driver, specify and test a single atomic cycle
+transition with explicit inputs for RD retirement/readiness, IF validity,
+branch redirect, exception/interrupt cancellation, debug cancellation, and
+continuation suspension. Define priority and state ownership for every
+combination, including whether a newly accepted IF record may replace RD in
+the same cycle that RD retires. Keep the interpreter authoritative until
+those transitions pass differential tests against it and bus/cache side
+effects are proven not to duplicate.
