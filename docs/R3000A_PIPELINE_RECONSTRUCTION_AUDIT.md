@@ -384,3 +384,31 @@ reads on a cached miss would measure refill traffic rather than fetch calls.
 result record populated from the one existing cache fetch. Before adding it,
 retain this test evidence and define an observer seam that cannot issue a
 second fetch. Do not populate IF by reading a predicted sequential PC.
+
+
+### Explicit authoritative fetch-result record
+
+[V] The interpreter now freezes the result of its single successful
+`InstructionCache::fetch` call into `CpuInstructionFetchResult`: validity,
+architectural instruction PC, exact fetched word, and fetch elapsed cycles.
+The existing decoder consumes the word from this record, and the RD observer
+copies its PC/word from the same record. No additional cache lookup, bus read,
+or speculative next-PC access is introduced.
+
+[V] The record is retained beside the current shadow observer snapshot. It is
+cleared by `CpuPipelineState::clear_stages`, so normal exception entry and
+observer reset invalidate it together with the stage latches. Regression
+coverage checks exact PC/word identity and the cold instruction-cache miss
+latency, and seeds stale records to verify clearing on both instruction-fetch
+fault and interrupt-before-decode paths.
+
+[H] This is an explicit data boundary, not a decoupled IF queue: fetch and
+decode still occur synchronously in one interpreter call. The record cannot
+wait independently behind a stalled RD stage, and no claim of overlapping
+IF/RD execution or hardware-accurate cycle boundaries is made.
+
+[R] The next safe step is to qualify the record's lifetime across all
+non-retiring outcomes (debug traps, reserved instructions, suspended
+bus-backed loads, and continuation resume), then define explicit hold/consume
+semantics before connecting any cycle driver. Keep the interpreter as the
+architectural reference and do not issue predicted sequential fetches.
