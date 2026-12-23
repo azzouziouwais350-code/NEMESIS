@@ -736,6 +736,57 @@ auto test_cpu_state() -> bool {
         if (latch != nemesis::mips::CpuPipelineLatch{}) return false;
     }
 
+    // An interrupt at an untaken branch's delay-slot boundary still reports
+    // BD, but must not synthesize BT or overwrite TAR with a branch target.
+    nemesis::mips::CpuState untaken_interrupt_cpu{};
+    nemesis::mips::PsxBus untaken_interrupt_bus{};
+    constexpr std::uint32_t untaken_branch_pc = 0x80014000U;
+    constexpr std::uint32_t untaken_interrupt_line = 1U << 10U;
+    constexpr std::uint32_t untaken_tar_sentinel = 0xCAFEBABEU;
+    if (untaken_interrupt_bus.write32(untaken_branch_pc, 0x14000002U) !=
+            nemesis::mips::MemoryAccess::success ||
+        untaken_interrupt_bus.write32(untaken_branch_pc + 4U, 0x24080009U) !=
+            nemesis::mips::MemoryAccess::success)
+        return false;
+    untaken_interrupt_cpu.set_pc(untaken_branch_pc);
+    untaken_interrupt_cpu.set_next_pc(untaken_branch_pc + 4U);
+    untaken_interrupt_cpu.write_cop0(
+        nemesis::mips::cop0_tar, untaken_tar_sentinel);
+    if (nemesis::mips::step_instruction(
+            untaken_interrupt_cpu, untaken_interrupt_bus) !=
+            nemesis::mips::StepResult::executed ||
+        !untaken_interrupt_cpu.in_delay_slot() ||
+        untaken_interrupt_cpu.delay_slot_branch_taken() ||
+        untaken_interrupt_cpu.next_pc() != untaken_branch_pc + 8U)
+        return false;
+    untaken_interrupt_cpu.write_cop0(nemesis::mips::cop0_status,
+        1U | untaken_interrupt_line);
+    untaken_interrupt_bus.interrupts().request(untaken_interrupt_line);
+    untaken_interrupt_bus.interrupts().write_mask(untaken_interrupt_line);
+    if (!nemesis::mips::interrupt_pending(untaken_interrupt_cpu) ||
+        nemesis::mips::step_instruction(
+            untaken_interrupt_cpu, untaken_interrupt_bus) !=
+            nemesis::mips::StepResult::exception_taken ||
+        untaken_interrupt_cpu.read_gpr(8U) != 0U ||
+        untaken_interrupt_cpu.read_cop0(nemesis::mips::cop0_epc) !=
+            untaken_branch_pc ||
+        (untaken_interrupt_cpu.read_cop0(nemesis::mips::cop0_cause) & 0x7CU) != 0U ||
+        (untaken_interrupt_cpu.read_cop0(nemesis::mips::cop0_cause) &
+            nemesis::mips::cop0_cause_branch_delay) == 0U ||
+        (untaken_interrupt_cpu.read_cop0(nemesis::mips::cop0_cause) &
+            nemesis::mips::cop0_cause_branch_taken) != 0U ||
+        untaken_interrupt_cpu.read_cop0(nemesis::mips::cop0_tar) !=
+            untaken_tar_sentinel ||
+        untaken_interrupt_cpu.pc() != 0x80000080U ||
+        untaken_interrupt_cpu.next_pc() != 0x80000084U ||
+        untaken_interrupt_cpu.in_delay_slot() ||
+        untaken_interrupt_cpu.cpu_pipeline_state().fetch_result().valid ||
+        untaken_interrupt_cpu.cpu_pipeline_state().last_completed_instruction().valid)
+        return false;
+    for (const auto& latch : untaken_interrupt_cpu.cpu_pipeline_state().stages()) {
+        if (latch != nemesis::mips::CpuPipelineLatch{}) return false;
+    }
+
     // Reset must clear the scheduler owned by the same CPU that advanced it.
     clock_cpu.reset();
     if (clock_cpu.cpu_shared_clock_scheduler().ledger().total_cycles != 0U ||
