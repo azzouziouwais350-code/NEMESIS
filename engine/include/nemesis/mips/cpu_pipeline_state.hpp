@@ -63,6 +63,20 @@ public:
         return stages_[static_cast<std::size_t>(stage)];
     }
 
+    // Advance one modeled cycle. A new fetch bubble is inserted; callers
+    // must populate it explicitly. Stalls are represented by not advancing.
+    auto advance_one_cycle() noexcept -> void {
+        for (std::size_t index = cpu_pipeline_stage_count - 1U;
+             index > 0U; --index) {
+            stages_[index] = stages_[index - 1U];
+        }
+        stages_[0U].clear();
+    }
+
+    auto clear_stage(CpuPipelineStage stage) noexcept -> void {
+        stages_[static_cast<std::size_t>(stage)].clear();
+    }
+
     [[nodiscard]] auto stages() noexcept
         -> std::array<CpuPipelineLatch, cpu_pipeline_stage_count>& {
         return stages_;
