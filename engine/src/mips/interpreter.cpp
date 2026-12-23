@@ -832,6 +832,13 @@ static auto execute_instruction_impl(
                     (0x1FU << 23U);
                 cop0_value &= ~unused_status_bits;
             }
+            if (reg == cop0_dcic) {
+                // PS1 DCIC bits 6-11 and 16-22 are unused and read as zero.
+                // Preserve bits 14-15: their writable behavior is unknown.
+                constexpr std::uint32_t unused_dcic_bits =
+                    (0x3FU << 6U) | (0x7FU << 16U);
+                cop0_value &= ~unused_dcic_bits;
+            }
             if (reg == cop0_cause) {
                 cop0_value = (state.read_cop0(cop0_cause) & ~0x300U) |
                     (rt_value & 0x300U);
