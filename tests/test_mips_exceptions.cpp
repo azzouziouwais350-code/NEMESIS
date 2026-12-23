@@ -367,6 +367,62 @@ auto test_mips_exceptions() -> bool {
         (state.read_cop0(cop0_dcic) & cop0_dcic_pc) == 0U)
         return fail(__LINE__);
 
+    // An absolute J redirect supplies the dynamic successor used by
+    // the delay-slot data-break look-ahead window.
+    state.reset();
+    constexpr std::uint32_t jump_pc = base + 0x3A0U;
+    constexpr std::uint32_t jump_target = base + 0x440U;
+    state.set_pc(jump_pc);
+    state.set_next_pc(jump_pc + 4U);
+    state.write_gpr(1U, watched_address);
+    state.write_cop0(cop0_bpc, jump_target + 8U);
+    state.write_cop0(cop0_bpcm, 0xFFFFFFFFU);
+    state.write_cop0(cop0_bda, watched_address);
+    state.write_cop0(cop0_bdam, 0xFFFFFFFFU);
+    state.write_cop0(cop0_dcic,
+        cop0_dcic_de | cop0_dcic_pce | cop0_dcic_dae |
+        cop0_dcic_dr | cop0_dcic_kd | cop0_dcic_tr);
+    const auto jump_instruction = 0x08000000U |
+        ((jump_target >> 2U) & 0x03FFFFFFU);
+    if (memory.write32(jump_pc, jump_instruction) != MemoryAccess::success ||
+        memory.write32(jump_pc + 4U, 0x8C280000U) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::executed ||
+        !state.in_delay_slot() ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.read_cop0(cop0_epc) != jump_pc ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) == 0U ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_taken) == 0U ||
+        state.read_cop0(cop0_tar) != jump_target ||
+        (state.read_cop0(cop0_dcic) & cop0_dcic_pc) == 0U)
+        return fail(__LINE__);
+
+    // JR uses the captured register target, not a sequential PC estimate.
+    state.reset();
+    constexpr std::uint32_t jump_register_pc = base + 0x3C0U;
+    constexpr std::uint32_t jump_register_target = base + 0x480U;
+    state.set_pc(jump_register_pc);
+    state.set_next_pc(jump_register_pc + 4U);
+    state.write_gpr(1U, watched_address);
+    state.write_gpr(5U, jump_register_target);
+    state.write_cop0(cop0_bpc, jump_register_target + 8U);
+    state.write_cop0(cop0_bpcm, 0xFFFFFFFFU);
+    state.write_cop0(cop0_bda, watched_address);
+    state.write_cop0(cop0_bdam, 0xFFFFFFFFU);
+    state.write_cop0(cop0_dcic,
+        cop0_dcic_de | cop0_dcic_pce | cop0_dcic_dae |
+        cop0_dcic_dr | cop0_dcic_kd | cop0_dcic_tr);
+    if (memory.write32(jump_register_pc, 0x00A00008U) != MemoryAccess::success ||
+        memory.write32(jump_register_pc + 4U, 0x8C280000U) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::executed ||
+        !state.in_delay_slot() ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.read_cop0(cop0_epc) != jump_register_pc ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) == 0U ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_taken) == 0U ||
+        state.read_cop0(cop0_tar) != jump_register_target ||
+        (state.read_cop0(cop0_dcic) & cop0_dcic_pc) == 0U)
+        return fail(__LINE__);
+
     // A not-taken branch delay slot advances the look-ahead window from
     // the fall-through PC, not from the branch target.
     state.reset();
