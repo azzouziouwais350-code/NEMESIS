@@ -333,6 +333,106 @@ auto test_mips_interpreter() -> bool {
     }
 
     {
+        // Indirect control transfers must preserve the observer's adjacency
+        // relation across the architecturally resolved successor, without
+        // predicting the target or fetching it speculatively.
+        {
+            GuestMemory memory{};
+            CpuState cpu{};
+            constexpr std::uint32_t base = 0x80007000U;
+            constexpr std::uint32_t target = base + 0x20U;
+            constexpr std::uint32_t jalr = 0x00A0F809U; // JALR r31,r5
+            constexpr std::uint32_t delay_consumer = 0x03E01821U; // ADDU r3,r31,r0
+            constexpr std::uint32_t target_consumer = 0x00602021U; // ADDU r4,r3,r0
+            if (!require(
+                    memory.write32(base & 0x1FFFFFFFU, jalr) ==
+                        nemesis::mips::MemoryAccess::success &&
+                    memory.write32((base + 4U) & 0x1FFFFFFFU, delay_consumer) ==
+                        nemesis::mips::MemoryAccess::success &&
+                    memory.write32(target & 0x1FFFFFFFU, target_consumer) ==
+                        nemesis::mips::MemoryAccess::success,
+                    "shadow JALR RAW fixture setup"))
+                return false;
+            cpu.set_pc(base);
+            cpu.set_next_pc(base + 4U);
+            cpu.write_gpr(5U, target);
+            if (!require(step_instruction(cpu, memory) == StepResult::executed &&
+                    cpu.in_delay_slot() && cpu.delay_slot_branch_taken() &&
+                    cpu.delay_slot_target_address() == target,
+                    "JALR resolves indirect target and schedules delay slot"))
+                return false;
+            if (!require(step_instruction(cpu, memory) == StepResult::executed &&
+                    cpu.pc() == target && cpu.read_gpr(3U) == base + 8U,
+                    "JALR delay slot consumes link register"))
+                return false;
+            const auto& delay_latch = cpu.cpu_pipeline_state().stage(
+                nemesis::mips::CpuPipelineStage::decode);
+            if (!require(delay_latch.raw_dependency &&
+                    delay_latch.raw_dependency_register_mask == (1U << 31U) &&
+                    delay_latch.source_register_1 == 31U &&
+                    delay_latch.source_value_1 == base + 8U,
+                    "shadow observer detects JALR link-to-delay-slot RAW edge"))
+                return false;
+            if (!require(step_instruction(cpu, memory) == StepResult::executed &&
+                    cpu.read_gpr(4U) == base + 8U,
+                    "JALR target consumes delay-slot result"))
+                return false;
+            const auto& target_latch = cpu.cpu_pipeline_state().stage(
+                nemesis::mips::CpuPipelineStage::decode);
+            if (!require(target_latch.raw_dependency &&
+                    target_latch.raw_dependency_register_mask == (1U << 3U) &&
+                    target_latch.source_value_1 == base + 8U,
+                    "shadow observer follows JALR-resolved successor"))
+                return false;
+        }
+
+        {
+            GuestMemory memory{};
+            CpuState cpu{};
+            constexpr std::uint32_t base = 0x80007100U;
+            constexpr std::uint32_t target = base + 0x20U;
+            constexpr std::uint32_t jr = 0x00A00008U; // JR r5
+            constexpr std::uint32_t delay_producer = 0x00C71821U; // ADDU r3,r6,r7
+            constexpr std::uint32_t target_consumer = 0x00602021U; // ADDU r4,r3,r0
+            if (!require(
+                    memory.write32(base & 0x1FFFFFFFU, jr) ==
+                        nemesis::mips::MemoryAccess::success &&
+                    memory.write32((base + 4U) & 0x1FFFFFFFU, delay_producer) ==
+                        nemesis::mips::MemoryAccess::success &&
+                    memory.write32(target & 0x1FFFFFFFU, target_consumer) ==
+                        nemesis::mips::MemoryAccess::success,
+                    "shadow JR RAW fixture setup"))
+                return false;
+            cpu.set_pc(base);
+            cpu.set_next_pc(base + 4U);
+            cpu.write_gpr(5U, target);
+            cpu.write_gpr(6U, 0x12U);
+            cpu.write_gpr(7U, 0x34U);
+            if (!require(step_instruction(cpu, memory) == StepResult::executed &&
+                    cpu.in_delay_slot() && cpu.delay_slot_branch_taken() &&
+                    cpu.delay_slot_target_address() == target,
+                    "JR resolves indirect target and schedules delay slot"))
+                return false;
+            if (!require(step_instruction(cpu, memory) == StepResult::executed &&
+                    cpu.pc() == target && cpu.read_gpr(3U) == 0x46U,
+                    "JR delay slot retires onto indirect target"))
+                return false;
+            if (!require(step_instruction(cpu, memory) == StepResult::executed &&
+                    cpu.read_gpr(4U) == 0x46U,
+                    "JR target consumes delay-slot result"))
+                return false;
+            const auto& target_latch = cpu.cpu_pipeline_state().stage(
+                nemesis::mips::CpuPipelineStage::decode);
+            if (!require(target_latch.raw_dependency &&
+                    target_latch.raw_dependency_register_mask == (1U << 3U) &&
+                    target_latch.source_register_1 == 3U &&
+                    target_latch.source_value_1 == 0x46U,
+                    "shadow observer follows JR-resolved successor"))
+                return false;
+        }
+    }
+
+    {
         CpuState exception_state{};
         exception_state.set_pc(0x80012004U);
         exception_state.set_next_pc(0x80012008U);
