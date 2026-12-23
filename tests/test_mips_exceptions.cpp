@@ -32,6 +32,7 @@ auto test_mips_exceptions() -> bool {
     constexpr std::uint32_t base = 0x80010000U;
     constexpr std::uint32_t normal_vector = 0x80000080U;
     constexpr std::uint32_t bev_vector = 0xBFC00180U;
+    std::uint32_t word_value = 0U;
 
     GuestMemory memory;
     CpuState state{};
@@ -170,6 +171,96 @@ auto test_mips_exceptions() -> bool {
         (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) == 0U ||
         (state.read_cop0(cop0_cause) & cop0_cause_branch_taken) == 0U ||
         state.read_cop0(cop0_tar) != pc_branch_address + 12U)
+        return fail(__LINE__);
+
+    // A data-read breakpoint traps before a load can publish its delayed
+    // register result.
+    state.reset();
+    constexpr std::uint32_t data_read_pc = base + 0x300U;
+    constexpr std::uint32_t watched_address = 0x80020000U;
+    state.set_pc(data_read_pc);
+    state.set_next_pc(data_read_pc + 4U);
+    state.write_gpr(1U, watched_address);
+    state.write_gpr(8U, 0xA5A5A5A5U);
+    state.write_cop0(cop0_bda, watched_address);
+    state.write_cop0(cop0_bdam, 0xFFFFFFFFU);
+    state.write_cop0(cop0_dcic,
+        cop0_dcic_de | cop0_dcic_dae | cop0_dcic_dr |
+        cop0_dcic_kd | cop0_dcic_tr);
+    if (memory.write32(data_read_pc, 0x8C280000U) != MemoryAccess::success ||
+        memory.write32(watched_address, 0x12345678U) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.pc() != 0x80000040U ||
+        state.read_cop0(cop0_epc) != data_read_pc ||
+        (state.read_cop0(cop0_dcic) &
+            (cop0_dcic_db | cop0_dcic_da | cop0_dcic_read)) !=
+            (cop0_dcic_db | cop0_dcic_da | cop0_dcic_read) ||
+        state.read_gpr(8U) != 0xA5A5A5A5U ||
+        state.has_pending_load())
+        return fail(__LINE__);
+
+    // A data-write breakpoint traps before a store reaches GuestMemory.
+    state.reset();
+    constexpr std::uint32_t data_write_pc = base + 0x320U;
+    state.set_pc(data_write_pc);
+    state.set_next_pc(data_write_pc + 4U);
+    state.write_gpr(1U, watched_address);
+    state.write_gpr(8U, 0xDEADBEEFU);
+    state.write_cop0(cop0_bda, watched_address);
+    state.write_cop0(cop0_bdam, 0xFFFFFFFFU);
+    state.write_cop0(cop0_dcic,
+        cop0_dcic_de | cop0_dcic_dae | cop0_dcic_dw |
+        cop0_dcic_kd | cop0_dcic_tr);
+    if (memory.write32(data_write_pc, 0xAC280000U) != MemoryAccess::success ||
+        memory.write32(watched_address, 0xCAFEBABEU) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        (state.read_cop0(cop0_dcic) &
+            (cop0_dcic_db | cop0_dcic_da | cop0_dcic_write)) !=
+            (cop0_dcic_db | cop0_dcic_da | cop0_dcic_write) ||
+        memory.read32(watched_address, word_value) != MemoryAccess::success ||
+        word_value != 0xCAFEBABEU)
+        return fail(__LINE__);
+
+    // With TR clear, a matching read only records status and the load proceeds.
+    state.reset();
+    constexpr std::uint32_t data_status_pc = base + 0x340U;
+    state.set_pc(data_status_pc);
+    state.set_next_pc(data_status_pc + 4U);
+    state.write_gpr(1U, watched_address);
+    state.write_cop0(cop0_bda, watched_address);
+    state.write_cop0(cop0_bdam, 0xFFFFFFFFU);
+    state.write_cop0(cop0_dcic,
+        cop0_dcic_de | cop0_dcic_dae | cop0_dcic_dr | cop0_dcic_kd);
+    if (memory.write32(data_status_pc, 0x8C280000U) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::executed ||
+        !state.has_pending_load() ||
+        state.pending_load_register() != 8U ||
+        state.pending_load_value() != 0xCAFEBABEU ||
+        (state.read_cop0(cop0_dcic) &
+            (cop0_dcic_db | cop0_dcic_da | cop0_dcic_read)) !=
+            (cop0_dcic_db | cop0_dcic_da | cop0_dcic_read))
+        return fail(__LINE__);
+
+    // A data breakpoint in a taken branch delay slot records BD, BT and TAR.
+    state.reset();
+    constexpr std::uint32_t data_delay_pc = base + 0x360U;
+    state.set_pc(data_delay_pc);
+    state.set_next_pc(data_delay_pc + 4U);
+    state.write_gpr(1U, watched_address);
+    state.write_cop0(cop0_bda, watched_address);
+    state.write_cop0(cop0_bdam, 0xFFFFFFFFU);
+    state.write_cop0(cop0_dcic,
+        cop0_dcic_de | cop0_dcic_dae | cop0_dcic_dr |
+        cop0_dcic_kd | cop0_dcic_tr);
+    if (memory.write32(data_delay_pc, 0x10000002U) != MemoryAccess::success ||
+        memory.write32(data_delay_pc + 4U, 0x8C280000U) != MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::executed ||
+        !state.in_delay_slot() ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.read_cop0(cop0_epc) != data_delay_pc ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) == 0U ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_taken) == 0U ||
+        state.read_cop0(cop0_tar) != data_delay_pc + 12U)
         return fail(__LINE__);
 
     // Reserved encodings enter the non-BEV general exception vector.
