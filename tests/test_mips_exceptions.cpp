@@ -448,7 +448,7 @@ auto test_mips_exceptions() -> bool {
 
     // PS1 COP0 registers 16-31 bypass CU0 gating in user mode.
     // Writes are ignored; reads leave rt unchanged and schedule no load.
-    constexpr std::uint32_t garbage_cop0_code = 0x00010068U;
+    constexpr std::uint32_t nonexistent_cop0_code = 0x00010068U;
     state.set_pc(garbage_cop0_code);
     state.set_next_pc(garbage_cop0_code + 4U);
     state.write_cop0(cop0_status, cop0_status_ku_current);
