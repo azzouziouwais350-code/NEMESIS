@@ -45,6 +45,16 @@ auto test_mips_decoder() -> bool {
     const auto rfe = decode(0x42000010U);
     if (rfe.operation != Operation::rfe) return false;
 
+    const auto bc0f = decode(0x41000003U); // BC0F +3
+    const auto bc0t = decode(0x41010003U); // BC0T +3
+    const auto bc0f_bit1 = decode(0x41020003U); // RT bit 1 ignored
+    const auto bc0t_bit1 = decode(0x41030003U); // RT bit 1 ignored
+    if (bc0f.operation != Operation::bc0f || bc0f.immediate != 3 ||
+        bc0t.operation != Operation::bc0t || bc0t.immediate != 3 ||
+        bc0f_bit1.operation != Operation::bc0f ||
+        bc0t_bit1.operation != Operation::bc0t) return false;
+
+
     // Reserved-field validation for SPECIAL encodings.
     if (decode(0x00200000U).supported()) return false; // SLL with rs != 0
     if (decode(0x00200002U).supported()) return false; // SRL with rs != 0
@@ -63,6 +73,8 @@ auto test_mips_decoder() -> bool {
     if (decode(0x40086001U).supported()) return false; // MFC0 low reserved bits
     if (decode(0x40886001U).supported()) return false; // MTC0 low reserved bits
     if (decode(0x42000011U).supported()) return false; // malformed RFE
+    if (decode(0x41040001U).supported()) return false; // BC0 RT reserved bits
+    if (decode(0x41200001U).supported()) return false; // unsupported COP0 branch rs
     if (decode(0xFC000000U).supported()) return false;
 
     // Operation-aware GPR dependency metadata used by CPU hazard modeling.
