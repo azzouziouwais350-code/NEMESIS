@@ -305,6 +305,20 @@ forwarding, stall duration, all interrupt interleavings, or every continuation
 backend. Those remain separate test targets before any pipeline execution
 semantics are introduced.
 
+[V] The architectural interrupt boundary is now covered on both sides of a
+conditional branch outcome. The taken-branch fixture verifies `Cause.BD` and
+`Cause.BT`, with `TAR` identifying the taken target context; the untaken-branch
+fixture verifies `Cause.BD` remains set while `Cause.BT` stays clear and the
+pre-existing `TAR` value is preserved. Both tests recognize the enabled PS1
+interrupt before executing the delay-slot instruction, verify that its GPR
+side effect has not occurred, and check exception entry clears the shadow
+pipeline state and completed-instruction history.
+
+[H] These are interpreter-level architectural boundary regressions. They do
+not establish the exact interrupt sampling cycle of physical R3000A hardware,
+nor do they qualify interrupt arrival at every internal-memory continuation
+phase.
+
 ### IF/RD boundary audit — current interpreter observer
 
 [V] The current `step_instruction_impl` path has one authoritative instruction
