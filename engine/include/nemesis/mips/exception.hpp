@@ -28,6 +28,7 @@ inline constexpr std::uint32_t cop0_dcic_pce = 1U << 24U;
 inline constexpr std::uint32_t cop0_dcic_dae = 1U << 25U;
 inline constexpr std::uint32_t cop0_dcic_dr = 1U << 26U;
 inline constexpr std::uint32_t cop0_dcic_dw = 1U << 27U;
+inline constexpr std::uint32_t cop0_dcic_te = 1U << 28U;
 inline constexpr std::uint32_t cop0_dcic_kd = 1U << 29U;
 inline constexpr std::uint32_t cop0_dcic_ud = 1U << 30U;
 inline constexpr std::uint32_t cop0_dcic_tr = 1U << 31U;
