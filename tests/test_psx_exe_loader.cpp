@@ -174,9 +174,9 @@ auto check_cue_disc_boot_handoff() -> bool {
     {
         std::ofstream cue(cue_path, std::ios::binary);
         if (!cue) return false;
-        cue << "FILE \\"boot.bin\\" BINARY\\n"
-               "TRACK 01 MODE1/2048\\n"
-               "INDEX 01 00:00:00\\n";
+        cue << "FILE \"boot.bin\" BINARY\n"
+               "TRACK 01 MODE1/2048\n"
+               "INDEX 01 00:00:00\n";
         if (!cue) return false;
     }
 
