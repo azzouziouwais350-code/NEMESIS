@@ -50,7 +50,7 @@ auto make_directory_record(std::span<std::uint8_t> out,
 } // namespace
 
 auto test_iso9660() -> bool {
-    const auto fail = [](int stage) noexcept { std::fprintf(stderr, "[ISO9660] stage %d failed\\n", stage); return false; };
+    const auto fail = [](int stage) noexcept { std::fprintf(stderr, "[ISO9660] stage %d failed\n", stage); return false; };
     using namespace nemesis::disc;
     std::array<std::uint8_t, 2048U> sector{};
     sector[0U] = 1U;
@@ -90,6 +90,13 @@ auto test_iso9660() -> bool {
     if (parse_iso9660_primary_volume_descriptor(malformed, descriptor) !=
         Iso9660Error::invalid_root_directory)
         return fail(5);
+
+    malformed = sector;
+    make_directory_record(std::span<std::uint8_t>(malformed).subspan(156U, 34U),
+                          1199U, 4096U, 0x02U, 0U);
+    if (parse_iso9660_primary_volume_descriptor(malformed, descriptor) !=
+        Iso9660Error::invalid_root_directory)
+        return fail(7);
 
     std::array<std::uint8_t, 34U> record{};
     make_directory_record(record, 77U, 4096U, 0U, 'A');
