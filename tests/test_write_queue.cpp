@@ -390,6 +390,76 @@ auto test_write_queue() -> bool {
     store_instruction.rs = 1U;
     store_instruction.rt = 2U;
 
+    // Every live-store payload must use the same lane positioning as
+    // CpuBusMemory::write8/write16/write32/write_masked32. In particular,
+    // SH at byte offset 2 drives the halfword on lanes 2-3, not 0-1.
+    constexpr nemesis::mips::Operation store_operations[]{
+        nemesis::mips::Operation::sb,
+        nemesis::mips::Operation::sh,
+        nemesis::mips::Operation::sw,
+        nemesis::mips::Operation::swl,
+        nemesis::mips::Operation::swr};
+    constexpr std::uint32_t store_source = 0xA1B2C3D4U;
+    for (const auto operation : store_operations) {
+        for (std::uint32_t offset = 0U; offset < 4U; ++offset) {
+            auto decoded_store = store_instruction;
+            decoded_store.operation = operation;
+            nemesis::mips::CpuStoreContinuationState staged_store{};
+            if (!nemesis::mips::begin_cpu_store_continuation(
+                    decoded_store, 0x80006000U, 0x80006004U, false,
+                    0x00002000U + offset, 0x00002000U, store_source,
+                    staged_store))
+                return false;
+            const bool should_validate =
+                (operation != nemesis::mips::Operation::sh || (offset & 1U) == 0U) &&
+                (operation != nemesis::mips::Operation::sw || offset == 0U);
+            if (nemesis::mips::validate_cpu_store_continuation(staged_store) !=
+                should_validate)
+                return false;
+            if (!should_validate) continue;
+            if (!nemesis::mips::stage_cpu_store_continuation_payload(staged_store))
+                return false;
+
+            std::uint32_t expected_address = 0x00002000U + offset;
+            std::uint32_t expected_value = store_source;
+            std::uint8_t expected_enable = 0x0FU;
+            switch (operation) {
+            case nemesis::mips::Operation::sb:
+                expected_value = (store_source & 0xFFU) << (offset * 8U);
+                expected_enable = static_cast<std::uint8_t>(1U << offset);
+                break;
+            case nemesis::mips::Operation::sh:
+                expected_value = (store_source & 0xFFFFU) << ((offset & 2U) * 8U);
+                expected_enable = static_cast<std::uint8_t>(3U << (offset & 2U));
+                break;
+            case nemesis::mips::Operation::sw:
+                break;
+            case nemesis::mips::Operation::swl:
+                expected_address &= ~3U;
+                expected_value = offset == 0U ? store_source >> 24U :
+                    offset == 1U ? store_source >> 16U :
+                    offset == 2U ? store_source >> 8U : store_source;
+                expected_enable = offset == 0U ? 0x01U :
+                    offset == 1U ? 0x03U : offset == 2U ? 0x07U : 0x0FU;
+                break;
+            case nemesis::mips::Operation::swr:
+                expected_address &= ~3U;
+                expected_value = offset == 0U ? store_source :
+                    offset == 1U ? store_source << 8U :
+                    offset == 2U ? store_source << 16U : store_source << 24U;
+                expected_enable = offset == 0U ? 0x0FU :
+                    offset == 1U ? 0x0EU : offset == 2U ? 0x0CU : 0x08U;
+                break;
+            default:
+                return false;
+            }
+            if (staged_store.bus_address != expected_address ||
+                staged_store.bus_value != expected_value ||
+                staged_store.byte_enable != expected_enable)
+                return false;
+        }
+    }
+
     // A full queue cannot partially publish a prepared continuation.
     nemesis::mips::CpuWriteQueue full_queue{};
     for (std::uint32_t index = 0U; index < 4U; ++index) {
