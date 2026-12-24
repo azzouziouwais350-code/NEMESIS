@@ -37,18 +37,20 @@ public:
     // No firmware is bundled; malformed lengths leave the current image intact.
     auto load_bios_rom(std::span<const std::byte> image) noexcept -> bool {
         if (image.size() != bios_rom_size) return false;
+        std::vector<std::byte> replacement{};
         try {
-            bios_rom_.assign(image.begin(), image.end());
+            replacement.assign(image.begin(), image.end());
         } catch (...) {
             return false;
         }
+        bios_rom_.swap(replacement);
         bios_rom_loaded_ = true;
         return true;
     }
 
     auto unload_bios_rom() noexcept -> void {
         bios_rom_loaded_ = false;
-        bios_rom_.clear();
+        std::vector<std::byte>{}.swap(bios_rom_);
     }
 
     [[nodiscard]] auto bios_rom_loaded() const noexcept -> bool {
