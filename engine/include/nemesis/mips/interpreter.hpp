@@ -17,8 +17,8 @@ enum class StepResult : unsigned char {
     breakpoint_exception,
     coprocessor_unusable,
     exception_taken,
-    // A bus-backed RAM load is suspended; call step_instruction again with
-    // the same CpuState and PsxBus to resume the captured instruction.
+    // A bus-backed RAM load or a store blocked by a full W-buffer is
+    // suspended; call step_instruction again with the same CPU and bus to resume.
     waiting,
     // A sampled load could not retire because the live CPU state no longer
     // matches its captured instruction snapshot. Restore that state and retry,
