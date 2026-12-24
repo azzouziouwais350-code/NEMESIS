@@ -9,7 +9,7 @@ namespace nemesis::mips {
 // This class deliberately knows nothing about the CPU clock, RAM, DMA
 // controller, or queue ownership. The caller supplies one bus-grant decision
 // per attempted transfer cycle and performs the RAM commit only after
-// commit_ready. It is not connected to interpreter execution.
+// commit_ready. The tracker does not itself drive or suspend interpreter execution.
 enum class CpuWriteFlushProgressState : std::uint8_t {
     idle,
     waiting_for_bus,
