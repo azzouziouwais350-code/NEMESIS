@@ -351,29 +351,38 @@ auto test_cpu_internal_memory_load_execution() -> bool {
     if (!begin_cpu_internal_memory_load_execution(request, preparation_retry_state))
         return false;
     LoadProbe preparation_probe{};
+    LoadBus preparation_bus{};
+    LoadCpu preparation_cpu{};
+    CpuSharedClockScheduler preparation_scheduler{};
     preparation_probe.prepare_succeeds = false;
     if (step_cpu_internal_memory_load_execution(
             &preparation_probe, grant_load, prepare_load, read_load,
-            preparation_retry_state, bus, cpu, scheduler, synchronize) !=
+            preparation_retry_state, preparation_bus, preparation_cpu,
+            preparation_scheduler, synchronize) !=
             CpuInternalMemoryStepResult::preparation_failed ||
         preparation_retry_state.instruction.phase !=
             CpuInstructionContinuationPhase::suspended ||
         preparation_retry_state.memory.phase != CpuInternalMemoryPhase::issued ||
         preparation_retry_state.memory.read_ordering_prepared ||
         preparation_probe.prepares != 1U || preparation_probe.grants != 0U ||
-        preparation_probe.reads != 0U || scheduler.ledger().total_cycles != 1U ||
+        preparation_probe.reads != 0U ||
+        preparation_scheduler.ledger().total_cycles != 0U ||
+        preparation_bus.cycles != 0U || preparation_cpu.hilo_cycles != 0U ||
         !cpu_internal_memory_load_execution_is_coherent(preparation_retry_state))
         return false;
 
     preparation_probe.prepare_succeeds = true;
     if (step_cpu_internal_memory_load_execution(
             &preparation_probe, grant_load, prepare_load, read_load,
-            preparation_retry_state, bus, cpu, scheduler, synchronize) !=
+            preparation_retry_state, preparation_bus, preparation_cpu,
+            preparation_scheduler, synchronize) !=
             CpuInternalMemoryStepResult::waiting ||
         preparation_retry_state.memory.phase != CpuInternalMemoryPhase::waiting ||
         !preparation_retry_state.memory.read_ordering_prepared ||
         preparation_probe.prepares != 2U || preparation_probe.grants != 1U ||
-        preparation_probe.reads != 0U || scheduler.ledger().total_cycles != 2U ||
+        preparation_probe.reads != 0U ||
+        preparation_scheduler.ledger().total_cycles != 1U ||
+        preparation_bus.cycles != 1U || preparation_cpu.hilo_cycles != 1U ||
         !cpu_internal_memory_load_execution_is_coherent(preparation_retry_state) ||
         !cancel_unstarted_cpu_internal_memory_load_execution(preparation_retry_state))
         return false;
