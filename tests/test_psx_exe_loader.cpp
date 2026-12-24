@@ -200,7 +200,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     if (machine.reset_for_bios_boot() !=
             nemesis::mips::PsxBootMachineMediaError::bios_not_loaded)
         return false;
-    std::array<std::byte, nemesis::mips::PsxBus::bios_rom_size> bios{};
+    std::vector<std::byte> bios(nemesis::mips::PsxBus::bios_rom_size);
     // Synthetic firmware program: guest MIPS code configures Setloc/ReadS,
     // enables the CD-ROM data request, and programs DMA3 (DPCR, DICR, MADR,
     // BCR and CHCR). The host advances the shared hardware clock; it does not
