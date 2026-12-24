@@ -267,7 +267,7 @@ auto check_cdrom_read_from_cue(const std::filesystem::path& root) -> bool {
             nemesis::mips::MemoryAccess::success;
     };
     std::uint8_t response = 0U;
-    std::uint8_t response = 0U;\n    if (!write_cd(0U, 0U) || !write_cd(2U, 0x00U) ||
+    if (!write_cd(0U, 0U) || !write_cd(2U, 0x00U) ||
         !write_cd(2U, 0x02U) || !write_cd(2U, 0x00U) ||
         !write_cd(1U, nemesis::mips::CdromController::command_setloc) ||
         bus.read8(base + 1U, response) != nemesis::mips::MemoryAccess::success ||
