@@ -1842,7 +1842,7 @@ auto test_dma_controller() -> bool {
             // DMA5's grant moves it to rank 0; all channels it had outranked
             // become one rank older. The remaining ranks are observable live.
             equal_priority_bus.read32(arbitration_state, word) !=
-                MemoryAccess::success || word != 0x00D5AC6881U)
+                MemoryAccess::success || word != 0x001858D1U)
             return fail(__LINE__);
 
         equal_priority_bus.advance_cpu_cycles(2U);
@@ -1855,7 +1855,7 @@ auto test_dma_controller() -> bool {
             // OTC's subsequent grant moves DMA6 to rank 0 and ages the
             // channels that were more recently served than DMA6.
             equal_priority_bus.read32(arbitration_state, word) !=
-                MemoryAccess::success || word != 0x001E6D5A82U)
+                MemoryAccess::success || word != 0x0000EB1AU)
             return fail(__LINE__);
     }
 
