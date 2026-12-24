@@ -405,7 +405,10 @@ auto test_write_queue() -> bool {
         nemesis::mips::publish_cpu_store_continuation(full_queue, blocked_store) ||
         blocked_store.phase !=
             nemesis::mips::CpuStoreContinuationPhase::payload_staged ||
-        full_queue.size() != nemesis::mips::CpuWriteQueue::capacity)
+        full_queue.size() != nemesis::mips::CpuWriteQueue::capacity ||
+        full_queue.front() == nullptr ||
+        full_queue.front()->address != 0x00007000U ||
+        full_queue.front()->value != 1U)
         return false;
     nemesis::mips::CpuWriteQueueEntry freed_slot{};
     if (!full_queue.pop(freed_slot) ||
