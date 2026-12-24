@@ -1,6 +1,8 @@
 #include <nemesis/mips/write_queue.hpp>
 #include <nemesis/mips/cpu_write_flush_timing.hpp>
 #include <nemesis/mips/cpu_write_flush_progress.hpp>
+#include <nemesis/mips/cpu_write_flush_cycle_driver.hpp>
+#include <nemesis/mips/cpu_shared_clock_scheduler.hpp>
 
 #include <cstdint>
 
@@ -240,6 +242,79 @@ auto test_write_queue() -> bool {
             CpuWriteFlushAdvanceResult::commit_ready ||
         !progress.mark_committed() ||
         progress.state() != CpuWriteFlushProgressState::complete)
+        return false;
+
+    // Exercise the real shared-clock scheduler through the flush-cycle
+    // adapter. Denied grants still advance peripherals, HI/LO and IRQ once;
+    // granted slots additionally consume one flush-transfer cycle.
+    struct FlushTestBus final {
+        bool grant{};
+        std::uint32_t bus_cycles{};
+        [[nodiscard]] auto cpu_bus_available_for(
+            std::uint32_t, bool) const noexcept -> bool { return grant; }
+        auto advance_cpu_cycles(std::uint32_t cycles) noexcept -> void {
+            bus_cycles += cycles;
+        }
+    };
+    struct FlushTestCpu final {
+        std::uint32_t hilo_cycles{};
+        auto advance_hilo_cycles(std::uint32_t cycles) noexcept -> void {
+            hilo_cycles += cycles;
+        }
+    };
+    using nemesis::mips::CpuWriteFlushCycleResult;
+    using nemesis::mips::advance_cpu_write_flush_cycle;
+    FlushTestBus flush_bus{};
+    FlushTestCpu flush_cpu{};
+    nemesis::mips::CpuSharedClockScheduler flush_scheduler{};
+    std::uint32_t irq_syncs = 0U;
+    auto sync_irq = [&irq_syncs]() noexcept { ++irq_syncs; };
+    CpuWriteFlushProgress scheduled_progress{};
+    if (!scheduled_progress.request(0x00004003U, 2U) ||
+        advance_cpu_write_flush_cycle(
+            scheduled_progress, flush_bus, flush_cpu, flush_scheduler,
+            sync_irq) != CpuWriteFlushCycleResult::waiting_for_bus ||
+        scheduled_progress.remaining_cycles() != 2U ||
+        flush_bus.bus_cycles != 1U || flush_cpu.hilo_cycles != 1U ||
+        irq_syncs != 1U)
+        return false;
+
+    flush_bus.grant = true;
+    if (advance_cpu_write_flush_cycle(
+            scheduled_progress, flush_bus, flush_cpu, flush_scheduler,
+            sync_irq) != CpuWriteFlushCycleResult::cycle_consumed ||
+        scheduled_progress.remaining_cycles() != 1U ||
+        flush_bus.bus_cycles != 2U || flush_cpu.hilo_cycles != 2U ||
+        irq_syncs != 2U)
+        return false;
+
+    flush_bus.grant = false;
+    if (advance_cpu_write_flush_cycle(
+            scheduled_progress, flush_bus, flush_cpu, flush_scheduler,
+            sync_irq) != CpuWriteFlushCycleResult::waiting_for_bus ||
+        scheduled_progress.remaining_cycles() != 1U ||
+        flush_bus.bus_cycles != 3U || flush_cpu.hilo_cycles != 3U ||
+        irq_syncs != 3U)
+        return false;
+
+    flush_bus.grant = true;
+    if (advance_cpu_write_flush_cycle(
+            scheduled_progress, flush_bus, flush_cpu, flush_scheduler,
+            sync_irq) != CpuWriteFlushCycleResult::commit_ready ||
+        scheduled_progress.remaining_cycles() != 0U ||
+        flush_bus.bus_cycles != 4U || flush_cpu.hilo_cycles != 4U ||
+        irq_syncs != 4U ||
+        flush_scheduler.ledger().total_cycles != 4U ||
+        flush_scheduler.ledger().bus_cycles != 4U ||
+        flush_scheduler.ledger().hilo_cycles != 4U ||
+        flush_scheduler.ledger().irq_sync_points != 4U)
+        return false;
+
+    // commit_ready is stable and must not consume another shared clock.
+    if (advance_cpu_write_flush_cycle(
+            scheduled_progress, flush_bus, flush_cpu, flush_scheduler,
+            sync_irq) != CpuWriteFlushCycleResult::commit_ready ||
+        flush_bus.bus_cycles != 4U || !scheduled_progress.mark_committed())
         return false;
 
     return queue.empty() && queue.size() == 0U && queue.front() == nullptr;
