@@ -15,7 +15,6 @@
 #include <string>
 #include <system_error>
 #include <cstring>
-#include <cstdio>
 #include <vector>
 
 namespace {
@@ -195,7 +194,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // enables the CD-ROM data request, and programs DMA3 (DPCR, DICR, MADR,
     // BCR and CHCR). The host advances the shared hardware clock; it does not
     // write the DMA registers or copy sector bytes into RAM.
-    constexpr std::array<std::uint32_t, 45U> bios_program{
+    constexpr std::array<std::uint32_t, 49U> bios_program{
         0x3C011F80U, // lui   r1, 0x1F80
         0x34211800U, // ori   r1, r1, 0x1800
         0xA0200000U, // sb    r0, 0(r1)   (select CD-ROM index 0)
@@ -229,18 +228,22 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x3C051F80U, // lui   r5, 0x1F80
         0x34A51000U, // ori   r5, r5, 0x1000 (DMA register base)
         0x8CA600B8U, // lw    r6, 0xB8(r5) (observe DMA3 CHCR)
+        0x00000000U, // nop   (R3000A load delay)
         0x3C0AA000U, // lui   r10, 0xA000 (KSEG1 RAM, bypass CPU W-buffer)
-        0xAD465004U, // sw    r6, 0x4004(r10) (save CHCR uncached)
+        0xAD465004U, // sw    r6, 0x5004(r10) (save CHCR uncached)
         0x8CA600F4U, // lw    r6, 0xF4(r5) (observe DICR)
-        0xAD465008U, // sw    r6, 0x4008(r10) (save DICR uncached)
+        0x00000000U, // nop   (R3000A load delay)
+        0xAD465008U, // sw    r6, 0x5008(r10) (save DICR uncached)
         0x3C071F80U, // lui   r7, 0x1F80
         0x34E71070U, // ori   r7, r7, 0x1070 (I_STAT)
         0x8CE90000U, // lw    r9, 0(r7) (observe pending IRQ3 before ack)
+        0x00000000U, // nop   (R3000A load delay)
         0xAD495010U, // sw    r9, 0x5010(r10) (save pre-ack I_STAT uncached)
         0x2408FFF7U, // addiu r8, r0, -9 (clear only IRQ3)
         0xACE80000U, // sw    r8, 0(r7) (guest acknowledges DMA3 IRQ)
         0x8CE90000U, // lw    r9, 0(r7) (read back I_STAT)
-        0xAD49500CU  // sw    r9, 0x400C(r10) (save status uncached)
+        0x00000000U, // nop   (R3000A load delay)
+        0xAD49500CU  // sw    r9, 0x500C(r10) (save status uncached)
     };
     for (std::size_t instruction = 0U;
          instruction < bios_program.size(); ++instruction) {
@@ -269,7 +272,6 @@ auto check_cue_disc_boot_handoff() -> bool {
          instruction < bios_setup_instruction_count; ++instruction) {
         const auto step = machine.step();
         if (step != nemesis::mips::StepResult::executed) {
-            std::fprintf(stderr, "BIOS setup step %zu failed: %u PC=%08X\\n", instruction, static_cast<unsigned>(step), machine.cpu().pc());
             return false;
         }
     }
@@ -283,17 +285,12 @@ auto check_cue_disc_boot_handoff() -> bool {
     machine.bus().advance_cpu_cycles(
         nemesis::mips::CdromController::normal_sector_period_cycles +
         512U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
-    std::uint32_t debug_chcr = 0U, debug_dicr = 0U;
-    machine.bus().read32(0x1F8010B8U, debug_chcr);
-    machine.bus().read32(0x1F8010F4U, debug_dicr);
-    std::fprintf(stderr, "after DMA advance: PC=%08X CHCR=%08X DICR=%08X I_STAT=%08X\\n", machine.cpu().pc(), debug_chcr, debug_dicr, machine.bus().interrupts().status());
     // Resume guest firmware after the host advances device time. The guest
     // reads DMA3 completion state and acknowledges only IRQ3 through I_STAT.
     for (std::size_t instruction = 30U;
          instruction < bios_program.size(); ++instruction) {
         const auto step = machine.step();
         if (step != nemesis::mips::StepResult::executed) {
-            std::fprintf(stderr, "BIOS completion step %zu failed: %u PC=%08X\\n", instruction, static_cast<unsigned>(step), machine.cpu().pc());
             return false;
         }
     }
@@ -309,7 +306,6 @@ auto check_cue_disc_boot_handoff() -> bool {
         if (machine.bus().read32(
                 0x00004000U + static_cast<std::uint32_t>(offset), actual) !=
                 nemesis::mips::MemoryAccess::success || actual != expected_word) {
-            std::fprintf(stderr, "DMA RAM mismatch word=%zu actual=%08X expected=%08X\\n", word_index, actual, expected_word);
             return false;
         }
     }
@@ -323,7 +319,6 @@ auto check_cue_disc_boot_handoff() -> bool {
         (dma_interrupt & ((1U << 27U) | (1U << 31U))) !=
             ((1U << 27U) | (1U << 31U)) ||
         (machine.bus().interrupts().status() & (1U << 3U)) != 0U) {
-        std::fprintf(stderr, "DMA status check failed CHCR=%08X DICR=%08X I_STAT=%08X\\n", dma_control, dma_interrupt, machine.bus().interrupts().status());
         return false;
     }
     std::uint32_t guest_chcr = 0U;
@@ -344,7 +339,6 @@ auto check_cue_disc_boot_handoff() -> bool {
         (guest_i_stat_before_ack & (1U << 3U)) == 0U ||
         guest_i_stat_after_ack != 0U ||
         (machine.bus().interrupts().status() & (1U << 3U)) != 0U) {
-        std::fprintf(stderr, "Guest status failed CHCR=%08X DICR=%08X I_STAT(pre/post)=%08X/%08X IRQ=%08X\\n", guest_chcr, guest_dicr, guest_i_stat_before_ack, guest_i_stat_after_ack, machine.bus().interrupts().status());
         return false;
     }
     machine.eject_disc();
