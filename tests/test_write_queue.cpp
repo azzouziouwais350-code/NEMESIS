@@ -3,6 +3,7 @@
 #include <nemesis/mips/cpu_write_flush_progress.hpp>
 #include <nemesis/mips/cpu_write_flush_cycle_driver.hpp>
 #include <nemesis/mips/cpu_shared_clock_scheduler.hpp>
+#include <nemesis/mips/cpu_state.hpp>
 
 #include <cstdint>
 
@@ -242,6 +243,24 @@ auto test_write_queue() -> bool {
             CpuWriteFlushAdvanceResult::commit_ready ||
         !progress.mark_committed() ||
         progress.state() != CpuWriteFlushProgressState::complete)
+        return false;
+
+    // The active flush cursor belongs to CpuState, not a short-lived
+    // CpuWriteBuffer adapter. It survives adapter-scope boundaries and reset
+    // explicitly cancels it alongside the architectural write queue.
+    nemesis::mips::CpuState flush_owner{};
+    auto& owned_progress = flush_owner.cpu_write_flush_progress();
+    if (!owned_progress.request(0x00006000U, 2U) ||
+        owned_progress.advance_cycle(false) !=
+            CpuWriteFlushAdvanceResult::waiting_for_bus ||
+        flush_owner.cpu_write_flush_progress().active_address() !=
+            0x00006000U ||
+        flush_owner.cpu_write_flush_progress().remaining_cycles() != 2U)
+        return false;
+    flush_owner.reset();
+    if (flush_owner.cpu_write_flush_progress().state() !=
+            CpuWriteFlushProgressState::idle ||
+        flush_owner.cpu_write_flush_progress().remaining_cycles() != 0U)
         return false;
 
     // Exercise the real shared-clock scheduler through the flush-cycle
