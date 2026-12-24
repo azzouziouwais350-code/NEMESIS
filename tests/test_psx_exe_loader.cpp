@@ -258,8 +258,11 @@ auto check_cue_disc_boot_handoff() -> bool {
             nemesis::mips::PsxBootMachineMediaError::none ||
         machine.cpu().pc() != nemesis::mips::CpuState::psx_bios_entry_address)
         return false;
+    // Execute only the setup portion before device time advances. The
+    // completion/IRQ-observation instructions must run after DMA3 finishes.
+    constexpr std::size_t bios_setup_instruction_count = 30U;
     for (std::size_t instruction = 0U;
-         instruction < bios_program.size(); ++instruction) {
+         instruction < bios_setup_instruction_count; ++instruction) {
         if (machine.step() != nemesis::mips::StepResult::executed)
             return false;
     }
