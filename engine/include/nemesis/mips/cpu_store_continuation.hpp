@@ -151,14 +151,9 @@ struct CpuStoreContinuationState final {
     if (!queue.enqueue_with_id(
             state.bus_address, state.bus_value, state.byte_enable, entry_id))
         return false;
-    if (!mark_cpu_store_continuation_enqueued(entry_id, state)) {
-        // This transition is guaranteed by the phase check above; keep the
-        // defensive rollback explicit if the lifecycle is extended later.
-        CpuWriteQueueEntry discarded{};
-        (void)queue.pop(discarded);
-        return false;
-    }
-    return true;
+    // With a non-zero ID returned by enqueue_with_id and the phase checked
+    // above, this transition is deterministic and cannot reject publication.
+    return mark_cpu_store_continuation_enqueued(entry_id, state);
 }
 
 // Cancellation is legal only before publication to the W-buffer. Once
