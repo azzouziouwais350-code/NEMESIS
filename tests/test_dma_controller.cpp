@@ -1,5 +1,6 @@
 #include <nemesis/mips/psx_bus.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdio>
 #include <memory>
@@ -105,18 +106,24 @@ constexpr auto dpcr_priority_matrix_is_consistent() noexcept -> bool {
 
 static_assert(dpcr_priority_matrix_is_consistent());
 
-constexpr auto dpcr_equal_priority_exclusion_is_consistent() noexcept -> bool {
+constexpr auto dpcr_equal_priority_age_is_consistent() noexcept -> bool {
     using nemesis::mips::DmaController;
-    constexpr std::uint32_t equal = (0x9U << 12U) | (0x9U << 16U);
-    constexpr auto both = static_cast<std::uint8_t>((1U << 3U) | (1U << 4U));
-    if (DmaController::select_priority_winner(equal, both, 4) != 3) return false;
-    if (DmaController::select_priority_winner(equal, both, 3) != 4) return false;
-    if (DmaController::select_priority_winner(equal, 1U << 4U, 4) != 4)
-        return false;
-    constexpr std::uint32_t different = (0xAU << 12U) | (0x9U << 16U);
-    return DmaController::select_priority_winner(different, both, 4) == 4;
+    constexpr std::uint32_t equal =
+        (0x8U << 8U) | (0x8U << 12U) | (0x8U << 20U);
+    constexpr auto requesters = static_cast<std::uint8_t>(
+        (1U << 2U) | (1U << 3U) | (1U << 5U));
+    constexpr std::array<int, 6U> expected{5, 3, 2, 5, 3, 2};
+    auto ranks = DmaController::reset_arbitration_ranks();
+    for (const auto channel : expected) {
+        const auto winner = DmaController::select_priority_winner(
+            equal, requesters, ranks);
+        if (winner != channel) return false;
+        DmaController::record_arbitration_grant(
+            ranks, static_cast<std::size_t>(winner));
+    }
+    return true;
 }
-static_assert(dpcr_equal_priority_exclusion_is_consistent());
+static_assert(dpcr_equal_priority_age_is_consistent());
 } // namespace
 
 auto test_dma_controller() -> bool {
@@ -148,6 +155,7 @@ auto test_dma_controller() -> bool {
     constexpr std::uint32_t chcr = 0x1F8010E8U;
     constexpr std::uint32_t dpcr = 0x1F8010F0U;
     constexpr std::uint32_t dicr = 0x1F8010F4U;
+    constexpr std::uint32_t arbitration_state = 0x1F8010F8U;
     constexpr std::uint32_t dev4_delay = 0x1F801014U;
     constexpr std::uint32_t com_delay = 0x1F801020U;
     constexpr std::uint32_t destination = 0x00001000U;
@@ -182,6 +190,22 @@ auto test_dma_controller() -> bool {
     if (register_bus.write32(dicr, 1U << 15U) != MemoryAccess::success ||
         register_bus.read32(dicr, word) != MemoryAccess::success ||
         (word & 0x80008000U) != 0x80008000U) return fail(__LINE__);
+
+    // DICR arbitration state exposes the seven 3-bit age ranks and ignores writes.
+    constexpr auto reset_ranks = DmaController::reset_arbitration_ranks();
+    constexpr auto packed_reset_ranks = [] {
+        std::uint32_t value = 0U;
+        constexpr auto ranks = DmaController::reset_arbitration_ranks();
+        for (std::size_t channel = 0U; channel < ranks.size(); ++channel)
+            value |= static_cast<std::uint32_t>(ranks[channel]) << (channel * 3U);
+        return value;
+    }();
+    (void)reset_ranks;
+    if (register_bus.read32(arbitration_state, word) != MemoryAccess::success ||
+        word != packed_reset_ranks ||
+        register_bus.write32(arbitration_state, 0xFFFFFFFFU) != MemoryAccess::success ||
+        register_bus.read32(arbitration_state, word) != MemoryAccess::success ||
+        word != packed_reset_ranks) return fail(__LINE__);
 
     PsxBus bus{};
     if (bus.write32(destination, 0xDEADBEEFU) != MemoryAccess::success)
