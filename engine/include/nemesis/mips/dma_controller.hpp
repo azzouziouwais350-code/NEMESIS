@@ -66,10 +66,8 @@ public:
     }
 
     // Returns the next channel from a set of simultaneously requesting,
-    // enabled channels. Lower numeric priority wins. At equal priority the
-    // higher channel number wins, except that the channel served at the
-    // preceding arbitration boundary sits out this pick when an equal-priority
-    // peer is also requesting. The hardware exclusion duration is unknown.
+    // enabled channels. Lower numeric priority wins; equal priorities use
+    // the global age ranks so the longest-waiting channel is selected.
     using ArbitrationRanks = std::array<std::uint8_t, 7U>;
 
     // Rank 0 is most recently served; rank 6 is oldest. At reset, higher
