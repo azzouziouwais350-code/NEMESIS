@@ -331,6 +331,15 @@ auto test_dma_controller() -> bool {
             return fail(__LINE__);
     }
 
+    // DICR bit 6 is reserved: DMA6/OTC has no slice or linked-list mode.
+    {
+        auto dicr_reserved_bus = std::make_unique<PsxBus>();
+        if (dicr_reserved_bus->write32(dicr, 1U << 6U) != MemoryAccess::success ||
+            dicr_reserved_bus->read32(dicr, word) != MemoryAccess::success ||
+            (word & (1U << 6U)) != 0U)
+            return fail(__LINE__);
+    }
+
     // Channel flag 30 is latched by its channel mask even with master IRQ disabled.
     if (bus.read32(dicr, word) != MemoryAccess::success ||
         (word & (1U << 30U)) == 0U || (word & (1U << 31U)) != 0U)
