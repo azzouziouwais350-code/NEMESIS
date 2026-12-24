@@ -27,7 +27,7 @@ These are deterministic software integration regressions for selected single-ses
 
 - A pure parser now validates a 2048-byte ISO 9660 Primary Volume Descriptor (`CD001`, version 1), verifies the duplicated little-/big-endian volume fields, checks the 2048-byte logical block size, and parses the root-directory record with extent, byte length, flags and identifier.
 - Synthetic tests cover valid PVD/root metadata and rejection of invalid descriptor identity, inconsistent endian copies and malformed root-directory flags.
-- This is not yet a mounted filesystem: directory traversal, file-record iteration, `SYSTEM.CNF` parsing, executable path resolution and extraction of a PS-X EXE from CD sectors remain unimplemented.
+- The ISO helpers are not a mounted filesystem, but now provide bounded directory traversal, `SYSTEM.CNF` parsing, executable path resolution and extraction of a PS-X EXE into caller-owned storage.
 
 ## ISO 9660 discovery and extraction groundwork
 
@@ -42,6 +42,13 @@ The parser foundation has since been extended beyond PVD parsing:
 
 Scope constraints: this is a callback-driven ISO 9660 utility layer, not a mounted filesystem or a live CD-ROM integration. It currently assumes 2048-byte user-data sectors and contiguous single extents; Joliet, multi-extent files, mixed-mode/session layouts and physical drives are not claimed. `SYSTEM.CNF` parsing does not itself execute or load the referenced executable.
 
+## Direct disc-to-PS-X EXE handoff (not BIOS boot)
+
+- `read_iso9660_boot_executable()` now composes PVD scanning, root-directory lookup of `SYSTEM.CNF;1` (with unversioned fallback), bounded config extraction, BOOT-path resolution and executable-extent reading.
+- `load_psx_exe_from_disc()` selects a caller-specified data track through `CdromSectorSource::get_track_start_lba()`, maps ISO-relative sector addresses to absolute disc LBAs, uses caller-owned bounded buffers, then invokes the existing PS-X EXE loader against `PsxBus`.
+- A synthetic `CdromSectorSource` fixture exercises PVD → SYSTEM.CNF → BOOT file → PS-X EXE → RAM/CPU handoff and executes a small test program. GCC and Clang passed the full test and production-build jobs in workflow 51621755611; Windows/MSVC was still running when this audit update was prepared.
+- This is a direct development handoff. It bypasses BIOS firmware startup, BIOS file-system routines and the BIOS-visible CD-ROM/DMA boot sequence. It must not be described as BIOS boot or retail-game compatibility.
+
 ## Missing integration boundary
 
 The current pieces are adapters and subsystems, not a complete boot pipeline. The following capabilities still need implementation or explicit validation:
@@ -51,9 +58,9 @@ The current pieces are adapters and subsystems, not a complete boot pipeline. Th
 3. **CD-ROM command fidelity:** complete parameter/response FIFO behavior, command status/error cases, interrupt timing, drive-ready transitions and command sequencing used by the target BIOS.
 4. **Disc address semantics:** validate the controller's BCD MSF conversion and absolute-LBA convention against CUE track INDEX 00/01, pregaps, lead-out and multi-track images.
 5. **DMA3 transfer path:** validate sector FIFO request gating, transfer counts, starvation/resume, completion IRQ and BIOS polling/interrupt behavior end-to-end.
-6. **Executable discovery and loading:** implement the relevant filesystem/volume and executable-loading path used by the PlayStation boot process. The current PS-X EXE loader only accepts an already extracted EXE byte span.
+6. **BIOS-mediated executable loading:** direct ISO discovery and PS-X EXE loading now exist as a development bypass. Implement the firmware-mediated file-loading path and validate the same operation through BIOS-visible CD-ROM/DMA behavior.
 7. **Reset and lifecycle:** define the order for attaching the disc source, resetting devices, starting firmware execution and handling disc eject/replacement without dangling non-owning pointers.
-8. **End-to-end fixtures:** create legally distributable synthetic CUE/BIN fixtures and test a small homebrew disc image. Tests must verify BIOS-visible register sequences and the final guest handoff, not only isolated parser/controller behavior.
+8. **End-to-end fixtures:** extend the synthetic sector-source handoff test to a real CUE/BIN → DiscImageTrackSource → CD-ROM/DMA machine fixture. Then test a small homebrew disc through BIOS-visible register sequences and final guest handoff.
 
 ## Recommended implementation order
 
@@ -61,7 +68,7 @@ The current pieces are adapters and subsystems, not a complete boot pipeline. Th
 2. Add a machine boot coordinator that owns the lifetime of the opened `DiscImage` and its `DiscImageTrackSource`, attaches the source to `PsxBus`, resets devices in a documented order and initializes the CPU reset vector.
 3. Close the CD-ROM command/response and MSF/LBA edge cases required by BIOS boot, with controller-level tests.
 4. Validate DMA3 sector delivery and interrupt behavior using a deterministic synthetic disc.
-5. Add a minimal homebrew disc fixture and implement the required filesystem/executable handoff.
+5. Validate the direct ISO-to-PS-X EXE handoff through a real CUE/BIN DiscImageTrackSource fixture; keep it separate from BIOS startup.
 6. Only then claim BIOS-to-disc boot support; separately test Resident Evil 3 with a user-provided compatible disc image and BIOS.
 
 ## Acceptance criteria
