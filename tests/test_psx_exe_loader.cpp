@@ -389,6 +389,42 @@ auto check_cue_disc_boot_handoff() -> bool {
         }
     }
 
+    // Guest-side PS-X EXE header handoff. This fixture-specific loader
+    // reads GP/SP fields and the two-word payload from the DMA buffer, copies
+    // the payload to the declared RAM address, then jumps to the EXE entry.
+    constexpr std::array<std::uint32_t, 20U> bios_executable_handoff_program{
+        0x3C068000U, // lui   r6, 0x8000 (cached alias of DMA buffer)
+        0x34C67000U, // ori   r6, r6, 0x7000
+        0x8CDC0014U, // lw    r28, 0x14(r6) (GP)
+        0x00000000U, // nop (load delay)
+        0x8CDD0030U, // lw    r29, 0x30(r6) (stack address)
+        0x00000000U, // nop
+        0x8DCB0034U, // lw    r11, 0x34(r6) (stack offset)
+        0x00000000U, // nop
+        0x03ABE821U, // addu  r29, r29, r11 (initial SP)
+        0x03A0F021U, // addu  r30, r29, r0 (initial FP)
+        0x8CC70800U, // lw    r7, 0x800(r6) (first payload word)
+        0x00000000U, // nop
+        0x8CC80804U, // lw    r8, 0x804(r6) (second payload word)
+        0x00000000U, // nop
+        0x3C09A001U, // lui   r9, 0xA001 (uncached load-address alias)
+        0xAD270000U, // sw    r7, 0(r9)
+        0xAD280004U, // sw    r8, 4(r9)
+        0x3C0A8001U, // lui   r10, 0x8001 (entry point)
+        0x01400008U, // jr    r10
+        0x00000000U  // nop (jump delay slot)
+    };
+    constexpr std::size_t bios_executable_handoff_offset =
+        bios_executable_program_offset + bios_executable_program.size();
+    for (std::size_t instruction = 0U;
+         instruction < bios_executable_handoff_program.size(); ++instruction) {
+        for (std::size_t lane = 0U; lane < 4U; ++lane) {
+            bios[(bios_executable_handoff_offset + instruction) * 4U + lane] =
+                static_cast<std::byte>(
+                    bios_executable_handoff_program[instruction] >> (lane * 8U));
+        }
+    }
+
     const std::array<std::byte, 16U> invalid_bios{};
     if (!machine.load_bios_rom(bios) ||
         machine.load_bios_rom(invalid_bios) || !machine.bios_loaded() ||
@@ -590,6 +626,34 @@ auto check_cue_disc_boot_handoff() -> bool {
                 nemesis::mips::MemoryAccess::success || actual != expected_word)
             return false;
     }
+
+    // Execute the synthetic firmware's guest-side EXE setup, payload copy
+    // and jump. The host only schedules guest instructions and verifies the
+    // resulting architectural state; it does not call the host EXE loader.
+    for (std::size_t instruction = 0U;
+         instruction < bios_executable_handoff_program.size(); ++instruction) {
+        if (machine.step() != nemesis::mips::StepResult::executed) return false;
+    }
+    if (machine.cpu().pc() != 0x80010000U ||
+        machine.cpu().read_gpr(28U) != 0x12345678U ||
+        machine.cpu().read_gpr(29U) != 0x80200000U ||
+        machine.cpu().read_gpr(30U) != 0x80200000U)
+        return false;
+    std::uint32_t loaded_payload_first = 0U;
+    std::uint32_t loaded_payload_second = 0U;
+    if (machine.bus().read32(0x00010000U, loaded_payload_first) !=
+            nemesis::mips::MemoryAccess::success ||
+        machine.bus().read32(0x00010004U, loaded_payload_second) !=
+            nemesis::mips::MemoryAccess::success ||
+        loaded_payload_first != 0x2408002AU ||
+        loaded_payload_second != 0x25090001U)
+        return false;
+    if (machine.step() != nemesis::mips::StepResult::executed ||
+        machine.step() != nemesis::mips::StepResult::executed ||
+        machine.cpu().read_gpr(8U) != 42U ||
+        machine.cpu().read_gpr(9U) != 43U ||
+        machine.cpu().pc() != 0x80010008U)
+        return false;
 
     machine.eject_disc();
     if (machine.disc_loaded() ||
