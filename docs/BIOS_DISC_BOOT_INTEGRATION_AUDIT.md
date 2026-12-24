@@ -11,6 +11,15 @@ This is a source-level integration audit and implementation plan. It does not cl
 - `PsxBus::set_cdrom_sector_source()` attaches a non-owning sector source to the CD-ROM controller. The source must outlive CD-ROM operations.
 - `CdromController` implements a subset of command handling, including Getstat, Setloc, ReadN/ReadS, Init, GetlocL, GetTN and GetTD, sector delivery, response/data FIFOs and interrupt signaling.
 - CD-ROM DMA data is exposed through the controller's data FIFO and integrated with the DMA controller.
+
+## Regression evidence on the current branch
+
+- A synthetic single-track MODE1/2048 CUE fixture is opened through `DiscImage`, attached through `DiscImageTrackSource`, and read through the CD-ROM PIO data FIFO; the test compares the full 2048-byte payload.
+- The corresponding DMA3 path transfers 512 words into guest RAM and checks completion plus IRQ3.
+- A synthetic two-track CUE exercises guest-visible `GetTN`/`GetTD`, including track 2 start MSF and lead-out MSF. The latest regression also seeks to the reported track 2 start, issues `ReadS`, and compares the delivered sector with the second-track payload.
+- The multi-track TOC/sector mapping test passed GitHub Actions on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC (run 51613787811). The roadmap records this exact scope.
+
+These are deterministic software integration regressions for the current single-session MODE1/2048 path. They do not prove mixed-mode/multi-session support, physical-drive behavior, BIOS startup, or a retail-game boot.
 - `load_psx_exe()` parses a PS-X EXE, copies its payload into guest memory, clears BSS and initializes GP/SP/FP and PC. Its documented contract explicitly excludes BIOS loading, hardware initialization and disc mounting.
 
 ## Missing integration boundary
