@@ -393,7 +393,7 @@ auto test_write_queue() -> bool {
     nemesis::mips::CpuStoreContinuationState blocked_store{};
     if (!nemesis::mips::begin_cpu_store_continuation(
             store_instruction, 0x80002000U, 0x80002004U, false,
-            0x00008003U, 0x00008000U, 0x12345678U, blocked_store) ||
+            0x00008000U, 0x00008000U, 0x12345678U, blocked_store) ||
         !nemesis::mips::validate_cpu_store_continuation(blocked_store) ||
         !nemesis::mips::stage_cpu_store_continuation_payload(blocked_store) ||
         nemesis::mips::publish_cpu_store_continuation(full_queue, blocked_store) ||
