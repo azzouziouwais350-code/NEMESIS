@@ -133,10 +133,10 @@ namespace detail {
     std::size_t offset = 0U;
     while (offset < directory_data.size()) {
         if (directory_data[offset] == 0U) {
-            const auto next_block =
-                ((offset / 2048U) + 1U) * 2048U;
-            offset = next_block < directory_data.size()
-                ? next_block : directory_data.size();
+            const auto block_remaining = 2048U - (offset % 2048U);
+            const auto remaining = directory_data.size() - offset;
+            offset += block_remaining < remaining
+                ? block_remaining : remaining;
             continue;
         }
         const auto record_length =
