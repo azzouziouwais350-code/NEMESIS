@@ -1261,6 +1261,37 @@ auto test_dma_controller() -> bool {
             (word & (1U << 24U)) != 0U) return fail(__LINE__);
     }
 
+    // Replacing a blocked PIO endpoint redirects the pending request to the
+    // new non-owning endpoint; the old endpoint must not receive a callback.
+    {
+        PsxBus pio_replace_bus{};
+        TestPioDmaEndpoint old_endpoint;
+        TestPioDmaEndpoint new_endpoint;
+        old_endpoint.accept_input = false;
+        pio_replace_bus.set_pio_dma_endpoint(&old_endpoint);
+        constexpr std::uint32_t pio_madr = DmaController::channel_base + 0x50U;
+        constexpr std::uint32_t pio_bcr = DmaController::channel_base + 0x54U;
+        constexpr std::uint32_t pio_chcr = DmaController::channel_base + 0x58U;
+        constexpr std::uint32_t pio_ram = 0x00007D00U;
+        if (pio_replace_bus.write32(pio_ram, 0xC001D00DU) != MemoryAccess::success ||
+            pio_replace_bus.write32(dpcr, 0x00800000U) != MemoryAccess::success ||
+            pio_replace_bus.write32(pio_madr, pio_ram) != MemoryAccess::success ||
+            pio_replace_bus.write32(pio_bcr, 1U) != MemoryAccess::success ||
+            pio_replace_bus.write32(pio_chcr, 0x11000001U) != MemoryAccess::success)
+            return fail(__LINE__);
+        pio_replace_bus.advance_cpu_cycles(3U);
+        if (!old_endpoint.input_words.empty() || !new_endpoint.input_words.empty())
+            return fail(__LINE__);
+        pio_replace_bus.set_pio_dma_endpoint(&new_endpoint);
+        pio_replace_bus.advance_cpu_cycles(1U);
+        if (!old_endpoint.input_words.empty() || new_endpoint.input_words.size() != 1U ||
+            new_endpoint.input_words[0] != 0xC001D00DU ||
+            pio_replace_bus.read32(pio_chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) != 0U)
+            return fail(__LINE__);
+        pio_replace_bus.set_pio_dma_endpoint(nullptr);
+    }
+
     // PIO sync modes other than manual are rejected rather than left busy.
     {
         PsxBus invalid_pio_bus{};
