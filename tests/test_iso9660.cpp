@@ -95,7 +95,7 @@ auto test_iso9660() -> bool {
     const auto descriptor_reader = [&](
         std::uint32_t lba, std::span<std::uint8_t, 2048U> bytes) {
         ++descriptor_reads;
-        bytes.fill(0U);
+        std::fill(bytes.begin(), bytes.end(), 0U);
         bytes[1U] = 'C'; bytes[2U] = 'D'; bytes[3U] = '0';
         bytes[4U] = '0'; bytes[5U] = '1'; bytes[6U] = 1U;
         if (lba == 16U) {
@@ -120,7 +120,7 @@ auto test_iso9660() -> bool {
 
     const auto no_pvd_reader = [](
         std::uint32_t, std::span<std::uint8_t, 2048U> bytes) {
-        bytes.fill(0U);
+        std::fill(bytes.begin(), bytes.end(), 0U);
         bytes[0U] = 255U;
         bytes[1U] = 'C'; bytes[2U] = 'D'; bytes[3U] = '0';
         bytes[4U] = '0'; bytes[5U] = '1'; bytes[6U] = 1U;
