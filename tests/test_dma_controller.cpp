@@ -2152,7 +2152,7 @@ auto test_dma_controller() -> bool {
         constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
         constexpr std::uint32_t spu_source = 0x0000A000U;
         constexpr std::uint32_t otc_destination = 0x00009000U;
-        constexpr std::uint32_t otc_word_count = 32U;
+        constexpr std::uint32_t otc_word_count = 1024U;
         constexpr std::uint32_t dicr_enable =
             (1U << 20U) | (1U << 22U) | (1U << 23U);
 
@@ -2174,13 +2174,16 @@ auto test_dma_controller() -> bool {
             word != otc_destination - 4U)
             return fail(__LINE__);
 
-        // Arm SPU only after OTC has become active. Both requests are now
-        // eligible at the next arbitration boundary.
+        // Arm SPU after OTC has begun. SPU's documented first-request latency
+        // is 220 clocks, so keep OTC active long enough to contend when DREQ
+        // becomes ready.
         if (bus->write32(spu_madr, spu_source) != MemoryAccess::success ||
             bus->write32(spu_bcr, 0x00020001U) != MemoryAccess::success ||
             bus->write32(spu_chcr, 0x01000201U) != MemoryAccess::success)
             return fail(__LINE__);
-        bus->advance_cpu_cycles(1U);
+        // The 220th tick expires SPU's request timer; arbitration occurs
+        // on the following tick while OTC is still transferring.
+        bus->advance_cpu_cycles(DmaController::spu_initial_request_cycles + 1U);
 
         const bool spu_has_priority = ((dpcr_value >> 16U) & 0x7U) == 0U;
         if (bus->read32(otc_destination - 4U, word) != MemoryAccess::success)
@@ -2199,7 +2202,7 @@ auto test_dma_controller() -> bool {
 
         // Both transfers must eventually retire, regardless of which device
         // won the first genuinely simultaneous arbitration decision.
-        bus->advance_cpu_cycles(400U);
+        bus->advance_cpu_cycles(1400U);
         std::uint32_t live_spu_chcr = 0U, live_otc_chcr = 0U, live_dicr = 0U;
         if (bus->read32(spu_chcr, live_spu_chcr) != MemoryAccess::success ||
             bus->read32(otc_chcr, live_otc_chcr) != MemoryAccess::success ||
