@@ -230,15 +230,15 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x34A51000U, // ori   r5, r5, 0x1000 (DMA register base)
         0x8CA600B8U, // lw    r6, 0xB8(r5) (observe DMA3 CHCR)
         0x3C0AA000U, // lui   r10, 0xA000 (KSEG1 RAM, bypass CPU W-buffer)
-        0xAD464004U, // sw    r6, 0x4004(r10) (save CHCR uncached)
+        0xAD465004U, // sw    r6, 0x4004(r10) (save CHCR uncached)
         0x8CA600F4U, // lw    r6, 0xF4(r5) (observe DICR)
-        0xAD464008U, // sw    r6, 0x4008(r10) (save DICR uncached)
+        0xAD465008U, // sw    r6, 0x4008(r10) (save DICR uncached)
         0x3C071F80U, // lui   r7, 0x1F80
         0x34E71070U, // ori   r7, r7, 0x1070 (I_STAT)
         0x2408FFF7U, // addiu r8, r0, -9 (clear only IRQ3)
         0xACE80000U, // sw    r8, 0(r7) (guest acknowledges DMA3 IRQ)
         0x8CE90000U, // lw    r9, 0(r7) (read back I_STAT)
-        0xAD49400CU  // sw    r9, 0x400C(r10) (save status uncached)
+        0xAD49500CU  // sw    r9, 0x400C(r10) (save status uncached)
     };
     for (std::size_t instruction = 0U;
          instruction < bios_program.size(); ++instruction) {
@@ -327,11 +327,11 @@ auto check_cue_disc_boot_handoff() -> bool {
     std::uint32_t guest_chcr = 0U;
     std::uint32_t guest_dicr = 0U;
     std::uint32_t guest_i_stat = 0xFFFFFFFFU;
-    if (machine.bus().read32(0x00004004U, guest_chcr) !=
+    if (machine.bus().read32(0x00005004U, guest_chcr) !=
             nemesis::mips::MemoryAccess::success ||
-        machine.bus().read32(0x00004008U, guest_dicr) !=
+        machine.bus().read32(0x00005008U, guest_dicr) !=
             nemesis::mips::MemoryAccess::success ||
-        machine.bus().read32(0x0000400CU, guest_i_stat) !=
+        machine.bus().read32(0x0000500CU, guest_i_stat) !=
             nemesis::mips::MemoryAccess::success ||
         (guest_chcr & (1U << 24U)) != 0U ||
         (guest_dicr & ((1U << 27U) | (1U << 31U))) !=
