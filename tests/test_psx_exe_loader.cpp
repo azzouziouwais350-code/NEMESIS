@@ -53,7 +53,8 @@ auto make_executable() -> std::vector<std::byte> {
 
 class SyntheticBootDisc final : public nemesis::mips::CdromSectorSource {
 public:
-    std::array<std::array<std::uint8_t, 2048U>, 64U> sectors{};
+    std::vector<std::array<std::uint8_t, 2048U>> sectors =
+        std::vector<std::array<std::uint8_t, 2048U>>(64U);
 
     auto read_user_data_sector(
         std::uint32_t absolute_lba,
