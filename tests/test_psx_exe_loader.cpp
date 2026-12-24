@@ -748,23 +748,24 @@ auto check_cue_disc_boot_handoff() -> bool {
     }
     if (extra_payload_words != std::array<std::uint32_t, 3U>{
             0x3C0AA002U, 0x240B5A5AU, 0xAD4B0000U}) return false;
-    std::array<nemesis::mips::StepResult, 5U> entry_results{};
+    std::array<nemesis::mips::StepResult, 6U> entry_results{};
     for (auto& result : entry_results) result = machine.step();
     std::uint32_t completion_marker = 0U;
     if (std::any_of(entry_results.begin(), entry_results.end(),
             [](auto result) { return result != nemesis::mips::StepResult::executed; }) ||
         machine.cpu().read_gpr(8U) != 42U ||
         machine.cpu().read_gpr(9U) != 43U ||
-        machine.cpu().pc() != 0x80011000U ||
+        machine.cpu().pc() != 0x80010018U ||
         machine.bus().read32(0x00020000U, completion_marker) !=
             nemesis::mips::MemoryAccess::success || completion_marker != 0x00005A5AU) {
         std::fprintf(stderr,
-            "EXE guest entry: steps=%u,%u,%u,%u,%u r8=%08X r9=%08X pc=%08X marker=%08X\\n",
+            "EXE guest entry: steps=%u,%u,%u,%u,%u,%u r8=%08X r9=%08X pc=%08X marker=%08X\\n",
             static_cast<unsigned>(entry_results[0]),
             static_cast<unsigned>(entry_results[1]),
             static_cast<unsigned>(entry_results[2]),
             static_cast<unsigned>(entry_results[3]),
-            static_cast<unsigned>(entry_results[4]), machine.cpu().read_gpr(8U),
+            static_cast<unsigned>(entry_results[4]),
+            static_cast<unsigned>(entry_results[5]), machine.cpu().read_gpr(8U),
             machine.cpu().read_gpr(9U), machine.cpu().pc(), completion_marker);
         return false;
     }
