@@ -4200,12 +4200,21 @@ auto test_mips_bus_execution() -> bool {
         // The fifth store blocks only until node A completes, then retires
         // the oldest queue entry in the one-cycle CPU slot before node B's
         // payload is delivered.
-        if (step_until_complete(cpu, bus) != StepResult::executed ||
+        const auto fifth_store_result = step_until_complete(cpu, bus);
+        if (fifth_store_result != StepResult::executed ||
             sink.count != 1U || sink.words[0] != 0xA0000001U ||
             cpu.write_queue().size() != 4U ||
             cpu.write_queue().front() == nullptr ||
-            cpu.write_queue().front()->address != data + 4U)
+            cpu.write_queue().front()->address != data + 4U) {
+            std::fprintf(stderr,
+                "GPU inter-node store result=%u sink=%zu first=%08X queue=%zu front=%08X dma_owned=%u\\n",
+                static_cast<unsigned>(fifth_store_result), sink.count,
+                sink.words[0], cpu.write_queue().size(),
+                cpu.write_queue().front() == nullptr ? 0U :
+                    cpu.write_queue().front()->address,
+                bus.dma_bus_owned() ? 1U : 0U);
             return fail(__LINE__);
+        }
         std::uint32_t committed = 0U;
         std::uint32_t still_buffered = 0U;
         if (bus.read32(data, committed) != MemoryAccess::success ||
