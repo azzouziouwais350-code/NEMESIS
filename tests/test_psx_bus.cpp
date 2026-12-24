@@ -540,8 +540,8 @@ auto test_psx_bus() -> bool {
 
     // A bus/device reset must also reset an attached GPU's private IRQ latch,
     // not only the CPU-visible I_STAT register.
-    nemesis::mips::PsxGpu gpu_device{};
-    PsxBus gpu_reset_bus{&gpu_device};
+    nemesis::mips::PsxGpu gpu_reset_device{};
+    PsxBus gpu_reset_bus{&gpu_reset_device};
     constexpr std::uint32_t gpu_irq_line = 1U << 1U;
     gpu_reset_bus.interrupts().write_mask(gpu_irq_line);
     if (gpu_reset_bus.write32(0x1F801810U, 0x1F000000U) !=
