@@ -3,6 +3,7 @@
 #include <nemesis/mips/interpreter.hpp>
 #include <nemesis/mips/psx_bus.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -833,6 +834,63 @@ auto test_cpu_state() -> bool {
         clock_cpu.cpu_internal_memory_load_execution().instruction.sample_valid ||
         clock_cpu.cpu_internal_memory_load_execution().result_consumed)
         return false;
+
+    // Store continuation payload staging is tested independently from the
+    // live interpreter driver. Capture the effective address and source value
+    // once, then verify every lane transformation survives staged retirement.
+    struct StoreCase final {
+        Operation operation;
+        std::uint32_t address;
+        std::uint32_t bus_value;
+        std::uint8_t byte_enable;
+    };
+    constexpr std::array<StoreCase, 13U> store_cases{{
+        {Operation::sb,   0x1001U, 0x000000D4U, 0x02U},
+        {Operation::sh,   0x1002U, 0x0000C3D4U, 0x0CU},
+        {Operation::sw,   0x1000U, 0xA1B2C3D4U, 0x0FU},
+        {Operation::swl,  0x1000U, 0x000000A1U, 0x01U},
+        {Operation::swl,  0x1001U, 0x0000A1B2U, 0x03U},
+        {Operation::swl,  0x1002U, 0x00A1B2C3U, 0x07U},
+        {Operation::swl,  0x1003U, 0xA1B2C3D4U, 0x0FU},
+        {Operation::swr,  0x1000U, 0xA1B2C3D4U, 0x0FU},
+        {Operation::swr,  0x1001U, 0xB2C3D400U, 0x0EU},
+        {Operation::swr,  0x1002U, 0xC3D40000U, 0x0CU},
+        {Operation::swr,  0x1003U, 0xD4000000U, 0x08U},
+        {Operation::sb,   0x1003U, 0x000000D4U, 0x08U},
+        {Operation::sh,   0x1000U, 0x0000C3D4U, 0x03U}
+    }};
+    for (const auto& test_case : store_cases) {
+        DecodedInstruction store_instruction{};
+        store_instruction.raw = 0xA0000000U;
+        store_instruction.operation = test_case.operation;
+        store_instruction.rs = 1U;
+        store_instruction.rt = 2U;
+        CpuInstructionContinuation continuation{};
+        if (!capture_cpu_instruction_continuation(
+                store_instruction, 0x80010000U, 0x80010004U, false,
+                0x00001000U, 0xA1B2C3D4U, continuation) ||
+            !suspend_cpu_instruction_continuation(
+                continuation, test_case.address) ||
+            !prepare_cpu_instruction_resume(0U, continuation) ||
+            !stage_cpu_instruction_memory_write(
+                test_case.address & ~((test_case.operation == Operation::swl ||
+                    test_case.operation == Operation::swr) ? 3U : 0U),
+                test_case.bus_value, test_case.byte_enable, continuation) ||
+            !stage_cpu_instruction_pc_update(
+                0x80010004U, 0x80010008U, false, continuation))
+            return false;
+        CpuInstructionContinuationEffects effects{};
+        if (!take_cpu_instruction_continuation_effects(effects, continuation) ||
+            effects.memory_write_address != test_case.address -
+                ((test_case.operation == Operation::swl ||
+                  test_case.operation == Operation::swr)
+                    ? (test_case.address & 3U) : 0U) ||
+            effects.memory_write_value != test_case.bus_value ||
+            effects.memory_write_byte_enable != test_case.byte_enable ||
+            effects.memory_write_operation != test_case.operation ||
+            continuation.phase != CpuInstructionContinuationPhase::idle)
+            return false;
+    }
 
     auto& reset_history =
         state.cpu_pipeline_state().last_completed_instruction();
