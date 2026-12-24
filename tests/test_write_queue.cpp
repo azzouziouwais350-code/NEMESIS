@@ -453,5 +453,56 @@ auto test_write_queue() -> bool {
         retired_store_value != 0xAABBCCDDU)
         return false;
 
+    // The guest-instruction continuation slot is released immediately after
+    // successful enqueue, while the W-buffer owns the queued write. A second
+    // store can then be captured before the first entry reaches RAM.
+    nemesis::mips::PsxBus residency_bus{};
+    nemesis::mips::CpuState residency_cpu{};
+    nemesis::mips::CpuSharedClockScheduler residency_scheduler{};
+    auto& reusable_continuation = residency_cpu.cpu_store_continuation();
+    if (!nemesis::mips::begin_cpu_store_continuation(
+            store_instruction, 0x80003000U, 0x80003004U, false,
+            0x00002000U, 0x00002000U, 0x11223344U, reusable_continuation) ||
+        !nemesis::mips::validate_cpu_store_continuation(reusable_continuation) ||
+        !nemesis::mips::stage_cpu_store_continuation_payload(reusable_continuation) ||
+        !nemesis::mips::publish_cpu_store_continuation(
+            residency_cpu.write_queue(), reusable_continuation))
+        return false;
+    const auto first_resident_id = reusable_continuation.queue_entry_id;
+    if (!nemesis::mips::release_cpu_store_continuation_after_enqueue(
+            reusable_continuation) ||
+        reusable_continuation.phase !=
+            nemesis::mips::CpuStoreContinuationPhase::idle ||
+        !nemesis::mips::begin_cpu_store_continuation(
+            store_instruction, 0x80003004U, 0x80003008U, false,
+            0x00002004U, 0x00002004U, 0x55667788U, reusable_continuation) ||
+        !nemesis::mips::validate_cpu_store_continuation(reusable_continuation) ||
+        !nemesis::mips::stage_cpu_store_continuation_payload(reusable_continuation) ||
+        !nemesis::mips::publish_cpu_store_continuation(
+            residency_cpu.write_queue(), reusable_continuation) ||
+        reusable_continuation.queue_entry_id == first_resident_id)
+        return false;
+
+    nemesis::mips::CpuWriteBuffer residency_buffer{
+        residency_bus, residency_cpu, residency_scheduler};
+    if (residency_buffer.advance_retirement() !=
+            nemesis::mips::CpuWriteFlushStepResult::committed ||
+        reusable_continuation.phase !=
+            nemesis::mips::CpuStoreContinuationPhase::enqueued ||
+        residency_buffer.advance_retirement() !=
+            nemesis::mips::CpuWriteFlushStepResult::committed ||
+        reusable_continuation.phase !=
+            nemesis::mips::CpuStoreContinuationPhase::retired)
+        return false;
+    std::uint32_t first_resident_value = 0U;
+    std::uint32_t second_resident_value = 0U;
+    if (residency_bus.read32(0x00002000U, first_resident_value) !=
+            nemesis::mips::MemoryAccess::success ||
+        residency_bus.read32(0x00002004U, second_resident_value) !=
+            nemesis::mips::MemoryAccess::success ||
+        first_resident_value != 0x11223344U ||
+        second_resident_value != 0x55667788U)
+        return false;
+
     return queue.empty() && queue.size() == 0U && queue.front() == nullptr;
 }
