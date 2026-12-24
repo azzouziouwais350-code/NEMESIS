@@ -251,3 +251,10 @@ The code state containing this regression passed GitHub Actions workflow 5166416
 The synthetic BIOS guest sequence now continues after its PVD and root-directory reads and issues a third CD-ROM ReadS + DMA3 transaction for ISO LBA 21, the fixture's SYSTEM.CNF sector. The guest programs Setloc, ReadS, the data-request register and DMA3 destination/count/start registers itself; the host only drains command responses and advances the shared device clock. The regression compares the complete 2048-byte DMA destination against the fixture's SYSTEM.CNF sector.
 
 **Boundary:** this proves guest-driven retrieval of the SYSTEM.CNF sector, not directory-record traversal or configuration parsing by guest firmware. The synthetic BIOS still does not resolve the BOOT path, fetch the referenced PS-X EXE through DMA3, or jump to its entry point. The direct host-side ISO loader remains a separate development path. The new test commit is `2f7a19f`; its CI result must be checked before treating this increment as validated.
+
+
+## Guest-driven first PS-X EXE sector transfer
+
+The synthetic BIOS guest sequence now performs a fourth ReadS + DMA3 transaction for ISO LBA 22, the fixture's `GAME.EXE;1` extent. The guest sets the CD-ROM location and read command, enables data delivery, and programs DMA3 to copy the sector to RAM at `0x7000`. The test compares all 2048 bytes against the corresponding disc sector, including the executable header/payload and zero-filled remainder.
+
+**Boundary:** this proves guest-issued transfer of the first executable sector, not guest parsing of the root directory or SYSTEM.CNF, multi-sector EXE loading, PS-X EXE header interpretation, RAM placement, register initialization, or jump to the entry point. Those remain the next firmware milestones. Code commit: `2f650c8`; CI validation is pending.
