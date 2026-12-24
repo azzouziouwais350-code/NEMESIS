@@ -139,10 +139,15 @@ namespace detail {
     Iso9660DirectoryRecord root{};
     const auto root_error = parse_iso9660_directory_record(
         sector.subspan(156U, 34U), root);
+    const auto root_sector_count =
+        (static_cast<std::uint64_t>(root.data_length) + block_size_le - 1U) /
+        block_size_le;
     if (root_error != Iso9660Error::none ||
         root.identifier_length != 1U || root.identifier[0U] != 0U ||
         (root.flags & 0x02U) == 0U || root.data_length == 0U ||
-        root.extent_lba >= volume_space_le)
+        root.volume_sequence_number != volume_sequence_le ||
+        root.extent_lba >= volume_space_le ||
+        root_sector_count > volume_space_le - root.extent_lba)
         return Iso9660Error::invalid_root_directory;
 
     output = {
