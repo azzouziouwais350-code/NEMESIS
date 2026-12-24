@@ -3982,7 +3982,9 @@ auto test_mips_bus_execution() -> bool {
         retire_cpu.set_next_pc(timing_code + 4U);
         for (std::uint32_t i = 0U; i < 5U; ++i) {
             if (step_instruction(control_cpu, control_bus) != StepResult::executed ||
-                step_instruction(retire_cpu, retire_bus) != StepResult::executed)
+                (i == 4U
+                    ? step_until_complete(retire_cpu, retire_bus)
+                    : step_instruction(retire_cpu, retire_bus)) != StepResult::executed)
                 return fail(__LINE__);
         }
         std::uint16_t control_cycles = 0U;
@@ -4097,7 +4099,7 @@ auto test_mips_bus_execution() -> bool {
 
     // The fifth store fills no free slot: it waits until DMA4 yields the bus,
     // retires the oldest queued word, then appends the new store.
-    if (step_instruction(dma_wbuf_cpu, dma_wbuf_bus) != StepResult::executed ||
+    if (step_until_complete(dma_wbuf_cpu, dma_wbuf_bus) != StepResult::executed ||
         dma_wbuf_bus.dma_bus_owned() ||
         dma_wbuf_cpu.write_queue().size() != 4U)
         return fail(__LINE__);
