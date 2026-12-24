@@ -342,7 +342,7 @@ struct Iso9660BootConfig final {
                 if (contents[value_start + 6U] != '/' &&
                     contents[value_start + 6U] != '\\')
                     return Iso9660Error::invalid_boot_config;
-                ++value_start;
+                value_start += 7U;
                 while (value_start < value_end &&
                        (contents[value_start] == '/' ||
                         contents[value_start] == '\\'))
