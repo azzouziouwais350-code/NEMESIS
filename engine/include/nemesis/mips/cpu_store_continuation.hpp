@@ -102,7 +102,7 @@ struct CpuStoreContinuationState final {
         break;
     case Operation::sh:
         byte_enable = static_cast<std::uint8_t>(3U << (offset & 2U));
-        bus_value &= 0xFFFFU;
+        bus_value = (bus_value & 0xFFFFU) << ((offset & 2U) * 8U);
         break;
     case Operation::sw:
         byte_enable = 0x0FU;
