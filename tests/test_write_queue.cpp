@@ -384,6 +384,30 @@ auto test_write_queue() -> bool {
         ready_progress.mark_committed())
         return false;
 
+    // A full queue cannot partially publish a prepared continuation.
+    nemesis::mips::CpuWriteQueue full_queue{};
+    for (std::uint32_t index = 0U; index < 4U; ++index) {
+        if (!full_queue.enqueue(0x00007000U + index * 4U, index + 1U))
+            return false;
+    }
+    nemesis::mips::CpuStoreContinuationState blocked_store{};
+    if (!nemesis::mips::begin_cpu_store_continuation(
+            store_instruction, 0x80002000U, 0x80002004U, false,
+            0x00008003U, 0x00008000U, 0x12345678U, blocked_store) ||
+        !nemesis::mips::validate_cpu_store_continuation(blocked_store) ||
+        !nemesis::mips::stage_cpu_store_continuation_payload(blocked_store) ||
+        nemesis::mips::publish_cpu_store_continuation(full_queue, blocked_store) ||
+        blocked_store.phase !=
+            nemesis::mips::CpuStoreContinuationPhase::payload_staged ||
+        full_queue.size() != nemesis::mips::CpuWriteQueue::capacity)
+        return false;
+    nemesis::mips::CpuWriteQueueEntry freed_slot{};
+    if (!full_queue.pop(freed_slot) ||
+        !nemesis::mips::publish_cpu_store_continuation(full_queue, blocked_store) ||
+        blocked_store.phase != nemesis::mips::CpuStoreContinuationPhase::enqueued ||
+        full_queue.size() != nemesis::mips::CpuWriteQueue::capacity)
+        return false;
+
     // The real retirement adapter acknowledges the suspended guest store
     // only when its matching FIFO identity reaches the head and commits.
     nemesis::mips::PsxBus retirement_bus{};
@@ -396,7 +420,6 @@ auto test_write_queue() -> bool {
     store_instruction.rs = 1U;
     store_instruction.rt = 2U;
     std::uint64_t older_entry_id = 0U;
-    std::uint64_t store_entry_id = 0U;
     if (!retirement_cpu.write_queue().enqueue_with_id(
             0x00000FF0U, 0x11223344U, 0x0FU, older_entry_id) ||
         !nemesis::mips::begin_cpu_store_continuation(
@@ -404,12 +427,9 @@ auto test_write_queue() -> bool {
             0x00001000U, 0x00001000U, 0xAABBCCDDU, store_continuation) ||
         !nemesis::mips::validate_cpu_store_continuation(store_continuation) ||
         !nemesis::mips::stage_cpu_store_continuation_payload(store_continuation) ||
-        !retirement_cpu.write_queue().enqueue_with_id(
-            store_continuation.bus_address, store_continuation.bus_value,
-            store_continuation.byte_enable, store_entry_id) ||
-        !nemesis::mips::mark_cpu_store_continuation_enqueued(
-            store_entry_id, store_continuation) ||
-        older_entry_id == store_entry_id)
+        !nemesis::mips::publish_cpu_store_continuation(
+            retirement_cpu.write_queue(), store_continuation) ||
+        older_entry_id == store_continuation.queue_entry_id)
         return false;
 
     nemesis::mips::CpuWriteBuffer retirement_buffer{
