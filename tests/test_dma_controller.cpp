@@ -646,7 +646,7 @@ auto test_dma_controller() -> bool {
                 replay_bus.write16(spu_ramctl, 0x0004U) == MemoryAccess::success &&
                 replay_bus.write16(spu_cnt, 0x0020U) == MemoryAccess::success &&
                 replay_bus.write32(0x1F8010F0U, 1U << 19U) == MemoryAccess::success &&
-                replay_bus.write32(0x1F8010F4U, (1U << 20U) | (1U << 23U)) ==
+                replay_bus.write32(0x1F8010F4U, (1U << 4U) | (1U << 20U) | (1U << 23U)) ==
                     MemoryAccess::success &&
                 replay_bus.write32(spu_dma_madr, spu_dma_source) ==
                     MemoryAccess::success &&
@@ -708,7 +708,9 @@ auto test_dma_controller() -> bool {
                      static_cast<std::uint16_t>(expected_first_word >> 16U) ||
                  live_madr != spu_dma_source + 64U ||
                  live_bcr != 0x00010010U ||
-                 (live_chcr & (1U << 24U)) == 0U))
+                 (live_chcr & (1U << 24U)) == 0U ||
+                 (live_dicr & (1U << 28U)) == 0U ||
+                 (live_irq & (1U << 3U)) == 0U))
                 return fail(__LINE__);
         }
     }
@@ -1144,6 +1146,46 @@ auto test_dma_controller() -> bool {
             mdec.input_words[0] != 0x55667788U ||
             mdec_wait_bus.read32(mdec_dma0_chcr, word) != MemoryAccess::success ||
             (word & (1U << 24U)) != 0U) return fail(__LINE__);
+    }
+
+    // DICR bit 0 requests an interrupt at each completed MDEC0
+    // SyncMode 1 block, including repeated flags across separate blocks.
+    {
+        PsxBus mdec_slice_bus{};
+        TestMdecDmaEndpoint mdec;
+        mdec_slice_bus.set_mdec_dma_endpoint(&mdec);
+        constexpr std::uint32_t slice_madr = DmaController::channel_base;
+        constexpr std::uint32_t slice_bcr = DmaController::channel_base + 4U;
+        constexpr std::uint32_t slice_chcr = DmaController::channel_base + 8U;
+        constexpr std::uint32_t slice_source = 0x00006C00U;
+        if (mdec_slice_bus.write32(slice_source, 0x11223344U) != MemoryAccess::success ||
+            mdec_slice_bus.write32(slice_source + 4U, 0x55667788U) != MemoryAccess::success ||
+            mdec_slice_bus.write32(dicr, (1U << 23U) | (1U << 16U) | 1U) !=
+                MemoryAccess::success ||
+            mdec_slice_bus.write32(dpcr, 1U << 3U) != MemoryAccess::success ||
+            mdec_slice_bus.write32(slice_madr, slice_source) != MemoryAccess::success ||
+            mdec_slice_bus.write32(slice_bcr, (2U << 16U) | 1U) != MemoryAccess::success ||
+            mdec_slice_bus.write32(slice_chcr, 0x01000201U) != MemoryAccess::success)
+            return fail(__LINE__);
+        mdec_slice_bus.advance_cpu_cycles(1U);
+        if (mdec.input_words.size() != 1U ||
+            mdec_slice_bus.read32(dicr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) == 0U ||
+            mdec_slice_bus.read32(slice_chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) == 0U)
+            return fail(__LINE__);
+        if (mdec_slice_bus.write32(dicr, 1U << 24U) != MemoryAccess::success ||
+            mdec_slice_bus.write16(0x1F801070U, static_cast<std::uint16_t>(~(1U << 3U))) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+        mdec_slice_bus.advance_cpu_cycles(1U);
+        if (mdec.input_words.size() != 2U ||
+            mdec.input_words[1] != 0x55667788U ||
+            mdec_slice_bus.read32(dicr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) == 0U ||
+            mdec_slice_bus.read32(slice_chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) != 0U)
+            return fail(__LINE__);
     }
 
     // MDEC DMA1 drains endpoint output into RAM with the same grant cadence.
