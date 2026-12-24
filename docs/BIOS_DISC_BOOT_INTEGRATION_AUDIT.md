@@ -72,6 +72,40 @@ The current pieces are adapters and subsystems, not a complete boot pipeline. Th
 5. Validate the direct ISO-to-PS-X EXE handoff through a real CUE/BIN DiscImageTrackSource fixture; keep it separate from BIOS startup.
 6. Only then claim BIOS-to-disc boot support; separately test Resident Evil 3 with a user-provided compatible disc image and BIOS.
 
+## Boot-session lifecycle audit
+
+A follow-up source inspection of `PsxBootMachine` confirms the current
+ownership and sequencing contract:
+
+- `load_bios_rom()` only publishes the ROM mapping and sets the session flag;
+  it does not reset the CPU or start execution. Callers must explicitly invoke
+  `reset_for_bios_boot()` before expecting the CPU to begin at the BIOS vector.
+- `reset_for_bios_boot()` rejects a missing BIOS, resets the device set,
+  reattaches the mounted disc source when present, and then calls
+  `CpuState::reset_to_bios_entry()`. This is a deterministic software reset
+  sequence, not yet a hardware-validated reset sequence.
+- `insert_disc()` opens the candidate CUE before detaching the current source.
+  An open failure therefore leaves the currently mounted image and adapter
+  intact. On success, it detaches the old non-owning source, resets devices,
+  replaces the image, reconstructs the adapter against the stable image
+  member, and reattaches it.
+- `eject_disc()` detaches the source before resetting devices and replacing
+  the image with an empty object. The destructor also detaches the source
+  before member teardown.
+- `unload_bios_rom()` resets the CPU before unmapping the BIOS. It does not
+  eject the disc; media ownership and firmware ownership are separate.
+- `step()` delegates directly to `step_instruction()`. It does not enforce
+  that a BIOS is loaded or that `reset_for_bios_boot()` has been called.
+  This keeps the machine usable for direct EXE/test execution, but places
+  startup sequencing on the caller. A future frontend must model an explicit
+  boot-session state rather than treating `bios_loaded()` as proof that the
+  machine is running firmware.
+
+These are source-level lifecycle findings. Existing synthetic tests cover
+transactional insertion, failed replacement, eject, unload and BIOS-vector
+fetch. They do not validate concurrent media changes during execution,
+real firmware startup, or hardware reset ordering.
+
 ## Acceptance criteria
 
 - No copyrighted BIOS or game data is committed or distributed.
