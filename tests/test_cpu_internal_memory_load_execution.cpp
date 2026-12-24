@@ -343,7 +343,10 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         0x11111111U, 0x22222222U, 0x33333333U, 0x44444444U,
         0x55555555U, 0x66666666U, 0x77777777U, 8U, 9U, true, true
     };
-    if (consume_cpu_internal_memory_load_execution(premature_result, state) ||
+    if (retire_cpu_internal_memory_load_execution(state) ||
+        state.instruction.phase != CpuInstructionContinuationPhase::suspended ||
+        state.memory.phase != CpuInternalMemoryPhase::waiting ||
+        consume_cpu_internal_memory_load_execution(premature_result, state) ||
         premature_result.instruction_pc != 0x11111111U ||
         premature_result.instruction_word != 0x22222222U ||
         premature_result.effective_address != 0x33333333U ||
