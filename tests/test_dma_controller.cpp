@@ -1292,6 +1292,39 @@ auto test_dma_controller() -> bool {
         pio_replace_bus.set_pio_dma_endpoint(nullptr);
     }
 
+    // Replacing a blocked MDEC DMA0 endpoint redirects the pending request
+    // to the new endpoint without delivering data to the detached endpoint.
+    {
+        PsxBus mdec_replace_bus{};
+        TestMdecDmaEndpoint old_endpoint;
+        TestMdecDmaEndpoint new_endpoint;
+        old_endpoint.accept_input = false;
+        mdec_replace_bus.set_mdec_dma_endpoint(&old_endpoint);
+        constexpr std::uint32_t mdec_madr = DmaController::channel_base;
+        constexpr std::uint32_t mdec_bcr = DmaController::channel_base + 4U;
+        constexpr std::uint32_t mdec_chcr = DmaController::channel_base + 8U;
+        constexpr std::uint32_t mdec_ram = 0x00007D40U;
+        if (mdec_replace_bus.write32(mdec_ram, 0xA55A3CC3U) != MemoryAccess::success ||
+            mdec_replace_bus.write32(dpcr, 0x00000008U) != MemoryAccess::success ||
+            mdec_replace_bus.write32(mdec_madr, mdec_ram) != MemoryAccess::success ||
+            mdec_replace_bus.write32(mdec_bcr, (1U << 16U) | 1U) != MemoryAccess::success ||
+            mdec_replace_bus.write32(mdec_chcr, 0x01000201U) != MemoryAccess::success)
+            return fail(__LINE__);
+        mdec_replace_bus.advance_cpu_cycles(3U);
+        if (!old_endpoint.input_words.empty() || !new_endpoint.input_words.empty() ||
+            mdec_replace_bus.read32(mdec_chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) == 0U)
+            return fail(__LINE__);
+        mdec_replace_bus.set_mdec_dma_endpoint(&new_endpoint);
+        mdec_replace_bus.advance_cpu_cycles(1U);
+        if (!old_endpoint.input_words.empty() || new_endpoint.input_words.size() != 1U ||
+            new_endpoint.input_words[0] != 0xA55A3CC3U ||
+            mdec_replace_bus.read32(mdec_chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) != 0U)
+            return fail(__LINE__);
+        mdec_replace_bus.set_mdec_dma_endpoint(nullptr);
+    }
+
     // PIO sync modes other than manual are rejected rather than left busy.
     {
         PsxBus invalid_pio_bus{};
