@@ -194,7 +194,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // enables the CD-ROM data request, and programs DMA3 (DPCR, DICR, MADR,
     // BCR and CHCR). The host advances the shared hardware clock; it does not
     // write the DMA registers or copy sector bytes into RAM.
-    constexpr std::array<std::uint32_t, 30U> bios_program{
+    constexpr std::array<std::uint32_t, 42U> bios_program{
         0x3C011F80U, // lui   r1, 0x1F80
         0x34211800U, // ori   r1, r1, 0x1800
         0xA0200000U, // sb    r0, 0(r1)   (select CD-ROM index 0)
@@ -224,7 +224,19 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x24020200U, // addiu r2, r0, 512 (BCR words)
         0xAC820004U, // sw    r2, 4(r4) (BCR)
         0x3C021100U, // lui   r2, 0x1100 (manual, from RAM, start)
-        0xAC820008U  // sw    r2, 8(r4) (CHCR)
+        0xAC820008U, // sw    r2, 8(r4) (CHCR)
+        0x3C051F80U, // lui   r5, 0x1F80
+        0x34A51000U, // ori   r5, r5, 0x1000 (DMA register base)
+        0x8CA600B8U, // lw    r6, 0xB8(r5) (observe DMA3 CHCR)
+        0xAC064004U, // sw    r6, 0x4004(r0) (save CHCR)
+        0x8CA600F4U, // lw    r6, 0xF4(r5) (observe DICR)
+        0xAC064008U, // sw    r6, 0x4008(r0) (save DICR)
+        0x3C071F80U, // lui   r7, 0x1F80
+        0x34E71070U, // ori   r7, r7, 0x1070 (I_STAT)
+        0x2408FFF7U, // addiu r8, r0, -9 (clear only IRQ3)
+        0xACE80000U, // sw    r8, 0(r7) (guest acknowledges DMA3 IRQ)
+        0x8CE90000U, // lw    r9, 0(r7) (read back I_STAT)
+        0xAC09400CU  // sw    r9, 0x400C(r0) (save status)
     };
     for (std::size_t instruction = 0U;
          instruction < bios_program.size(); ++instruction) {
@@ -261,6 +273,13 @@ auto check_cue_disc_boot_handoff() -> bool {
     machine.bus().advance_cpu_cycles(
         nemesis::mips::CdromController::normal_sector_period_cycles +
         512U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
+    // Resume guest firmware after the host advances device time. The guest
+    // reads DMA3 completion state and acknowledges only IRQ3 through I_STAT.
+    for (std::size_t instruction = 30U;
+         instruction < bios_program.size(); ++instruction) {
+        if (machine.step() != nemesis::mips::StepResult::executed)
+            return false;
+    }
     for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
         std::uint32_t actual = 0U;
         const auto offset = word_index * 4U;
@@ -286,6 +305,20 @@ auto check_cue_disc_boot_handoff() -> bool {
         (dma_interrupt & ((1U << 27U) | (1U << 31U))) !=
             ((1U << 27U) | (1U << 31U)) ||
         (machine.bus().interrupts().status() & (1U << 3U)) == 0U)
+        return false;
+    std::uint32_t guest_chcr = 0U;
+    std::uint32_t guest_dicr = 0U;
+    std::uint32_t guest_i_stat = 0xFFFFFFFFU;
+    if (machine.bus().read32(0x00004004U, guest_chcr) !=
+            nemesis::mips::MemoryAccess::success ||
+        machine.bus().read32(0x00004008U, guest_dicr) !=
+            nemesis::mips::MemoryAccess::success ||
+        machine.bus().read32(0x0000400CU, guest_i_stat) !=
+            nemesis::mips::MemoryAccess::success ||
+        (guest_chcr & (1U << 24U)) != 0U ||
+        (guest_dicr & ((1U << 27U) | (1U << 31U))) !=
+            ((1U << 27U) | (1U << 31U)) || guest_i_stat != 0U ||
+        (machine.bus().interrupts().status() & (1U << 3U)) != 0U)
         return false;
     machine.eject_disc();
     if (machine.disc_loaded() ||
