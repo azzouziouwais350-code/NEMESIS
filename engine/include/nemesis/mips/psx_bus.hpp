@@ -194,7 +194,9 @@ public:
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
         if (bios_rom_loaded_ && physical >= bios_rom_base_address &&
-            physical + 1U < bios_rom_base_address + bios_rom_size) {
+            physical < bios_rom_base_address + bios_rom_size) {
+            if (bios_rom_base_address + bios_rom_size - physical < 2U)
+                return MemoryAccess::unmapped;
             const auto offset = physical - bios_rom_base_address;
             value = static_cast<std::uint16_t>(
                 std::to_integer<std::uint8_t>(bios_rom_[offset]) |
@@ -250,7 +252,9 @@ public:
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
         if (bios_rom_loaded_ && physical >= bios_rom_base_address &&
-            physical + 3U < bios_rom_base_address + bios_rom_size) {
+            physical < bios_rom_base_address + bios_rom_size) {
+            if (bios_rom_base_address + bios_rom_size - physical < 4U)
+                return MemoryAccess::unmapped;
             const auto offset = physical - bios_rom_base_address;
             value = 0U;
             for (std::uint32_t lane = 0U; lane < 4U; ++lane)
