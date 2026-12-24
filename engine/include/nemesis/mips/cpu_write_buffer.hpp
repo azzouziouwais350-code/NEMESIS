@@ -66,13 +66,6 @@ public:
                     : CpuWriteFlushStepResult::failed;
             }
 
-            // Preserve the established visibility boundary: RAM becomes
-            // visible before the final granted transfer slot is charged.
-            if (progress.remaining_cycles() == 1U) {
-                const auto result = bus_.retire_cpu_write(*pending);
-                if (result != MemoryAccess::success)
-                    return CpuWriteFlushStepResult::failed;
-            }
             const auto advanced = progress.advance_cycle(true);
             if (advanced == CpuWriteFlushAdvanceResult::cycle_consumed) {
                 advance_shared_cycle();
@@ -85,6 +78,14 @@ public:
 
         if (progress.state() != CpuWriteFlushProgressState::commit_ready)
             return CpuWriteFlushStepResult::failed;
+
+        // Commit only after the progress state reaches commit_ready. If RAM
+        // rejects the write, the FIFO head and progress record remain intact
+        // so the same entry can be retried without advancing the clock twice.
+        const auto commit_result = bus_.retire_cpu_write(*pending);
+        if (commit_result != MemoryAccess::success)
+            return CpuWriteFlushStepResult::failed;
+
         CpuWriteQueueEntry retired{};
         if (!state_.write_queue().pop(retired) || !progress.mark_committed())
             return CpuWriteFlushStepResult::failed;

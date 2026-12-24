@@ -336,5 +336,19 @@ auto test_write_queue() -> bool {
         flush_bus.bus_cycles != 4U || !scheduled_progress.mark_committed())
         return false;
 
+    // A ready flush remains stable until the caller acknowledges the commit.
+    CpuWriteFlushProgress ready_progress{};
+    if (!ready_progress.request(0x00001000U, 1U) ||
+        ready_progress.advance_cycle(true) !=
+            CpuWriteFlushAdvanceResult::commit_ready ||
+        ready_progress.state() != CpuWriteFlushProgressState::commit_ready ||
+        ready_progress.remaining_cycles() != 0U ||
+        ready_progress.advance_cycle(false) !=
+            CpuWriteFlushAdvanceResult::commit_ready ||
+        !ready_progress.mark_committed() ||
+        ready_progress.state() != CpuWriteFlushProgressState::complete ||
+        ready_progress.mark_committed())
+        return false;
+
     return queue.empty() && queue.size() == 0U && queue.front() == nullptr;
 }

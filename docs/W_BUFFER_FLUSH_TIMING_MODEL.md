@@ -165,3 +165,8 @@ eventual RAM value and empty-queue result. This test validates software
 state retention and exactly-once retirement under the current model; it does
 not establish physical-console transfer timing or DMA visibility of pending
 stores.
+
+
+### Commit failure recovery
+
+The bounded adapter first advances the granted transfer to `commit_ready`, then attempts the RAM write. A failed RAM commit leaves both the FIFO head and the `commit_ready` progress record intact; a subsequent call retries the same head. The final shared-clock retirement slot is advanced only after the RAM write succeeds and the queue entry is removed. This avoids advancing progress after an already-visible RAM write, which could otherwise make an error path retry that write.
