@@ -244,15 +244,16 @@ auto check_cue_disc_boot_handoff() -> bool {
     if (machine.bus().write8(cdrom_base + 3U, 0x80U) !=
         nemesis::mips::MemoryAccess::success)
         return false;
-    std::array<std::uint8_t, 8U> bios_read_sector{};
+    std::array<std::uint8_t, 2048U> bios_read_sector{};
     for (auto& byte : bios_read_sector) {
         if (machine.bus().read8(cdrom_base + 2U, byte) !=
             nemesis::mips::MemoryAccess::success)
             return false;
     }
-    constexpr std::array<std::uint8_t, 8U> expected_sector_prefix{
-        1U, 'C', 'D', '0', '0', '1', 1U, 0U};
-    if (bios_read_sector != expected_sector_prefix) return false;
+    if (!std::equal(
+            bios_read_sector.begin(), bios_read_sector.end(),
+            fixture.sectors[16U].begin()))
+        return false;
     machine.eject_disc();
     if (machine.disc_loaded() ||
         machine.reset_for_bios_boot() !=
