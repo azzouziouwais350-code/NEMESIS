@@ -287,7 +287,7 @@ public:
             return MemoryAccess::success;
         }
         if (physical >= DmaController::channel_base &&
-            physical <= DmaController::dicr_address)
+            physical <= DmaController::arbitration_state_address)
             return dma_controller_.read32(physical, value);
         if (is_io_physical(physical)) return MemoryAccess::unmapped;
 #if defined(NEMESIS_ENABLE_TEST_HOOKS)
@@ -473,7 +473,7 @@ public:
             return MemoryAccess::success;
         }
         if (physical >= DmaController::channel_base &&
-            physical <= DmaController::dicr_address)
+            physical <= DmaController::arbitration_state_address)
             return dma_controller_.write32(
                 physical, value, memory_, interrupt_controller_, cdrom_controller_,
                 spu_register_file_.transfer());
