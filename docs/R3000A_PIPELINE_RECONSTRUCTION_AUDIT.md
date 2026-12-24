@@ -931,3 +931,33 @@ interrupt sampling, or a cycle-stepped pipeline.
 Do not connect the shadow pipeline to live execution until the remaining
 continuation invariants and differential boundaries are independently
 specified and tested.
+
+
+### Retry after read-ordering preparation failure
+
+[V] Added a focused interpreter-continuation regression for a failed read-ordering
+preparation attempt followed by a successful retry. The fixture uses an isolated
+bus, CPU state, and shared clock scheduler so its cycle assertions are not
+contaminated by earlier scenarios.
+
+[V] On the first attempt, the preparation callback rejects the request. The test
+checks that the continuation remains suspended and coherent, the memory
+transaction remains issued, read ordering is not marked prepared, no bus grant
+or memory read occurs, and no scheduler, bus, or CPU HI/LO cycle is consumed.
+On retry, preparation succeeds; the transaction advances to waiting, records
+read ordering as prepared, performs the expected grant, and advances exactly
+one shared cycle without sampling memory. The pre-sample continuation is then
+cancelled cleanly.
+
+[V] GitHub Actions run 51540407982 passed Ubuntu GCC, Ubuntu Clang, and Windows
+MSVC. All three jobs completed build, test, and production-build steps.
+
+[H] This verifies the retry-state contract for the tested software callback and
+scheduler path. It does not qualify partial side effects inside arbitrary
+hardware-facing preparation callbacks or establish physical PS1 bus timing.
+
+[R] Keep preparation callbacks retry-safe: if a callback can make partial
+progress before returning failure, that progress must be idempotent or tracked
+so a retry cannot duplicate externally visible effects. Continue by auditing
+sample callback failure and retry semantics separately from successful
+exactly-once sampling.
