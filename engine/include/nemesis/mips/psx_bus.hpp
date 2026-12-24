@@ -20,6 +20,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 namespace nemesis::mips {
 
@@ -28,6 +29,27 @@ namespace nemesis::mips {
 // Unsupported register ranges return MemoryAccess::unmapped rather than fabricated values.
 class PsxBus final {
 public:
+    static constexpr std::uint32_t bios_rom_base_address = 0x1FC00000U;
+    static constexpr std::size_t bios_rom_size = 512U * 1024U;
+
+    // Copies a user-supplied 512 KiB BIOS image into read-only bus storage.
+    // No firmware is bundled; malformed lengths leave the current image intact.
+    auto load_bios_rom(std::span<const std::byte> image) noexcept -> bool {
+        if (image.size() != bios_rom_size) return false;
+        for (std::size_t i = 0U; i < bios_rom_size; ++i)
+            bios_rom_[i] = image[i];
+        bios_rom_loaded_ = true;
+        return true;
+    }
+
+    auto unload_bios_rom() noexcept -> void {
+        bios_rom_loaded_ = false;
+    }
+
+    [[nodiscard]] auto bios_rom_loaded() const noexcept -> bool {
+        return bios_rom_loaded_;
+    }
+
 #if defined(NEMESIS_ENABLE_TEST_HOOKS)
     // Deterministic bus-read fault injection exists only in test builds.
     using MemoryReadFaultInjector = bool (*)(
@@ -134,6 +156,12 @@ public:
         if (address == bcc_address) return MemoryAccess::unmapped;
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
+        if (bios_rom_loaded_ && physical >= bios_rom_base_address &&
+            physical < bios_rom_base_address + bios_rom_size) {
+            value = std::to_integer<std::uint8_t>(
+                bios_rom_[physical - bios_rom_base_address]);
+            return MemoryAccess::success;
+        }
         if (physical >= CdromController::base_address &&
             physical < CdromController::base_address + 4U)
             return cdrom_controller_.read_register(
@@ -158,6 +186,15 @@ public:
         if (address == bcc_address) return MemoryAccess::unmapped;
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
+        if (bios_rom_loaded_ && physical >= bios_rom_base_address &&
+            physical + 1U < bios_rom_base_address + bios_rom_size) {
+            const auto offset = physical - bios_rom_base_address;
+            value = static_cast<std::uint16_t>(
+                std::to_integer<std::uint8_t>(bios_rom_[offset]) |
+                (static_cast<std::uint16_t>(std::to_integer<std::uint8_t>(
+                    bios_rom_[offset + 1U])) << 8U));
+            return MemoryAccess::success;
+        }
         if (physical == Sio0Controller::base_address)
             return sio0_controller_.read_data16(value)
                 ? MemoryAccess::success : MemoryAccess::unmapped;
@@ -205,6 +242,15 @@ public:
         }
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
+        if (bios_rom_loaded_ && physical >= bios_rom_base_address &&
+            physical + 3U < bios_rom_base_address + bios_rom_size) {
+            const auto offset = physical - bios_rom_base_address;
+            value = 0U;
+            for (std::uint32_t lane = 0U; lane < 4U; ++lane)
+                value |= static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(
+                    bios_rom_[offset + lane])) << (lane * 8U);
+            return MemoryAccess::success;
+        }
         if (physical == InterruptController::status_address) {
             value = interrupt_controller_.status();
             return MemoryAccess::success;
@@ -302,6 +348,8 @@ public:
         if (address == bcc_address) return MemoryAccess::unmapped;
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
+        if (physical >= bios_rom_base_address && physical < bios_rom_base_address + bios_rom_size)
+            return MemoryAccess::unmapped;
         const auto register_address = physical & ~3U;
         const auto byte_shift = (physical & 3U) * 8U;
         // I_STAT and I_MASK are 32-bit on-die registers. Their byte-enable
@@ -343,6 +391,8 @@ public:
         if (address == bcc_address) return MemoryAccess::unmapped;
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
+        if (physical >= bios_rom_base_address && physical < bios_rom_base_address + bios_rom_size)
+            return MemoryAccess::unmapped;
         const auto register_address = physical & ~3U;
         const auto halfword_shift = (physical & 2U) * 8U;
         if (register_address == InterruptController::status_address) {
@@ -391,6 +441,8 @@ public:
         }
         std::uint32_t physical = 0U;
         if (!to_physical(address, physical)) return MemoryAccess::unmapped;
+        if (physical >= bios_rom_base_address && physical < bios_rom_base_address + bios_rom_size)
+            return MemoryAccess::unmapped;
         if (physical == InterruptController::status_address) {
             interrupt_controller_.write_status(value);
             return MemoryAccess::success;
@@ -829,6 +881,8 @@ private:
     }
 
     GuestMemory memory_{};
+    std::array<std::byte, bios_rom_size> bios_rom_{};
+    bool bios_rom_loaded_{};
 #if defined(NEMESIS_ENABLE_TEST_HOOKS)
     void* memory_read_fault_context_{};
     MemoryReadFaultInjector memory_read_fault_injector_{};
