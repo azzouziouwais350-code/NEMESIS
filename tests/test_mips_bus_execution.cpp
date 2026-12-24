@@ -3807,7 +3807,7 @@ auto test_mips_bus_execution() -> bool {
             MemoryAccess::success ||
         overflow_bus.write16(overflow_timer0 + 8U, 1U) != MemoryAccess::success)
         return fail(__LINE__);
-    if (step_instruction(overflow_cpu, overflow_bus) != StepResult::executed ||
+    if (step_until_complete(overflow_cpu, overflow_bus) != StepResult::executed ||
         overflow_cpu.write_queue().size() != 4U ||
         overflow_bus.read32(overflow_data, ordering_value) != MemoryAccess::success ||
         ordering_value != 0x11110000U ||
