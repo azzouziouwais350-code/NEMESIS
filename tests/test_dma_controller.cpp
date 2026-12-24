@@ -2163,6 +2163,7 @@ auto test_dma_controller() -> bool {
             bus->write16(0x1F801DAAU, 0x0020U) != MemoryAccess::success ||
             bus->write32(dicr, dicr_enable) != MemoryAccess::success ||
             bus->write32(otc_madr, otc_destination) != MemoryAccess::success ||
+            bus->write32(otc_destination - 4U, 0x13579BDFU) != MemoryAccess::success ||
             bus->write32(otc_bcr, otc_word_count) != MemoryAccess::success ||
             bus->write32(otc_chcr, 0x11000000U) != MemoryAccess::success ||
             bus->write32(dpcr, dpcr_value) != MemoryAccess::success)
@@ -2182,25 +2183,23 @@ auto test_dma_controller() -> bool {
             return fail(__LINE__);
         // Snapshot OTC immediately before the next arbitration decision.
         // Both DMA requests are eligible on the following clock.
-        std::uint32_t otc_madr_before = 0U;
-        if (bus->read32(otc_madr, otc_madr_before) != MemoryAccess::success)
-            return fail(__LINE__);
+        constexpr std::uint32_t otc_second_word_sentinel = 0x13579BDFU;
 
         // The next tick arbitrates with both requests eligible.
         bus->advance_cpu_cycles(1U);
-        std::uint32_t otc_madr_after = 0U;
-        if (bus->read32(otc_madr, otc_madr_after) != MemoryAccess::success)
+        std::uint32_t otc_second_word = 0U;
+        if (bus->read32(otc_destination - 4U, otc_second_word) != MemoryAccess::success)
             return fail(__LINE__);
 
         const bool spu_has_priority = ((dpcr_value >> 16U) & 0x7U) == 0U;
         if (spu_has_priority) {
             // SPU wins the boundary and owns its block; OTC's address stalls.
-            if (otc_madr_after != otc_madr_before || !bus->dma_bus_owned() ||
+            if (otc_second_word != otc_second_word_sentinel || !bus->dma_bus_owned() ||
                 bus->spu_ram().read16(16U) != 0U)
                 return fail(__LINE__);
         } else {
             // OTC wins one more word boundary before releasing the bus.
-            if (otc_madr_after != otc_madr_before - 4U || bus->dma_bus_owned() ||
+            if (otc_second_word != otc_destination - 8U || bus->dma_bus_owned() ||
                 bus->spu_ram().read16(16U) != 0U)
                 return fail(__LINE__);
         }
