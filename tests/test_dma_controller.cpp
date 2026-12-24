@@ -3073,6 +3073,168 @@ auto test_dma_controller() -> bool {
             return fail(__LINE__);
     }
 
+    // Runtime DPCR rewrites during an active GPU linked-list transfer take
+    // effect at the next node boundary, not in the middle of the current node.
+    {
+        TestGpuDmaSink dynamic_gpu_sink{};
+        TestPioDmaEndpoint dynamic_gpu_pio{};
+        auto dynamic_gpu_bus = std::make_unique<PsxBus>(&dynamic_gpu_sink);
+        constexpr std::uint32_t node_a = 0x00003400U;
+        constexpr std::uint32_t node_b = 0x00003500U;
+        constexpr std::uint32_t pio_madr = DmaController::channel_base + 0x50U;
+        constexpr std::uint32_t pio_bcr = DmaController::channel_base + 0x54U;
+        constexpr std::uint32_t pio_chcr = DmaController::channel_base + 0x58U;
+        constexpr std::uint32_t pio_destination = 0x00003600U;
+        constexpr std::uint32_t first_gpu_word = 0xA2000001U;
+        constexpr std::uint32_t second_gpu_word = 0xA2000002U;
+        constexpr std::uint32_t pio_word = 0x5A5AA5A5U;
+        dynamic_gpu_pio.output_words = {pio_word};
+        dynamic_gpu_bus->set_pio_dma_endpoint(&dynamic_gpu_pio);
+        if (dynamic_gpu_bus->write32(node_a,
+                (1U << 24U) | node_b) != MemoryAccess::success ||
+            dynamic_gpu_bus->write32(node_a + 4U, first_gpu_word) !=
+                MemoryAccess::success ||
+            dynamic_gpu_bus->write32(node_b,
+                (1U << 24U) | 0x00FFFFFFU) != MemoryAccess::success ||
+            dynamic_gpu_bus->write32(node_b + 4U, second_gpu_word) !=
+                MemoryAccess::success ||
+            dynamic_gpu_bus->write32(pio_madr, pio_destination) !=
+                MemoryAccess::success ||
+            dynamic_gpu_bus->write32(pio_bcr, 1U) != MemoryAccess::success ||
+            dynamic_gpu_bus->write32(pio_chcr, 0x11000000U) !=
+                MemoryAccess::success ||
+            // GPU2 priority 0; PIO5 priority 7.
+            dynamic_gpu_bus->write32(dpcr, 0x00F00800U) !=
+                MemoryAccess::success ||
+            dynamic_gpu_bus->write32(gpu_madr, node_a) != MemoryAccess::success ||
+            dynamic_gpu_bus->write32(gpu_bcr, 0U) != MemoryAccess::success ||
+            dynamic_gpu_bus->write32(gpu_chcr, 0x01000401U) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+
+        // GPU owns the bus through node A's ten setup clocks and payload.
+        // A pending PIO request must not split an in-progress linked-list node.
+        dynamic_gpu_bus->advance_cpu_cycles(11U);
+        std::uint32_t gpu_status = 0U;
+        std::uint32_t pio_status = 0U;
+        if (dynamic_gpu_sink.words.size() != 1U ||
+            dynamic_gpu_sink.words[0] != first_gpu_word ||
+            dynamic_gpu_pio.output_index != 0U ||
+            dynamic_gpu_bus->read32(gpu_chcr, gpu_status) !=
+                MemoryAccess::success ||
+            (gpu_status & (1U << 24U)) == 0U)
+            return fail(__LINE__);
+
+        // At the node boundary, PIO becomes highest priority and takes the
+        // available grant during GPU's one-clock inter-node CPU window.
+        if (dynamic_gpu_bus->write32(dpcr, 0x00800F00U) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+        dynamic_gpu_bus->advance_cpu_cycles(1U);
+        if (dynamic_gpu_pio.output_index != 1U ||
+            dynamic_gpu_bus->read32(pio_destination, word) !=
+                MemoryAccess::success || word != pio_word ||
+            dynamic_gpu_bus->read32(pio_chcr, pio_status) !=
+                MemoryAccess::success ||
+            (pio_status & (1U << 24U)) != 0U ||
+            dynamic_gpu_sink.words.size() != 1U)
+            return fail(__LINE__);
+
+        // Restore GPU priority. Node B must then complete and terminate DMA2.
+        if (dynamic_gpu_bus->write32(dpcr, 0x00F00800U) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+        dynamic_gpu_bus->advance_cpu_cycles(12U);
+        if (dynamic_gpu_sink.words.size() != 2U ||
+            dynamic_gpu_sink.words[1] != second_gpu_word ||
+            dynamic_gpu_bus->read32(gpu_chcr, gpu_status) !=
+                MemoryAccess::success ||
+            (gpu_status & (1U << 24U)) != 0U ||
+            dynamic_gpu_bus->dma_bus_owned() ||
+            !dynamic_gpu_bus->cpu_bus_available())
+            return fail(__LINE__);
+    }
+
+    // MDEC0 re-arbitrates after each transferred word. A live DPCR rewrite
+    // can therefore let PIO5 take the next word boundary, then return the bus
+    // to MDEC0 when software reverses the priorities.
+    {
+        TestMdecDmaEndpoint dynamic_mdec{};
+        TestPioDmaEndpoint dynamic_mdec_pio{};
+        auto dynamic_mdec_bus = std::make_unique<PsxBus>();
+        constexpr std::uint32_t mdec_madr = DmaController::channel_base;
+        constexpr std::uint32_t mdec_bcr = DmaController::channel_base + 4U;
+        constexpr std::uint32_t mdec_chcr = DmaController::channel_base + 8U;
+        constexpr std::uint32_t pio_madr = DmaController::channel_base + 0x50U;
+        constexpr std::uint32_t pio_bcr = DmaController::channel_base + 0x54U;
+        constexpr std::uint32_t pio_chcr = DmaController::channel_base + 0x58U;
+        constexpr std::uint32_t mdec_source = 0x00003700U;
+        constexpr std::uint32_t pio_destination = 0x00003800U;
+        constexpr std::uint32_t first_mdec_word = 0x1234ABCDU;
+        constexpr std::uint32_t second_mdec_word = 0x5678EF01U;
+        constexpr std::uint32_t pio_word = 0xC001D00DU;
+        dynamic_mdec.output_words.clear();
+        dynamic_mdec_pio.output_words = {pio_word};
+        dynamic_mdec_bus->set_mdec_dma_endpoint(&dynamic_mdec);
+        dynamic_mdec_bus->set_pio_dma_endpoint(&dynamic_mdec_pio);
+        if (dynamic_mdec_bus->write32(mdec_source, first_mdec_word) !=
+                MemoryAccess::success ||
+            dynamic_mdec_bus->write32(mdec_source + 4U, second_mdec_word) !=
+                MemoryAccess::success ||
+            dynamic_mdec_bus->write32(mdec_madr, mdec_source) !=
+                MemoryAccess::success ||
+            dynamic_mdec_bus->write32(mdec_bcr, 2U) != MemoryAccess::success ||
+            dynamic_mdec_bus->write32(mdec_chcr, 0x11000001U) !=
+                MemoryAccess::success ||
+            dynamic_mdec_bus->write32(pio_madr, pio_destination) !=
+                MemoryAccess::success ||
+            dynamic_mdec_bus->write32(pio_bcr, 1U) != MemoryAccess::success ||
+            dynamic_mdec_bus->write32(pio_chcr, 0x11000000U) !=
+                MemoryAccess::success ||
+            // MDEC0 priority 0; PIO5 priority 7.
+            dynamic_mdec_bus->write32(dpcr, 0x00F00008U) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+
+        dynamic_mdec_bus->advance_cpu_cycles(1U);
+        if (dynamic_mdec.input_words.size() != 1U ||
+            dynamic_mdec.input_words[0] != first_mdec_word)
+            return fail(__LINE__);
+
+        // PIO5 becomes highest priority and receives the next word grant.
+        if (dynamic_mdec_bus->write32(dpcr, 0x0080000FU) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+        dynamic_mdec_bus->advance_cpu_cycles(1U);
+        std::uint32_t mdec_status = 0U;
+        std::uint32_t pio_status = 0U;
+        if (dynamic_mdec_pio.output_index != 1U ||
+            dynamic_mdec_bus->read32(pio_destination, word) !=
+                MemoryAccess::success || word != pio_word ||
+            dynamic_mdec.input_words.size() != 1U ||
+            dynamic_mdec_bus->read32(mdec_chcr, mdec_status) !=
+                MemoryAccess::success ||
+            (mdec_status & (1U << 24U)) == 0U ||
+            dynamic_mdec_bus->read32(pio_chcr, pio_status) !=
+                MemoryAccess::success ||
+            (pio_status & (1U << 24U)) != 0U)
+            return fail(__LINE__);
+
+        // MDEC0 wins the following word boundary after priorities reverse.
+        if (dynamic_mdec_bus->write32(dpcr, 0x00F00008U) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+        dynamic_mdec_bus->advance_cpu_cycles(1U);
+        if (dynamic_mdec.input_words.size() != 2U ||
+            dynamic_mdec.input_words[1] != second_mdec_word ||
+            dynamic_mdec_bus->read32(mdec_chcr, mdec_status) !=
+                MemoryAccess::success ||
+            (mdec_status & (1U << 24U)) != 0U ||
+            dynamic_mdec_bus->dma_bus_owned() ||
+            !dynamic_mdec_bus->cpu_bus_available())
+            return fail(__LINE__);
+    }
+
     bus.reset_devices();
     if (bus.read32(dpcr, word) != MemoryAccess::success ||
         word != 0x07654321U) return fail(__LINE__);
