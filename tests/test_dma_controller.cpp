@@ -2136,6 +2136,94 @@ auto test_dma_controller() -> bool {
         if (!completed) return fail(__LINE__);
     }
 
+    // DMA4/SPU versus an already-running DMA6/OTC transfer. Start OTC first,
+    // let its startup window expire and complete one word, then arm SPU while
+    // OTC remains active. This creates a real shared-arbiter boundary: unlike
+    // the simpler startup fixture above, both channels are eligible together.
+    for (const auto dpcr_value : std::vector<std::uint32_t>{
+             0x080F0000U, // DMA6/OTC priority 0; DMA4/SPU priority 7.
+             0x0F080000U  // DMA4/SPU priority 0; DMA6/OTC priority 7.
+         }) {
+        constexpr std::uint32_t spu_madr = DmaController::channel_base + 0x40U;
+        constexpr std::uint32_t spu_bcr = DmaController::channel_base + 0x44U;
+        constexpr std::uint32_t spu_chcr = DmaController::channel_base + 0x48U;
+        constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
+        constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
+        constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
+        constexpr std::uint32_t spu_source = 0x0000A000U;
+        constexpr std::uint32_t otc_destination = 0x00009000U;
+        constexpr std::uint32_t otc_word_count = 32U;
+        constexpr std::uint32_t dicr_enable =
+            (1U << 20U) | (1U << 22U) | (1U << 23U);
+
+        auto bus = std::make_unique<PsxBus>();
+        if (bus->write32(spu_source, 0xA1B2C3D4U) != MemoryAccess::success ||
+            bus->write16(0x1F801DA6U, 2U) != MemoryAccess::success ||
+            bus->write16(0x1F801DACU, 0x0004U) != MemoryAccess::success ||
+            bus->write16(0x1F801DAAU, 0x0020U) != MemoryAccess::success ||
+            bus->write32(dicr, dicr_enable) != MemoryAccess::success ||
+            bus->write32(otc_madr, otc_destination) != MemoryAccess::success ||
+            bus->write32(otc_bcr, otc_word_count) != MemoryAccess::success ||
+            bus->write32(otc_chcr, 0x11000000U) != MemoryAccess::success ||
+            bus->write32(dpcr, dpcr_value) != MemoryAccess::success)
+            return fail(__LINE__);
+
+        // Three startup clocks elapse; the fourth clock transfers OTC word 1.
+        bus->advance_cpu_cycles(4U);
+        if (bus->read32(otc_destination, word) != MemoryAccess::success ||
+            word != otc_destination - 4U)
+            return fail(__LINE__);
+
+        // Arm SPU only after OTC has become active. Both requests are now
+        // eligible at the next arbitration boundary.
+        if (bus->write32(spu_madr, spu_source) != MemoryAccess::success ||
+            bus->write32(spu_bcr, 0x00020001U) != MemoryAccess::success ||
+            bus->write32(spu_chcr, 0x01000201U) != MemoryAccess::success)
+            return fail(__LINE__);
+        bus->advance_cpu_cycles(1U);
+
+        const bool spu_has_priority = ((dpcr_value >> 16U) & 0x7U) == 0U;
+        if (bus->read32(otc_destination - 4U, word) != MemoryAccess::success)
+            return fail(__LINE__);
+        if (spu_has_priority) {
+            // SPU owns the full block; OTC's next word must remain untouched.
+            if (word != otc_destination - 4U || !bus->dma_bus_owned() ||
+                bus->spu_ram().read16(16U) != 0U)
+                return fail(__LINE__);
+        } else {
+            // OTC wins the next word boundary and releases the bus immediately.
+            if (word != otc_destination - 8U || bus->dma_bus_owned() ||
+                bus->spu_ram().read16(16U) != 0U)
+                return fail(__LINE__);
+        }
+
+        // Both transfers must eventually retire, regardless of which device
+        // won the first genuinely simultaneous arbitration decision.
+        bus->advance_cpu_cycles(400U);
+        std::uint32_t live_spu_chcr = 0U, live_otc_chcr = 0U, live_dicr = 0U;
+        if (bus->read32(spu_chcr, live_spu_chcr) != MemoryAccess::success ||
+            bus->read32(otc_chcr, live_otc_chcr) != MemoryAccess::success ||
+            bus->read32(dicr, live_dicr) != MemoryAccess::success ||
+            (live_spu_chcr & (1U << 24U)) != 0U ||
+            (live_otc_chcr & (1U << 24U)) != 0U ||
+            bus->spu_ram().read16(16U) != 0xC3D4U ||
+            bus->spu_ram().read16(18U) != 0xA1B2U ||
+            (live_dicr & (1U << 28U)) == 0U ||
+            (live_dicr & (1U << 30U)) == 0U ||
+            (live_dicr & (1U << 31U)) == 0U ||
+            !bus->cpu_bus_available())
+            return fail(__LINE__);
+
+        for (std::uint32_t i = 0U; i < otc_word_count; ++i) {
+            const auto address = otc_destination - i * 4U;
+            const auto expected = i + 1U == otc_word_count
+                ? 0x00FFFFFFU : address - 4U;
+            if (bus->read32(address, word) != MemoryAccess::success ||
+                word != expected)
+                return fail(__LINE__);
+        }
+    }
+
     // DMA4/SPU and DMA6/OTC use independent device-side request delays.
     // The register-access cycles required to arm OTC make a fixed-cycle
     // coincidence fixture ambiguous; arbitration overlap is covered below
