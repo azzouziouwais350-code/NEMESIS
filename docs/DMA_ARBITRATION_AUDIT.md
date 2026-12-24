@@ -4,7 +4,7 @@ Status: **All seven PS1 DMA channels have a shared request/grant path. MDEC now 
 
 ## Implemented architecture
 
-`PsxBus::advance_cpu_cycles()` advances one `DmaController::advance_dma_bus()` scheduler. DMA0/1 MDEC, DMA2 GPU, DMA3 CD-ROM, DMA4 SPU, DMA5 expansion PIO and DMA6 OTC submit requests to one DPCR-based selector. The selector applies channel master-enable and priority. At equal priority it prefers the higher channel number, except that the channel served at the preceding grant boundary is excluded when an equal-priority peer is also requesting. The hardware exclusion duration remains unknown.
+`PsxBus::advance_cpu_cycles()` advances one `DmaController::advance_dma_bus()` scheduler. DMA0/1 MDEC, DMA2 GPU, DMA3 CD-ROM, DMA4 SPU, DMA5 expansion PIO and DMA6 OTC submit requests to one DPCR-based selector. The selector applies channel master-enable and priority. At equal priority it selects the channel with the greatest age rank (the one served longest ago). The seven 3-bit ranks are exposed through the read-only register at 1F8010F8h; rank 0 is most recently served and rank 6 is oldest. Reset initializes channel ranks in ascending channel order, so DMA6 wins the first equal-priority tie. Each completed grant moves that channel to rank 0 and ages channels that were more recently served.
 
 - **DMA0/1 MDEC:** DMA0 transfers RAM to an injected MDEC input endpoint; DMA1 transfers endpoint output to RAM. Manual mode uses the BCR word count and force-start. Request mode uses BS × BA and pauses when the endpoint has no DREQ. Both re-arbitrate at word boundaries.
 - **DMA2 GPU:** linked-list nodes are serviced as bounded grants, with a modeled one-clock CPU window between nodes. The current model uses 10 setup clocks plus one clock per payload word; the latter rounds the measured ~1.07-clock word cost.
@@ -34,7 +34,8 @@ No cycle-accuracy claim is made.
 
 ## Regression coverage
 
-- [x] DPCR pairwise priority matrix, equal-priority channel-number tie-break and disabled-channel exclusion.
+- [x] DPCR pairwise priority matrix, equal-priority age-rank selection and disabled-channel exclusion.
+- [x] Three-channel equal-priority age rotation (DMA5 → DMA3 → DMA2) and read-only 1F8010F8h rank-state readback.
 - [x] Runtime DMA3/DMA4 priority in both priority orders.
 - [x] DMA4 SyncMode 1 inter-block yielding and DMA3 use of the released bus.
 - [x] DMA3 FIFO starvation without reserving the bus.
@@ -62,7 +63,7 @@ No cycle-accuracy claim is made.
 - [x] Timed CPU-interpreter `SB`/`SH` integration against I_MASK and I_STAT: verifies shifted byte/halfword lanes, the 11-bit I_MASK limit, and I_STAT write-zero-to-clear result (`0x700` after the upper-byte write). The regression passed Linux GCC, Linux Clang, macOS AppleClang and Windows MSVC in workflow `50617487974`.
 - [ ] Remaining device-specific stall behavior under simultaneous DMA contention.
 - [x] Equal-priority arbitration rotation: compile-time selector cases verify channel-number tie-breaking and last-served exclusion. Runtime DMA5/DMA6 coverage accounts for DMA6's startup countdown, so ready PIO can transfer before OTC becomes eligible. The base equal-priority rotation regression passed all four CI environments in workflow `50618036172`; the startup-aware integration cases passed in workflow `50625170230`. The new runtime equal-priority DMA5/PIO versus DMA6/OTC alternation regression also passed all four CI environments in workflow `50850194957` (GCC, Clang, AppleClang and MSVC).
-- [ ] Hardware exclusion duration: PSX-SPX documents that the just-served channel sits out the next pick, but the duration/scope of this exclusion remains unknown and is not modeled beyond the next arbitration boundary.
+- [ ] Hardware timing and arbitration-state readback under all device combinations; the software rank model follows the documented longest-waiting rule, but still needs independent console traces.
 - [ ] DMA arbitration against a live CPU write-buffer queue and exception/reset corner cases.
 - [ ] Independent hardware timing traces and long-transfer performance profiling.
 
