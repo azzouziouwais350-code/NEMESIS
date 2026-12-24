@@ -337,6 +337,29 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         !cpu_internal_memory_load_execution_is_coherent(state))
         return false;
 
+    // A result cannot be consumed while the transaction is still waiting.
+    // Rejection must preserve both the caller's output and the continuation.
+    CpuInternalMemoryLoadExecutionResult premature_result{
+        0x11111111U, 0x22222222U, 0x33333333U, 0x44444444U,
+        0x55555555U, 0x66666666U, 0x77777777U, 8U, 9U, true, true
+    };
+    if (consume_cpu_internal_memory_load_execution(premature_result, state) ||
+        premature_result.instruction_pc != 0x11111111U ||
+        premature_result.instruction_word != 0x22222222U ||
+        premature_result.effective_address != 0x33333333U ||
+        premature_result.sampled_value != 0x44444444U ||
+        premature_result.result_value != 0x55555555U ||
+        premature_result.next_pc != 0x66666666U ||
+        premature_result.pending_load_value != 0x77777777U ||
+        premature_result.destination_register != 8U ||
+        premature_result.pending_load_register != 9U ||
+        !premature_result.in_delay_slot || !premature_result.pending_load_valid ||
+        state.instruction.phase != CpuInstructionContinuationPhase::suspended ||
+        state.memory.phase != CpuInternalMemoryPhase::waiting ||
+        state.instruction.sample_valid ||
+        !cpu_internal_memory_load_execution_is_coherent(state))
+        return false;
+
     // A synchronous exception can discard a request while it is still
     // waiting for RAM. Cancellation must not fabricate a sample or alter the
     // original continuation used by the normal resume path.
