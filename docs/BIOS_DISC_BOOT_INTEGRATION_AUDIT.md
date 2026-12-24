@@ -95,3 +95,44 @@ The bus decoder now treats any halfword or word read that begins inside the BIOS
 
 
 The subsequent alias regression adds explicit reads through KSEG0 `0x9FC00000` in addition to the physical and KSEG1 windows. The test verifies both byte and word values against the same synthetic ROM image. Commit `27fd1c093cae4f403c9d92aa180bbcd4ea3ca038` passed all three GitHub Actions jobs in workflow `51625343035`. This confirms the tested address aliases only; it does not extend the boot-execution scope described above.
+
+
+## R3000A BIOS-entry reset profile
+
+A first, deliberately narrow reset profile is now implemented as
+`CpuState::reset_to_bios_entry()`:
+
+- PC starts at `0xBFC00000`, the documented reset/BIOS entry vector.
+- The next sequential PC is initialized to `0xBFC00004` for this interpreter's
+  explicit PC/next-PC model.
+- COP0 Status is initialized with BEV (bit 22) set and the other bits clear.
+  Sony's hardware reference states that BEV is set and TS is clear at reset,
+  while the remaining Status fields are undefined. Clearing those undefined
+  fields is a deterministic emulator policy, not a claim about their physical
+  power-on values.
+- COP0 PRId is initialized to `0x00000002`, matching the PS1 R3000A profile
+  used by PCSX-Reloaded. This is a compatibility reference, not a substitute
+  for revision-specific hardware measurement.
+- All general registers, HI/LO, pending operations, write-buffer entries,
+  continuation state, pipeline observer state and scheduler ledger are reset
+  through the existing `reset()` path before the bootstrap values are applied.
+
+**Source discrepancy:** PCSX-Reloaded uses Status `0x10900000` and comments it
+as a bootstrap profile, but that value does not set the BEV bit position shown
+in Sony's hardware reference. This implementation follows the documented BEV
+bit position instead of copying that emulator constant. The exact undefined
+reset bits and console-specific PRId revision remain subject to hardware-level
+validation.
+
+References:
+- Sony PlayStation Hardware reference, Status Register/reset description:
+  https://psx.arthus.net/docs/psone_hardware.pdf#page=22
+- Sony PlayStation Hardware reference, exception/reset vector:
+  https://psx.arthus.net/docs/psone_hardware.pdf#page=23
+- PCSX-Reloaded reset profile (comparison only):
+  https://sources.debian.org/src/pcsxr/1.9.94-4/libpcsxcore/r3000a.c
+
+The regression in `tests/test_cpu_state.cpp` verifies the BIOS entry PC,
+sequential PC, BEV-only Status policy, PRId profile and clearing of prior CPU
+execution state. This is CPU reset-state preparation; it does not yet execute
+the BIOS or initialize/reset the complete PS1 device set.

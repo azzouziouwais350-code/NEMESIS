@@ -891,6 +891,31 @@ auto test_cpu_state() -> bool {
             return false;
     }
 
+    // BIOS-entry reset establishes the documented reset vector and BEV
+    // bit, while clearing previously pending CPU execution state.
+    nemesis::mips::CpuState bios_entry_cpu{};
+    bios_entry_cpu.write_gpr(8U, 0xDEADBEEFU);
+    bios_entry_cpu.set_hi(0x12345678U);
+    bios_entry_cpu.set_lo(0x87654321U);
+    bios_entry_cpu.set_pc(0x80000000U);
+    bios_entry_cpu.set_next_pc(0x80000004U);
+    bios_entry_cpu.write_cop0(12U, 0xFFFFFFFFU);
+    bios_entry_cpu.write_cop0(15U, 0xFFFFFFFFU);
+    bios_entry_cpu.reset_to_bios_entry();
+    if (bios_entry_cpu.pc() != CpuState::psx_bios_entry_address ||
+        bios_entry_cpu.next_pc() != CpuState::psx_bios_entry_address + 4U ||
+        bios_entry_cpu.read_cop0(12U) != CpuState::psx_reset_status_bev ||
+        bios_entry_cpu.read_cop0(15U) != CpuState::psx_r3000a_prid ||
+        bios_entry_cpu.read_gpr(8U) != 0U ||
+        bios_entry_cpu.hi() != 0U || bios_entry_cpu.lo() != 0U ||
+        bios_entry_cpu.in_delay_slot() ||
+        bios_entry_cpu.has_pending_load() ||
+        !bios_entry_cpu.write_queue().empty() ||
+        bios_entry_cpu.cpu_internal_memory_load_execution().instruction.phase !=
+            CpuInstructionContinuationPhase::idle ||
+        bios_entry_cpu.cpu_shared_clock_scheduler().ledger().total_cycles != 0U)
+        return false;
+
     auto& reset_history =
         state.cpu_pipeline_state().last_completed_instruction();
     reset_history.valid = true;

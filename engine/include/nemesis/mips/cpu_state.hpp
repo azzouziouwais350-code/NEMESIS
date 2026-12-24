@@ -44,6 +44,22 @@ public:
         cancel_hilo_operation();
     }
 
+    // Deterministic PS1 firmware-entry profile. Sony's hardware reference
+    // specifies the reset PC and BEV state, while other Status bits are
+    // undefined at reset; this model leaves those bits clear. PRId=2 follows
+    // the established PS1 R3000A profile used by PCSX-Reloaded.
+    static constexpr std::uint32_t psx_bios_entry_address = 0xBFC00000U;
+    static constexpr std::uint32_t psx_reset_status_bev = 1U << 22U;
+    static constexpr std::uint32_t psx_r3000a_prid = 0x00000002U;
+
+    auto reset_to_bios_entry() noexcept -> void {
+        reset();
+        pc_ = psx_bios_entry_address;
+        next_pc_ = psx_bios_entry_address + 4U;
+        cop0_[12U] = psx_reset_status_bev;
+        cop0_[15U] = psx_r3000a_prid;
+    }
+
     [[nodiscard]] auto read_gpr(std::size_t index) const noexcept -> std::uint32_t {
         return index < gpr_count ? gpr_[index] : 0U;
     }
