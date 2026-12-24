@@ -186,3 +186,17 @@ This audit narrows the next implementation to a dedicated store execution
 continuation, a pre-fetch resume branch, and a guarded architectural commit
 routine. It does not mark the live store path complete. The regression matrix
 above remains the acceptance gate.
+
+## Follow-up interpreter dispatch audit
+
+The live memory-operation switch was re-read after the lifecycle primitives landed. The following control-flow details are confirmed in `engine/src/mips/interpreter.cpp`:
+
+- `execute_instruction_impl()` snapshots the current instruction PC, sequential PC, delay-slot flag, and source GPR values before dispatch. The effective address is derived from the captured `rs_value` plus the sign-extended immediate.
+- The common memory-operation case performs the user-mode address-range check before any memory operation. `SH` and `SW` alignment checks occur in their respective store cases. `DCIC` discard-store state is sampled before dispatch.
+- Cache-isolated stores take the instruction-cache tag/data path. They must not be redirected into the ordinary RAM W-buffer continuation.
+- Ordinary `SB`/`SH`/`SW` use the byte/half/word write methods; `SWL`/`SWR` derive aligned word payloads and byte-enable masks before calling `write_masked32` when the memory adapter provides it.
+- In the live `CpuBusMemory` adapter, queueable stores ultimately enter `enqueue_store()`. When the four-entry queue is full, that function repeatedly calls synchronous `retire_one()`; it does not yield a bounded wait result to the interpreter.
+- The common architectural retirement block (PC/next-PC, delay-slot transition, pending-load writeback/clear and destination write) runs only after the memory-operation switch returns successfully. This gives a viable split point, but only if a yielded store preserves the pre-dispatch snapshots and the pending-load state without entering that retirement block.
+- `step_instruction(CpuState&, PsxBus&)` resumes internal-memory loads before calling `step_instruction_impl()`, hence before the next instruction fetch. There is no equivalent store-resume dispatch today.
+
+This audit narrows the implementation boundary but does not change runtime behavior. The next code change must keep cache-isolated writes and DCIC-discarded writes on their existing synchronous semantics, and must not turn KSEG1/MMIO/non-queueable stores into W-buffer entries. The bounded wait driver belongs in the PsxBus step path, with a pre-fetch store-resume check and an explicit queue-capacity/publication phase. The interpreter must not fetch a second opcode while the captured store owns the pending instruction slot.
