@@ -846,7 +846,7 @@ auto test_cpu_state() -> bool {
     };
     constexpr std::array<StoreCase, 13U> store_cases{{
         {Operation::sb,   0x1001U, 0x000000D4U, 0x02U},
-        {Operation::sh,   0x1002U, 0x0000C3D4U, 0x0CU},
+        {Operation::sh,   0x1002U, 0xC3D40000U, 0x0CU},
         {Operation::sw,   0x1000U, 0xA1B2C3D4U, 0x0FU},
         {Operation::swl,  0x1000U, 0x000000A1U, 0x01U},
         {Operation::swl,  0x1001U, 0x0000A1B2U, 0x03U},
