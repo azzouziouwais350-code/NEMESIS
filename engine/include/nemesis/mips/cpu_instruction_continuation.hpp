@@ -255,6 +255,58 @@ struct CpuInstructionContinuation final {
     return true;
 }
 
+
+ // Derive the exact lane-positioned W-buffer transaction from the captured
+ // instruction snapshot. This is deliberately pure: it never reads live GPRs,
+ // touches the bus, or enqueues a store.
+ [[nodiscard]] constexpr auto stage_cpu_instruction_store_from_snapshot(
+     CpuInstructionContinuation& state) noexcept -> bool {
+     if (state.phase != CpuInstructionContinuationPhase::ready_to_resume ||
+         !state.result_valid || !state.effective_address_valid ||
+         !is_store_operation(state.instruction.operation))
+         return false;
+     const auto address = state.effective_address;
+     const auto offset = address & 3U;
+     auto bus_address = address;
+     auto bus_value = state.rt_value;
+     std::uint8_t byte_enable = 0U;
+     switch (state.instruction.operation) {
+     case Operation::sb:
+         byte_enable = static_cast<std::uint8_t>(1U << offset);
+         bus_value &= 0xFFU;
+         break;
+     case Operation::sh:
+         if ((address & 1U) != 0U) return false;
+         byte_enable = static_cast<std::uint8_t>(3U << (offset & 2U));
+         bus_value &= 0xFFFFU;
+         break;
+     case Operation::sw:
+         if (offset != 0U) return false;
+         byte_enable = 0x0FU;
+         break;
+     case Operation::swl:
+         bus_address &= ~3U;
+         byte_enable = offset == 0U ? 0x01U :
+             offset == 1U ? 0x03U : offset == 2U ? 0x07U : 0x0FU;
+         bus_value = offset == 0U ? state.rt_value >> 24U :
+             offset == 1U ? state.rt_value >> 16U :
+             offset == 2U ? state.rt_value >> 8U : state.rt_value;
+         break;
+     case Operation::swr:
+         bus_address &= ~3U;
+         byte_enable = offset == 0U ? 0x0FU :
+             offset == 1U ? 0x0EU : offset == 2U ? 0x0CU : 0x08U;
+         bus_value = offset == 0U ? state.rt_value :
+             offset == 1U ? state.rt_value << 8U :
+             offset == 2U ? state.rt_value << 16U : state.rt_value << 24U;
+         break;
+     default:
+         return false;
+     }
+     return stage_cpu_instruction_memory_write(
+         bus_address, bus_value, byte_enable, state);
+ }
+
 [[nodiscard]] constexpr auto stage_cpu_instruction_hilo_write(
     bool write_hi,
     std::uint32_t hi_value,
