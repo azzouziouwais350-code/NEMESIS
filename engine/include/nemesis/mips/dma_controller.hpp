@@ -314,7 +314,7 @@ public:
         }
         if (address == dicr_address) {
             const auto old_master = master_irq();
-            constexpr std::uint32_t control_mask = 0x00FF007FU;
+            constexpr std::uint32_t control_mask = 0x00FF003FU; // DICR bit 6 is hardwired to zero (DMA6 has no slices).
             constexpr std::uint32_t flag_mask = 0x7F000000U;
             dicr_control_ = (dicr_control_ & ~control_mask) | (value & control_mask);
             // Channel flags are write-one-to-clear; bit 15 is the bus-error/force flag.
