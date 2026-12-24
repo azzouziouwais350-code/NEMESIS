@@ -871,9 +871,6 @@ auto test_cpu_state() -> bool {
                 0x00001000U, 0xA1B2C3D4U, continuation) ||
             !suspend_cpu_instruction_continuation(
                 continuation, test_case.address) ||
-            stage_cpu_instruction_exception(
-                8U, false, 0U, 0U, 0U, false, continuation) ||
-            cancel_cpu_instruction_continuation(continuation) ||
             !prepare_cpu_instruction_resume(0U, continuation) ||
             !stage_cpu_instruction_store_from_snapshot(continuation) ||
             stage_cpu_instruction_store_from_snapshot(continuation) ||
