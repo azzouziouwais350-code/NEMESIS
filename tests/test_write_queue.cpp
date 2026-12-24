@@ -384,6 +384,12 @@ auto test_write_queue() -> bool {
         ready_progress.mark_committed())
         return false;
 
+    nemesis::mips::DecodedInstruction store_instruction{};
+    store_instruction.raw = 0xAC220000U;
+    store_instruction.operation = nemesis::mips::Operation::sw;
+    store_instruction.rs = 1U;
+    store_instruction.rt = 2U;
+
     // A full queue cannot partially publish a prepared continuation.
     nemesis::mips::CpuWriteQueue full_queue{};
     for (std::uint32_t index = 0U; index < 4U; ++index) {
@@ -414,11 +420,6 @@ auto test_write_queue() -> bool {
     nemesis::mips::CpuState retirement_cpu{};
     nemesis::mips::CpuSharedClockScheduler retirement_scheduler{};
     auto& store_continuation = retirement_cpu.cpu_store_continuation();
-    nemesis::mips::DecodedInstruction store_instruction{};
-    store_instruction.raw = 0xAC220000U;
-    store_instruction.operation = nemesis::mips::Operation::sw;
-    store_instruction.rs = 1U;
-    store_instruction.rt = 2U;
     std::uint64_t older_entry_id = 0U;
     if (!retirement_cpu.write_queue().enqueue_with_id(
             0x00000FF0U, 0x11223344U, 0x0FU, older_entry_id) ||
