@@ -1042,3 +1042,31 @@ non-cancellable sampled work until its defined retirement path completes.
 Next, audit reset interleavings with DMA ownership and pending interrupts,
 checking that no stale continuation or bus ownership survives reset and that
 the interpreter remains the reference execution path.
+
+
+### PS1 device reset during active OTC DMA with a pending interrupt
+
+[V] Added an isolated PS1 bus integration regression that starts OTC channel
+6, advances the bus until the transfer is still active, and verifies the CPU
+bus is denied while the channel CHCR busy bit remains set. The test then
+enables the OTC DMA interrupt mask, requests that interrupt, and confirms it
+is pending before invoking `PsxBus::reset_devices()`.
+
+[V] After reset, the test verifies that DMA no longer owns the bus, CPU bus
+access is restored, the interrupt controller has no pending request, I_STAT
+and I_MASK both read as zero, the OTC CHCR busy bit is clear, and DICR is zero.
+The test deliberately observes CPU bus denial rather than requiring a
+continuous DMA arbiter owner: OTC releases the owner at each word boundary
+while the transfer remains active. GitHub Actions run 51548572341 passed
+Ubuntu GCC, Ubuntu Clang, and Windows MSVC, including the build, test, and
+production-build steps.
+
+[H] This regression establishes the current software-level reset contract
+for the exercised OTC transfer and interrupt-controller state. It does not
+qualify electrical PS1 reset timing, every DMA channel, or all possible
+concurrent device/reset interleavings.
+
+[R] Keep reset validation channel-specific and evidence-driven. Extend the
+matrix to other DMA modes only when their ownership and completion semantics
+are independently understood; do not infer a hardware timing guarantee from
+this integration test.
