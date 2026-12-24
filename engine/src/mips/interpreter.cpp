@@ -372,6 +372,81 @@ public:
         return advance_internal_memory_load(cpu);
     }
 
+    // Suspend a queueable guest store before it can be published when the
+    // four-entry W-buffer is full. The complete instruction and architectural
+    // snapshot are retained so the next step resumes without refetch/redecode.
+    auto suspend_store_if_full(
+        const DecodedInstruction& instruction,
+        std::uint32_t effective_address) noexcept -> StepResult {
+        if (!queueable_store(effective_address) || !state_.write_queue().full())
+            return StepResult::executed;
+
+        auto& continuation = state_.cpu_store_continuation();
+        if (!begin_cpu_store_continuation(
+                instruction, state_.pc(), state_.next_pc(),
+                state_.in_delay_slot(), effective_address,
+                state_.read_gpr(instruction.rs),
+                state_.read_gpr(instruction.rt), continuation) ||
+            !validate_cpu_store_continuation(continuation) ||
+            !stage_cpu_store_continuation_payload(continuation) ||
+            !capture_cpu_store_architectural_guard(
+                state_.pc(), state_.next_pc(), state_.in_delay_slot(),
+                state_.has_pending_load(), state_.pending_load_register(),
+                state_.pending_load_value(), continuation)) {
+            if (continuation.phase == CpuStoreContinuationPhase::captured ||
+                continuation.phase == CpuStoreContinuationPhase::validated ||
+                continuation.phase == CpuStoreContinuationPhase::payload_staged)
+                (void)cancel_unpublished_cpu_store_continuation(continuation);
+            return StepResult::continuation_conflict;
+        }
+        return StepResult::waiting;
+    }
+
+    auto resume_cpu_store(CpuState& cpu) noexcept -> InternalLoadAttempt {
+        auto& continuation = cpu.cpu_store_continuation();
+        if (continuation.phase == CpuStoreContinuationPhase::idle) return {};
+        if (continuation.phase != CpuStoreContinuationPhase::payload_staged ||
+            !cpu_store_architectural_guard_matches(
+                continuation, cpu.pc(), cpu.next_pc(), cpu.in_delay_slot(),
+                cpu.read_gpr(continuation.instruction.rs),
+                cpu.read_gpr(continuation.instruction.rt),
+                cpu.has_pending_load(), cpu.pending_load_register(),
+                cpu.pending_load_value()))
+            return {true, StepResult::continuation_conflict, 0U};
+
+        if (cpu.write_queue().full()) {
+            CpuWriteBuffer write_buffer{bus_, cpu, scheduler_};
+            const auto retired = write_buffer.advance_retirement();
+            if (retired == CpuWriteFlushStepResult::waiting_for_bus)
+                return {true, StepResult::waiting, 0U};
+            if (retired == CpuWriteFlushStepResult::failed)
+                return {true, StepResult::continuation_conflict, 0U};
+        }
+
+        if (!publish_cpu_store_continuation(cpu.write_queue(), continuation) ||
+            !release_cpu_store_continuation_after_enqueue(continuation))
+            return {true, StepResult::continuation_conflict, 0U};
+
+        // Retire the guest instruction architecturally only after its store
+        // has been published exactly once to the FIFO. Older delayed loads
+        // commit in the same order as the synchronous interpreter path.
+        const auto successor = cpu.next_pc();
+        cpu.set_pc(successor);
+        cpu.set_next_pc(successor + 4U);
+        cpu.set_in_delay_slot(false);
+        if (cpu.has_pending_load())
+            cpu.write_gpr(cpu.pending_load_register(), cpu.pending_load_value());
+        cpu.clear_pending_load();
+
+        auto& history = cpu.cpu_pipeline_state().last_completed_instruction();
+        history.valid = true;
+        history.successor_pc = successor;
+        history.gpr_write_mask = gpr_write_mask(continuation.instruction);
+        history.destination_register = 0U;
+        history.writeback_pending = false;
+        return {true, StepResult::executed, 0U};
+    }
+
 private:
     static auto internal_memory_grant_check(
         void* context, std::uint32_t address) noexcept -> bool {
@@ -1025,6 +1100,17 @@ static auto execute_instruction_impl(
             data = (data & ~(0xFFFFU << shift)) | (static_cast<std::uint32_t>(value) << shift);
             return write_word(target & ~3U, data);
         };
+        const auto suspend_store_if_full = [&]() noexcept -> StepResult {
+            if (discard_cpu_stores || isolated_instruction_cache)
+                return StepResult::executed;
+            if constexpr (requires(Memory& candidate,
+                    const DecodedInstruction& decoded, std::uint32_t target) {
+                candidate.suspend_store_if_full(decoded, target);
+            }) {
+                return memory->suspend_store_if_full(instruction, address);
+            }
+            return StepResult::executed;
+        };
         switch (operation) {
         case Operation::lb:
         case Operation::lbu:
@@ -1063,20 +1149,31 @@ static auto execute_instruction_impl(
                 return StepResult::address_error;
             schedule_load = true;
             break;
-        case Operation::sb:
+        case Operation::sb: {
+            const auto suspended = suspend_store_if_full();
+            if (suspended != StepResult::executed) return suspended;
             if (!discard_cpu_stores)
                 access = write_byte(address, static_cast<std::uint8_t>(rt_value));
             break;
-        case Operation::sh:
+        }
+        case Operation::sh: {
             if ((address & 1U) != 0U) return StepResult::address_error;
+            const auto suspended = suspend_store_if_full();
+            if (suspended != StepResult::executed) return suspended;
             if (!discard_cpu_stores)
                 access = write_half(address, static_cast<std::uint16_t>(rt_value));
             break;
-        case Operation::sw:
+        }
+        case Operation::sw: {
             if ((address & 3U) != 0U) return StepResult::address_error;
+            const auto suspended = suspend_store_if_full();
+            if (suspended != StepResult::executed) return suspended;
             if (!discard_cpu_stores) access = write_word(address, rt_value);
             break;
+        }
         case Operation::swl: {
+            const auto suspended = suspend_store_if_full();
+            if (suspended != StepResult::executed) return suspended;
             std::uint8_t byte_enable = 0U;
             if (offset == 0U) { word_value = rt_value >> 24U; byte_enable = 0x01U; }
             else if (offset == 1U) { word_value = rt_value >> 16U; byte_enable = 0x03U; }
@@ -1087,6 +1184,8 @@ static auto execute_instruction_impl(
             break;
         }
         case Operation::swr: {
+            const auto suspended = suspend_store_if_full();
+            if (suspended != StepResult::executed) return suspended;
             std::uint8_t byte_enable = 0U;
             if (offset == 0U) { word_value = rt_value; byte_enable = 0x0FU; }
             else if (offset == 1U) { word_value = rt_value << 8U; byte_enable = 0x0EU; }
@@ -1564,6 +1663,8 @@ auto step_instruction(CpuState& state, PsxBus& bus) noexcept -> StepResult {
         else current_cause &= ~(1U << 10U);
         state.write_cop0(cop0_cause, current_cause);
     };
+    const auto resumed_store = cpu_memory.resume_cpu_store(state);
+    if (resumed_store.handled) return resumed_store.result;
     const auto resumed = cpu_memory.resume_internal_memory_load(state);
     if (resumed.handled) {
         if (resumed.result == StepResult::unmapped_memory) {
