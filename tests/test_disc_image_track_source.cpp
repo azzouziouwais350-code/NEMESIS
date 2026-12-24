@@ -1,5 +1,6 @@
 #include <nemesis/disc/disc_image_track_source.hpp>
 #include <nemesis/disc/cdrom_sector_integrity.hpp>
+#include <nemesis/mips/psx_bus.hpp>
 
 #include <array>
 #include <algorithm>
@@ -234,6 +235,58 @@ auto check_xa_track(const std::filesystem::path& root, const std::string& name,
     return payload.back() == static_cast<std::uint8_t>(fill + (2303U & 0x3FU));
 }
 
+
+auto check_cdrom_read_from_cue(const std::filesystem::path& root) -> bool {
+    const auto bin_path = root / "cdrom_integration.bin";
+    const auto cue_path = root / "cdrom_integration.cue";
+    std::array<std::uint8_t, 2048U> expected{};
+    for (std::size_t i = 0U; i < expected.size(); ++i)
+        expected[i] = static_cast<std::uint8_t>((i * 13U + 7U) & 0xFFU);
+    {
+        std::ofstream bin(bin_path, std::ios::binary);
+        if (!bin) return false;
+        bin.write(reinterpret_cast<const char*>(expected.data()),
+                  static_cast<std::streamsize>(expected.size()));
+    }
+    {
+        std::ofstream cue(cue_path, std::ios::binary);
+        if (!cue) return false;
+        cue << "FILE \"cdrom_integration.bin\" BINARY\n"
+               "TRACK 01 MODE1/2048\n"
+               "INDEX 01 00:00:00\n";
+    }
+
+    auto opened = nemesis::disc::DiscImage::open(cue_path);
+    if (!opened) return false;
+    nemesis::disc::DiscImageTrackSource source(opened.image);
+    nemesis::mips::PsxBus bus{};
+    bus.set_cdrom_sector_source(&source);
+    constexpr auto base = nemesis::mips::CdromController::base_address;
+    const auto write_cd = [&bus](std::uint32_t offset, std::uint8_t value) {
+        return bus.write8(base + offset, value) ==
+            nemesis::mips::MemoryAccess::success;
+    };
+    std::uint8_t response = 0U;
+    if (!write_cd(0U, 0U) || !write_cd(2U, 0x00U) ||
+        !write_cd(2U, 0x02U) || !write_cd(2U, 0x00U) ||
+        !write_cd(1U, nemesis::mips::CdromController::command_setloc) ||
+        bus.read8(base + 1U, response) != nemesis::mips::MemoryAccess::success ||
+        !write_cd(1U, nemesis::mips::CdromController::command_read_s) ||
+        bus.read8(base + 1U, response) != nemesis::mips::MemoryAccess::success)
+        return false;
+
+    bus.advance_cpu_cycles(
+        nemesis::mips::CdromController::normal_sector_period_cycles);
+    if (!write_cd(0U, 0U) || !write_cd(3U, 0x80U)) return false;
+    for (const auto expected_byte : expected) {
+        std::uint8_t actual = 0U;
+        if (bus.read8(base + 2U, actual) != nemesis::mips::MemoryAccess::success ||
+            actual != expected_byte)
+            return false;
+    }
+    return true;
+}
+
 } // namespace
 
 auto test_disc_image_track_source() -> bool {
@@ -301,7 +354,8 @@ auto test_disc_image_track_source() -> bool {
         check_damaged_sector_rejected(root, "mode1_bad_edc", false, false) &&
         check_damaged_sector_rejected(root, "mode2_bad_ecc", true, true) &&
         check_xa_track(root, "xa_form2_2352", "MODE2/2352", 2352U, 0x64U) &&
-        check_xa_track(root, "xa_form2_2336", "MODE2/2336", 2336U, 0x75U);
+        check_xa_track(root, "xa_form2_2336", "MODE2/2336", 2336U, 0x75U) &&
+        check_cdrom_read_from_cue(root);
     std::filesystem::remove_all(root, ec);
     return ok;
 }
