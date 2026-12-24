@@ -988,3 +988,30 @@ physical PS1 bus timing.
 atomicity and callback side-effect idempotence are separate contracts. Keep
 the interpreter and current continuation path as the reference; do not
 connect the shadow pipeline to live execution based on this regression alone.
+
+
+### Deferred-load consume and retirement lifecycle guards
+
+[V] Added three focused lifecycle regressions around the boundary between a
+completed memory transaction and architectural retirement. A consume attempt
+while the continuation is still waiting for DMA is rejected without changing
+the caller's sentinel output or the suspended transaction. A retirement
+attempt before successful result consumption is also rejected and leaves the
+continuation waiting and coherent.
+
+[V] After a successful consume, a second consume attempt is rejected without
+overwriting the caller's output sentinel; the continuation remains marked as
+consumed and can still be retired exactly once. GitHub Actions run 51541488409
+(premature consume), 51542244160 (duplicate consume), and 51542277475
+(premature retirement) all passed Ubuntu GCC, Ubuntu Clang, and Windows MSVC.
+Each matrix completed its build, test, and production-build steps.
+
+[H] These tests verify the software state-machine contract for the exercised
+waiting and consumed states. They do not establish physical PS1 memory timing,
+bus behavior, or hardware retirement timing.
+
+[R] Preserve the lifecycle ordering: complete the sampled load, consume its
+result once, apply the guarded architectural commit, then acknowledge
+retirement. Keep failure paths non-destructive so a caller can correct a
+snapshot conflict and retry without rereading memory or losing the staged
+sample. Continue auditing cancellation and reset boundaries separately.
