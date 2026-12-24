@@ -504,5 +504,37 @@ auto test_write_queue() -> bool {
         second_resident_value != 0x55667788U)
         return false;
 
+    // A suspended store now has an explicit architectural guard for the
+    // pending-load tuple as well as PC/next-PC, delay-slot and source operands.
+    // Any mutation while waiting is detected before the instruction can resume.
+    nemesis::mips::CpuStoreContinuationState guarded_store{};
+    if (!nemesis::mips::begin_cpu_store_continuation(
+            store_instruction, 0x80004000U, 0x80004004U, true,
+            0x00009000U, 0x00009000U, 0xCAFEBABEU, guarded_store) ||
+        !nemesis::mips::capture_cpu_store_architectural_guard(
+            0x80004000U, 0x80004004U, true, true, 3U, 0x13572468U,
+            guarded_store) ||
+        !nemesis::mips::cpu_store_architectural_guard_matches(
+            guarded_store, 0x80004000U, 0x80004004U, true,
+            0x00009000U, 0xCAFEBABEU, true, 3U, 0x13572468U) ||
+        nemesis::mips::cpu_store_architectural_guard_matches(
+            guarded_store, 0x80004000U, 0x80004004U, true,
+            0x00009000U, 0xCAFEBABEU, true, 3U, 0x13572469U) ||
+        nemesis::mips::cpu_store_architectural_guard_matches(
+            guarded_store, 0x80004000U, 0x80004004U, true,
+            0x00009000U, 0xCAFEBABFU, true, 3U, 0x13572468U) ||
+        nemesis::mips::cpu_store_architectural_guard_matches(
+            guarded_store, 0x80004004U, 0x80004008U, true,
+            0x00009000U, 0xCAFEBABEU, true, 3U, 0x13572468U) ||
+        nemesis::mips::cpu_store_architectural_guard_matches(
+            guarded_store, 0x80004000U, 0x80004004U, false,
+            0x00009000U, 0xCAFEBABEU, true, 3U, 0x13572468U) ||
+        !nemesis::mips::validate_cpu_store_continuation(guarded_store) ||
+        !nemesis::mips::stage_cpu_store_continuation_payload(guarded_store) ||
+        !nemesis::mips::cpu_store_architectural_guard_matches(
+            guarded_store, 0x80004000U, 0x80004004U, true,
+            0x00009000U, 0xCAFEBABEU, true, 3U, 0x13572468U))
+        return false;
+
     return queue.empty() && queue.size() == 0U && queue.front() == nullptr;
 }
