@@ -1223,6 +1223,16 @@ auto test_dma_controller() -> bool {
             mdec_output_slice_bus->write16(0x1F801070U, static_cast<std::uint16_t>(~(1U << 3U))) !=
                 MemoryAccess::success)
             return fail(__LINE__);
+        // DREQ1 is edge/level controlled independently of FIFO non-empty.
+        // The endpoint deasserts it after the first block; no second block
+        // may start until the device raises a new request.
+        mdec_output_slice_bus->advance_cpu_cycles(1U);
+        if (mdec_output_slice_bus->read32(mdec1_slice_destination + 4U, word) != MemoryAccess::success ||
+            word != 0U ||
+            mdec_output_slice_bus->read32(slice_chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) == 0U)
+            return fail(__LINE__);
+        mdec.output_request = true;
         mdec_output_slice_bus->advance_cpu_cycles(1U);
         if (mdec_output_slice_bus->read32(mdec1_slice_destination + 4U, word) != MemoryAccess::success ||
             word != 0x2468ACE0U ||
