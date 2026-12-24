@@ -244,3 +244,10 @@ The synthetic BIOS guest regression in tests/test_psx_exe_loader.cpp now extends
 The code state containing this regression passed GitHub Actions workflow 51664167573 on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests and tests-disabled production builds.
 
 **Boundary:** this proves the selected synthetic IRQ/DMA path, not retail BIOS behavior. The guest still reads only the PVD sector in this test. It does not yet traverse the ISO root directory, read or parse SYSTEM.CNF, transfer the configured PS-X EXE through guest-issued DMA3, or jump to the loaded executable. The direct host-side load_psx_exe_from_disc() path remains separate and is not evidence of BIOS-mediated boot.
+
+
+## Guest-driven SYSTEM.CNF sector delivery
+
+The synthetic BIOS guest sequence now continues after its PVD and root-directory reads and issues a third CD-ROM ReadS + DMA3 transaction for ISO LBA 21, the fixture's SYSTEM.CNF sector. The guest programs Setloc, ReadS, the data-request register and DMA3 destination/count/start registers itself; the host only drains command responses and advances the shared device clock. The regression compares the complete 2048-byte DMA destination against the fixture's SYSTEM.CNF sector.
+
+**Boundary:** this proves guest-driven retrieval of the SYSTEM.CNF sector, not directory-record traversal or configuration parsing by guest firmware. The synthetic BIOS still does not resolve the BOOT path, fetch the referenced PS-X EXE through DMA3, or jump to its entry point. The direct host-side ISO loader remains a separate development path. The new test commit is `2f7a19f`; its CI result must be checked before treating this increment as validated.
