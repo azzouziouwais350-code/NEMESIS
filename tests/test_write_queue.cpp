@@ -1,4 +1,5 @@
 #include <nemesis/mips/write_queue.hpp>
+#include <nemesis/mips/cpu_write_flush_timing.hpp>
 
 #include <cstdint>
 
@@ -123,6 +124,52 @@ auto test_write_queue() -> bool {
         queue.entries_through_64_byte_region(0x00005000U) != 4U)
         return false;
     queue.clear();
+
+    using nemesis::mips::CpuWriteFlushTimingProfileId;
+    using nemesis::mips::cpu_write_flush_cumulative_cycles;
+    using nemesis::mips::cpu_write_flush_incremental_cycles;
+    using nemesis::mips::cpu_write_ram_page_index;
+
+    // Preserve the two Sony source tables independently. These are pure
+    // reference profiles and are not wired into production retirement.
+    constexpr std::uint8_t sony_1996_expected[] = {4U, 5U, 6U, 7U};
+    constexpr std::uint8_t sony_1998_expected[] = {4U, 6U, 8U, 10U};
+    constexpr std::uint8_t sony_1996_incremental[] = {4U, 1U, 1U, 1U};
+    constexpr std::uint8_t sony_1998_incremental[] = {4U, 2U, 2U, 2U};
+    for (std::uint8_t count = 1U; count <= 4U; ++count) {
+        const auto old_profile = cpu_write_flush_cumulative_cycles(
+            CpuWriteFlushTimingProfileId::sony_1996_consecutive_writes, count);
+        const auto new_profile = cpu_write_flush_cumulative_cycles(
+            CpuWriteFlushTimingProfileId::sony_1998_same_1k_page, count);
+        const auto old_increment = cpu_write_flush_incremental_cycles(
+            CpuWriteFlushTimingProfileId::sony_1996_consecutive_writes, count);
+        const auto new_increment = cpu_write_flush_incremental_cycles(
+            CpuWriteFlushTimingProfileId::sony_1998_same_1k_page, count);
+        if (!old_profile || *old_profile != sony_1996_expected[count - 1U] ||
+            !new_profile || *new_profile != sony_1998_expected[count - 1U] ||
+            !old_increment ||
+            *old_increment != sony_1996_incremental[count - 1U] ||
+            !new_increment ||
+            *new_increment != sony_1998_incremental[count - 1U])
+            return false;
+    }
+    if (cpu_write_flush_cumulative_cycles(
+            CpuWriteFlushTimingProfileId::sony_1996_consecutive_writes, 0U) ||
+        cpu_write_flush_cumulative_cycles(
+            CpuWriteFlushTimingProfileId::sony_1998_same_1k_page, 5U) ||
+        cpu_write_flush_incremental_cycles(
+            CpuWriteFlushTimingProfileId::sony_1996_consecutive_writes, 0U) ||
+        cpu_write_flush_incremental_cycles(
+            CpuWriteFlushTimingProfileId::sony_1998_same_1k_page, 5U))
+        return false;
+
+    // The documented page granularity is 1 KiB; the caller supplies
+    // canonical physical RAM addresses rather than virtual aliases.
+    if (cpu_write_ram_page_index(0x000003FFU) != 0U ||
+        cpu_write_ram_page_index(0x00000400U) != 1U ||
+        cpu_write_ram_page_index(0x000007FFU) != 1U ||
+        cpu_write_ram_page_index(0x00000800U) != 2U)
+        return false;
 
     return queue.empty() && queue.size() == 0U && queue.front() == nullptr;
 }
