@@ -371,11 +371,10 @@ struct CpuInstructionContinuation final {
     std::uint32_t target_address = 0U) noexcept -> bool {
     if (state.phase == CpuInstructionContinuationPhase::idle ||
         state.phase == CpuInstructionContinuationPhase::exception_pending ||
-        // Once any memory instruction is suspended, its transaction is
-        // in flight. This applies to stores as well as loads: replacing a
-        // suspended store with an exception would silently discard a guest
-        // write that has already crossed the continuation boundary.
-        (is_memory_access_operation(state.instruction.operation) &&
+        // Once a memory instruction is suspended, its transaction is in
+        // flight. An exception must not replace it before or after sampling;
+        // the transaction must finish and retire at its normal boundary.
+        (is_load_operation(state.instruction.operation) &&
             state.phase != CpuInstructionContinuationPhase::captured) ||
         exception_code > 12U ||
         (exception_code != 0U && exception_code < 4U) ||
@@ -480,13 +479,10 @@ struct CpuInstructionContinuation final {
 
 [[nodiscard]] constexpr auto cancel_cpu_instruction_continuation(
     CpuInstructionContinuation& state) noexcept -> bool {
-    // A sampled load represents an irreversible memory/device read. A
-    // suspended store is also in flight: cancelling it would silently drop
-    // a guest write whose operands and address have already been captured.
+    // A sampled load represents an irreversible memory/device read. Preserve
+    // its continuation so a caller cannot cancel it and accidentally retry.
     if (state.phase == CpuInstructionContinuationPhase::idle ||
         state.phase == CpuInstructionContinuationPhase::exception_pending ||
-        (state.phase == CpuInstructionContinuationPhase::suspended &&
-            is_memory_access_operation(state.instruction.operation)) ||
         state.sample_valid || state.result_valid)
         return false;
     state = {};
