@@ -200,3 +200,19 @@ The live memory-operation switch was re-read after the lifecycle primitives land
 - `step_instruction(CpuState&, PsxBus&)` resumes internal-memory loads before calling `step_instruction_impl()`, hence before the next instruction fetch. There is no equivalent store-resume dispatch today.
 
 This audit narrows the implementation boundary but does not change runtime behavior. The next code change must keep cache-isolated writes and DCIC-discarded writes on their existing synchronous semantics, and must not turn KSEG1/MMIO/non-queueable stores into W-buffer entries. The bounded wait driver belongs in the PsxBus step path, with a pre-fetch store-resume check and an explicit queue-capacity/publication phase. The interpreter must not fetch a second opcode while the captured store owns the pending instruction slot.
+
+
+## Resume-state contract before live integration
+
+The continuation must be treated as an architectural transaction, not merely a saved store payload. Before changing the interpreter, its persistent snapshot and resume guard must cover at least:
+
+- **Instruction identity:** raw instruction word, decoded store operation, instruction PC, sequential PC, effective address and delay-slot state.
+- **Operand identity:** captured `rs`/`rt` register indices and values, with the staged aligned bus address, data and byte-enable mask.
+- **Delayed-load pipeline:** pending-load valid bit, destination register and value as observed when the store first executes. Resume must neither write this tuple twice nor consume a newer tuple after CPU state has diverged.
+- **Architectural guard:** current PC/next-PC, delay-slot flag, source-register values and pending-load tuple must still match the captured pre-retirement state. A mismatch must fail closed; it must not silently replay a store.
+- **Publication boundary:** before W-buffer enqueue, validation failure may take the ordinary architectural exception path and the continuation may be cancelled. After enqueue succeeds, the queue entry ID owns the write; the interpreter must never enqueue it again or cancel it because of a later exception/reset path.
+- **Timing ownership:** record which instruction and bus-wait cycles have already been charged. A repeated `step_instruction()` call must advance only the bounded pending retirement work and must not charge fetch/decode/execute timing a second time.
+- **Pipeline observer:** update adjacent-instruction/shadow history only at the same successful architectural retirement boundary as PC and delayed-load effects. A waiting attempt must not appear as a completed instruction.
+- **Interrupt boundary:** define whether an interrupt may be taken while a store is waiting for queue capacity. Whichever policy is selected, the store must remain ordered and the continuation must not be overwritten by exception entry.
+
+The current state structure already captures several of these fields, but the pending-load snapshot and complete resume guard are not yet present. This contract is an implementation prerequisite, not evidence that suspension has been delivered. The acceptance matrix above remains mandatory.
