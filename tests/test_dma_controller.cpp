@@ -2713,7 +2713,7 @@ auto test_dma_controller() -> bool {
         constexpr std::uint32_t reset_destination = 0x00006000U;
         constexpr std::uint32_t dma_irq = 1U << 3U;
         if (reset_bus.write32(madr, reset_destination) != MemoryAccess::success ||
-            reset_bus.write32(bcr, 3U) != MemoryAccess::success ||
+            reset_bus.write32(bcr, 0x1000U) != MemoryAccess::success ||
             reset_bus.write32(chcr, 0x11000000U) != MemoryAccess::success)
             return fail(__LINE__);
         // Arm OTC while DMA6 is disabled, then enable it. This matches the
