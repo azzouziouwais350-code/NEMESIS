@@ -100,3 +100,6 @@ A milestone is complete only when acceptance criteria, test evidence and known l
 - [ ] Model the CD-ROM's limited sector queue and silent sector loss on overrun; do not invent an overrun interrupt.
 - [ ] Validate per-sector DMA re-arming and add DMA transfer timing/chopping where required.
 - [ ] Implement CD-ROM command/interrupt latency and multi-track TOC mapping.
+
+## Phase E — BIOS and disc boot integration
+- [x] Audit the current DiscImage → DiscImageTrackSource → CD-ROM controller → DMA3 → PS-X EXE loader boundaries and record the missing BIOS-to-disc boot stages and acceptance criteria. This is a source-level integration audit, not a boot implementation. See `docs/BIOS_DISC_BOOT_INTEGRATION_AUDIT.md`.
