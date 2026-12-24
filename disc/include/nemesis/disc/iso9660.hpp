@@ -256,4 +256,126 @@ template <typename ReadSector>
     return Iso9660Error::none;
 }
 
+
+struct Iso9660BootConfig final {
+    std::array<char, 256U> boot_path{};
+    std::uint16_t boot_path_length{};
+};
+
+[[nodiscard]] constexpr auto iso_ascii_lower(char value) noexcept -> char {
+    return value >= 'A' && value <= 'Z'
+        ? static_cast<char>(value - 'A' + 'a') : value;
+}
+
+// Extracts the BOOT=cdrom:\... entry from a user-data SYSTEM.CNF file.
+// The returned path is relative to the ISO root and uses '/' separators.
+[[nodiscard]] constexpr auto parse_iso9660_system_cnf(
+    std::span<const std::uint8_t> contents,
+    Iso9660BootConfig& output) noexcept -> Iso9660Error {
+    std::size_t line_start = 0U;
+    while (line_start < contents.size()) {
+        auto line_end = line_start;
+        while (line_end < contents.size() && contents[line_end] != '\r' &&
+               contents[line_end] != '\n')
+            ++line_end;
+        auto first = line_start;
+        while (first < line_end &&
+               (contents[first] == ' ' || contents[first] == '\t'))
+            ++first;
+        auto equals = first;
+        while (equals < line_end && contents[equals] != '=')
+            ++equals;
+        if (equals < line_end) {
+            auto key_end = equals;
+            while (key_end > first &&
+                   (contents[key_end - 1U] == ' ' ||
+                    contents[key_end - 1U] == '\t'))
+                --key_end;
+            const bool is_boot_key = key_end - first == 4U &&
+                iso_ascii_lower(static_cast<char>(contents[first])) == 'b' &&
+                iso_ascii_lower(static_cast<char>(contents[first + 1U])) == 'o' &&
+                iso_ascii_lower(static_cast<char>(contents[first + 2U])) == 'o' &&
+                iso_ascii_lower(static_cast<char>(contents[first + 3U])) == 't';
+            if (is_boot_key) {
+                auto value_start = equals + 1U;
+                while (value_start < line_end &&
+                       (contents[value_start] == ' ' ||
+                        contents[value_start] == '\t'))
+                    ++value_start;
+                auto value_end = line_end;
+                while (value_end > value_start &&
+                       (contents[value_end - 1U] == ' ' ||
+                        contents[value_end - 1U] == '\t'))
+                    --value_end;
+                constexpr char prefix[] = "cdrom:";
+                if (value_end - value_start < 7U)
+                    return Iso9660Error::invalid_boot_config;
+                for (std::size_t i = 0U; i < 6U; ++i)
+                    if (iso_ascii_lower(static_cast<char>(
+                            contents[value_start + i])) != prefix[i])
+                        return Iso9660Error::invalid_boot_config;
+                if (contents[value_start + 6U] != '/' &&
+                    contents[value_start + 6U] != '\\')
+                    return Iso9660Error::invalid_boot_config;
+                ++value_start;
+                while (value_start < value_end &&
+                       (contents[value_start] == '/' ||
+                        contents[value_start] == '\\'))
+                    ++value_start;
+                const auto path_length = value_end - value_start;
+                if (path_length == 0U)
+                    return Iso9660Error::invalid_boot_config;
+                if (path_length > 255U)
+                    return Iso9660Error::boot_path_too_long;
+                Iso9660BootConfig parsed{};
+                for (std::size_t i = 0U; i < path_length; ++i) {
+                    const auto ch = contents[value_start + i];
+                    if (ch < 0x20U || ch > 0x7EU)
+                        return Iso9660Error::invalid_boot_config;
+                    parsed.boot_path[i] = ch == '\\'
+                        ? '/' : static_cast<char>(ch);
+                }
+                parsed.boot_path_length =
+                    static_cast<std::uint16_t>(path_length);
+                output = parsed;
+                return Iso9660Error::none;
+            }
+        }
+        line_start = line_end;
+        while (line_start < contents.size() &&
+               (contents[line_start] == '\r' ||
+                contents[line_start] == '\n'))
+            ++line_start;
+    }
+    return Iso9660Error::boot_entry_not_found;
+}
+
+template <typename ReadSector>
+[[nodiscard]] auto read_iso9660_primary_volume_descriptor(
+    ReadSector&& read_sector,
+    Iso9660PrimaryVolumeDescriptor& output) -> Iso9660Error {
+    std::array<std::uint8_t, 2048U> sector{};
+    // ISO 9660 volume descriptor sets begin at LBA 16. Bound the scan so
+    // malformed media cannot cause an unbounded boot-time search.
+    for (std::uint32_t lba = 16U; lba < 272U; ++lba) {
+        if (!read_sector(lba, std::span<std::uint8_t, 2048U>(sector)))
+            return Iso9660Error::volume_descriptor_read_failed;
+        if (sector[1U] != 'C' || sector[2U] != 'D' ||
+            sector[3U] != '0' || sector[4U] != '0' ||
+            sector[5U] != '1' || sector[6U] != 1U)
+            return Iso9660Error::invalid_descriptor;
+        if (sector[0U] == 255U)
+            return Iso9660Error::primary_volume_descriptor_not_found;
+        if (sector[0U] == 1U) {
+            Iso9660PrimaryVolumeDescriptor parsed{};
+            const auto error =
+                parse_iso9660_primary_volume_descriptor(sector, parsed);
+            if (error != Iso9660Error::none) return error;
+            output = parsed;
+            return Iso9660Error::none;
+        }
+    }
+    return Iso9660Error::primary_volume_descriptor_not_found;
+}
+
 } // namespace nemesis::disc
