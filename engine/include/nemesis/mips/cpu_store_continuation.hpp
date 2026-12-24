@@ -1,0 +1,108 @@
+#pragma once
+
+#include <cstdint>
+
+namespace nemesis::mips {
+
+// Store continuation has a stricter lifecycle than the generic instruction
+// continuation: after enqueue, the guest store is irrevocably published and
+// must never be cancelled or enqueued a second time.
+enum class CpuStoreContinuationPhase : std::uint8_t {
+    idle,
+    captured,
+    validated,
+    payload_staged,
+    enqueued,
+    retired
+};
+
+struct CpuStoreContinuationState final {
+    CpuStoreContinuationPhase phase{CpuStoreContinuationPhase::idle};
+    std::uint32_t instruction_pc{};
+    std::uint32_t next_pc{};
+    std::uint32_t effective_address{};
+    std::uint32_t rs_value{};
+    std::uint32_t rt_value{};
+    std::uint32_t bus_address{};
+    std::uint32_t bus_value{};
+    std::uint8_t byte_enable{};
+    bool in_delay_slot{};
+    std::uint64_t queue_entry_id{};
+};
+
+[[nodiscard]] constexpr auto begin_cpu_store_continuation(
+    std::uint32_t instruction_pc,
+    std::uint32_t next_pc,
+    bool in_delay_slot,
+    std::uint32_t effective_address,
+    std::uint32_t rs_value,
+    std::uint32_t rt_value,
+    CpuStoreContinuationState& state) noexcept -> bool {
+    if (state.phase != CpuStoreContinuationPhase::idle) return false;
+    state = {};
+    state.phase = CpuStoreContinuationPhase::captured;
+    state.instruction_pc = instruction_pc;
+    state.next_pc = next_pc;
+    state.in_delay_slot = in_delay_slot;
+    state.effective_address = effective_address;
+    state.rs_value = rs_value;
+    state.rt_value = rt_value;
+    return true;
+}
+
+[[nodiscard]] constexpr auto validate_cpu_store_continuation(
+    CpuStoreContinuationState& state) noexcept -> bool {
+    if (state.phase != CpuStoreContinuationPhase::captured) return false;
+    state.phase = CpuStoreContinuationPhase::validated;
+    return true;
+}
+
+[[nodiscard]] constexpr auto stage_cpu_store_continuation_payload(
+    std::uint32_t bus_address,
+    std::uint32_t bus_value,
+    std::uint8_t byte_enable,
+    CpuStoreContinuationState& state) noexcept -> bool {
+    if (state.phase != CpuStoreContinuationPhase::validated ||
+        byte_enable == 0U || byte_enable > 0x0FU)
+        return false;
+    state.bus_address = bus_address;
+    state.bus_value = bus_value;
+    state.byte_enable = byte_enable;
+    state.phase = CpuStoreContinuationPhase::payload_staged;
+    return true;
+}
+
+[[nodiscard]] constexpr auto mark_cpu_store_continuation_enqueued(
+    std::uint64_t queue_entry_id,
+    CpuStoreContinuationState& state) noexcept -> bool {
+    if (state.phase != CpuStoreContinuationPhase::payload_staged ||
+        queue_entry_id == 0U)
+        return false;
+    state.queue_entry_id = queue_entry_id;
+    state.phase = CpuStoreContinuationPhase::enqueued;
+    return true;
+}
+
+[[nodiscard]] constexpr auto mark_cpu_store_continuation_retired(
+    std::uint64_t queue_entry_id,
+    CpuStoreContinuationState& state) noexcept -> bool {
+    if (state.phase != CpuStoreContinuationPhase::enqueued ||
+        queue_entry_id == 0U || queue_entry_id != state.queue_entry_id)
+        return false;
+    state.phase = CpuStoreContinuationPhase::retired;
+    return true;
+}
+
+// Cancellation is legal only before publication to the W-buffer. Once
+// enqueued, ownership remains with the queue until the matching entry retires.
+[[nodiscard]] constexpr auto cancel_unpublished_cpu_store_continuation(
+    CpuStoreContinuationState& state) noexcept -> bool {
+    if (state.phase != CpuStoreContinuationPhase::captured &&
+        state.phase != CpuStoreContinuationPhase::validated &&
+        state.phase != CpuStoreContinuationPhase::payload_staged)
+        return false;
+    state = {};
+    return true;
+}
+
+} // namespace nemesis::mips
