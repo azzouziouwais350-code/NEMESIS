@@ -1,0 +1,44 @@
+# BIOS-to-disc boot integration audit — Phase E
+
+## Status
+
+This is a source-level integration audit and implementation plan. It does not claim that a BIOS image can currently be loaded, executed, or used to boot a disc.
+
+## Verified components
+
+- `DiscImage` opens CUE-backed images and exposes track metadata plus absolute-LBA sector reads.
+- `DiscImageTrackSource` adapts a `DiscImage` to the `CdromSectorSource` interface. It can select tracks by absolute LBA, extract supported 2048-byte user-data sectors, expose selected sector headers, and provide basic TOC metadata.
+- `PsxBus::set_cdrom_sector_source()` attaches a non-owning sector source to the CD-ROM controller. The source must outlive CD-ROM operations.
+- `CdromController` implements a subset of command handling, including Getstat, Setloc, ReadN/ReadS, Init, GetlocL, GetTN and GetTD, sector delivery, response/data FIFOs and interrupt signaling.
+- CD-ROM DMA data is exposed through the controller's data FIFO and integrated with the DMA controller.
+- `load_psx_exe()` parses a PS-X EXE, copies its payload into guest memory, clears BSS and initializes GP/SP/FP and PC. Its documented contract explicitly excludes BIOS loading, hardware initialization and disc mounting.
+
+## Missing integration boundary
+
+The current pieces are adapters and subsystems, not a complete boot pipeline. The following capabilities still need implementation or explicit validation:
+
+1. **Firmware ownership and loading:** define a user-supplied BIOS file contract, accepted size/layout, mapping location and reset-vector handoff. Do not bundle copyrighted BIOS firmware.
+2. **Firmware execution environment:** verify reset state, RAM/ROM mapping, scratchpad and hardware register behavior against known BIOS expectations.
+3. **CD-ROM command fidelity:** complete parameter/response FIFO behavior, command status/error cases, interrupt timing, drive-ready transitions and command sequencing used by the target BIOS.
+4. **Disc address semantics:** validate the controller's BCD MSF conversion and absolute-LBA convention against CUE track INDEX 00/01, pregaps, lead-out and multi-track images.
+5. **DMA3 transfer path:** validate sector FIFO request gating, transfer counts, starvation/resume, completion IRQ and BIOS polling/interrupt behavior end-to-end.
+6. **Executable discovery and loading:** implement the relevant filesystem/volume and executable-loading path used by the PlayStation boot process. The current PS-X EXE loader only accepts an already extracted EXE byte span.
+7. **Reset and lifecycle:** define the order for attaching the disc source, resetting devices, starting firmware execution and handling disc eject/replacement without dangling non-owning pointers.
+8. **End-to-end fixtures:** create legally distributable synthetic CUE/BIN fixtures and test a small homebrew disc image. Tests must verify BIOS-visible register sequences and the final guest handoff, not only isolated parser/controller behavior.
+
+## Recommended implementation order
+
+1. Add an explicit BIOS image parser/loader contract with strict bounds and mapping tests, while keeping firmware bytes user-supplied.
+2. Add a machine boot coordinator that owns the lifetime of the opened `DiscImage` and its `DiscImageTrackSource`, attaches the source to `PsxBus`, resets devices in a documented order and initializes the CPU reset vector.
+3. Close the CD-ROM command/response and MSF/LBA edge cases required by BIOS boot, with controller-level tests.
+4. Validate DMA3 sector delivery and interrupt behavior using a deterministic synthetic disc.
+5. Add a minimal homebrew disc fixture and implement the required filesystem/executable handoff.
+6. Only then claim BIOS-to-disc boot support; separately test Resident Evil 3 with a user-provided compatible disc image and BIOS.
+
+## Acceptance criteria
+
+- No copyrighted BIOS or game data is committed or distributed.
+- BIOS and disc inputs are supplied by the user and validated before machine startup.
+- A synthetic homebrew disc boots through the same BIOS/CD-ROM/DMA path as a retail disc.
+- Tests cover malformed BIOS images, missing tracks/sectors, unsupported sector modes, CD-ROM errors, DMA starvation/resume, interrupt ordering and reset/restart.
+- The direct PS-X EXE loader remains a separate development/test path and is not described as BIOS boot.
