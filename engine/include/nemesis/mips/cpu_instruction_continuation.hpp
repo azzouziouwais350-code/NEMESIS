@@ -480,10 +480,13 @@ struct CpuInstructionContinuation final {
 
 [[nodiscard]] constexpr auto cancel_cpu_instruction_continuation(
     CpuInstructionContinuation& state) noexcept -> bool {
-    // A sampled load represents an irreversible memory/device read. Preserve
-    // its continuation so a caller cannot cancel it and accidentally retry.
+    // A sampled load represents an irreversible memory/device read. A
+    // suspended store is also in flight: cancelling it would silently drop
+    // a guest write whose operands and address have already been captured.
     if (state.phase == CpuInstructionContinuationPhase::idle ||
         state.phase == CpuInstructionContinuationPhase::exception_pending ||
+        (state.phase == CpuInstructionContinuationPhase::suspended &&
+            is_memory_access_operation(state.instruction.operation)) ||
         state.sample_valid || state.result_valid)
         return false;
     state = {};
