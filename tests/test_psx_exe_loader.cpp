@@ -817,19 +817,19 @@ auto test_psx_exe_loader() -> bool {
         nemesis::psx_exe_header_size - 1U);
     const auto short_result = nemesis::parse_psx_exe(short_header);
     if (short_result.error != nemesis::PsxExeError::file_too_small)
-        return false;
+        std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
 
     auto short_payload = file;
     write_u32(short_payload, 0x1CU, 21U);
     const auto short_payload_result = nemesis::parse_psx_exe(short_payload);
     if (short_payload_result.error != nemesis::PsxExeError::payload_too_small)
-        return false;
+        std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
 
     auto wrapping_load = file;
     write_u32(wrapping_load, 0x18U, 0xFFFFFFFCU);
     const auto wrapping_result = nemesis::parse_psx_exe(wrapping_load);
     if (wrapping_result.error != nemesis::PsxExeError::load_range_overflow)
-        return false;
+        std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
 
     GuestMemory memory;
     CpuState state{};
@@ -837,36 +837,36 @@ auto test_psx_exe_loader() -> bool {
     state.write_cop0(12U, 0xFFFFFFFFU);
 
     if (memory.write32(0x80011000U, 0xFFFFFFFFU) !=
-        nemesis::mips::MemoryAccess::success) return false;
+        nemesis::mips::MemoryAccess::success) std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
 
     const auto loaded = load_psx_exe(file, state, memory);
     if (!loaded || state.pc() != 0x80010000U ||
         state.next_pc() != 0x80010004U ||
         state.read_gpr(28U) != 0x12345678U ||
         state.read_gpr(29U) != 0x801F1000U || state.read_gpr(30U) != 0x801F1000U ||
-        state.read_gpr(10U) != 0U || state.read_cop0(12U) != 0U) return false;
+        state.read_gpr(10U) != 0U || state.read_cop0(12U) != 0U) std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
 
     std::uint32_t word = 0U;
     if (memory.read32(0x80011000U, word) != nemesis::mips::MemoryAccess::success ||
-        word != 0U) return false;
+        word != 0U) std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
 
     if (step_instruction(state, memory) != StepResult::executed ||
-        state.read_gpr(8U) != 42U || state.pc() != 0x80010004U) return false;
+        state.read_gpr(8U) != 42U || state.pc() != 0x80010004U) std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
     if (step_instruction(state, memory) != StepResult::executed ||
-        state.read_gpr(9U) != 43U || state.pc() != 0x80010008U) return false;
+        state.read_gpr(9U) != 43U || state.pc() != 0x80010008U) std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
 
     const auto old_pc = state.pc();
     const auto old_next_pc = state.next_pc();
     state.set_pc(0x80010009U);
     if (step_instruction(state, memory) != StepResult::exception_taken ||
         state.pc() != 0x80000080U ||
-        state.read_cop0(14U) != 0x80010009U) return false;
+        state.read_cop0(14U) != 0x80010009U) std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
 
     state.set_pc(0xBFC00000U);
     state.set_next_pc(0xBFC00004U);
     if (step_instruction(state, memory) != StepResult::exception_taken ||
         state.pc() != 0x80000080U ||
-        state.read_cop0(14U) != 0xBFC00000U) return false;
+        state.read_cop0(14U) != 0xBFC00000U) std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
 
     state.set_pc(old_pc);
     state.set_next_pc(old_next_pc);
@@ -874,18 +874,18 @@ auto test_psx_exe_loader() -> bool {
     invalid_magic[0] = std::byte{0};
     const auto invalid = load_psx_exe(invalid_magic, state, memory);
     if (invalid.error != PsxExeLoadError::invalid_executable ||
-        invalid.parse_error != nemesis::PsxExeError::invalid_magic) return false;
+        invalid.parse_error != nemesis::PsxExeError::invalid_magic) std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
 
     auto unmapped = file;
     write_u32(unmapped, 0x18U, 0xBFC00000U);
     const auto unmapped_result = load_psx_exe(unmapped, state, memory);
-    if (unmapped_result.error != PsxExeLoadError::memory_unmapped) return false;
+    if (unmapped_result.error != PsxExeLoadError::memory_unmapped) std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
 
     auto bad_stack = file;
     write_u32(bad_stack, 0x30U, 0xFFFFFFFCU);
     write_u32(bad_stack, 0x34U, 8U);
     const auto stack_result = load_psx_exe(bad_stack, state, memory);
-    if (stack_result.error != PsxExeLoadError::stack_overflow) return false;
+    if (stack_result.error != PsxExeLoadError::stack_overflow) std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
 
     // A zero stack base means the caller's SP/FP are retained.
     auto no_stack = file;
@@ -895,12 +895,12 @@ auto test_psx_exe_loader() -> bool {
     state.write_gpr(30U, 0x801ED000U);
     const auto no_stack_result = load_psx_exe(no_stack, state, memory);
     if (!no_stack_result || state.read_gpr(29U) != 0x801EE000U ||
-        state.read_gpr(30U) != 0x801ED000U) return false;
+        state.read_gpr(30U) != 0x801ED000U) std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
 
     auto bad_entry = file;
     write_u32(bad_entry, 0x10U, 0x80010002U);
     const auto entry_result = load_psx_exe(bad_entry, state, memory);
-    if (entry_result.error != PsxExeLoadError::invalid_entry_point) return false;
+    if (entry_result.error != PsxExeLoadError::invalid_entry_point) std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
 
     // Full-machine handoff: the same PS-X EXE fixture must load into the
     // RAM owned by PsxBus and execute through the timed CPU/bus path.
@@ -910,7 +910,7 @@ auto test_psx_exe_loader() -> bool {
     // than merely observing freshly zero-initialized RAM.
     if (bus.write32(0x80011000U, 0xFFFFFFFFU) !=
         nemesis::mips::MemoryAccess::success)
-        return false;
+        std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
     const auto bus_loaded = load_psx_exe(file, bus_state, bus);
     if (!bus_loaded || bus_state.pc() != 0x80010000U ||
         bus_state.next_pc() != 0x80010004U ||
@@ -921,18 +921,18 @@ auto test_psx_exe_loader() -> bool {
         step_instruction(bus_state, bus) != StepResult::executed ||
         bus_state.read_gpr(9U) != 43U ||
         bus_state.cpu_shared_clock_scheduler().ledger().total_cycles == 0U)
-        return false;
+        std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
     std::uint32_t bus_bss = 0xFFFFFFFFU;
     if (bus.read32(0x80011000U, bus_bss) !=
             nemesis::mips::MemoryAccess::success || bus_bss != 0U)
-        return false;
+        std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
 
     // Disc-level boot discovery reads SYSTEM.CNF and the referenced PS-X EXE
     // through the CD-ROM sector-source contract, then hands off to the timed
     // PsxBus loader. This deliberately bypasses BIOS firmware execution.
     SyntheticBootDisc boot_disc{};
     const auto boot_fixture = make_executable();
-    if (!populate_synthetic_boot_disc(boot_disc, boot_fixture)) return false;
+    if (!populate_synthetic_boot_disc(boot_disc, boot_fixture)) std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
     nemesis::mips::PsxBus boot_bus{};
     CpuState boot_state{};
     std::array<std::uint8_t, 2048U> boot_directory_scratch{};
@@ -946,7 +946,7 @@ auto test_psx_exe_loader() -> bool {
         boot_state.read_gpr(28U) != 0x12345678U ||
         step_instruction(boot_state, boot_bus) != StepResult::executed ||
         boot_state.read_gpr(8U) != 42U)
-        return false;
+        std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
 
     // Missing tracks and undersized caller buffers fail before changing CPU
     // state or attempting a partial executable load.
@@ -956,7 +956,7 @@ auto test_psx_exe_loader() -> bool {
         boot_config_scratch, boot_executable_buffer);
     if (missing_track.error != nemesis::mips::PsxDiscBootError::track_not_found ||
         boot_state.pc() != committed_pc)
-        return false;
+        std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
     std::array<std::byte, 16U> undersized_executable_buffer{};
     const auto undersized = nemesis::mips::load_psx_exe_from_disc(
         boot_disc, 1U, boot_state, boot_bus, boot_directory_scratch,
@@ -966,7 +966,7 @@ auto test_psx_exe_loader() -> bool {
         undersized.iso_error !=
             nemesis::disc::Iso9660Error::output_buffer_too_small ||
         boot_state.pc() != committed_pc)
-        return false;
+        std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
 
     // Keep the synthetic guest BIOS fixture within one payload sector: its
     // hand-written guest program intentionally models only that sector.
@@ -982,7 +982,7 @@ auto test_psx_exe_loader() -> bool {
     SyntheticBootDisc multi_sector_disc{};
     if (!populate_synthetic_boot_disc(
             multi_sector_disc, multi_sector_executable))
-        return false;
+        std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
     nemesis::mips::PsxBus multi_sector_bus{};
     CpuState multi_sector_state{};
     std::array<std::uint8_t, 2048U> multi_sector_directory{};
@@ -998,9 +998,9 @@ auto test_psx_exe_loader() -> bool {
         multi_sector_bus.read32(0x80010FFCU, final_payload_word) !=
             nemesis::mips::MemoryAccess::success ||
         final_payload_word != 0xC0DEC0DEU)
-        return false;
+        std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
 
-    if (!check_cue_disc_boot_handoff()) return false;
+    if (!check_cue_disc_boot_handoff()) std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false;
 
     return true;
 }
