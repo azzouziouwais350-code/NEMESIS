@@ -1,5 +1,7 @@
 #pragma once
 
+#include <nemesis/mips/instruction.hpp>
+
 #include <cstdint>
 
 namespace nemesis::mips {
@@ -18,6 +20,7 @@ enum class CpuStoreContinuationPhase : std::uint8_t {
 
 struct CpuStoreContinuationState final {
     CpuStoreContinuationPhase phase{CpuStoreContinuationPhase::idle};
+    DecodedInstruction instruction{};
     std::uint32_t instruction_pc{};
     std::uint32_t next_pc{};
     std::uint32_t effective_address{};
@@ -31,6 +34,7 @@ struct CpuStoreContinuationState final {
 };
 
 [[nodiscard]] constexpr auto begin_cpu_store_continuation(
+    const DecodedInstruction& instruction,
     std::uint32_t instruction_pc,
     std::uint32_t next_pc,
     bool in_delay_slot,
@@ -38,9 +42,12 @@ struct CpuStoreContinuationState final {
     std::uint32_t rs_value,
     std::uint32_t rt_value,
     CpuStoreContinuationState& state) noexcept -> bool {
-    if (state.phase != CpuStoreContinuationPhase::idle) return false;
+    if (state.phase != CpuStoreContinuationPhase::idle ||
+        !instruction.supported() || !is_store_operation(instruction.operation))
+        return false;
     state = {};
     state.phase = CpuStoreContinuationPhase::captured;
+    state.instruction = instruction;
     state.instruction_pc = instruction_pc;
     state.next_pc = next_pc;
     state.in_delay_slot = in_delay_slot;
@@ -53,18 +60,56 @@ struct CpuStoreContinuationState final {
 [[nodiscard]] constexpr auto validate_cpu_store_continuation(
     CpuStoreContinuationState& state) noexcept -> bool {
     if (state.phase != CpuStoreContinuationPhase::captured) return false;
+    const auto address = state.effective_address;
+    const auto operation = state.instruction.operation;
+    if ((operation == Operation::sh && (address & 1U) != 0U) ||
+        (operation == Operation::sw && (address & 3U) != 0U))
+        return false;
     state.phase = CpuStoreContinuationPhase::validated;
     return true;
 }
 
+// Derive the exact lane-positioned W-buffer payload from the captured
+// instruction and GPR snapshot. No live CPU registers or bus are consulted.
 [[nodiscard]] constexpr auto stage_cpu_store_continuation_payload(
-    std::uint32_t bus_address,
-    std::uint32_t bus_value,
-    std::uint8_t byte_enable,
     CpuStoreContinuationState& state) noexcept -> bool {
-    if (state.phase != CpuStoreContinuationPhase::validated ||
-        byte_enable == 0U || byte_enable > 0x0FU)
+    if (state.phase != CpuStoreContinuationPhase::validated) return false;
+    const auto address = state.effective_address;
+    const auto offset = address & 3U;
+    auto bus_address = address;
+    auto bus_value = state.rt_value;
+    std::uint8_t byte_enable = 0U;
+    switch (state.instruction.operation) {
+    case Operation::sb:
+        byte_enable = static_cast<std::uint8_t>(1U << offset);
+        bus_value &= 0xFFU;
+        break;
+    case Operation::sh:
+        byte_enable = static_cast<std::uint8_t>(3U << (offset & 2U));
+        bus_value &= 0xFFFFU;
+        break;
+    case Operation::sw:
+        byte_enable = 0x0FU;
+        break;
+    case Operation::swl:
+        bus_address &= ~3U;
+        byte_enable = offset == 0U ? 0x01U :
+            offset == 1U ? 0x03U : offset == 2U ? 0x07U : 0x0FU;
+        bus_value = offset == 0U ? state.rt_value >> 24U :
+            offset == 1U ? state.rt_value >> 16U :
+            offset == 2U ? state.rt_value >> 8U : state.rt_value;
+        break;
+    case Operation::swr:
+        bus_address &= ~3U;
+        byte_enable = offset == 0U ? 0x0FU :
+            offset == 1U ? 0x0EU : offset == 2U ? 0x0CU : 0x08U;
+        bus_value = offset == 0U ? state.rt_value :
+            offset == 1U ? state.rt_value << 8U :
+            offset == 2U ? state.rt_value << 16U : state.rt_value << 24U;
+        break;
+    default:
         return false;
+    }
     state.bus_address = bus_address;
     state.bus_value = bus_value;
     state.byte_enable = byte_enable;
