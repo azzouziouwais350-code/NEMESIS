@@ -78,3 +78,12 @@ The current pieces are adapters and subsystems, not a complete boot pipeline. Th
 - A synthetic homebrew disc boots through the same BIOS/CD-ROM/DMA path as a retail disc.
 - Tests cover malformed BIOS images, missing tracks/sectors, unsupported sector modes, CD-ROM errors, DMA starvation/resume, interrupt ordering and reset/restart.
 - The direct PS-X EXE loader remains a separate development/test path and is not described as BIOS boot.
+
+
+## User-supplied BIOS ROM mapping foundation
+
+The PS1 bus now accepts a caller-provided BIOS image of exactly 512 KiB through `PsxBus::load_bios_rom()`. The bus copies the image into its own storage, so the caller may release its input buffer after a successful load. The ROM is exposed as read-only data at physical `0x1FC00000–0x1FC7FFFF`, including the KSEG1 reset-vector alias `0xBFC00000–0xBFC7FFFF`. Byte, halfword and word reads use little-endian assembly; writes to the ROM window are rejected. `unload_bios_rom()` disables the mapping without bundling or distributing firmware.
+
+Synthetic bus tests cover wrong-size rejection without publishing a partial image, successful 512 KiB loading, byte/halfword/word reads, the first and final ROM bytes, KSEG1 aliasing, write protection and unload behavior. GitHub Actions workflow 51623694571 is the pending validation run for this change set.
+
+**Scope boundary:** this is ROM storage and address decoding only. It does not initialize the R3000A reset state, execute BIOS instructions, validate firmware checksums/revisions, or boot a disc through BIOS-visible CD-ROM/DMA services. The direct ISO-to-PS-X EXE development handoff remains separate.
