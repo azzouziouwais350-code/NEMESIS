@@ -694,12 +694,14 @@ auto test_cdrom_controller() -> bool {
                 MemoryAccess::success ||
             dynamic_bus.write32(cd_destination + 4U, 0xDEADC0DEU) !=
                 MemoryAccess::success ||
+            dynamic_bus.write32(cd_destination + 8U, 0xDEADC0DEU) !=
+                MemoryAccess::success ||
             dynamic_bus.write32(pio_destination, 0xDEADC0DEU) !=
                 MemoryAccess::success ||
             dynamic_bus.write32(pio_destination + 4U, 0xDEADC0DEU) !=
                 MemoryAccess::success ||
             dynamic_bus.write32(dma3_madr, cd_destination) != MemoryAccess::success ||
-            dynamic_bus.write32(dma3_bcr, 2U) != MemoryAccess::success ||
+            dynamic_bus.write32(dma3_bcr, 3U) != MemoryAccess::success ||
             dynamic_bus.write32(dma3_chcr, 0x11000000U) != MemoryAccess::success ||
             dynamic_bus.write32(dma5_madr, pio_destination) != MemoryAccess::success ||
             dynamic_bus.write32(dma5_bcr, 2U) != MemoryAccess::success ||
@@ -730,7 +732,7 @@ auto test_cdrom_controller() -> bool {
 
         // Hold PIO's second request while DMA3's next word timer matures.
         dynamic_pio.output_ready = false;
-        dynamic_bus.advance_cpu_cycles(13U);
+        dynamic_bus.advance_cpu_cycles(14U);
         if (dynamic_bus.read32(cd_destination + 4U, dma_word) !=
                 MemoryAccess::success || dma_word != 0xDEADC0DEU ||
             dynamic_pio.output_index != 1U)
@@ -744,7 +746,19 @@ auto test_cdrom_controller() -> bool {
         dynamic_bus.advance_cpu_cycles(1U);
         if (dynamic_bus.read32(cd_destination + 4U, dma_word) !=
                 MemoryAccess::success || dma_word != 0x96969696U ||
-            dynamic_pio.output_index != 1U)
+            dynamic_pio.output_index != 1U ||
+            dynamic_bus.read32(pio_destination + 4U, dma_word) !=
+                MemoryAccess::success || dma_word != 0xDEADC0DEU)
+            return false;
+
+        // DMA3 is still active with a third word queued. At the next boundary
+        // it must beat the pending PIO word under the restored priority.
+        dynamic_bus.advance_cpu_cycles(15U);
+        if (dynamic_bus.read32(cd_destination + 8U, dma_word) !=
+                MemoryAccess::success || dma_word != 0x96969696U ||
+            dynamic_pio.output_index != 1U ||
+            dynamic_bus.read32(pio_destination + 4U, dma_word) !=
+                MemoryAccess::success || dma_word != 0xDEADC0DEU)
             return false;
         dynamic_bus.advance_cpu_cycles(1U);
         if (dynamic_pio.output_index != 2U ||
