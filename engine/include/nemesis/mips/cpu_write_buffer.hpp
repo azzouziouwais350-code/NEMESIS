@@ -90,6 +90,16 @@ public:
         if (!state_.write_queue().pop(retired) || !progress.mark_committed())
             return CpuWriteFlushStepResult::failed;
 
+        // If this is the store currently suspended in the CPU, acknowledge
+        // only its exact queue identity. Older FIFO entries may retire first
+        // and must not advance the continuation belonging to a later store.
+        auto& store_continuation = state_.cpu_store_continuation();
+        if (store_continuation.phase == CpuStoreContinuationPhase::enqueued &&
+            store_continuation.queue_entry_id == retired.entry_id &&
+            !mark_cpu_store_continuation_retired(
+                retired.entry_id, store_continuation))
+            return CpuWriteFlushStepResult::failed;
+
         // Keep the legacy order: RAM commit and FIFO retirement precede the
         // final shared-clock advancement.
         advance_shared_cycle();
