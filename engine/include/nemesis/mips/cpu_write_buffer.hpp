@@ -40,7 +40,6 @@ public:
             return MemoryAccess::unmapped;
 
         while (!clock_failed_ &&
-               !GuestMemory::is_scratchpad_address(progress.active_address()) &&
                !bus_.cpu_bus_available_for(progress.active_address(), false)) {
             advance_shared_cycle();
             if (clock_failed_) return MemoryAccess::unmapped;
