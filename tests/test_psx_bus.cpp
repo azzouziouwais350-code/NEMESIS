@@ -561,6 +561,34 @@ auto test_psx_bus() -> bool {
         (word & gpu_irq_line) != 0U)
         return false;
 
+    // Replacing or detaching a GPU must remove the old interrupt callback.
+    nemesis::mips::PsxGpu previous_gpu{};
+    nemesis::mips::PsxGpu replacement_gpu{};
+    {
+        PsxBus attachment_bus{&previous_gpu};
+        attachment_bus.set_gpu_device(&replacement_gpu);
+        if (previous_gpu.write_gp0(0x1F000000U) != MemoryAccess::success ||
+            (attachment_bus.interrupts().status() & gpu_irq_line) != 0U)
+            return false;
+        if (replacement_gpu.write_gp0(0x1F000000U) != MemoryAccess::success ||
+            (attachment_bus.interrupts().status() & gpu_irq_line) == 0U)
+            return false;
+        attachment_bus.set_gpu_dma_sink(nullptr);
+        (void)replacement_gpu.write_gp1(0x02000000U);
+        if (replacement_gpu.write_gp0(0x1F000000U) != MemoryAccess::success ||
+            (attachment_bus.interrupts().status() & gpu_irq_line) != 0U)
+            return false;
+    }
+
+    // A GPU that outlives its bus must be detached before the bus controller
+    // is destroyed; subsequent standalone GPU commands must remain safe.
+    nemesis::mips::PsxGpu surviving_gpu{};
+    {
+        PsxBus temporary_bus{&surviving_gpu};
+    }
+    if (surviving_gpu.write_gp0(0x1F000000U) != MemoryAccess::success)
+        return false;
+
     bus.reset_devices();
     return bus.read16(0x1F801070U, half) == MemoryAccess::success &&
         half == 0U && !bus.interrupts().pending();
