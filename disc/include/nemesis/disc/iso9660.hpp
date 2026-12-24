@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -16,6 +17,10 @@ enum class Iso9660Error : std::uint8_t {
     invalid_root_directory,
     invalid_directory_data,
     directory_entry_not_found,
+    invalid_file_record,
+    output_buffer_too_small,
+    unsupported_multi_extent,
+    sector_read_failed,
 };
 
 struct Iso9660DirectoryRecord final {
@@ -154,6 +159,45 @@ namespace detail {
         offset += record_length;
     }
     return Iso9660Error::directory_entry_not_found;
+}
+
+// Reads one contiguous ISO 9660 file extent through a caller-supplied
+// 2048-byte user-data sector reader. The callback returns true on success.
+// Multi-extent files are deliberately rejected rather than partially read.
+template <typename ReadSector>
+[[nodiscard]] auto read_iso9660_file(
+    const Iso9660PrimaryVolumeDescriptor& volume,
+    const Iso9660DirectoryRecord& file,
+    std::span<std::uint8_t> output,
+    ReadSector&& read_sector) -> Iso9660Error {
+    if ((file.flags & 0x02U) != 0U || file.data_length == 0U ||
+        file.volume_sequence_number != volume.volume_sequence_number)
+        return Iso9660Error::invalid_file_record;
+    if ((file.flags & 0x80U) != 0U)
+        return Iso9660Error::unsupported_multi_extent;
+    if (output.size() < file.data_length)
+        return Iso9660Error::output_buffer_too_small;
+    const auto sector_count =
+        (static_cast<std::uint64_t>(file.data_length) + 2047U) / 2048U;
+    if (file.extent_lba >= volume.volume_space_size ||
+        sector_count > volume.volume_space_size - file.extent_lba)
+        return Iso9660Error::invalid_file_record;
+
+    std::array<std::uint8_t, 2048U> sector{};
+    std::size_t copied = 0U;
+    for (std::uint64_t index = 0U; index < sector_count; ++index) {
+        if (!read_sector(
+                file.extent_lba + static_cast<std::uint32_t>(index),
+                std::span<std::uint8_t, 2048U>(sector)))
+            return Iso9660Error::sector_read_failed;
+        const auto remaining =
+            static_cast<std::size_t>(file.data_length) - copied;
+        const auto amount = std::min(remaining, sector.size());
+        std::copy_n(sector.begin(), amount, output.begin() +
+                    static_cast<std::ptrdiff_t>(copied));
+        copied += amount;
+    }
+    return Iso9660Error::none;
 }
 
 // Parses the ISO 9660 Primary Volume Descriptor (type 1, identifier CD001,
