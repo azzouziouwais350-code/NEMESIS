@@ -139,12 +139,18 @@ auto test_iso9660() -> bool {
         reinterpret_cast<const std::uint8_t*>(boot_config_text),
         sizeof(boot_config_text) - 1U);
     Iso9660BootConfig boot_config{};
-    if (parse_iso9660_system_cnf(boot_bytes, boot_config) !=
-            Iso9660Error::none ||
+    const auto boot_error = parse_iso9660_system_cnf(boot_bytes, boot_config);
+    if (boot_error != Iso9660Error::none ||
         boot_config.boot_path_length != 13U ||
         std::string_view(boot_config.boot_path.data(),
-                         boot_config.boot_path_length) != "SLUS_005.06;1")
+                         boot_config.boot_path_length) != "SLUS_005.06;1") {
+        std::fprintf(stderr, "[ISO9660] boot error=%u length=%u path='%.*s'\\n",
+            static_cast<unsigned>(boot_error),
+            static_cast<unsigned>(boot_config.boot_path_length),
+            static_cast<int>(boot_config.boot_path_length),
+            boot_config.boot_path.data());
         return fail(17);
+    }
 
     constexpr char nested_boot_text[] = "boot = CDROM:/DIR/GAME.EXE;1\n";
     const auto nested_boot_bytes = std::span<const std::uint8_t>(
