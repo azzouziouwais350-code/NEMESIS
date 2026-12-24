@@ -2753,6 +2753,10 @@ auto test_mips_bus_execution() -> bool {
             bus.write32(uncached_code + 8U, i_type(0x2BU, 1U, 4U, 8U)) !=
                 MemoryAccess::success ||
             bus.write32(uncached_code + 12U, i_type(0x2BU, 1U, 5U, 12U)) !=
+                MemoryAccess::success ||
+            bus.write32(uncached_code + 16U, i_type(0x2BU, 1U, 6U, 16U)) !=
+                MemoryAccess::success ||
+            bus.write32(uncached_code + 20U, i_type(0x2BU, 1U, 7U, 20U)) !=
                 MemoryAccess::success)
             return fail(__LINE__);
         cpu.set_pc(cached_code);
@@ -2762,6 +2766,8 @@ auto test_mips_bus_execution() -> bool {
         cpu.write_gpr(3U, 0x22222222U);
         cpu.write_gpr(4U, 0x33333333U);
         cpu.write_gpr(5U, 0x44444444U);
+        cpu.write_gpr(6U, 0x55555555U);
+        cpu.write_gpr(7U, 0x66666666U);
 
         // The first SW causes the line refill and is queued before DMA starts.
         if (step_instruction(cpu, bus) != StepResult::executed ||
@@ -2813,6 +2819,23 @@ auto test_mips_bus_execution() -> bool {
             (otc_status & (1U << 24U)) != 0U ||
             bus.read32(data, first_committed) != MemoryAccess::success ||
             first_committed != 0x11111111U)
+            return fail(__LINE__);
+
+        // The suspended store must release its instruction slot as soon as
+        // it is enqueued. Two later guest stores can then reuse that slot
+        // while older FIFO entries are still pending retirement.
+        if (step_instruction(cpu, bus) != StepResult::executed ||
+            cpu.pc() != cached_code + 20U ||
+            cpu.cpu_store_continuation().phase != CpuStoreContinuationPhase::idle ||
+            cpu.write_queue().size() != CpuWriteQueue::capacity ||
+            cpu.write_queue().front() == nullptr ||
+            cpu.write_queue().front()->address != data + 8U ||
+            step_instruction(cpu, bus) != StepResult::executed ||
+            cpu.pc() != cached_code + 24U ||
+            cpu.cpu_store_continuation().phase != CpuStoreContinuationPhase::idle ||
+            cpu.write_queue().size() != CpuWriteQueue::capacity ||
+            cpu.write_queue().front() == nullptr ||
+            cpu.write_queue().front()->address != data + 12U)
             return fail(__LINE__);
     }
 
