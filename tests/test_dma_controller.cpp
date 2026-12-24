@@ -2813,6 +2813,62 @@ auto test_dma_controller() -> bool {
             return fail(__LINE__);
     }
 
+    // DICR bit 2 requests an interrupt after each completed GPU linked-list
+    // node, not only after the terminal node. The default-mode behavior above
+    // remains covered by the preceding two-node fixture.
+    {
+        TestGpuDmaSink slice_sink{};
+        PsxBus slice_bus{&slice_sink};
+        constexpr std::uint32_t slice_node_a = 0x00003000U;
+        constexpr std::uint32_t slice_node_b = 0x00003100U;
+        constexpr std::uint32_t slice_dicr =
+            (1U << 2U) | (1U << 18U) | (1U << 23U);
+        if (slice_bus.write32(slice_node_a,
+                (2U << 24U) | slice_node_b) != MemoryAccess::success ||
+            slice_bus.write32(slice_node_a + 4U, 0xA1000001U) !=
+                MemoryAccess::success ||
+            slice_bus.write32(slice_node_a + 8U, 0xA1000002U) !=
+                MemoryAccess::success ||
+            slice_bus.write32(slice_node_b,
+                (1U << 24U) | 0x00FFFFFFU) != MemoryAccess::success ||
+            slice_bus.write32(slice_node_b + 4U, 0xA1000003U) !=
+                MemoryAccess::success ||
+            slice_bus.write32(dicr, slice_dicr) != MemoryAccess::success ||
+            slice_bus.write32(gpu_madr, slice_node_a) != MemoryAccess::success ||
+            slice_bus.write32(gpu_bcr, 0U) != MemoryAccess::success ||
+            slice_bus.write32(dpcr, 1U << 11U) != MemoryAccess::success ||
+            slice_bus.write32(gpu_chcr, 0x01000401U) != MemoryAccess::success)
+            return fail(__LINE__);
+
+        // Node A: ten setup clocks and two payload grants.
+        slice_bus.advance_cpu_cycles(12U);
+        std::uint32_t slice_dicr_value = 0U;
+        std::uint32_t slice_chcr_value = 0U;
+        std::uint16_t slice_irq_status = 0U;
+        if (slice_bus.read32(dicr, slice_dicr_value) != MemoryAccess::success ||
+            slice_bus.read32(gpu_chcr, slice_chcr_value) != MemoryAccess::success ||
+            slice_bus.read16(0x1F801070U, slice_irq_status) !=
+                MemoryAccess::success ||
+            (slice_dicr_value & (1U << 26U)) == 0U ||
+            (slice_dicr_value & (1U << 31U)) == 0U ||
+            (slice_irq_status & (1U << 3U)) == 0U ||
+            (slice_chcr_value & (1U << 24U)) == 0U ||
+            slice_sink.words.size() != 2U ||
+            slice_sink.words[0] != 0xA1000001U ||
+            slice_sink.words[1] != 0xA1000002U)
+            return fail(__LINE__);
+
+        // The second node completes the list; its flag remains latched.
+        slice_bus.advance_cpu_cycles(12U);
+        if (slice_bus.read32(dicr, slice_dicr_value) != MemoryAccess::success ||
+            slice_bus.read32(gpu_chcr, slice_chcr_value) != MemoryAccess::success ||
+            (slice_dicr_value & (1U << 26U)) == 0U ||
+            (slice_chcr_value & (1U << 24U)) != 0U ||
+            slice_sink.words.size() != 3U ||
+            slice_sink.words[2] != 0xA1000003U)
+            return fail(__LINE__);
+    }
+
     bus.reset_devices();
     if (bus.read32(dpcr, word) != MemoryAccess::success ||
         word != 0x07654321U) return fail(__LINE__);
