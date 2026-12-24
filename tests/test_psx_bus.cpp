@@ -504,6 +504,39 @@ auto test_psx_bus() -> bool {
     if (bus.read32(0x1F801100U, word) != MemoryAccess::unmapped) return false;
     if (bus.read32(0xBFC00000U, word) != MemoryAccess::unmapped) return false;
 
+    // A user-provided 512 KiB BIOS image is copied into the read-only
+    // 0x1FC00000 ROM window, visible through the KSEG1 reset-vector alias.
+    PsxBus bios_bus{};
+    std::vector<std::byte> bios_image(PsxBus::bios_rom_size);
+    bios_image[0U] = std::byte{0x78};
+    bios_image[1U] = std::byte{0x56};
+    bios_image[2U] = std::byte{0x34};
+    bios_image[3U] = std::byte{0x12};
+    bios_image.back() = std::byte{0xA5};
+    if (bios_bus.load_bios_rom(std::span<const std::byte>{bios_image}.first(
+            bios_image.size() - 1U)) ||
+        bios_bus.bios_rom_loaded() ||
+        !bios_bus.load_bios_rom(bios_image) ||
+        !bios_bus.bios_rom_loaded())
+        return false;
+    std::uint8_t bios_byte = 0U;
+    std::uint16_t bios_half = 0U;
+    std::uint32_t bios_word = 0U;
+    if (bios_bus.read8(0xBFC00000U, bios_byte) != MemoryAccess::success ||
+        bios_byte != 0x78U ||
+        bios_bus.read16(0x1FC00000U, bios_half) != MemoryAccess::success ||
+        bios_half != 0x5678U ||
+        bios_bus.read32(0xBFC00000U, bios_word) != MemoryAccess::success ||
+        bios_word != 0x12345678U ||
+        bios_bus.read8(0xBFC7FFFFU, bios_byte) != MemoryAccess::success ||
+        bios_byte != 0xA5U ||
+        bios_bus.write32(0xBFC00000U, 0U) != MemoryAccess::unmapped)
+        return false;
+    bios_bus.unload_bios_rom();
+    if (bios_bus.bios_rom_loaded() ||
+        bios_bus.read32(0xBFC00000U, bios_word) != MemoryAccess::unmapped)
+        return false;
+
     // GPU-domain timing events reach the timer and IRQ devices through
     // the same bus that owns the CPU-visible MMIO registers.
     PsxBus timing_bus{};
