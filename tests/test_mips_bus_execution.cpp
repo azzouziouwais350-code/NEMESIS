@@ -2824,13 +2824,13 @@ auto test_mips_bus_execution() -> bool {
         // The suspended store must release its instruction slot as soon as
         // it is enqueued. Two later guest stores can then reuse that slot
         // while older FIFO entries are still pending retirement.
-        if (step_instruction(cpu, bus) != StepResult::executed ||
+        if (step_until_complete(cpu, bus) != StepResult::executed ||
             cpu.pc() != cached_code + 20U ||
             cpu.cpu_store_continuation().phase != CpuStoreContinuationPhase::idle ||
             cpu.write_queue().size() != CpuWriteQueue::capacity ||
             cpu.write_queue().front() == nullptr ||
             cpu.write_queue().front()->address != data + 8U ||
-            step_instruction(cpu, bus) != StepResult::executed ||
+            step_until_complete(cpu, bus) != StepResult::executed ||
             cpu.pc() != cached_code + 24U ||
             cpu.cpu_store_continuation().phase != CpuStoreContinuationPhase::idle ||
             cpu.write_queue().size() != CpuWriteQueue::capacity ||
