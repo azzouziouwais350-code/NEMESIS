@@ -14,6 +14,8 @@ enum class Iso9660Error : std::uint8_t {
     invalid_directory_record,
     inconsistent_both_endian_value,
     invalid_root_directory,
+    invalid_directory_data,
+    directory_entry_not_found,
 };
 
 struct Iso9660DirectoryRecord final {
@@ -82,7 +84,10 @@ namespace detail {
         return Iso9660Error::invalid_directory_record;
     const auto record = bytes.first(length);
     const auto identifier_length = static_cast<std::size_t>(record[32U]);
-    if (identifier_length == 0U || 33U + identifier_length > length)
+    const auto identifier_end = 33U + identifier_length;
+    const auto padding_length = (identifier_length & 1U) == 0U ? 1U : 0U;
+    if (identifier_length == 0U ||
+        identifier_end + padding_length > length)
         return Iso9660Error::invalid_directory_record;
     const auto extent_le = detail::iso_le32(record, 2U);
     const auto extent_be = detail::iso_be32(record, 6U);
@@ -103,6 +108,52 @@ namespace detail {
         parsed.identifier[i] = record[33U + i];
     output = parsed;
     return Iso9660Error::none;
+}
+
+// Finds an exact ISO 9660 identifier in a directory's raw data. Zero-length
+// bytes terminate records until the next 2048-byte logical-block boundary.
+// Directory records are required to remain within one logical block.
+[[nodiscard]] constexpr auto find_iso9660_directory_entry(
+    std::span<const std::uint8_t> directory_data,
+    std::span<const std::uint8_t> identifier,
+    Iso9660DirectoryRecord& output) noexcept -> Iso9660Error {
+    if (identifier.empty()) return Iso9660Error::invalid_directory_data;
+    std::size_t offset = 0U;
+    while (offset < directory_data.size()) {
+        if (directory_data[offset] == 0U) {
+            const auto next_block =
+                ((offset / 2048U) + 1U) * 2048U;
+            offset = next_block < directory_data.size()
+                ? next_block : directory_data.size();
+            continue;
+        }
+        const auto record_length =
+            static_cast<std::size_t>(directory_data[offset]);
+        const auto block_offset = offset % 2048U;
+        if (record_length < 34U ||
+            record_length > directory_data.size() - offset ||
+            record_length > 2048U - block_offset)
+            return Iso9660Error::invalid_directory_data;
+        Iso9660DirectoryRecord record{};
+        const auto error = parse_iso9660_directory_record(
+            directory_data.subspan(offset, record_length), record);
+        if (error != Iso9660Error::none)
+            return Iso9660Error::invalid_directory_data;
+        if (record.identifier_length == identifier.size()) {
+            bool equal = true;
+            for (std::size_t i = 0U; i < identifier.size(); ++i)
+                if (record.identifier[i] != identifier[i]) {
+                    equal = false;
+                    break;
+                }
+            if (equal) {
+                output = record;
+                return Iso9660Error::none;
+            }
+        }
+        offset += record_length;
+    }
+    return Iso9660Error::directory_entry_not_found;
 }
 
 // Parses the ISO 9660 Primary Volume Descriptor (type 1, identifier CD001,
