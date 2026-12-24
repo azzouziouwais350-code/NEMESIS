@@ -324,6 +324,7 @@ auto check_cdrom_dma3_from_cue(const std::filesystem::path& root) -> bool {
         return bus.write8(cd + offset, value) ==
             nemesis::mips::MemoryAccess::success;
     };
+    std::uint8_t response = 0U;
     if (!write_cd(0U, 0U) || !write_cd(2U, 0x00U) ||
         !write_cd(2U, 0x02U) || !write_cd(2U, 0x00U) ||
         !write_cd(1U, nemesis::mips::CdromController::command_setloc) ||
