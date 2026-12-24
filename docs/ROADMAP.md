@@ -69,6 +69,7 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [x] Initial CUE-derived absolute-LBA track lookup, including stored INDEX 00 pregaps and multiple BIN files.
 - [ ] Hardware-like sector buffering/overrun behavior, full multi-session TOC/lead-in/lead-out, DMA transfer timing and command/interrupt latency.
 - [x] Load a standard PS-X EXE payload and BSS through the full PsxBus RAM mapping, initialize the CPU entry/GP/stack state, and execute the loaded instructions through the timed bus interpreter. This is direct EXE handoff only; it does not emulate BIOS startup.
+- [x] Cover PS-X EXE parser rejection boundaries for truncated headers, undersized payloads, and 32-bit load-range overflow; see `tests/test_psx_exe_loader.cpp`.
 - [ ] BIOS boot path and full executable handoff from disc.
 - [ ] Boot Resident Evil 3 to a reproducible milestone using user-supplied game data.
 - [ ] Validate video, audio, input, saves and transitions independently.
