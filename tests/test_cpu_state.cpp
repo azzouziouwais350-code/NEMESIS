@@ -891,6 +891,58 @@ auto test_cpu_state() -> bool {
             return false;
     }
 
+    // Store publication has an explicit, monotonic lifecycle. Before
+    // enqueue the continuation may be cancelled; after enqueue only the
+    // matching queue entry may retire it, and duplicate publication is denied.
+    CpuStoreContinuationState store_lifecycle{};
+    if (!begin_cpu_store_continuation(
+            0x80018000U, 0x80018004U, true, 0x00002003U,
+            0x00002000U, 0xA1B2C3D4U, store_lifecycle) ||
+        begin_cpu_store_continuation(
+            0x80018000U, 0x80018004U, true, 0x00002003U,
+            0x00002000U, 0xA1B2C3D4U, store_lifecycle) ||
+        store_lifecycle.phase != CpuStoreContinuationPhase::captured ||
+        !validate_cpu_store_continuation(store_lifecycle) ||
+        !stage_cpu_store_continuation_payload(
+            0x00002000U, 0xA1B2C3D4U, 0x08U, store_lifecycle) ||
+        stage_cpu_store_continuation_payload(
+            0x00002000U, 0xA1B2C3D4U, 0x08U, store_lifecycle) ||
+        !mark_cpu_store_continuation_enqueued(7U, store_lifecycle) ||
+        mark_cpu_store_continuation_enqueued(8U, store_lifecycle) ||
+        cancel_unpublished_cpu_store_continuation(store_lifecycle) ||
+        mark_cpu_store_continuation_retired(8U, store_lifecycle) ||
+        store_lifecycle.phase != CpuStoreContinuationPhase::enqueued ||
+        !mark_cpu_store_continuation_retired(7U, store_lifecycle) ||
+        mark_cpu_store_continuation_retired(7U, store_lifecycle) ||
+        store_lifecycle.phase != CpuStoreContinuationPhase::retired ||
+        store_lifecycle.instruction_pc != 0x80018000U ||
+        store_lifecycle.next_pc != 0x80018004U ||
+        !store_lifecycle.in_delay_slot ||
+        store_lifecycle.rs_value != 0x00002000U ||
+        store_lifecycle.rt_value != 0xA1B2C3D4U ||
+        store_lifecycle.queue_entry_id != 7U)
+        return false;
+
+    CpuStoreContinuationState cancellable_store{};
+    if (!begin_cpu_store_continuation(
+            0x80019000U, 0x80019004U, false, 0x00003000U,
+            0x00003000U, 0x12345678U, cancellable_store) ||
+        !validate_cpu_store_continuation(cancellable_store) ||
+        !cancel_unpublished_cpu_store_continuation(cancellable_store) ||
+        cancellable_store.phase != CpuStoreContinuationPhase::idle)
+        return false;
+
+    CpuState store_reset_cpu{};
+    if (!begin_cpu_store_continuation(
+            0x8001A000U, 0x8001A004U, false, 0x00004000U,
+            0x00004000U, 0xCAFEBABEU,
+            store_reset_cpu.cpu_store_continuation()))
+        return false;
+    store_reset_cpu.reset();
+    if (store_reset_cpu.cpu_store_continuation().phase !=
+            CpuStoreContinuationPhase::idle)
+        return false;
+
     // BIOS-entry reset establishes the documented reset vector and BEV
     // bit, while clearing previously pending CPU execution state.
     nemesis::mips::CpuState bios_entry_cpu{};
