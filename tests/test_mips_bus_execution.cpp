@@ -2793,7 +2793,7 @@ auto test_mips_bus_execution() -> bool {
         // retire the oldest queued entry and enqueue the new store.
         cpu.set_pc(cached_code + 12U);
         cpu.set_next_pc(cached_code + 16U);
-        if (step_instruction(cpu, bus) != StepResult::executed ||
+        if (step_until_complete(cpu, bus) != StepResult::executed ||
             cpu.write_queue().size() != 4U ||
             cpu.write_queue().front() == nullptr ||
             cpu.write_queue().front()->address != data + 4U)
