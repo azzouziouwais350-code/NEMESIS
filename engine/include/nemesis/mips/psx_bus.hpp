@@ -21,6 +21,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 namespace nemesis::mips {
 
@@ -36,14 +37,18 @@ public:
     // No firmware is bundled; malformed lengths leave the current image intact.
     auto load_bios_rom(std::span<const std::byte> image) noexcept -> bool {
         if (image.size() != bios_rom_size) return false;
-        for (std::size_t i = 0U; i < bios_rom_size; ++i)
-            bios_rom_[i] = image[i];
+        try {
+            bios_rom_.assign(image.begin(), image.end());
+        } catch (...) {
+            return false;
+        }
         bios_rom_loaded_ = true;
         return true;
     }
 
     auto unload_bios_rom() noexcept -> void {
         bios_rom_loaded_ = false;
+        bios_rom_.clear();
     }
 
     [[nodiscard]] auto bios_rom_loaded() const noexcept -> bool {
@@ -881,7 +886,7 @@ private:
     }
 
     GuestMemory memory_{};
-    std::array<std::byte, bios_rom_size> bios_rom_{};
+    std::vector<std::byte> bios_rom_{};
     bool bios_rom_loaded_{};
 #if defined(NEMESIS_ENABLE_TEST_HOOKS)
     void* memory_read_fault_context_{};
