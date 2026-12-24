@@ -400,7 +400,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x00000000U, // nop (load delay)
         0x8CDD0030U, // lw    r29, 0x30(r6) (stack address)
         0x00000000U, // nop
-        0x8DCB0034U, // lw    r11, 0x34(r6) (stack offset)
+        0x8CCB0034U, // lw    r11, 0x34(r6) (stack offset)
         0x00000000U, // nop
         0x03ABE821U, // addu  r29, r29, r11 (initial SP)
         0x03A0F021U, // addu  r30, r29, r0 (initial FP)
