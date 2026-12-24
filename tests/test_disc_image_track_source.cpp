@@ -267,7 +267,7 @@ auto check_cdrom_read_from_cue(const std::filesystem::path& root) -> bool {
             nemesis::mips::MemoryAccess::success;
     };
     std::uint8_t response = 0U;
-    if (!write_cd(0U, 0U) || !write_cd(2U, 0x00U) ||
+    std::uint8_t response = 0U;\n    if (!write_cd(0U, 0U) || !write_cd(2U, 0x00U) ||
         !write_cd(2U, 0x02U) || !write_cd(2U, 0x00U) ||
         !write_cd(1U, nemesis::mips::CdromController::command_setloc) ||
         bus.read8(base + 1U, response) != nemesis::mips::MemoryAccess::success ||
@@ -303,9 +303,9 @@ auto check_cdrom_dma3_from_cue(const std::filesystem::path& root) -> bool {
     {
         std::ofstream cue(cue_path, std::ios::binary);
         if (!cue) return false;
-        cue << "FILE \"cdrom_dma3_integration.bin\" BINARY\\n"
-               "TRACK 01 MODE1/2048\\n"
-               "INDEX 01 00:00:00\\n";
+        cue << "FILE \"cdrom_dma3_integration.bin\" BINARY\n"
+               "TRACK 01 MODE1/2048\n"
+               "INDEX 01 00:00:00\n";
     }
 
     auto opened = nemesis::disc::DiscImage::open(cue_path);
@@ -327,9 +327,9 @@ auto check_cdrom_dma3_from_cue(const std::filesystem::path& root) -> bool {
     if (!write_cd(0U, 0U) || !write_cd(2U, 0x00U) ||
         !write_cd(2U, 0x02U) || !write_cd(2U, 0x00U) ||
         !write_cd(1U, nemesis::mips::CdromController::command_setloc) ||
-        bus.read8(cd + 1U, *new std::uint8_t{}) != nemesis::mips::MemoryAccess::success ||
+        bus.read8(cd + 1U, response) != nemesis::mips::MemoryAccess::success ||
         !write_cd(1U, nemesis::mips::CdromController::command_read_s) ||
-        bus.read8(cd + 1U, *new std::uint8_t{}) != nemesis::mips::MemoryAccess::success)
+        bus.read8(cd + 1U, response) != nemesis::mips::MemoryAccess::success)
         return false;
 
     bus.advance_cpu_cycles(
@@ -345,25 +345,25 @@ auto check_cdrom_dma3_from_cue(const std::filesystem::path& root) -> bool {
 
     bus.advance_cpu_cycles(
         512U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
-    std::uint32_t first = 0U;
-    std::uint32_t last = 0U;
-    std::uint32_t control = 0U;
-    std::uint32_t interrupt = 0U;
-    if (bus.read32(destination, first) != nemesis::mips::MemoryAccess::success ||
-        bus.read32(destination + 511U * 4U, last) !=
-            nemesis::mips::MemoryAccess::success ||
-        bus.read32(dma_chcr, control) != nemesis::mips::MemoryAccess::success ||
-        bus.read32(dma_dicr, interrupt) != nemesis::mips::MemoryAccess::success)
-        return false;
-
     const auto expected_word = [&expected](std::size_t offset) {
         return static_cast<std::uint32_t>(expected[offset]) |
             (static_cast<std::uint32_t>(expected[offset + 1U]) << 8U) |
             (static_cast<std::uint32_t>(expected[offset + 2U]) << 16U) |
             (static_cast<std::uint32_t>(expected[offset + 3U]) << 24U);
     };
-    return first == expected_word(0U) && last == expected_word(2044U) &&
-        (control & (1U << 24U)) == 0U &&
+    for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
+        std::uint32_t actual = 0U;
+        if (bus.read32(destination + static_cast<std::uint32_t>(word_index * 4U),
+                       actual) != nemesis::mips::MemoryAccess::success ||
+            actual != expected_word(word_index * 4U))
+            return false;
+    }
+    std::uint32_t control = 0U;
+    std::uint32_t interrupt = 0U;
+    if (bus.read32(dma_chcr, control) != nemesis::mips::MemoryAccess::success ||
+        bus.read32(dma_dicr, interrupt) != nemesis::mips::MemoryAccess::success)
+        return false;
+    return (control & (1U << 24U)) == 0U &&
         (interrupt & ((1U << 27U) | (1U << 31U))) ==
             ((1U << 27U) | (1U << 31U)) &&
         (bus.interrupts().status() & (1U << 3U)) != 0U;
