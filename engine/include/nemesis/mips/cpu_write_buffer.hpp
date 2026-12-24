@@ -33,13 +33,21 @@ public:
         if (pending == nullptr) return MemoryAccess::success;
 
         // The current interpreter model charges one granted retirement slot.
-        // Keep that policy explicit while making the wait/commit lifecycle
-        // resumable; source-specific multi-cycle profiles remain diagnostic.
-        CpuWriteFlushProgress progress{};
-        if (!progress.request(pending->address, 1U))
+        // Progress lives in CpuState so adapter recreation cannot discard an
+        // in-flight entry. Source-specific multi-cycle profiles remain diagnostic.
+        auto& progress = state_.cpu_write_flush_progress();
+        const auto progress_state = progress.state();
+        if (progress_state == CpuWriteFlushProgressState::idle ||
+            progress_state == CpuWriteFlushProgressState::complete) {
+            if (!progress.request(pending->address, 1U))
+                return MemoryAccess::unmapped;
+        } else if (progress.active_address() != pending->address) {
+            // Never apply a retained transfer to a different FIFO head.
             return MemoryAccess::unmapped;
+        }
 
         while (!clock_failed_ &&
+               progress.state() == CpuWriteFlushProgressState::waiting_for_bus &&
                !bus_.cpu_bus_available_for(progress.active_address(), false)) {
             advance_shared_cycle();
             if (clock_failed_) return MemoryAccess::unmapped;
@@ -49,13 +57,16 @@ public:
         }
         if (clock_failed_) return MemoryAccess::unmapped;
 
-        // Preserve the established visibility boundary: commit RAM first.
-        // Only after a successful commit is the granted transfer slot charged.
-        const auto result = bus_.retire_cpu_write(*pending);
-        if (result != MemoryAccess::success) return result;
-        if (progress.advance_cycle(true) !=
-            CpuWriteFlushAdvanceResult::commit_ready)
-            return MemoryAccess::unmapped;
+        // A ready state means RAM was already committed by this operation.
+        // Otherwise preserve the established visibility boundary: commit RAM
+        // first, then charge the granted transfer slot.
+        if (progress.state() != CpuWriteFlushProgressState::commit_ready) {
+            const auto result = bus_.retire_cpu_write(*pending);
+            if (result != MemoryAccess::success) return result;
+            if (progress.advance_cycle(true) !=
+                CpuWriteFlushAdvanceResult::commit_ready)
+                return MemoryAccess::unmapped;
+        }
 
         CpuWriteQueueEntry retired{};
         if (!state_.write_queue().pop(retired) || !progress.mark_committed())
