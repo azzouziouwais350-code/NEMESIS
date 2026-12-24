@@ -175,11 +175,12 @@ template <typename ReadSector>
     const Iso9660DirectoryRecord& file,
     std::span<std::uint8_t> output,
     ReadSector&& read_sector) -> Iso9660Error {
-    if ((file.flags & 0x02U) != 0U || file.data_length == 0U ||
+    if ((file.flags & 0x02U) != 0U ||
         file.volume_sequence_number != volume.volume_sequence_number)
         return Iso9660Error::invalid_file_record;
     if ((file.flags & 0x80U) != 0U)
         return Iso9660Error::unsupported_multi_extent;
+    if (file.data_length == 0U) return Iso9660Error::none;
     if (output.size() < file.data_length)
         return Iso9660Error::output_buffer_too_small;
     const auto sector_count =
