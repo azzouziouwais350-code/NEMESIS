@@ -1,9 +1,13 @@
 #include <nemesis/mips/psx_exe_loader.hpp>
 #include <nemesis/mips/interpreter.hpp>
 #include <nemesis/mips/psx_bus.hpp>
+#include <nemesis/mips/cdrom_sector_source.hpp>
 
 #include <cstddef>
 #include <cstdint>
+#include <algorithm>
+#include <array>
+#include <cstring>
 #include <vector>
 
 namespace {
@@ -32,6 +36,102 @@ auto make_executable() -> std::vector<std::byte> {
     write_u32(file, nemesis::psx_exe_header_size, 0x2408002AU);
     write_u32(file, nemesis::psx_exe_header_size + 4U, 0x25090001U);
     return file;
+}
+
+
+class SyntheticBootDisc final : public nemesis::mips::CdromSectorSource {
+public:
+    std::array<std::array<std::uint8_t, 2048U>, 64U> sectors{};
+
+    auto read_user_data_sector(
+        std::uint32_t absolute_lba,
+        std::span<std::uint8_t> destination) noexcept -> bool override {
+        if (absolute_lba < 150U || destination.size() != 2048U)
+            return false;
+        const auto iso_lba = absolute_lba - 150U;
+        if (iso_lba >= sectors.size()) return false;
+        std::copy(sectors[iso_lba].begin(), sectors[iso_lba].end(),
+                  destination.begin());
+        return true;
+    }
+
+    auto get_track_start_lba(
+        std::uint8_t track, std::uint32_t& absolute_lba) const noexcept
+        -> bool override {
+        if (track != 1U) return false;
+        absolute_lba = 150U;
+        return true;
+    }
+};
+
+auto put_both16(
+    std::span<std::uint8_t> bytes, std::size_t offset,
+    std::uint16_t value) -> void {
+    bytes[offset] = static_cast<std::uint8_t>(value);
+    bytes[offset + 1U] = static_cast<std::uint8_t>(value >> 8U);
+    bytes[offset + 2U] = static_cast<std::uint8_t>(value >> 8U);
+    bytes[offset + 3U] = static_cast<std::uint8_t>(value);
+}
+
+auto put_both32(
+    std::span<std::uint8_t> bytes, std::size_t offset,
+    std::uint32_t value) -> void {
+    for (unsigned i = 0U; i < 4U; ++i) {
+        bytes[offset + i] = static_cast<std::uint8_t>(value >> (i * 8U));
+        bytes[offset + 4U + i] =
+            static_cast<std::uint8_t>(value >> ((3U - i) * 8U));
+    }
+}
+
+auto make_iso_record(
+    std::span<std::uint8_t> bytes, std::uint32_t extent,
+    std::uint32_t size, std::uint8_t flags,
+    std::span<const std::uint8_t> identifier) -> std::size_t {
+    const auto padding = (identifier.size() & 1U) == 0U ? 1U : 0U;
+    const auto length = 33U + identifier.size() + padding;
+    bytes[0U] = static_cast<std::uint8_t>(length);
+    put_both32(bytes, 2U, extent);
+    put_both32(bytes, 10U, size);
+    bytes[25U] = flags;
+    put_both16(bytes, 28U, 1U);
+    bytes[32U] = static_cast<std::uint8_t>(identifier.size());
+    std::copy(identifier.begin(), identifier.end(), bytes.begin() + 33);
+    return length;
+}
+
+auto populate_synthetic_boot_disc(
+    SyntheticBootDisc& disc, std::span<const std::byte> executable) -> bool {
+    auto pvd = std::span<std::uint8_t>(disc.sectors[16U]);
+    pvd[0U] = 1U;
+    pvd[1U] = 'C'; pvd[2U] = 'D'; pvd[3U] = '0';
+    pvd[4U] = '0'; pvd[5U] = '1'; pvd[6U] = 1U;
+    put_both32(pvd, 80U, 64U);
+    put_both16(pvd, 120U, 1U);
+    put_both16(pvd, 124U, 1U);
+    put_both16(pvd, 128U, 2048U);
+    constexpr std::array<std::uint8_t, 1U> root_id{0U};
+    make_iso_record(pvd.subspan(156U, 34U), 20U, 2048U, 0x02U, root_id);
+
+    constexpr std::array<std::uint8_t, 12U> config_id{
+        'S','Y','S','T','E','M','.','C','N','F',';','1'};
+    constexpr std::array<std::uint8_t, 10U> executable_id{
+        'G','A','M','E','.','E','X','E',';','1'};
+    constexpr char config[] = "BOOT = cdrom:\\GAME.EXE;1\r\n";
+    auto root = std::span<std::uint8_t>(disc.sectors[20U]);
+    const auto first_length = make_iso_record(
+        root, 21U, sizeof(config) - 1U, 0U, config_id);
+    make_iso_record(root.subspan(first_length), 22U,
+                    static_cast<std::uint32_t>(executable.size()),
+                    0U, executable_id);
+    std::copy_n(reinterpret_cast<const std::uint8_t*>(config),
+                sizeof(config) - 1U, disc.sectors[21U].begin());
+    for (std::size_t offset = 0U; offset < executable.size(); ++offset) {
+        const auto sector = 22U + offset / 2048U;
+        const auto lane = offset % 2048U;
+        disc.sectors[sector][lane] =
+            std::to_integer<std::uint8_t>(executable[offset]);
+    }
+    return true;
 }
 
 } // namespace
@@ -161,6 +261,28 @@ auto test_psx_exe_loader() -> bool {
     if (bus.read32(0x80010008U, bus_bss) !=
             nemesis::mips::MemoryAccess::success || bus_bss != 0U)
         return false;
+
+    // Disc-level boot discovery reads SYSTEM.CNF and the referenced PS-X EXE
+    // through the CD-ROM sector-source contract, then hands off to the timed
+    // PsxBus loader. This deliberately bypasses BIOS firmware execution.
+    SyntheticBootDisc boot_disc{};
+    const auto boot_fixture = make_executable();
+    if (!populate_synthetic_boot_disc(boot_disc, boot_fixture)) return false;
+    nemesis::mips::PsxBus boot_bus{};
+    CpuState boot_state{};
+    std::array<std::uint8_t, 2048U> boot_directory_scratch{};
+    std::array<std::uint8_t, 128U> boot_config_scratch{};
+    std::array<std::byte, 4096U> boot_executable_buffer{};
+    const auto disc_boot = nemesis::mips::load_psx_exe_from_disc(
+        boot_disc, 1U, boot_state, boot_bus, boot_directory_scratch,
+        boot_config_scratch, boot_executable_buffer);
+    if (!disc_boot || disc_boot.executable_size != boot_fixture.size() ||
+        boot_state.pc() != 0x80010000U ||
+        boot_state.read_gpr(28U) != 0x12345678U ||
+        step_instruction(boot_state, boot_bus) != StepResult::executed ||
+        boot_state.read_gpr(8U) != 42U)
+        return false;
+
 
     return true;
 }
