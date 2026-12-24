@@ -169,13 +169,14 @@ The following additional details were checked directly in
    advances one bounded wait/transfer step and preserves the FIFO head when
    arbitration denies the bus, but it does not itself capture or retire the
    guest instruction.
-6. The current `CpuStoreContinuationState` retains instruction, PC/next-PC,
-   delay-slot, effective address, source values, staged bus payload and queue
-   identity. It does not yet snapshot the pending delayed-load tuple or a
-   complete architectural guard for safe resume. That snapshot and its
-   validation must be added before live integration, so the resumed operation
-   cannot apply stale pending-load effects or commit against a changed CPU
-   context.
+6. `CpuStoreContinuationState` now also carries `CpuStoreArchitecturalGuard`.
+   `capture_cpu_store_architectural_guard()` snapshots PC, next-PC, delay-slot
+   state and the complete pending-load tuple; `cpu_store_architectural_guard_matches()`
+   checks those values plus both captured source GPR values before a retry. The
+   helper rejects inconsistent pending-load tuples and is tested against
+   mutations to pending-load value, source register, PC and delay-slot state.
+   This is a preparatory pure helper only: the live interpreter does not yet
+   capture or consult it.
 7. The interpreter's current exception conversion occurs after
    `execute_instruction_impl()`. The store-resume path must explicitly
    distinguish pre-enqueue validation failures (which may raise the ordinary
@@ -216,3 +217,12 @@ The continuation must be treated as an architectural transaction, not merely a s
 - **Interrupt boundary:** define whether an interrupt may be taken while a store is waiting for queue capacity. Whichever policy is selected, the store must remain ordered and the continuation must not be overwritten by exception entry.
 
 The current state structure already captures several of these fields, but the pending-load snapshot and complete resume guard are not yet present. This contract is an implementation prerequisite, not evidence that suspension has been delivered. The acceptance matrix above remains mandatory.
+
+
+## Architectural guard helper (pre-integration)
+
+The continuation record now has a pure architectural guard for a future suspended-store retry. Capture is permitted only while the continuation is pre-publication (`captured`, `validated` or `payload_staged`), and it requires the caller's PC, next-PC and delay-slot state to match the captured instruction. The pending-load tuple is validated as a coherent `(valid, register, value)` snapshot; a valid load to `$zero` and a nonzero register/value when no load is pending are rejected. Resume matching checks the live PC/next-PC/delay-slot state, captured `rs`/`rt` values and all pending-load fields.
+
+Regression coverage verifies an unchanged snapshot, rejects mutations to pending-load value, source `rt`, PC/next-PC and delay-slot state, and confirms the guard remains usable after continuation validation and payload staging. GitHub Actions runs **51661395531** (commit `ffbce8f`) and **51661414886** (commit `cfaf535`) passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests and tests-disabled production builds.
+
+This does not change the live execution path: `CpuBusMemory::enqueue_store()` still retires synchronously when the W-buffer is full, and `step_instruction()` still has no store-continuation resume branch. The architectural guard is now a tested prerequisite, not evidence that Phase D store suspension is complete.
