@@ -44,7 +44,7 @@ auto make_executable() -> std::vector<std::byte> {
     write_u32(file, 0x34U, 0x00001000U);
     write_u32(file, nemesis::psx_exe_header_size, 0x2408002AU);
     write_u32(file, nemesis::psx_exe_header_size + 4U, 0x25090001U);
-    write_u32(file, nemesis::psx_exe_header_size + 8U, 0x3C0A8002U);
+    write_u32(file, nemesis::psx_exe_header_size + 8U, 0x3C0AA002U);
     write_u32(file, nemesis::psx_exe_header_size + 12U, 0x240B5A5AU);
     write_u32(file, nemesis::psx_exe_header_size + 16U, 0xAD4B0000U);
     return file;
@@ -692,7 +692,7 @@ auto check_cue_disc_boot_handoff() -> bool {
             return false;
     }
     if (extra_payload_words != std::array<std::uint32_t, 3U>{
-            0x3C0A8002U, 0x240B5A5AU, 0xAD4B0000U}) return false;
+            0x3C0AA002U, 0x240B5A5AU, 0xAD4B0000U}) return false;
     std::array<nemesis::mips::StepResult, 5U> entry_results{};
     for (auto& result : entry_results) result = machine.step();
     std::uint32_t completion_marker = 0U;
