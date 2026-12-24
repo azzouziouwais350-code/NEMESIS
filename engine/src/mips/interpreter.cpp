@@ -423,6 +423,8 @@ public:
                 return {true, StepResult::continuation_conflict, 0U};
         }
 
+        // Copy the decode record before release clears the continuation;
+        // the queue entry owns the published store from this point onward.
         const auto completed_instruction = continuation.instruction;
         if (!publish_cpu_store_continuation(cpu.write_queue(), continuation) ||
             !release_cpu_store_continuation_after_enqueue(continuation))
