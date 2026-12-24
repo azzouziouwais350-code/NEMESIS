@@ -174,7 +174,7 @@ auto test_iso9660() -> bool {
     constexpr char system_cnf_contents[] =
         "BOOT = cdrom:\\DIR\\GAME.EXE;1\r\n";
     make_directory_record_name(
-        std::span<std::uint8_t>(root_directory).subspan(64U, 48U),
+        std::span<std::uint8_t>(root_directory).subspan(36U, 48U),
         50U, sizeof(system_cnf_contents) - 1U, 0U, system_cnf_name);
     make_directory_record_name(nested_directory, 40U, 64U, 0U, game_name);
     const auto iso_sector_reader = [&](
