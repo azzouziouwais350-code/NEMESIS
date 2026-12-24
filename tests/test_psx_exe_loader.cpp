@@ -393,9 +393,41 @@ auto check_cue_disc_boot_handoff() -> bool {
         }
     }
 
-    // Guest-side PS-X EXE header handoff. This fixture-specific loader
-    // reads GP/SP fields and the five-word payload from the DMA buffer, copies
-    // the payload to the declared RAM address, then jumps to the EXE entry.
+    // The EXE payload starts at file offset 0x800, i.e. the next sector.
+    // Read that sector through a second guest Setloc/ReadS + DMA3 transaction.
+    constexpr std::array<std::uint32_t, 18U> bios_executable_payload_program{
+        0x24020000U, // minute
+        0xA0220002U,
+        0x24020002U, // second
+        0xA0220002U,
+        0x24020023U, // GAME.EXE payload sector (LBA 23)
+        0xA0220002U,
+        0x24020002U, // Setloc
+        0xA0220001U,
+        0x2402001BU, // ReadS
+        0xA0220001U,
+        0x24020080U, // enable data request
+        0xA0220003U,
+        0x24027800U, // DMA3 destination
+        0xAC820000U,
+        0x24020200U, // 512 words
+        0xAC820004U,
+        0x3C021100U, // manual DMA start
+        0xAC820008U
+    };
+    constexpr std::size_t bios_executable_payload_offset =
+        bios_executable_program_offset + bios_executable_program.size();
+    for (std::size_t instruction = 0U;
+         instruction < bios_executable_payload_program.size(); ++instruction) {
+        for (std::size_t lane = 0U; lane < 4U; ++lane) {
+            bios[(bios_executable_payload_offset + instruction) * 4U + lane] =
+                static_cast<std::byte>(
+                    bios_executable_payload_program[instruction] >> (lane * 8U));
+        }
+    }
+
+    // Guest-side PS-X EXE header handoff. Header fields are in the first
+    // sector; the five payload words are in the second sector.
     constexpr std::array<std::uint32_t, 31U> bios_executable_handoff_program{
         0x3C068000U, // lui   r6, 0x8000 (cached alias of DMA buffer)
         0x34C67000U, // ori   r6, r6, 0x7000
@@ -407,15 +439,17 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x00000000U, // nop
         0x03ABE821U, // addu  r29, r29, r11 (initial SP)
         0x03A0F021U, // addu  r30, r29, r0 (initial FP)
-        0x8CC70800U, // lw    r7, 0x800(r6) (first payload word)
+        0x3C0D8000U, // lui   r13, 0x8000 (payload-sector alias)
+        0x35AD7800U, // ori   r13, r13, 0x7800
+        0x8DA70000U, // lw    r7, 0(r13) (first payload word)
         0x00000000U, // nop
-        0x8CC80804U, // lw    r8, 0x804(r6) (second payload word)
+        0x8DA80004U, // lw    r8, 4(r13)
         0x00000000U, // nop
-        0x8CC90808U, // lw    r9, 0x808(r6) (third payload word)
-        0x00000000U, // nop (load delay)
-        0x8CCA080CU, // lw    r10, 0x80C(r6) (fourth payload word)
-        0x00000000U, // nop (load delay)
-        0x8CCB0810U, // lw    r11, 0x810(r6) (fifth payload word)
+        0x8DA90008U, // lw    r9, 8(r13)
+        0x00000000U, // nop
+        0x8DAA000CU, // lw    r10, 12(r13)
+        0x00000000U, // nop
+        0x8DAB0010U, // lw    r11, 16(r13)
         0x00000000U, // nop (load delay)
         0x3C0CA001U, // lui   r12, 0xA001 (uncached load-address alias)
         0xAD870000U, // sw    r7, 0(r12)
@@ -428,7 +462,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x00000000U  // nop (jump delay slot)
     };
     constexpr std::size_t bios_executable_handoff_offset =
-        bios_executable_program_offset + bios_executable_program.size();
+        bios_executable_payload_offset + bios_executable_payload_program.size();
     for (std::size_t instruction = 0U;
          instruction < bios_executable_handoff_program.size(); ++instruction) {
         for (std::size_t lane = 0U; lane < 4U; ++lane) {
@@ -640,9 +674,36 @@ auto check_cue_disc_boot_handoff() -> bool {
             return false;
     }
 
+    // Request the second EXE sector containing the payload at file offset
+    // 0x800. The host only advances device time; the guest programs DMA3.
+    for (std::size_t instruction = 0U;
+         instruction < bios_executable_payload_program.size(); ++instruction) {
+        if (machine.step() != nemesis::mips::StepResult::executed) return false;
+    }
+    for (std::size_t response = 0U; response < 2U; ++response) {
+        if (machine.bus().read8(cdrom_base + 1U, cdrom_response) !=
+            nemesis::mips::MemoryAccess::success) return false;
+    }
+    machine.bus().advance_cpu_cycles(
+        nemesis::mips::CdromController::normal_sector_period_cycles +
+        512U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
+    for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
+        std::uint32_t actual = 0U;
+        const auto offset = word_index * 4U;
+        const auto& expected = fixture.sectors[23U];
+        const auto expected_word =
+            static_cast<std::uint32_t>(expected[offset]) |
+            (static_cast<std::uint32_t>(expected[offset + 1U]) << 8U) |
+            (static_cast<std::uint32_t>(expected[offset + 2U]) << 16U) |
+            (static_cast<std::uint32_t>(expected[offset + 3U]) << 24U);
+        if (machine.bus().read32(
+                0x00007800U + static_cast<std::uint32_t>(offset), actual) !=
+                nemesis::mips::MemoryAccess::success || actual != expected_word)
+            return false;
+    }
+
     // Execute the synthetic firmware's guest-side EXE setup, payload copy
-    // and jump. The host only schedules guest instructions and verifies the
-    // resulting architectural state; it does not call the host EXE loader.
+    // and jump. The host does not call the host EXE loader.
     for (std::size_t instruction = 0U;
          instruction < bios_executable_handoff_program.size(); ++instruction) {
         const auto result = machine.step();
