@@ -64,3 +64,29 @@ Tests must cover:
 ## Validation boundary
 
 The payload-staging primitive is validated by cross-platform CI, but this remains a source-level preparation step. It does not claim physical-console W-buffer timing, autonomous background draining, DMA visibility of pending CPU stores, or completed guest-store suspension. The Sony timing-source discrepancy and the provisional one-clock retirement adapter remain documented in `WRITE_QUEUE_INTEGRATION_AUDIT.md`.
+
+
+## Exception and cancellation boundary clarification
+
+The current generic instruction-continuation phase `suspended` records that
+the effective address has been captured; for a store it does not, by itself,
+prove that a W-buffer entry has been enqueued. A store can still be rejected
+by alignment/privilege validation before any queue side effect, and the
+existing exception regression intentionally allows an address exception to
+replace that pre-enqueue store attempt. Do not blanket-reject exceptions or
+cancellation for every suspended store based only on the generic phase.
+
+Conversely, once a store has actually been enqueued, it must not be
+cancelled, replaced by an exception, or enqueued again. The current
+continuation does not yet carry a durable `store_enqueued`/queue-entry
+identity marker, and the live interpreter does not yet resume stores. The
+next implementation must introduce an explicit store lifecycle distinction
+(for example: captured, validated, payload_staged, enqueued, retired) and
+define the exception/cancellation boundary from that state, not from the
+load-oriented `sample_valid` flag or generic `suspended` phase.
+
+This clarification follows the existing regression
+`store exception supersedes normal staged instruction effects`: that case
+captures a store address in a branch delay slot and then raises an address
+error before any W-buffer enqueue. It must remain valid while the resumable
+store path is being built.
