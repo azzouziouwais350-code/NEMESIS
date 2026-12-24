@@ -50,7 +50,7 @@ auto make_directory_record(std::span<std::uint8_t> out,
 } // namespace
 
 auto test_iso9660() -> bool {
-    const auto fail = [](int stage) noexcept { std::fprintf(stderr, "[ISO9660] stage %d failed\\n", stage); return fail(1); };
+    const auto fail = [](int stage) noexcept { std::fprintf(stderr, "[ISO9660] stage %d failed\\n", stage); return false; };
     using namespace nemesis::disc;
     std::array<std::uint8_t, 2048U> sector{};
     sector[0U] = 1U;
