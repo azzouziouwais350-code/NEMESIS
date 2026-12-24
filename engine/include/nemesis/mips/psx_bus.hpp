@@ -733,6 +733,7 @@ public:
         sio0_controller_.reset();
         sio1_controller_.reset();
         dma_controller_.reset();
+        if (gpu_device_ != nullptr) gpu_device_->reset();
         mdec_controller_.reset();
         dev0_base_ = 0x00000000U;
         dev8_base_ = 0x00802000U;
