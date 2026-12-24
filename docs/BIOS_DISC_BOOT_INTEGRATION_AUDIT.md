@@ -92,3 +92,6 @@ Synthetic bus tests cover wrong-size rejection without publishing a partial imag
 ## BIOS ROM boundary and replacement regressions
 
 The bus decoder now treats any halfword or word read that begins inside the BIOS ROM window but extends beyond its end as unmapped. This prevents a malformed access from falling through into another memory region. Regression coverage includes the final ROM byte, a word ending exactly at the final byte, and halfword/word accesses that cross the boundary. A failed wrong-size replacement is also verified not to disturb an already-loaded BIOS image.
+
+
+The subsequent alias regression adds explicit reads through KSEG0 `0x9FC00000` in addition to the physical and KSEG1 windows. The test verifies both byte and word values against the same synthetic ROM image. Commit `27fd1c093cae4f403c9d92aa180bbcd4ea3ca038` passed all three GitHub Actions jobs in workflow `51625343035`. This confirms the tested address aliases only; it does not extend the boot-execution scope described above.
