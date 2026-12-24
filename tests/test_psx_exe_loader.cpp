@@ -194,7 +194,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // enables the CD-ROM data request, and programs DMA3 (DPCR, DICR, MADR,
     // BCR and CHCR). The host advances the shared hardware clock; it does not
     // write the DMA registers or copy sector bytes into RAM.
-    constexpr std::array<std::uint32_t, 49U> bios_program{
+    constexpr std::array<std::uint32_t, 52U> bios_program{
         0x3C011F80U, // lui   r1, 0x1F80
         0x34211800U, // ori   r1, r1, 0x1800
         0xA0200000U, // sb    r0, 0(r1)   (select CD-ROM index 0)
@@ -217,6 +217,9 @@ auto check_cue_disc_boot_handoff() -> bool {
         0xAC620000U, // sw    r2, 0(r3) (enable DMA3 priority)
         0x3C020088U, // lui   r2, 0x0088 (DICR master + channel 3 enable)
         0xAC620004U, // sw    r2, 4(r3)
+        0x2463FF84U, // addiu r3, r3, -124 (I_MASK at 0x1F801074)
+        0x24020008U, // addiu r2, r0, 8 (enable DMA3 interrupt line)
+        0xAC620000U, // sw    r2, 0(r3) (I_MASK)
         0x3C041F80U, // lui   r4, 0x1F80
         0x348410B0U, // ori   r4, r4, 0x10B0 (DMA3 channel)
         0x24024000U, // addiu r2, r0, 0x4000 (destination)
@@ -252,6 +255,29 @@ auto check_cue_disc_boot_handoff() -> bool {
                 bios_program[instruction] >> (lane * 8U));
         }
     }
+    // Synthetic BIOS IRQ2 handler: snapshot Cause, acknowledge DMA3 in
+    // I_STAT, restore the previous Status mode bits, then resume the guest
+    // store that was interrupted immediately before its own acknowledgement.
+    constexpr std::array<std::uint32_t, 11U> bios_irq_handler{
+        0x400B6800U, // mfc0  r11, Cause
+        0x00000000U, // nop   (R3000A load delay)
+        0x3C0AA000U, // lui   r10, 0xA000
+        0xAD4B5014U, // sw    r11, 0x5014(r10) (save Cause uncached)
+        0x3C071F80U, // lui   r7, 0x1F80
+        0x34E71070U, // ori   r7, r7, 0x1070 (I_STAT)
+        0x2408FFF7U, // addiu r8, r0, -9 (clear only DMA3 IRQ)
+        0xACE80000U, // sw    r8, 0(r7)
+        0x42000010U, // rfe   (restore previous interrupt mode)
+        0x0BF00030U, // j     0xBFC000C0 (resume guest acknowledgement)
+        0x00000000U  // nop   (jump delay slot)
+    };
+    for (std::size_t instruction = 0U;
+         instruction < bios_irq_handler.size(); ++instruction) {
+        for (std::size_t lane = 0U; lane < 4U; ++lane) {
+            bios[0x180U + instruction * 4U + lane] = static_cast<std::byte>(
+                bios_irq_handler[instruction] >> (lane * 8U));
+        }
+    }
     const std::array<std::byte, 16U> invalid_bios{};
     if (!machine.load_bios_rom(bios) ||
         machine.load_bios_rom(invalid_bios) || !machine.bios_loaded() ||
@@ -267,7 +293,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         return false;
     // Execute only the setup portion before device time advances. The
     // completion/IRQ-observation instructions must run after DMA3 finishes.
-    constexpr std::size_t bios_setup_instruction_count = 30U;
+    constexpr std::size_t bios_setup_instruction_count = 33U;
     for (std::size_t instruction = 0U;
          instruction < bios_setup_instruction_count; ++instruction) {
         const auto step = machine.step();
@@ -287,12 +313,27 @@ auto check_cue_disc_boot_handoff() -> bool {
         512U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
     // Resume guest firmware after the host advances device time. The guest
     // reads DMA3 completion state and acknowledges only IRQ3 through I_STAT.
-    for (std::size_t instruction = 30U;
-         instruction < bios_program.size(); ++instruction) {
+    for (std::size_t instruction = 33U; instruction < 48U; ++instruction) {
         const auto step = machine.step();
-        if (step != nemesis::mips::StepResult::executed) {
-            return false;
-        }
+        if (step != nemesis::mips::StepResult::executed) return false;
+    }
+    // Enable CPU delivery only after DMA3 has latched its interrupt. The
+    // guest BIOS handler must observe Cause.IP2 and acknowledge I_STAT itself.
+    machine.cpu().write_cop0(nemesis::mips::cop0_status,
+        nemesis::mips::CpuState::psx_reset_status_bev | 1U | (1U << 10U));
+    if (machine.step() != nemesis::mips::StepResult::exception_taken ||
+        machine.cpu().read_cop0(nemesis::mips::cop0_epc) != 0xBFC000C0U ||
+        (machine.cpu().read_cop0(nemesis::mips::cop0_cause) & (1U << 10U)) == 0U ||
+        machine.cpu().pc() != 0xBFC00180U)
+        return false;
+    for (std::size_t instruction = 0U;
+         instruction < bios_irq_handler.size(); ++instruction) {
+        if (machine.step() != nemesis::mips::StepResult::executed) return false;
+    }
+    if (machine.cpu().pc() != 0xBFC000C0U) return false;
+    for (std::size_t instruction = 48U;
+         instruction < bios_program.size(); ++instruction) {
+        if (machine.step() != nemesis::mips::StepResult::executed) return false;
     }
     for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
         std::uint32_t actual = 0U;
@@ -325,6 +366,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     std::uint32_t guest_dicr = 0U;
     std::uint32_t guest_i_stat_before_ack = 0U;
     std::uint32_t guest_i_stat_after_ack = 0xFFFFFFFFU;
+    std::uint32_t guest_cause = 0U;
     if (machine.bus().read32(0x00005004U, guest_chcr) !=
             nemesis::mips::MemoryAccess::success ||
         machine.bus().read32(0x00005008U, guest_dicr) !=
@@ -333,11 +375,15 @@ auto check_cue_disc_boot_handoff() -> bool {
             nemesis::mips::MemoryAccess::success ||
         machine.bus().read32(0x0000500CU, guest_i_stat_after_ack) !=
             nemesis::mips::MemoryAccess::success ||
+        machine.bus().read32(0x00005014U, guest_cause) !=
+            nemesis::mips::MemoryAccess::success ||
         (guest_chcr & (1U << 24U)) != 0U ||
         (guest_dicr & ((1U << 27U) | (1U << 31U))) !=
             ((1U << 27U) | (1U << 31U)) ||
         (guest_i_stat_before_ack & (1U << 3U)) == 0U ||
         guest_i_stat_after_ack != 0U ||
+        (guest_cause & (1U << 10U)) == 0U ||
+        (guest_cause & 0x7CU) != 0U ||
         (machine.bus().interrupts().status() & (1U << 3U)) != 0U) {
         return false;
     }
