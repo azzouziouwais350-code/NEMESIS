@@ -1,6 +1,7 @@
 #include <nemesis/mips/psx_exe_loader.hpp>
 #include <nemesis/mips/interpreter.hpp>
 #include <nemesis/mips/psx_bus.hpp>
+#include <nemesis/mips/psx_boot_machine.hpp>
 #include <nemesis/mips/cdrom_sector_source.hpp>
 #include <nemesis/disc/disc_image_track_source.hpp>
 
@@ -179,6 +180,42 @@ auto check_cue_disc_boot_handoff() -> bool {
                "INDEX 01 00:00:00\n";
         if (!cue) return false;
     }
+
+    // The boot-machine owner keeps the bus, BIOS, DiscImage and its
+    // non-owning CD-ROM adapter in one stable lifetime. A synthetic BIOS
+    // instruction verifies reset-vector fetch; this is not firmware disc boot.
+    nemesis::mips::PsxBootMachine machine{};
+    if (machine.reset_for_bios_boot() !=
+            nemesis::mips::PsxBootMachineMediaError::bios_not_loaded)
+        return false;
+    std::array<std::byte, nemesis::mips::PsxBus::bios_rom_size> bios{};
+    constexpr std::uint32_t bios_addiu_r1_42 = 0x2401002AU;
+    for (std::size_t lane = 0U; lane < 4U; ++lane)
+        bios[lane] = static_cast<std::byte>(
+            bios_addiu_r1_42 >> (lane * 8U));
+    if (!machine.load_bios_rom(bios) ||
+        machine.insert_disc(cue_path) !=
+            nemesis::mips::PsxBootMachineMediaError::none ||
+        !machine.disc_loaded() ||
+        machine.insert_disc(root / "missing.cue") !=
+            nemesis::mips::PsxBootMachineMediaError::cue_open_failed ||
+        !machine.disc_loaded() ||
+        machine.reset_for_bios_boot() !=
+            nemesis::mips::PsxBootMachineMediaError::none ||
+        machine.cpu().pc() != nemesis::mips::CpuState::psx_bios_entry_address ||
+        machine.step() != nemesis::mips::StepResult::executed ||
+        machine.cpu().read_gpr(1U) != 42U)
+        return false;
+    machine.eject_disc();
+    if (machine.disc_loaded() ||
+        machine.reset_for_bios_boot() !=
+            nemesis::mips::PsxBootMachineMediaError::none)
+        return false;
+    machine.unload_bios_rom();
+    if (machine.bios_loaded() ||
+        machine.reset_for_bios_boot() !=
+            nemesis::mips::PsxBootMachineMediaError::bios_not_loaded)
+        return false;
 
     auto opened = nemesis::disc::DiscImage::open(cue_path);
     if (!opened) return false;
