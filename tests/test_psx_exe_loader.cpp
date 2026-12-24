@@ -45,6 +45,27 @@ auto test_psx_exe_loader() -> bool {
     using nemesis::mips::step_instruction;
 
     auto file = make_executable();
+
+    // Parser boundary cases must fail before exposing a partial executable
+    // view or changing any CPU/memory state in the loader.
+    const std::vector<std::byte> short_header(
+        nemesis::psx_exe_header_size - 1U);
+    const auto short_result = nemesis::parse_psx_exe(short_header);
+    if (short_result.error != nemesis::PsxExeError::file_too_small)
+        return false;
+
+    auto short_payload = file;
+    write_u32(short_payload, 0x1CU, 9U);
+    const auto short_payload_result = nemesis::parse_psx_exe(short_payload);
+    if (short_payload_result.error != nemesis::PsxExeError::payload_too_small)
+        return false;
+
+    auto wrapping_load = file;
+    write_u32(wrapping_load, 0x18U, 0xFFFFFFFCU);
+    const auto wrapping_result = nemesis::parse_psx_exe(wrapping_load);
+    if (wrapping_result.error != nemesis::PsxExeError::load_range_overflow)
+        return false;
+
     GuestMemory memory;
     CpuState state{};
     state.write_gpr(10U, 0xDEADBEEFU);
