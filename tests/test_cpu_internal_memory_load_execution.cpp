@@ -101,7 +101,12 @@ auto read_load(void* context,
     std::uint32_t& value) noexcept -> bool {
     auto& probe = *static_cast<LoadProbe*>(context);
     ++probe.reads;
-    if (!probe.reader_succeeds) return false;
+    if (!probe.reader_succeeds) {
+        // A failing callback may have written a partial value. The transaction
+        // must not publish it into its sampled state.
+        value = 0xDEADBEEFU;
+        return false;
+    }
     value = probe.value;
     return true;
 }
@@ -399,6 +404,7 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         state.instruction.phase != CpuInstructionContinuationPhase::suspended ||
         state.instruction.sample_valid || state.instruction.result_valid ||
         state.memory.phase != CpuInternalMemoryPhase::granted ||
+        state.memory.sampled_value != 0U || state.memory.sample_valid ||
         probe.prepares != 1U || probe.grants != 2U || probe.reads != 1U ||
         scheduler.ledger().total_cycles != 1U ||
         !cpu_internal_memory_load_execution_is_coherent(state))
