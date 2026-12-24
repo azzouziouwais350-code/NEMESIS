@@ -66,6 +66,14 @@ public:
             gpu_device_->set_interrupt_controller(nullptr);
     }
 
+    // PsxBus contains self-referential device wiring (SPU banks and DMA
+    // endpoints) plus an attached GPU callback. Copying or moving it would
+    // leave internal references or external callbacks pointing at the source.
+    PsxBus(const PsxBus&) = delete;
+    auto operator=(const PsxBus&) -> PsxBus& = delete;
+    PsxBus(PsxBus&&) = delete;
+    auto operator=(PsxBus&&) -> PsxBus& = delete;
+
     auto set_gpu_dma_sink(GpuDmaSink* sink) noexcept -> void {
         if (gpu_device_ != nullptr)
             gpu_device_->set_interrupt_controller(nullptr);
