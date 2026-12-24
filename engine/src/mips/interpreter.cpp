@@ -426,6 +426,8 @@ public:
         // Copy the decode record before release clears the continuation;
         // the queue entry owns the published store from this point onward.
         const auto completed_instruction = continuation.instruction;
+        const auto deferred_instruction_cycles =
+            continuation.deferred_instruction_cycles;
         if (!publish_cpu_store_continuation(cpu.write_queue(), continuation) ||
             !release_cpu_store_continuation_after_enqueue(continuation))
             return {true, StepResult::continuation_conflict, 0U};
@@ -450,8 +452,9 @@ public:
         history.destination_register = 0U;
         history.writeback_pending = false;
 
-        // The W-buffer transfer consumed its own cycle above. Preserve the
-        // ordinary store instruction issue cycle as a separate clock slot.
+        // The W-buffer transfer consumed its own cycle above. Now charge
+        // the fetch latency and ordinary issue cycle that were deferred while
+        // the guest instruction was suspended.
         const auto synchronize_interrupt_line = [this, &cpu]() noexcept {
             auto cause = cpu.read_cop0(cop0_cause);
             if (bus_.interrupts().pending()) cause |= (1U << 10U);
@@ -459,7 +462,8 @@ public:
             cpu.write_cop0(cop0_cause, cause);
         };
         if (!scheduler_.advance_cycles(
-                bus_, cpu, 1U, synchronize_interrupt_line))
+                bus_, cpu, deferred_instruction_cycles + 1U,
+                synchronize_interrupt_line))
             return {true, StepResult::continuation_conflict, 0U};
         return {true, StepResult::executed, 0U};
     }
@@ -1584,6 +1588,12 @@ static auto step_instruction_impl(
 
     auto result = execute_instruction_impl(state, instruction, &memory, true);
 
+    if (result == StepResult::waiting) {
+        auto& store_continuation = state.cpu_store_continuation();
+        if (store_continuation.phase == CpuStoreContinuationPhase::payload_staged)
+            store_continuation.deferred_instruction_cycles = fetch_cycles - 1U;
+    }
+
     // Record the result of the one authoritative execution. These are
     // read-only observations of state already published by the interpreter;
     // the shadow path never writes registers or repeats memory operations.
@@ -1607,15 +1617,16 @@ static auto step_instruction_impl(
         previous.writeback_pending = decode_latch.writeback_pending;
     }
 
-    // A suspended store has not retired yet. Its execution cycle is
-    // consumed by W-buffer transfer progress on a later resume, just as a
-    // suspended RAM load defers its data-access cycles until completion.
-    if (result != StepResult::executed && result != StepResult::waiting)
-        instruction_cycles = 1U;
-    else if (result == StepResult::waiting)
+    // A suspended store has not retired yet. Defer all fetch/issue cycles
+    // until the W-buffer slot is acquired; charging them here could consume
+    // the one-cycle DMA inter-node grant before the continuation can use it.
+    if (result == StepResult::waiting) {
         instruction_cycles = 0U;
-    instruction_cycles += (fetch_cycles - 1U) +
-        (timing == nullptr ? hilo_stall_cycles : 0U);
+    } else {
+        if (result != StepResult::executed) instruction_cycles = 1U;
+        instruction_cycles += (fetch_cycles - 1U) +
+            (timing == nullptr ? hilo_stall_cycles : 0U);
+    }
     if (timing == nullptr) {
         if (!starts_hilo) state.advance_hilo_cycles(instruction_cycles);
     } else {
