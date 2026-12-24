@@ -441,7 +441,9 @@ public:
             cpu.write_gpr(cpu.pending_load_register(), cpu.pending_load_value());
         cpu.clear_pending_load();
 
-        auto& history = cpu.cpu_pipeline_state().last_completed_instruction();
+        auto& pipeline = cpu.cpu_pipeline_state();
+        pipeline.stage(CpuPipelineStage::decode).execution_completed = true;
+        auto& history = pipeline.last_completed_instruction();
         history.valid = true;
         history.successor_pc = successor;
         history.gpr_write_mask = gpr_write_mask(completed_instruction);
