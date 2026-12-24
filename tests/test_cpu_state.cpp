@@ -873,6 +873,7 @@ auto test_cpu_state() -> bool {
                 continuation, test_case.address) ||
             !prepare_cpu_instruction_resume(0U, continuation) ||
             !stage_cpu_instruction_store_from_snapshot(continuation) ||
+            stage_cpu_instruction_store_from_snapshot(continuation) ||
             !stage_cpu_instruction_pc_update(
                 0x80010004U, 0x80010008U, false, continuation))
             return false;
@@ -885,7 +886,8 @@ auto test_cpu_state() -> bool {
             effects.memory_write_value != test_case.bus_value ||
             effects.memory_write_byte_enable != test_case.byte_enable ||
             effects.memory_write_operation != test_case.operation ||
-            continuation.phase != CpuInstructionContinuationPhase::idle)
+            continuation.phase != CpuInstructionContinuationPhase::idle ||
+            take_cpu_instruction_continuation_effects(effects, continuation))
             return false;
     }
 
