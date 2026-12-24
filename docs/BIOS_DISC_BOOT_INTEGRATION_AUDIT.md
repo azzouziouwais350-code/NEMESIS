@@ -29,6 +29,19 @@ These are deterministic software integration regressions for selected single-ses
 - Synthetic tests cover valid PVD/root metadata and rejection of invalid descriptor identity, inconsistent endian copies and malformed root-directory flags.
 - This is not yet a mounted filesystem: directory traversal, file-record iteration, `SYSTEM.CNF` parsing, executable path resolution and extraction of a PS-X EXE from CD sectors remain unimplemented.
 
+## ISO 9660 discovery and extraction groundwork
+
+The parser foundation has since been extended beyond PVD parsing:
+
+- A bounded descriptor scan checks logical blocks LBA 16 through 271, validates `CD001` and descriptor version, skips non-PVD descriptors, and stops at the terminator.
+- Directory-record search uses exact identifiers (including version suffixes such as `;1`), handles zero padding to the next 2048-byte logical block, and rejects malformed/cross-block records.
+- A callback-backed extent reader reads contiguous 2048-byte user-data sectors, validates volume sequence and extent bounds, supports zero-length files, and rejects multi-extent files. Directory extents use the same bounded reader.
+- `SYSTEM.CNF` parsing extracts `BOOT = cdrom:\\...` or `cdrom:/...`, trims whitespace, normalizes separators and returns a root-relative path while preserving the version suffix.
+- A nested path resolver walks directory extents from the PVD root using caller-owned scratch storage and rejects a non-directory intermediate component.
+- Synthetic coverage resolves a nested executable path and reads its file extent through a sector callback. The complete latest branch CI run (51619676603) passed GCC, Clang and MSVC, including tests-disabled production builds.
+
+Scope constraints: this is a callback-driven ISO 9660 utility layer, not a mounted filesystem or a live CD-ROM integration. It currently assumes 2048-byte user-data sectors and contiguous single extents; Joliet, multi-extent files, mixed-mode/session layouts and physical drives are not claimed. `SYSTEM.CNF` parsing does not itself execute or load the referenced executable.
+
 ## Missing integration boundary
 
 The current pieces are adapters and subsystems, not a complete boot pipeline. The following capabilities still need implementation or explicit validation:
