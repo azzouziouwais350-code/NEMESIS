@@ -538,7 +538,7 @@ auto test_psx_bus() -> bool {
         bios_byte != 0xA5U ||
         bios_bus.read16(0xBFC7FFFFU, bios_half) != MemoryAccess::unmapped ||
         bios_bus.read32(0xBFC7FFFCU, bios_word) != MemoryAccess::success ||
-        bios_word != 0U ||
+        bios_word != 0xA5000000U ||
         bios_bus.read32(0xBFC7FFFDU, bios_word) != MemoryAccess::unmapped ||
         bios_bus.write32(0xBFC00000U, 0U) != MemoryAccess::unmapped)
         return false;
