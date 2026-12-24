@@ -371,10 +371,11 @@ struct CpuInstructionContinuation final {
     std::uint32_t target_address = 0U) noexcept -> bool {
     if (state.phase == CpuInstructionContinuationPhase::idle ||
         state.phase == CpuInstructionContinuationPhase::exception_pending ||
-        // Once a memory instruction is suspended, its transaction is in
-        // flight. An exception must not replace it before or after sampling;
-        // the transaction must finish and retire at its normal boundary.
-        (is_load_operation(state.instruction.operation) &&
+        // Once any memory instruction is suspended, its transaction is
+        // in flight. This applies to stores as well as loads: replacing a
+        // suspended store with an exception would silently discard a guest
+        // write that has already crossed the continuation boundary.
+        (is_memory_access_operation(state.instruction.operation) &&
             state.phase != CpuInstructionContinuationPhase::captured) ||
         exception_code > 12U ||
         (exception_code != 0U && exception_code < 4U) ||
