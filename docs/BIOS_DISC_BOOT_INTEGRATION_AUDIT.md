@@ -136,3 +136,21 @@ The regression in `tests/test_cpu_state.cpp` verifies the BIOS entry PC,
 sequential PC, BEV-only Status policy, PRId profile and clearing of prior CPU
 execution state. This is CPU reset-state preparation; it does not yet execute
 the BIOS or initialize/reset the complete PS1 device set.
+
+## Cross-platform validation of the CPU BIOS-entry profile
+
+The reset-profile implementation and its regression test were committed in
+`d1493c29a76f560b7a13c36763bd03fe6e7960a6`. GitHub Actions workflow
+`51627119744` completed successfully on all three configured environments:
+
+- Ubuntu / Clang: configure, build, test, tests-disabled production configure
+  and production build succeeded.
+- Ubuntu / GCC: configure, build, test, tests-disabled production configure
+  and production build succeeded.
+- Windows / MSVC: configure, build, test, tests-disabled production configure
+  and production build succeeded.
+
+This evidence validates compilation and the automated regression suite for
+the current reset-profile change. It does not validate reset electrical state
+on physical PS1 revisions, BIOS firmware compatibility, device-wide reset
+ordering, or BIOS-mediated disc boot.
