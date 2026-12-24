@@ -1863,7 +1863,7 @@ auto test_dma_controller() -> bool {
     // PIO wins initially, OTC takes the next grant after its startup delay,
     // then PIO retakes the bus when software raises its priority.
     {
-        PsxBus dynamic_priority_bus{};
+        auto dynamic_priority_bus = std::make_unique<PsxBus>();
         TestPioDmaEndpoint dynamic_pio{};
         constexpr std::uint32_t dynamic_pio_madr = DmaController::channel_base + 0x50U;
         constexpr std::uint32_t dynamic_pio_bcr = DmaController::channel_base + 0x54U;
@@ -1880,47 +1880,47 @@ auto test_dma_controller() -> bool {
         constexpr std::uint32_t otc_second_word_guard = 0x13579BDFU;
         dynamic_pio.output_words = {first_pio_word, second_pio_word,
             third_pio_word, fourth_pio_word};
-        dynamic_priority_bus.set_pio_dma_endpoint(&dynamic_pio);
-        if (dynamic_priority_bus.write32(dynamic_otc_destination - 4U,
+        dynamic_priority_bus->set_pio_dma_endpoint(&dynamic_pio);
+        if (dynamic_priority_bus->write32(dynamic_otc_destination - 4U,
                 otc_second_word_guard) != MemoryAccess::success ||
-            dynamic_priority_bus.write32(dynamic_pio_madr, dynamic_pio_destination) !=
+            dynamic_priority_bus->write32(dynamic_pio_madr, dynamic_pio_destination) !=
                 MemoryAccess::success ||
-            dynamic_priority_bus.write32(dynamic_pio_bcr, 4U) != MemoryAccess::success ||
-            dynamic_priority_bus.write32(dynamic_pio_chcr, 0x11000000U) !=
+            dynamic_priority_bus->write32(dynamic_pio_bcr, 4U) != MemoryAccess::success ||
+            dynamic_priority_bus->write32(dynamic_pio_chcr, 0x11000000U) !=
                 MemoryAccess::success ||
-            dynamic_priority_bus.write32(dynamic_otc_madr, dynamic_otc_destination) !=
+            dynamic_priority_bus->write32(dynamic_otc_madr, dynamic_otc_destination) !=
                 MemoryAccess::success ||
-            dynamic_priority_bus.write32(dynamic_otc_bcr, 2U) != MemoryAccess::success ||
-            dynamic_priority_bus.write32(dynamic_otc_chcr, 0x11000000U) !=
+            dynamic_priority_bus->write32(dynamic_otc_bcr, 2U) != MemoryAccess::success ||
+            dynamic_priority_bus->write32(dynamic_otc_chcr, 0x11000000U) !=
                 MemoryAccess::success ||
-            dynamic_priority_bus.write32(dpcr, 0x08800000U) != MemoryAccess::success)
+            dynamic_priority_bus->write32(dpcr, 0x08800000U) != MemoryAccess::success)
             return fail(__LINE__);
 
-        dynamic_priority_bus.advance_cpu_cycles(1U);
+        dynamic_priority_bus->advance_cpu_cycles(1U);
         if (dynamic_pio.output_index != 1U ||
-            dynamic_priority_bus.read32(dynamic_pio_destination, word) !=
+            dynamic_priority_bus->read32(dynamic_pio_destination, word) !=
                 MemoryAccess::success || word != first_pio_word)
             return fail(__LINE__);
 
         // Give OTC priority 0 and PIO priority 7 while both remain enabled.
-        if (dynamic_priority_bus.write32(dpcr, 0x08F00000U) != MemoryAccess::success)
+        if (dynamic_priority_bus->write32(dpcr, 0x08F00000U) != MemoryAccess::success)
             return fail(__LINE__);
-        dynamic_priority_bus.advance_cpu_cycles(3U);
-        if (dynamic_priority_bus.read32(dynamic_otc_destination, word) !=
+        dynamic_priority_bus->advance_cpu_cycles(3U);
+        if (dynamic_priority_bus->read32(dynamic_otc_destination, word) !=
                 MemoryAccess::success || word != dynamic_otc_destination - 4U ||
-            dynamic_priority_bus.read32(dynamic_pio_chcr, word) !=
+            dynamic_priority_bus->read32(dynamic_pio_chcr, word) !=
                 MemoryAccess::success || (word & (1U << 24U)) == 0U)
             return fail(__LINE__);
 
         // Reverse the priorities at the next arbitration boundary. PIO must
         // receive the following word before OTC can consume its second word.
-        if (dynamic_priority_bus.write32(dpcr, 0x0F800000U) != MemoryAccess::success)
+        if (dynamic_priority_bus->write32(dpcr, 0x0F800000U) != MemoryAccess::success)
             return fail(__LINE__);
-        dynamic_priority_bus.advance_cpu_cycles(1U);
+        dynamic_priority_bus->advance_cpu_cycles(1U);
         if (dynamic_pio.output_index != 4U ||
-            dynamic_priority_bus.read32(dynamic_pio_destination + 12U, word) !=
+            dynamic_priority_bus->read32(dynamic_pio_destination + 12U, word) !=
                 MemoryAccess::success || word != fourth_pio_word ||
-            dynamic_priority_bus.read32(dynamic_otc_destination - 4U, word) !=
+            dynamic_priority_bus->read32(dynamic_otc_destination - 4U, word) !=
                 MemoryAccess::success || word != otc_second_word_guard)
             return fail(__LINE__);
     }
