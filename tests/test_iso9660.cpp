@@ -196,6 +196,57 @@ auto test_iso9660() -> bool {
                          boot_config.boot_path_length) != "DIR/GAME.EXE;1")
         return fail(18);
 
+
+    constexpr std::array<std::uint8_t, 3U> dir_name{'D','I','R'};
+    constexpr std::array<std::uint8_t, 10U> game_name{
+        'G','A','M','E','.','E','X','E',';','1'};
+    std::array<std::uint8_t, 2048U> root_directory{};
+    std::array<std::uint8_t, 2048U> nested_directory{};
+    make_directory_record_name(root_directory, 30U, 2048U, 0x02U, dir_name);
+    make_directory_record_name(nested_directory, 40U, 64U, 0U, game_name);
+    const auto iso_sector_reader = [&](
+        std::uint32_t lba, std::span<std::uint8_t, 2048U> bytes) {
+        std::fill(bytes.begin(), bytes.end(), 0U);
+        if (lba == 20U) {
+            std::copy(root_directory.begin(), root_directory.end(), bytes.begin());
+            return true;
+        }
+        if (lba == 30U) {
+            std::copy(nested_directory.begin(), nested_directory.end(), bytes.begin());
+            return true;
+        }
+        if (lba == 40U) {
+            std::fill(bytes.begin(), bytes.end(), 0xA5U);
+            return true;
+        }
+        return false;
+    };
+    std::array<std::uint8_t, 2048U> directory_scratch{};
+    const auto boot_path = std::span<const char>(
+        boot_config.boot_path.data(), boot_config.boot_path_length);
+    Iso9660DirectoryRecord boot_file{};
+    if (resolve_iso9660_path(
+            descriptor, boot_path, directory_scratch,
+            iso_sector_reader, boot_file) != Iso9660Error::none ||
+        boot_file.extent_lba != 40U || boot_file.data_length != 64U)
+        return fail(21);
+    std::array<std::uint8_t, 64U> executable_prefix{};
+    if (read_iso9660_file(
+            descriptor, boot_file, executable_prefix, iso_sector_reader) !=
+            Iso9660Error::none ||
+        executable_prefix.front() != 0xA5U ||
+        executable_prefix.back() != 0xA5U)
+        return fail(22);
+
+    constexpr char file_as_directory[] = "DIR/GAME.EXE;1/CHILD";
+    if (resolve_iso9660_path(
+            descriptor,
+            std::span<const char>(file_as_directory,
+                                  sizeof(file_as_directory) - 1U),
+            directory_scratch, iso_sector_reader, boot_file) !=
+        Iso9660Error::path_component_not_directory)
+        return fail(23);
+
     constexpr char no_boot_text[] = "TCB = 4\r\n";
     const auto no_boot_bytes = std::span<const std::uint8_t>(
         reinterpret_cast<const std::uint8_t*>(no_boot_text),
