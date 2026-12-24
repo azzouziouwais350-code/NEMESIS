@@ -23,6 +23,9 @@ enum class Iso9660Error : std::uint8_t {
     sector_read_failed,
     volume_descriptor_read_failed,
     primary_volume_descriptor_not_found,
+    boot_entry_not_found,
+    invalid_boot_config,
+    boot_path_too_long,
 };
 
 struct Iso9660DirectoryRecord final {
