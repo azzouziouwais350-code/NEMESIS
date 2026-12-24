@@ -20,6 +20,8 @@ The four-entry `CpuWriteQueue` primitive is now connected to timed CPU execution
 - I_STAT/I_MASK are modeled as 32-bit on-die registers whose byte-enable signals are ignored for `SB`/`SH`: the source value is shifted according to the addressed lane and applied to the full register. I_STAT keeps write-zero-to-clear behavior; I_MASK is limited to the 11 implemented interrupt lines. These partial-store bus semantics are covered by `test_psx_bus` and passed the four-platform CI workflow `50616626500`. A timed CPU-interpreter regression now additionally executes `SB` to I_MASK+1, `SH` to I_MASK+2 and `SB` to I_STAT+1, confirming the actual instruction-to-MMIO path and expected register results; all four CI environments passed in workflow `50617487974`. These MMIO operations bypass the ordinary-RAM W-buffer, as intended by the current queue eligibility rule.
 - The `SWR` path no longer bypasses the common masked-store helper.
 
+- [x] Bounded W-buffer retirement across an active OTC DMA wait with all four FIFO entries: the first head is retained while denied, then each entry commits once in FIFO order after bus ownership returns. This verifies adapter state/queue invariants, not physical-console flush timing or DMA visibility of pending stores.
+
 ## Validation boundary and remaining work
 
 - The one-clock retirement cost is a provisional functional timing model, not a hardware-calibrated R3000A W-buffer timing result.

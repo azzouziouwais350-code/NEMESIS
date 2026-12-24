@@ -4903,5 +4903,74 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+
+    // Four-entry FIFO retirement remains ordered when the first entry must
+    // wait for an active OTC DMA grant. Each bounded completion commits only
+    // its own head entry; later entries are never skipped or duplicated.
+    {
+        constexpr std::uint32_t data = 0x0000F100U;
+        constexpr std::uint32_t destination = 0x00009000U;
+        constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
+        constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
+        constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
+        PsxBus bus{};
+        CpuState cpu{};
+        CpuSharedClockScheduler scheduler{};
+        for (std::uint32_t index = 0U; index < 4U; ++index) {
+            if (!cpu.write_queue().enqueue(
+                    data + index * 4U, 0xA5000000U + index))
+                return fail(__LINE__);
+        }
+        if (bus.write32(destination, 0x12345678U) != MemoryAccess::success ||
+            bus.write32(otc_madr, destination) != MemoryAccess::success ||
+            bus.write32(otc_bcr, 16U) != MemoryAccess::success ||
+            bus.write32(DmaController::dpcr_address, 0x08000000U) !=
+                MemoryAccess::success ||
+            bus.write32(otc_chcr, 0x11000000U) != MemoryAccess::success)
+            return fail(__LINE__);
+
+        CpuWriteBuffer writer{bus, cpu, scheduler};
+        if (writer.advance_retirement() !=
+                CpuWriteFlushStepResult::waiting_for_bus ||
+            cpu.write_queue().size() != 4U ||
+            cpu.write_queue().front() == nullptr ||
+            cpu.write_queue().front()->address != data)
+            return fail(__LINE__);
+
+        auto result = CpuWriteFlushStepResult::waiting_for_bus;
+        std::uint32_t attempts = 0U;
+        while (result == CpuWriteFlushStepResult::waiting_for_bus &&
+               attempts++ < 256U)
+            result = writer.advance_retirement();
+        if (result != CpuWriteFlushStepResult::committed ||
+            cpu.write_queue().size() != 3U ||
+            cpu.write_queue().front() == nullptr ||
+            cpu.write_queue().front()->address != data + 4U)
+            return fail(__LINE__);
+
+        for (std::uint32_t index = 1U; index < 4U; ++index) {
+            if (writer.advance_retirement() !=
+                    CpuWriteFlushStepResult::committed ||
+                cpu.write_queue().size() != 3U - index)
+                return fail(__LINE__);
+            std::uint32_t visible = 0U;
+            if (bus.read32(data + (index - 1U) * 4U, visible) !=
+                    MemoryAccess::success ||
+                visible != 0xA5000000U + index - 1U)
+                return fail(__LINE__);
+        }
+        for (std::uint32_t index = 0U; index < 4U; ++index) {
+            std::uint32_t visible = 0U;
+            if (bus.read32(data + index * 4U, visible) !=
+                    MemoryAccess::success ||
+                visible != 0xA5000000U + index)
+                return fail(__LINE__);
+        }
+        if (writer.advance_retirement() != CpuWriteFlushStepResult::empty ||
+            cpu.cpu_write_flush_progress().state() !=
+                CpuWriteFlushProgressState::complete)
+            return fail(__LINE__);
+    }
+
     return true;
 }
