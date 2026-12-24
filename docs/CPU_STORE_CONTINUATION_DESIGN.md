@@ -23,6 +23,53 @@ The following observations were verified against the active `feature/r3000a-mult
 
 Consequently, a full W-buffer during DMA can block inside the current store execution path. It is not accurate to describe this as guest instruction suspension/resumption.
 
+## Newly verified integration constraint: instruction continuation vs. queue residency
+
+The current prototype stores one `CpuStoreContinuationState` directly in
+`CpuState`. Its `begin_cpu_store_continuation()` accepts a new operation
+only when that record is `idle`. `CpuWriteBuffer::advance_retirement()`
+currently advances the record from `enqueued` to `retired` only when the
+matching stable queue ID reaches the FIFO head.
+
+That coupling is useful for proving identity matching, but it is not yet a
+valid production ownership model for a four-entry W-buffer: after a guest
+store is enqueued, the CPU should be able to retire the instruction and
+execute subsequent instructions while that entry remains queued. Keeping the
+single instruction-continuation record occupied until the store reaches RAM
+would unnecessarily serialize later guest stores and prevent the CPU from
+using the remaining W-buffer slots.
+
+The production design must therefore separate two lifetimes:
+
+1. **Instruction continuation:** owns exactly one guest instruction only
+   while it is suspended before enqueue. It is cleared/retired architecturally
+   immediately after exactly-once publication into the W-buffer.
+2. **Queue residency:** belongs to the W-buffer entry from enqueue until FIFO
+   retirement. Its stable `entry_id` is sufficient to identify the entry;
+   any additional retirement bookkeeping must be queue-owned or a bounded
+   per-entry ledger, never a single instruction slot that blocks the next
+   guest store.
+
+Consequences for the next implementation:
+- Do not use the current CPU-owned single continuation record as a tracker
+  for a store after it has been published.
+- Preserve the queue ID on the entry, but make enqueue the point at which the
+  guest instruction can complete and the continuation slot can be released.
+- If retirement acknowledgements are retained for diagnostics, keep them in
+  a four-entry queue-correlated structure and test wraparound, multiple
+  enqueued stores, and out-of-order attempts to acknowledge IDs.
+- The suspended instruction still must not be refetched or have its PC,
+  delay-slot, pending-load, or exception effects applied more than once.
+- Add a regression that enqueues a suspended fifth store, resumes execution,
+  then allows at least two subsequent stores to occupy the other free W-buffer
+  slots before the first suspended store itself retires.
+
+This constraint was found by tracing the actual ownership in
+`CpuState::cpu_store_continuation_`, the `begin_cpu_store_continuation()`
+idle-phase precondition, and the matching-ID callback in
+`CpuWriteBuffer::advance_retirement()`. It must be resolved before claiming
+live store continuation integration.
+
 ## Required store continuation contract
 
 A production implementation must satisfy all of the following before the Phase D store-continuation item can be marked complete:
