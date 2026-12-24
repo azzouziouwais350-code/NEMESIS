@@ -1875,14 +1875,17 @@ auto test_dma_controller() -> bool {
         constexpr std::uint32_t dynamic_otc_destination = 0x00007E20U;
         constexpr std::uint32_t first_pio_word = 0xA1B2C3D4U;
         constexpr std::uint32_t second_pio_word = 0x55667788U;
+        constexpr std::uint32_t third_pio_word = 0x11223344U;
+        constexpr std::uint32_t fourth_pio_word = 0x99AABBCCU;
         constexpr std::uint32_t otc_second_word_guard = 0x13579BDFU;
-        dynamic_pio.output_words = {first_pio_word, second_pio_word};
+        dynamic_pio.output_words = {first_pio_word, second_pio_word,
+            third_pio_word, fourth_pio_word};
         dynamic_priority_bus.set_pio_dma_endpoint(&dynamic_pio);
         if (dynamic_priority_bus.write32(dynamic_otc_destination - 4U,
                 otc_second_word_guard) != MemoryAccess::success ||
             dynamic_priority_bus.write32(dynamic_pio_madr, dynamic_pio_destination) !=
                 MemoryAccess::success ||
-            dynamic_priority_bus.write32(dynamic_pio_bcr, 2U) != MemoryAccess::success ||
+            dynamic_priority_bus.write32(dynamic_pio_bcr, 4U) != MemoryAccess::success ||
             dynamic_priority_bus.write32(dynamic_pio_chcr, 0x11000000U) !=
                 MemoryAccess::success ||
             dynamic_priority_bus.write32(dynamic_otc_madr, dynamic_otc_destination) !=
@@ -1914,9 +1917,9 @@ auto test_dma_controller() -> bool {
         if (dynamic_priority_bus.write32(dpcr, 0x0F800000U) != MemoryAccess::success)
             return fail(__LINE__);
         dynamic_priority_bus.advance_cpu_cycles(1U);
-        if (dynamic_pio.output_index != 2U ||
-            dynamic_priority_bus.read32(dynamic_pio_destination + 4U, word) !=
-                MemoryAccess::success || word != second_pio_word ||
+        if (dynamic_pio.output_index != 4U ||
+            dynamic_priority_bus.read32(dynamic_pio_destination + 12U, word) !=
+                MemoryAccess::success || word != fourth_pio_word ||
             dynamic_priority_bus.read32(dynamic_otc_destination - 4U, word) !=
                 MemoryAccess::success || word != otc_second_word_guard)
             return fail(__LINE__);
