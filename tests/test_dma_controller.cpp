@@ -1199,18 +1199,18 @@ auto test_dma_controller() -> bool {
         constexpr std::uint32_t slice_madr = DmaController::channel_base + 0x10U;
         constexpr std::uint32_t slice_bcr = DmaController::channel_base + 0x14U;
         constexpr std::uint32_t slice_chcr = DmaController::channel_base + 0x18U;
-        constexpr std::uint32_t slice_destination = 0x00006E00U;
-        if (mdec_output_slice_bus->write32(slice_destination, 0U) != MemoryAccess::success ||
-            mdec_output_slice_bus->write32(slice_destination + 4U, 0U) != MemoryAccess::success ||
+        constexpr std::uint32_t mdec1_slice_destination = 0x00006E00U;
+        if (mdec_output_slice_bus->write32(mdec1_slice_destination, 0U) != MemoryAccess::success ||
+            mdec_output_slice_bus->write32(mdec1_slice_destination + 4U, 0U) != MemoryAccess::success ||
             mdec_output_slice_bus->write32(dicr, (1U << 23U) | (1U << 17U) | (1U << 1U)) !=
                 MemoryAccess::success ||
             mdec_output_slice_bus->write32(dpcr, 1U << 7U) != MemoryAccess::success ||
-            mdec_output_slice_bus->write32(slice_madr, slice_destination) != MemoryAccess::success ||
+            mdec_output_slice_bus->write32(slice_madr, mdec1_slice_destination) != MemoryAccess::success ||
             mdec_output_slice_bus->write32(slice_bcr, (2U << 16U) | 1U) != MemoryAccess::success ||
-            mdec_output_slice_bus->write32(slice_chcr, 0x01000200U) != MemoryAccess::success)
+            mdec_output_slice_bus->write32(slice_chcr, 0x01000201U) != MemoryAccess::success)
             return fail(__LINE__);
         mdec_output_slice_bus->advance_cpu_cycles(1U);
-        if (mdec_output_slice_bus->read32(slice_destination, word) != MemoryAccess::success ||
+        if (mdec_output_slice_bus->read32(mdec1_slice_destination, word) != MemoryAccess::success ||
             word != 0x13579BDFU ||
             mdec_output_slice_bus->read32(dicr, word) != MemoryAccess::success ||
             (word & (1U << 25U)) == 0U ||
@@ -1224,7 +1224,7 @@ auto test_dma_controller() -> bool {
                 MemoryAccess::success)
             return fail(__LINE__);
         mdec_output_slice_bus->advance_cpu_cycles(1U);
-        if (mdec_output_slice_bus->read32(slice_destination + 4U, word) != MemoryAccess::success ||
+        if (mdec_output_slice_bus->read32(mdec1_slice_destination + 4U, word) != MemoryAccess::success ||
             word != 0x2468ACE0U ||
             mdec_output_slice_bus->read32(dicr, word) != MemoryAccess::success ||
             (word & (1U << 25U)) == 0U ||
