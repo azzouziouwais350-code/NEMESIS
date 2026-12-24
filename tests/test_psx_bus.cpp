@@ -526,6 +526,10 @@ auto test_psx_bus() -> bool {
     std::uint32_t bios_word = 0U;
     if (bios_bus.read8(0xBFC00000U, bios_byte) != MemoryAccess::success ||
         bios_byte != 0x78U ||
+        bios_bus.read8(0x9FC00000U, bios_byte) != MemoryAccess::success ||
+        bios_byte != 0x78U ||
+        bios_bus.read32(0x9FC00000U, bios_word) != MemoryAccess::success ||
+        bios_word != 0x12345678U ||
         bios_bus.read16(0x1FC00000U, bios_half) != MemoryAccess::success ||
         bios_half != 0x5678U ||
         bios_bus.load_bios_rom(std::span<const std::byte>{bios_image}.first(
