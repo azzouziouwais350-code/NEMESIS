@@ -10,7 +10,7 @@ The current code has four distinct responsibilities:
 
 - `CpuWriteQueue` in `engine/include/nemesis/mips/write_queue.hpp` stores up to four aligned words and byte-enable masks in FIFO order. It has no clock or bus dependency.
 - The timed interpreter's `CpuBusMemory::enqueue_store()` waits for a free queue slot and enqueues the store. It does not independently advance a dedicated W-buffer enqueue clock.
-- `CpuWriteBuffer::retire_one()` waits for CPU bus availability, writes the pending entry to RAM, removes it from the FIFO, then advances the shared scheduler by one cycle.
+- `CpuWriteBuffer::advance_retirement()` performs one bounded attempt: on a denied bus grant it advances one shared clock slot and retains the FIFO head/progress; on a grant it commits and retires the entry. `retire_one()` remains a synchronous compatibility wrapper that loops over bounded attempts.
 - Read hazards, KSEG1 accesses, full-queue pressure and CPU-issued DMA-control ordering request retirement explicitly. There is no per-cycle callback that autonomously drains an otherwise idle nonempty queue.
 
 The current one-cycle retirement is a provisional synchronization step. It is not a calibrated measurement of a physical W-buffer transfer.
@@ -142,3 +142,26 @@ Before enabling autonomous flush behavior or selecting a production transfer pro
 ## 8. Current decision
 
 No production timing change is approved by the evidence currently available. The next code change should be an isolated, pure policy/state-machine implementation with no effect on the interpreter until its tests and cycle-accounting contract are validated.
+
+
+## 9. Bounded runtime adapter status
+
+`CpuWriteBuffer::advance_retirement()` now exposes one bounded retirement
+attempt. It returns `waiting_for_bus` after exactly one denied-bus wait slot,
+retaining the active FIFO head and `CpuWriteFlushProgress` in `CpuState`.
+A later call can continue from that state. A granted one-cycle retirement
+preserves the existing visibility order: commit RAM, remove the FIFO head,
+mark progress complete, then advance the shared scheduler.
+
+`retire_one()` and the existing interpreter call sites still use a synchronous
+loop around this bounded API. Therefore the interpreter does **not** yet yield
+a guest instruction or return `StepResult::waiting` for W-buffer pressure.
+The new bounded entry point is an integration seam, not a claim that full
+instruction suspension/resumption is enabled.
+
+A DMA-contention regression exercises repeated calls to the bounded adapter,
+checks that the queue head and cursor survive each wait, and verifies the
+eventual RAM value and empty-queue result. This test validates software
+state retention and exactly-once retirement under the current model; it does
+not establish physical-console transfer timing or DMA visibility of pending
+stores.
