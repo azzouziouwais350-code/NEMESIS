@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <cstdio>
 #include <span>
 
 namespace {
@@ -49,6 +50,7 @@ auto make_directory_record(std::span<std::uint8_t> out,
 } // namespace
 
 auto test_iso9660() -> bool {
+    const auto fail = [](int stage) noexcept { std::fprintf(stderr, "[ISO9660] stage %d failed\\n", stage); return fail(1); };
     using namespace nemesis::disc;
     std::array<std::uint8_t, 2048U> sector{};
     sector[0U] = 1U;
@@ -69,25 +71,25 @@ auto test_iso9660() -> bool {
         descriptor.root_directory.extent_lba != 20U ||
         descriptor.root_directory.data_length != 2048U ||
         descriptor.root_directory.identifier_length != 1U)
-        return false;
+        return fail(2);
 
     auto malformed = sector;
     malformed[1U] = 'X';
     if (parse_iso9660_primary_volume_descriptor(malformed, descriptor) !=
         Iso9660Error::invalid_descriptor)
-        return false;
+        return fail(3);
 
     malformed = sector;
     malformed[84U] ^= 1U;
     if (parse_iso9660_primary_volume_descriptor(malformed, descriptor) !=
         Iso9660Error::inconsistent_both_endian_value)
-        return false;
+        return fail(4);
 
     malformed = sector;
     malformed[156U + 25U] = 0U;
     if (parse_iso9660_primary_volume_descriptor(malformed, descriptor) !=
         Iso9660Error::invalid_root_directory)
-        return false;
+        return fail(5);
 
     std::array<std::uint8_t, 34U> record{};
     make_directory_record(record, 77U, 4096U, 0U, 'A');
@@ -95,8 +97,9 @@ auto test_iso9660() -> bool {
     if (parse_iso9660_directory_record(record, parsed) != Iso9660Error::none ||
         parsed.extent_lba != 77U || parsed.data_length != 4096U ||
         parsed.identifier_length != 1U || parsed.identifier[0U] != 'A')
-        return false;
+        return fail(6);
     record[14U] ^= 0x80U;
-    return parse_iso9660_directory_record(record, parsed) ==
-        Iso9660Error::inconsistent_both_endian_value;
+    if (parse_iso9660_directory_record(record, parsed) !=
+        Iso9660Error::inconsistent_both_endian_value) return fail(99);
+    return true;
 }
