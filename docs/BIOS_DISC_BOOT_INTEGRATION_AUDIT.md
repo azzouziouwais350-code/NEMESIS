@@ -229,3 +229,18 @@ The next Phase E implementation should be a bounded synthetic-firmware integrati
 6. Add negative cases for absent media, missing sectors, malformed `SYSTEM.CNF`, invalid executable ranges, CD-ROM error IRQ and DMA starvation/recovery.
 
 This test would prove the BIOS-entry → guest MMIO → CD-ROM → DMA3 → guest RAM → executable handoff software path with synthetic firmware. It would still not prove compatibility with retail BIOS revisions, physical console timing, mixed-mode discs or a complete Resident Evil 3 boot. The existing direct ISO loader remains a separate host-side development path and must not be used by this test.
+
+
+## Synthetic BIOS guest DMA3 interrupt delivery and acknowledgement
+
+The synthetic BIOS guest regression in tests/test_psx_exe_loader.cpp now extends the earlier PVD DMA3 transfer check with an interrupt round-trip:
+
+- Guest MIPS code enables the DMA3 source in I_MASK and configures the DMA3 interrupt in DICR before starting the transfer.
+- The host advances the shared device clock so the CD-ROM sector is delivered and DMA3 completes. This clock advancement is test scheduling; the host does not program the guest's DMA registers or copy the sector into RAM.
+- After the DMA3 interrupt is pending, the test enables COP0 IEc/IM2 and verifies exception entry at the synthetic BIOS general vector with EPC pointing at the guest's next instruction.
+- The synthetic handler captures COP0 Cause, acknowledges only DMA3 through I_STAT, executes RFE and returns to the guest instruction stream.
+- The guest then reads back DMA3 CHCR/DICR/I_STAT. The test checks the PVD payload in guest RAM, the captured Cause.IP2 bit, DMA completion, and cleared controller interrupt state.
+
+The code state containing this regression passed GitHub Actions workflow 51664167573 on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests and tests-disabled production builds.
+
+**Boundary:** this proves the selected synthetic IRQ/DMA path, not retail BIOS behavior. The guest still reads only the PVD sector in this test. It does not yet traverse the ISO root directory, read or parse SYSTEM.CNF, transfer the configured PS-X EXE through guest-issued DMA3, or jump to the loaded executable. The direct host-side load_psx_exe_from_disc() path remains separate and is not evidence of BIOS-mediated boot.
