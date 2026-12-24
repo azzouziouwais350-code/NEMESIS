@@ -123,25 +123,66 @@ The payload-staging primitive is validated by cross-platform CI, but this remain
 
 ## Exception and cancellation boundary clarification
 
-The current generic instruction-continuation phase `suspended` records that
-the effective address has been captured; for a store it does not, by itself,
-prove that a W-buffer entry has been enqueued. A store can still be rejected
-by alignment/privilege validation before any queue side effect, and the
-existing exception regression intentionally allows an address exception to
-replace that pre-enqueue store attempt. Do not blanket-reject exceptions or
-cancellation for every suspended store based only on the generic phase.
+The dedicated `CpuStoreContinuationState` now carries an explicit lifecycle:
+`captured`, `validated`, `payload_staged`, `enqueued`, and `retired`.
+Cancellation is legal only before publication. Once the queue accepts the
+payload, the stable queue-entry ID—not the generic load continuation's
+`sample_valid` flag—defines the publication boundary. The helper
+`release_cpu_store_continuation_after_enqueue()` frees the instruction slot
+after publication; queue residency then belongs to the W-buffer entry.
 
-Conversely, once a store has actually been enqueued, it must not be
-cancelled, replaced by an exception, or enqueued again. The current
-continuation does not yet carry a durable `store_enqueued`/queue-entry
-identity marker, and the live interpreter does not yet resume stores. The
-next implementation must introduce an explicit store lifecycle distinction
-(for example: captured, validated, payload_staged, enqueued, retired) and
-define the exception/cancellation boundary from that state, not from the
-load-oriented `sample_valid` flag or generic `suspended` phase.
+The existing regression `store exception supersedes normal staged
+instruction effects` remains an important pre-publication rule: an alignment
+or other architectural exception before enqueue may supersede the staged
+attempt. A published store, in contrast, must never be cancelled, replaced by
+an exception, or enqueued again. The helper lifecycle and queue-ID tests
+validate these ownership rules, but do not yet exercise the live interpreter.
 
-This clarification follows the existing regression
-`store exception supersedes normal staged instruction effects`: that case
-captures a store address in a branch delay slot and then raises an address
-error before any W-buffer enqueue. It must remain valid while the resumable
-store path is being built.
+## Current live-interpreter control-flow audit
+
+The following additional details were checked directly in
+`engine/src/mips/interpreter.cpp`:
+
+1. `step_instruction(CpuState&, PsxBus&)` synchronizes COP0 Cause.IP2 and
+   resumes the internal-memory-load continuation before calling
+   `step_instruction_impl()`. There is no corresponding store-resume check.
+2. `step_instruction_impl()` performs privilege/address checks, fetches and
+   decodes the instruction, updates the shadow decode observer, evaluates
+   PC/data breakpoints, and computes fetch/load/HI-LO timing before invoking
+   `execute_instruction_impl()`. A resumed store must be handled before the
+   next instruction fetch, not by allowing this path to decode the same PC
+   again.
+3. The memory-operation switch captures `rs_value` and `rt_value` at
+   execution entry. Store cases call the write lambdas; the normal
+   architectural PC, delay-slot, pending-load and GPR effects are committed
+   only after the switch returns successfully. This gives a natural
+   separation point, but a waiting result must bypass the normal completion
+   and timing/publication path.
+4. `CpuBusMemory::queueable_store()` excludes KSEG1 and delegates the
+   remaining classification to `PsxBus::can_queue_cpu_write()`. The new
+   continuation driver must therefore be restricted to the same queueable
+   RAM domain. MMIO, scratchpad, cache-isolation and KSEG1 paths must retain
+   their existing semantics rather than being routed through the generic
+   queued-store lifecycle.
+5. The current `enqueue_store()` still loops on `queue.full()` and calls
+   synchronous `retire_one()`. `CpuWriteBuffer::advance_retirement()`
+   advances one bounded wait/transfer step and preserves the FIFO head when
+   arbitration denies the bus, but it does not itself capture or retire the
+   guest instruction.
+6. The current `CpuStoreContinuationState` retains instruction, PC/next-PC,
+   delay-slot, effective address, source values, staged bus payload and queue
+   identity. It does not yet snapshot the pending delayed-load tuple or a
+   complete architectural guard for safe resume. That snapshot and its
+   validation must be added before live integration, so the resumed operation
+   cannot apply stale pending-load effects or commit against a changed CPU
+   context.
+7. The interpreter's current exception conversion occurs after
+   `execute_instruction_impl()`. The store-resume path must explicitly
+   distinguish pre-enqueue validation failures (which may raise the ordinary
+   exception) from post-enqueue states (which must never replay or cancel the
+   published write).
+
+This audit narrows the next implementation to a dedicated store execution
+continuation, a pre-fetch resume branch, and a guarded architectural commit
+routine. It does not mark the live store path complete. The regression matrix
+above remains the acceptance gate.
