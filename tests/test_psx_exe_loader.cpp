@@ -16,6 +16,7 @@
 #include <string>
 #include <system_error>
 #include <cstring>
+#include <cstdio>
 #include <vector>
 
 namespace {
@@ -632,13 +633,24 @@ auto check_cue_disc_boot_handoff() -> bool {
     // resulting architectural state; it does not call the host EXE loader.
     for (std::size_t instruction = 0U;
          instruction < bios_executable_handoff_program.size(); ++instruction) {
-        if (machine.step() != nemesis::mips::StepResult::executed) return false;
+        const auto result = machine.step();
+        if (result != nemesis::mips::StepResult::executed) {
+            std::fprintf(stderr,
+                "EXE guest handoff failed at instruction %zu: result=%u pc=%08X\\n",
+                instruction, static_cast<unsigned>(result), machine.cpu().pc());
+            return false;
+        }
     }
     if (machine.cpu().pc() != 0x80010000U ||
         machine.cpu().read_gpr(28U) != 0x12345678U ||
         machine.cpu().read_gpr(29U) != 0x80200000U ||
-        machine.cpu().read_gpr(30U) != 0x80200000U)
+        machine.cpu().read_gpr(30U) != 0x80200000U) {
+        std::fprintf(stderr,
+            "EXE guest header state: pc=%08X gp=%08X sp=%08X fp=%08X\\n",
+            machine.cpu().pc(), machine.cpu().read_gpr(28U),
+            machine.cpu().read_gpr(29U), machine.cpu().read_gpr(30U));
         return false;
+    }
     std::uint32_t loaded_payload_first = 0U;
     std::uint32_t loaded_payload_second = 0U;
     if (machine.bus().read32(0x00010000U, loaded_payload_first) !=
@@ -646,14 +658,25 @@ auto check_cue_disc_boot_handoff() -> bool {
         machine.bus().read32(0x00010004U, loaded_payload_second) !=
             nemesis::mips::MemoryAccess::success ||
         loaded_payload_first != 0x2408002AU ||
-        loaded_payload_second != 0x25090001U)
+        loaded_payload_second != 0x25090001U) {
+        std::fprintf(stderr, "EXE guest payload: first=%08X second=%08X\\n",
+            loaded_payload_first, loaded_payload_second);
         return false;
-    if (machine.step() != nemesis::mips::StepResult::executed ||
-        machine.step() != nemesis::mips::StepResult::executed ||
+    }
+    const auto entry_first = machine.step();
+    const auto entry_second = machine.step();
+    if (entry_first != nemesis::mips::StepResult::executed ||
+        entry_second != nemesis::mips::StepResult::executed ||
         machine.cpu().read_gpr(8U) != 42U ||
         machine.cpu().read_gpr(9U) != 43U ||
-        machine.cpu().pc() != 0x80010008U)
+        machine.cpu().pc() != 0x80010008U) {
+        std::fprintf(stderr,
+            "EXE guest entry: first=%u second=%u r8=%08X r9=%08X pc=%08X\\n",
+            static_cast<unsigned>(entry_first),
+            static_cast<unsigned>(entry_second), machine.cpu().read_gpr(8U),
+            machine.cpu().read_gpr(9U), machine.cpu().pc());
         return false;
+    }
 
     machine.eject_disc();
     if (machine.disc_loaded() ||
