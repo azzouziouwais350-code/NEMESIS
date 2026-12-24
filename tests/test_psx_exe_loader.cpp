@@ -29,7 +29,7 @@ auto write_u32(std::vector<std::byte>& bytes, std::size_t offset, std::uint32_t 
 }
 
 auto make_executable() -> std::vector<std::byte> {
-    std::vector<std::byte> file(nemesis::psx_exe_header_size + 20U);
+    std::vector<std::byte> file(nemesis::psx_exe_header_size + 0x800U);
     constexpr char magic[] = "PS-X EXE";
     for (std::size_t i = 0; i < sizeof(magic) - 1U; ++i) {
         file[i] = static_cast<std::byte>(magic[i]);
@@ -37,8 +37,8 @@ auto make_executable() -> std::vector<std::byte> {
     write_u32(file, 0x10U, 0x80010000U);
     write_u32(file, 0x14U, 0x12345678U);
     write_u32(file, 0x18U, 0x80010000U);
-    write_u32(file, 0x1CU, 20U);
-    write_u32(file, 0x28U, 0x80010014U);
+    write_u32(file, 0x1CU, 0x800U);
+    write_u32(file, 0x28U, 0x80010800U);
     write_u32(file, 0x2CU, 4U);
     write_u32(file, 0x30U, 0x801F0000U);
     write_u32(file, 0x34U, 0x00001000U);
@@ -755,7 +755,7 @@ auto check_cue_disc_boot_handoff() -> bool {
             [](auto result) { return result != nemesis::mips::StepResult::executed; }) ||
         machine.cpu().read_gpr(8U) != 42U ||
         machine.cpu().read_gpr(9U) != 43U ||
-        machine.cpu().pc() != 0x80010014U ||
+        machine.cpu().pc() != 0x80010800U ||
         machine.bus().read32(0x00020000U, completion_marker) !=
             nemesis::mips::MemoryAccess::success || completion_marker != 0x00005A5AU) {
         std::fprintf(stderr,
@@ -836,7 +836,7 @@ auto test_psx_exe_loader() -> bool {
     state.write_gpr(10U, 0xDEADBEEFU);
     state.write_cop0(12U, 0xFFFFFFFFU);
 
-    if (memory.write32(0x80010014U, 0xFFFFFFFFU) !=
+    if (memory.write32(0x80010800U, 0xFFFFFFFFU) !=
         nemesis::mips::MemoryAccess::success) return false;
 
     const auto loaded = load_psx_exe(file, state, memory);
@@ -847,7 +847,7 @@ auto test_psx_exe_loader() -> bool {
         state.read_gpr(10U) != 0U || state.read_cop0(12U) != 0U) return false;
 
     std::uint32_t word = 0U;
-    if (memory.read32(0x80010014U, word) != nemesis::mips::MemoryAccess::success ||
+    if (memory.read32(0x80010800U, word) != nemesis::mips::MemoryAccess::success ||
         word != 0U) return false;
 
     if (step_instruction(state, memory) != StepResult::executed ||
@@ -908,7 +908,7 @@ auto test_psx_exe_loader() -> bool {
     CpuState bus_state{};
     // Prove the bus-backed overload clears pre-existing BSS bytes rather
     // than merely observing freshly zero-initialized RAM.
-    if (bus.write32(0x80010014U, 0xFFFFFFFFU) !=
+    if (bus.write32(0x80010800U, 0xFFFFFFFFU) !=
         nemesis::mips::MemoryAccess::success)
         return false;
     const auto bus_loaded = load_psx_exe(file, bus_state, bus);
@@ -923,7 +923,7 @@ auto test_psx_exe_loader() -> bool {
         bus_state.cpu_shared_clock_scheduler().ledger().total_cycles == 0U)
         return false;
     std::uint32_t bus_bss = 0xFFFFFFFFU;
-    if (bus.read32(0x80010014U, bus_bss) !=
+    if (bus.read32(0x80010800U, bus_bss) !=
             nemesis::mips::MemoryAccess::success || bus_bss != 0U)
         return false;
 
