@@ -1,0 +1,102 @@
+#include <nemesis/disc/iso9660.hpp>
+
+#include <array>
+#include <cstdint>
+#include <span>
+
+namespace {
+auto put_le16(std::span<std::uint8_t> out, std::size_t at,
+              std::uint16_t value) -> void {
+    out[at] = static_cast<std::uint8_t>(value);
+    out[at + 1U] = static_cast<std::uint8_t>(value >> 8U);
+}
+auto put_be16(std::span<std::uint8_t> out, std::size_t at,
+              std::uint16_t value) -> void {
+    out[at] = static_cast<std::uint8_t>(value >> 8U);
+    out[at + 1U] = static_cast<std::uint8_t>(value);
+}
+auto put_le32(std::span<std::uint8_t> out, std::size_t at,
+              std::uint32_t value) -> void {
+    for (unsigned i = 0U; i < 4U; ++i)
+        out[at + i] = static_cast<std::uint8_t>(value >> (i * 8U));
+}
+auto put_be32(std::span<std::uint8_t> out, std::size_t at,
+              std::uint32_t value) -> void {
+    for (unsigned i = 0U; i < 4U; ++i)
+        out[at + i] = static_cast<std::uint8_t>(value >> ((3U - i) * 8U));
+}
+auto put_both16(std::span<std::uint8_t> out, std::size_t at,
+                std::uint16_t value) -> void {
+    put_le16(out, at, value);
+    put_be16(out, at + 2U, value);
+}
+auto put_both32(std::span<std::uint8_t> out, std::size_t at,
+                std::uint32_t value) -> void {
+    put_le32(out, at, value);
+    put_be32(out, at + 4U, value);
+}
+auto make_directory_record(std::span<std::uint8_t> out,
+                            std::uint32_t extent, std::uint32_t size,
+                            std::uint8_t flags, std::uint8_t identifier) -> void {
+    out[0U] = 34U;
+    put_both32(out, 2U, extent);
+    put_both32(out, 10U, size);
+    out[25U] = flags;
+    put_both16(out, 28U, 1U);
+    out[32U] = 1U;
+    out[33U] = identifier;
+}
+} // namespace
+
+auto test_iso9660() -> bool {
+    using namespace nemesis::disc;
+    std::array<std::uint8_t, 2048U> sector{};
+    sector[0U] = 1U;
+    sector[1U] = 'C'; sector[2U] = 'D'; sector[3U] = '0';
+    sector[4U] = '0'; sector[5U] = '1'; sector[6U] = 1U;
+    put_both32(sector, 80U, 1200U);
+    put_both16(sector, 120U, 1U);
+    put_both16(sector, 124U, 1U);
+    put_both16(sector, 128U, 2048U);
+    make_directory_record(std::span<std::uint8_t>(sector).subspan(156U, 34U),
+                          20U, 2048U, 0x02U, 0U);
+
+    Iso9660PrimaryVolumeDescriptor descriptor{};
+    if (parse_iso9660_primary_volume_descriptor(sector, descriptor) !=
+            Iso9660Error::none ||
+        descriptor.volume_space_size != 1200U ||
+        descriptor.logical_block_size != 2048U ||
+        descriptor.root_directory.extent_lba != 20U ||
+        descriptor.root_directory.data_length != 2048U ||
+        descriptor.root_directory.identifier.size() != 1U)
+        return false;
+
+    auto malformed = sector;
+    malformed[1U] = 'X';
+    if (parse_iso9660_primary_volume_descriptor(malformed, descriptor) !=
+        Iso9660Error::invalid_descriptor)
+        return false;
+
+    malformed = sector;
+    malformed[84U] ^= 1U;
+    if (parse_iso9660_primary_volume_descriptor(malformed, descriptor) !=
+        Iso9660Error::inconsistent_both_endian_value)
+        return false;
+
+    malformed = sector;
+    malformed[156U + 25U] = 0U;
+    if (parse_iso9660_primary_volume_descriptor(malformed, descriptor) !=
+        Iso9660Error::invalid_root_directory)
+        return false;
+
+    std::array<std::uint8_t, 34U> record{};
+    make_directory_record(record, 77U, 4096U, 0U, 'A');
+    Iso9660DirectoryRecord parsed{};
+    if (parse_iso9660_directory_record(record, parsed) != Iso9660Error::none ||
+        parsed.extent_lba != 77U || parsed.data_length != 4096U ||
+        parsed.identifier.size() != 1U || parsed.identifier[0U] != 'A')
+        return false;
+    record[14U] ^= 0x80U;
+    return parse_iso9660_directory_record(record, parsed) ==
+        Iso9660Error::inconsistent_both_endian_value;
+}
