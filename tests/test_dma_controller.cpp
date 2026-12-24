@@ -108,11 +108,14 @@ static_assert(dpcr_priority_matrix_is_consistent());
 
 constexpr auto dpcr_equal_priority_age_is_consistent() noexcept -> bool {
     using nemesis::mips::DmaController;
-    constexpr std::uint32_t equal =
-        (0x8U << 8U) | (0x8U << 12U) | (0x8U << 20U);
-    constexpr auto requesters = static_cast<std::uint8_t>(
-        (1U << 2U) | (1U << 3U) | (1U << 5U));
-    constexpr std::array<int, 6U> expected{5, 3, 2, 5, 3, 2};
+    // Exercise every DMA channel in one equal-priority arbitration ring.
+    // Reset ranks make DMA6 oldest; each grant moves its channel to newest.
+    constexpr std::uint32_t equal = 0x08888888U;
+    constexpr auto requesters = static_cast<std::uint8_t>(0x7FU);
+    constexpr std::array<int, 14U> expected{
+        6, 5, 4, 3, 2, 1, 0,
+        6, 5, 4, 3, 2, 1, 0
+    };
     auto ranks = DmaController::reset_arbitration_ranks();
     for (const auto channel : expected) {
         const auto winner = DmaController::select_priority_winner(
