@@ -791,12 +791,47 @@ auto test_cpu_state() -> bool {
         if (latch != nemesis::mips::CpuPipelineLatch{}) return false;
     }
 
-    // Reset must clear the scheduler owned by the same CPU that advanced it.
+    // Reset must discard an in-flight, not-yet-sampled internal RAM load
+    // together with the scheduler and the rest of the CPU execution state.
+    using namespace nemesis::mips;
+    DecodedInstruction reset_load_instruction{};
+    reset_load_instruction.raw = 0x80220000U;
+    reset_load_instruction.operation = Operation::lb;
+    reset_load_instruction.rs = 1U;
+    reset_load_instruction.rt = 2U;
+    reset_load_instruction.immediate = 0;
+    clock_cpu.write_gpr(1U, 0x00001000U);
+    CpuInternalMemoryLoadExecutionRequest reset_load_request{
+        reset_load_instruction,
+        0x80001000U,
+        0x80001004U,
+        false,
+        0x00001000U,
+        0U,
+        CpuMemoryLoadRequest{
+            0x80001000U, reset_load_instruction.raw, 0x00001000U,
+            0U, 2U, 1U, false, 0x80001004U,
+            0U, 0U, false, false},
+        CpuInternalMemoryRequest{
+            0x00001000U, 1U, CpuInternalMemoryRegion::main_ram}
+    };
+    if (!begin_cpu_internal_memory_load_execution(
+            reset_load_request,
+            clock_cpu.cpu_internal_memory_load_execution()) ||
+        clock_cpu.cpu_internal_memory_load_execution().instruction.phase !=
+            CpuInstructionContinuationPhase::suspended ||
+        clock_cpu.cpu_internal_memory_load_execution().memory.phase !=
+            CpuInternalMemoryPhase::issued)
+        return false;
     clock_cpu.reset();
     if (clock_cpu.cpu_shared_clock_scheduler().ledger().total_cycles != 0U ||
         clock_cpu.pc() != 0U ||
         clock_cpu.cpu_internal_memory_load_execution().instruction.phase !=
-            nemesis::mips::CpuInstructionContinuationPhase::idle)
+            CpuInstructionContinuationPhase::idle ||
+        clock_cpu.cpu_internal_memory_load_execution().memory.phase !=
+            CpuInternalMemoryPhase::idle ||
+        clock_cpu.cpu_internal_memory_load_execution().instruction.sample_valid ||
+        clock_cpu.cpu_internal_memory_load_execution().result_consumed)
         return false;
 
     auto& reset_history =
