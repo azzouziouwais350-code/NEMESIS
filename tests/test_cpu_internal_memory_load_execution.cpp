@@ -473,9 +473,27 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         !cpu_internal_memory_load_execution_is_coherent(state))
         return false;
 
-    // A consumed result cannot be delivered twice; retirement is an explicit
-    // acknowledgement after the caller commits its architectural effects.
+    // A consumed result cannot be delivered twice. A rejected duplicate
+    // consume must not overwrite the caller's output or alter the staged state.
+    result = {
+        0x11111111U, 0x22222222U, 0x33333333U, 0x44444444U,
+        0x55555555U, 0x66666666U, 0x77777777U, 8U, 9U, true, true
+    };
     if (consume_cpu_internal_memory_load_execution(result, state) ||
+        result.instruction_pc != 0x11111111U ||
+        result.instruction_word != 0x22222222U ||
+        result.effective_address != 0x33333333U ||
+        result.sampled_value != 0x44444444U ||
+        result.result_value != 0x55555555U ||
+        result.next_pc != 0x66666666U ||
+        result.pending_load_value != 0x77777777U ||
+        result.destination_register != 8U ||
+        result.pending_load_register != 9U ||
+        !result.in_delay_slot || !result.pending_load_valid ||
+        !state.result_consumed ||
+        state.instruction.phase !=
+            CpuInstructionContinuationPhase::ready_to_resume ||
+        !cpu_internal_memory_load_execution_is_coherent(state) ||
         !retire_cpu_internal_memory_load_execution(state) ||
         state.instruction.phase != CpuInstructionContinuationPhase::idle ||
         state.memory.phase != CpuInternalMemoryPhase::idle)
