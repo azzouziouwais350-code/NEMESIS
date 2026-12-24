@@ -23,6 +23,12 @@ This is a source-level integration audit and implementation plan. It does not cl
 These are deterministic software integration regressions for selected single-session MODE1/2048 paths. The pregap fixture covers one same-BIN layout with a virtual pregap and stored INDEX 00; it does not prove general mixed-sector-size mapping, mixed-mode/multi-session support, physical-drive behavior, BIOS startup, or a retail-game boot.
 - `load_psx_exe()` parses a PS-X EXE, copies its payload into guest memory, clears BSS and initializes GP/SP/FP and PC. Its documented contract explicitly excludes BIOS loading, hardware initialization and disc mounting.
 
+## ISO 9660 parser foundation
+
+- A pure parser now validates a 2048-byte ISO 9660 Primary Volume Descriptor (`CD001`, version 1), verifies the duplicated little-/big-endian volume fields, checks the 2048-byte logical block size, and parses the root-directory record with extent, byte length, flags and identifier.
+- Synthetic tests cover valid PVD/root metadata and rejection of invalid descriptor identity, inconsistent endian copies and malformed root-directory flags.
+- This is not yet a mounted filesystem: directory traversal, file-record iteration, `SYSTEM.CNF` parsing, executable path resolution and extraction of a PS-X EXE from CD sectors remain unimplemented.
+
 ## Missing integration boundary
 
 The current pieces are adapters and subsystems, not a complete boot pipeline. The following capabilities still need implementation or explicit validation:
