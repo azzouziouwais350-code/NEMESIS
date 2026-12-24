@@ -1015,3 +1015,30 @@ result once, apply the guarded architectural commit, then acknowledge
 retirement. Keep failure paths non-destructive so a caller can correct a
 snapshot conflict and retry without rereading memory or losing the staged
 sample. Continue auditing cancellation and reset boundaries separately.
+
+### Deferred-load cancellation and active CPU reset boundaries
+
+[V] Added a cancellation regression for a sampled internal-memory load. Once
+the memory sample is valid, cancellation is rejected and the suspended
+continuation remains coherent with its sampled value and completed memory
+transaction intact. A second case checks the completed, ready-to-resume state:
+cancellation is likewise rejected, preserving the valid sample and staged
+result.
+
+[V] Added an active-reset regression using an internal-memory LB continuation
+that has begun but has not sampled memory. Resetting the owning CPU state
+returns the continuation and memory transaction to their idle states, clears
+sample/result-consumption metadata, resets the architectural PC, and resets
+the shared CPU clock scheduler. GitHub Actions runs 51543788722 and
+51543809840 both passed Ubuntu GCC, Ubuntu Clang, and Windows MSVC. All jobs
+completed build, test, and production-build steps successfully.
+
+[H] These tests verify the current software cancellation and reset contracts
+for the covered continuation phases. They do not establish physical PS1 reset
+timing, DMA cancellation timing, or hardware interrupt behavior during reset.
+
+[R] Keep reset as an explicit owner-level lifecycle boundary and preserve
+non-cancellable sampled work until its defined retirement path completes.
+Next, audit reset interleavings with DMA ownership and pending interrupts,
+checking that no stale continuation or bus ownership survives reset and that
+the interpreter remains the reference execution path.
