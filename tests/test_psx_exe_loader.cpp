@@ -29,7 +29,7 @@ auto write_u32(std::vector<std::byte>& bytes, std::size_t offset, std::uint32_t 
 }
 
 auto make_executable() -> std::vector<std::byte> {
-    std::vector<std::byte> file(nemesis::psx_exe_header_size + 8U);
+    std::vector<std::byte> file(nemesis::psx_exe_header_size + 20U);
     constexpr char magic[] = "PS-X EXE";
     for (std::size_t i = 0; i < sizeof(magic) - 1U; ++i) {
         file[i] = static_cast<std::byte>(magic[i]);
@@ -37,13 +37,16 @@ auto make_executable() -> std::vector<std::byte> {
     write_u32(file, 0x10U, 0x80010000U);
     write_u32(file, 0x14U, 0x12345678U);
     write_u32(file, 0x18U, 0x80010000U);
-    write_u32(file, 0x1CU, 8U);
-    write_u32(file, 0x28U, 0x80010008U);
+    write_u32(file, 0x1CU, 20U);
+    write_u32(file, 0x28U, 0x80010014U);
     write_u32(file, 0x2CU, 4U);
     write_u32(file, 0x30U, 0x801F0000U);
     write_u32(file, 0x34U, 0x00001000U);
     write_u32(file, nemesis::psx_exe_header_size, 0x2408002AU);
     write_u32(file, nemesis::psx_exe_header_size + 4U, 0x25090001U);
+    write_u32(file, nemesis::psx_exe_header_size + 8U, 0x3C0A8002U);
+    write_u32(file, nemesis::psx_exe_header_size + 12U, 0x240B5A5AU);
+    write_u32(file, nemesis::psx_exe_header_size + 16U, 0xAD4B0000U);
     return file;
 }
 
@@ -393,7 +396,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // Guest-side PS-X EXE header handoff. This fixture-specific loader
     // reads GP/SP fields and the two-word payload from the DMA buffer, copies
     // the payload to the declared RAM address, then jumps to the EXE entry.
-    constexpr std::array<std::uint32_t, 20U> bios_executable_handoff_program{
+    constexpr std::array<std::uint32_t, 31U> bios_executable_handoff_program{
         0x3C068000U, // lui   r6, 0x8000 (cached alias of DMA buffer)
         0x34C67000U, // ori   r6, r6, 0x7000
         0x8CDC0014U, // lw    r28, 0x14(r6) (GP)
@@ -408,9 +411,18 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x00000000U, // nop
         0x8CC80804U, // lw    r8, 0x804(r6) (second payload word)
         0x00000000U, // nop
-        0x3C09A001U, // lui   r9, 0xA001 (uncached load-address alias)
-        0xAD270000U, // sw    r7, 0(r9)
-        0xAD280004U, // sw    r8, 4(r9)
+        0x8CC90808U, // lw    r9, 0x808(r6) (third payload word)
+        0x00000000U, // nop (load delay)
+        0x8CCA080CU, // lw    r10, 0x80C(r6) (fourth payload word)
+        0x00000000U, // nop (load delay)
+        0x8CCB0810U, // lw    r11, 0x810(r6) (fifth payload word)
+        0x00000000U, // nop (load delay)
+        0x3C0CA001U, // lui   r12, 0xA001 (uncached load-address alias)
+        0xAD870000U, // sw    r7, 0(r12)
+        0xAD880004U, // sw    r8, 4(r12)
+        0xAD890008U, // sw    r9, 8(r12)
+        0xAD8A000CU, // sw    r10, 12(r12)
+        0xAD8B0010U, // sw    r11, 16(r12)
         0x3C0A8001U, // lui   r10, 0x8001 (entry point)
         0x01400008U, // jr    r10
         0x00000000U  // nop (jump delay slot)
@@ -666,13 +678,25 @@ auto check_cue_disc_boot_handoff() -> bool {
             loaded_payload_first, loaded_payload_second);
         return false;
     }
-    const auto entry_first = machine.step();
-    const auto entry_second = machine.step();
-    if (entry_first != nemesis::mips::StepResult::executed ||
-        entry_second != nemesis::mips::StepResult::executed ||
+    std::array<std::uint32_t, 3U> extra_payload_words{};
+    for (std::size_t word = 0U; word < extra_payload_words.size(); ++word) {
+        if (machine.bus().read32(0x00010008U +
+                static_cast<std::uint32_t>(word * 4U), extra_payload_words[word]) !=
+                nemesis::mips::MemoryAccess::success)
+            return false;
+    }
+    if (extra_payload_words != std::array<std::uint32_t, 3U>{
+            0x3C0A8002U, 0x240B5A5AU, 0xAD4B0000U}) return false;
+    std::array<nemesis::mips::StepResult, 5U> entry_results{};
+    for (auto& result : entry_results) result = machine.step();
+    std::uint32_t completion_marker = 0U;
+    if (std::any_of(entry_results.begin(), entry_results.end(),
+            [](auto result) { return result != nemesis::mips::StepResult::executed; }) ||
         machine.cpu().read_gpr(8U) != 42U ||
         machine.cpu().read_gpr(9U) != 43U ||
-        machine.cpu().pc() != 0x80010008U) {
+        machine.cpu().pc() != 0x80010014U ||
+        machine.bus().read32(0x00020000U, completion_marker) !=
+            nemesis::mips::MemoryAccess::success || completion_marker != 0x5A5A5A5AU) {
         std::fprintf(stderr,
             "EXE guest entry: first=%u second=%u r8=%08X r9=%08X pc=%08X\\n",
             static_cast<unsigned>(entry_first),
