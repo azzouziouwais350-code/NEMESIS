@@ -182,8 +182,9 @@ auto check_cue_disc_boot_handoff() -> bool {
     }
 
     // The boot-machine owner keeps the bus, BIOS, DiscImage and its
-    // non-owning CD-ROM adapter in one stable lifetime. A synthetic BIOS
-    // instruction verifies reset-vector fetch; this is not firmware disc boot.
+    // non-owning CD-ROM adapter in one stable lifetime. The synthetic BIOS
+    // program below exercises guest CD-ROM commands and sector delivery; it
+    // is not the retail firmware's complete disc-boot sequence.
     nemesis::mips::PsxBootMachine machine{};
     if (machine.reset_for_bios_boot() !=
             nemesis::mips::PsxBootMachineMediaError::bios_not_loaded)
