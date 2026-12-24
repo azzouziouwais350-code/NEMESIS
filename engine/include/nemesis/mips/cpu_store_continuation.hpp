@@ -156,6 +156,20 @@ struct CpuStoreContinuationState final {
     return mark_cpu_store_continuation_enqueued(entry_id, state);
 }
 
+// Once publication succeeds, the guest instruction may complete and
+// the single instruction-continuation slot can be reused. The W-buffer entry
+// keeps its own stable identity and remains queued independently until FIFO
+// retirement; do not hold this instruction slot for the lifetime of the RAM
+// write.
+[[nodiscard]] constexpr auto release_cpu_store_continuation_after_enqueue(
+    CpuStoreContinuationState& state) noexcept -> bool {
+    if (state.phase != CpuStoreContinuationPhase::enqueued ||
+        state.queue_entry_id == 0U)
+        return false;
+    state = {};
+    return true;
+}
+
 // Cancellation is legal only before publication to the W-buffer. Once
 // enqueued, ownership remains with the queue until the matching entry retires.
 [[nodiscard]] constexpr auto cancel_unpublished_cpu_store_continuation(
