@@ -370,6 +370,76 @@ auto check_cdrom_dma3_from_cue(const std::filesystem::path& root) -> bool {
         (bus.interrupts().status() & (1U << 3U)) != 0U;
 }
 
+
+auto check_cdrom_toc_from_cue(const std::filesystem::path& root) -> bool {
+    const auto bin_path = root / "cdrom_toc_integration.bin";
+    const auto cue_path = root / "cdrom_toc_integration.cue";
+    std::array<std::uint8_t, 4U * 2048U> sectors{};
+    for (std::size_t i = 0U; i < sectors.size(); ++i)
+        sectors[i] = static_cast<std::uint8_t>((i * 7U + 3U) & 0xFFU);
+    {
+        std::ofstream bin(bin_path, std::ios::binary);
+        if (!bin) return false;
+        bin.write(reinterpret_cast<const char*>(sectors.data()),
+                  static_cast<std::streamsize>(sectors.size()));
+    }
+    {
+        std::ofstream cue(cue_path, std::ios::binary);
+        if (!cue) return false;
+        cue << "FILE \"cdrom_toc_integration.bin\" BINARY\n"
+               "TRACK 01 MODE1/2048\n"
+               "INDEX 01 00:00:00\n"
+               "TRACK 02 MODE1/2048\n"
+               "INDEX 01 00:00:02\n";
+    }
+
+    auto opened = nemesis::disc::DiscImage::open(cue_path);
+    if (!opened) return false;
+    nemesis::disc::DiscImageTrackSource source(opened.image);
+    nemesis::mips::PsxBus bus{};
+    bus.set_cdrom_sector_source(&source);
+    constexpr auto base = nemesis::mips::CdromController::base_address;
+    const auto write_cd = [&bus](std::uint32_t offset, std::uint8_t value) {
+        return bus.write8(base + offset, value) ==
+            nemesis::mips::MemoryAccess::success;
+    };
+    const auto read_response = [&bus](std::array<std::uint8_t, 3U>& response) {
+        for (auto& value : response) {
+            if (bus.read8(base + 1U, value) !=
+                nemesis::mips::MemoryAccess::success)
+                return false;
+        }
+        return true;
+    };
+
+    // GetTN must report the first and last CUE track through the live CD-ROM
+    // response FIFO, not merely through DiscImage's host-side metadata API.
+    std::array<std::uint8_t, 3U> response{};
+    if (!write_cd(0U, 0U) ||
+        !write_cd(1U, nemesis::mips::CdromController::command_gettn) ||
+        !read_response(response) ||
+        response[1] != 0x01U || response[2] != 0x02U)
+        return false;
+
+    // Track 02 starts at absolute LBA 152 (00:02:02 in CD-ROM MSF terms).
+    // GetTD returns BCD minutes and seconds for that TOC entry.
+    if (!write_cd(0U, 0U) || !write_cd(2U, 0x02U) ||
+        !write_cd(1U, nemesis::mips::CdromController::command_gettd) ||
+        !read_response(response) ||
+        response[1] != 0x00U || response[2] != 0x02U)
+        return false;
+
+    // Track number zero requests the lead-out address; the four-sector image
+    // ends at absolute LBA 154, whose minute/second fields are 00:02.
+    if (!write_cd(0U, 0U) || !write_cd(2U, 0x00U) ||
+        !write_cd(1U, nemesis::mips::CdromController::command_gettd) ||
+        !read_response(response) ||
+        response[1] != 0x00U || response[2] != 0x02U)
+        return false;
+
+    return true;
+}
+
 } // namespace
 
 auto test_disc_image_track_source() -> bool {
@@ -439,7 +509,8 @@ auto test_disc_image_track_source() -> bool {
         check_xa_track(root, "xa_form2_2352", "MODE2/2352", 2352U, 0x64U) &&
         check_xa_track(root, "xa_form2_2336", "MODE2/2336", 2336U, 0x75U) &&
         check_cdrom_read_from_cue(root) &&
-        check_cdrom_dma3_from_cue(root);
+        check_cdrom_dma3_from_cue(root) &&
+        check_cdrom_toc_from_cue(root);
     std::filesystem::remove_all(root, ec);
     return ok;
 }
