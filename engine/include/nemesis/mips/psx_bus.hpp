@@ -74,6 +74,8 @@ public:
     PsxBus(PsxBus&&) = delete;
     auto operator=(PsxBus&&) -> PsxBus& = delete;
 
+    // Non-owning: keep sink alive while DMA2 can use it. Replacing a typed GPU
+    // also detaches its interrupt callback and removes GP1/GPUREAD access.
     auto set_gpu_dma_sink(GpuDmaSink* sink) noexcept -> void {
         if (gpu_device_ != nullptr)
             gpu_device_->set_interrupt_controller(nullptr);
@@ -82,14 +84,20 @@ public:
         gpu_device_ = nullptr;
     }
 
+    // Non-owning DMA0/1 endpoint; the caller owns its lifetime. Passing null
+    // disables transfers until another endpoint is attached.
     auto set_mdec_dma_endpoint(MdecDmaEndpoint* endpoint) noexcept -> void {
         dma_controller_.set_mdec_dma_endpoint(endpoint);
     }
 
+    // Non-owning DMA5 endpoint; the caller owns its lifetime. Passing null
+    // disables transfers until another endpoint is attached.
     auto set_pio_dma_endpoint(PioDmaEndpoint* endpoint) noexcept -> void {
         dma_controller_.set_pio_dma_endpoint(endpoint);
     }
 
+    // Non-owning GPU: it must outlive the bus or be detached/replaced first.
+    // The bus also installs a callback into its own interrupt controller.
     auto set_gpu_device(PsxGpu* gpu) noexcept -> void {
         if (gpu_device_ != nullptr && gpu_device_ != gpu)
             gpu_device_->set_interrupt_controller(nullptr);
@@ -100,10 +108,13 @@ public:
             gpu_device_->set_interrupt_controller(&interrupt_controller_);
     }
 
+    // Non-owning sector source; keep it alive while CD-ROM reads can run.
     auto set_cdrom_sector_source(CdromSectorSource* source) noexcept -> void {
         cdrom_controller_.set_sector_source(source);
     }
 
+    // Non-owning XA sink; replacing it also clears the typed audio-pipeline
+    // shortcut so SPU rendering cannot keep using a stale pipeline pointer.
     auto set_xa_adpcm_sink(XaAdpcmSectorSink* sink) noexcept -> void {
         audio_pipeline_ = nullptr;
         cdrom_controller_.set_xa_adpcm_sink(sink);
@@ -111,6 +122,8 @@ public:
 
     // Attaches the complete XA decoder/CD-input path. Decoded CD PCM is
     // consumed at SPU sample time and also written to the CD capture rings.
+    // Non-owning pipeline installed as the CD-ROM XA sink and SPU CD-input
+    // source; it must outlive every bus operation that can consume CD audio.
     auto set_audio_pipeline(PsxAudioPipeline* pipeline) noexcept -> void {
         audio_pipeline_ = pipeline;
         cdrom_controller_.set_xa_adpcm_sink(pipeline);
