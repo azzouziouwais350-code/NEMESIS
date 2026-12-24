@@ -46,6 +46,9 @@ struct CpuStoreContinuationState final {
     std::uint8_t byte_enable{};
     bool in_delay_slot{};
     std::uint64_t queue_entry_id{};
+    // Fetch latency is deferred with the instruction while W-buffer pressure
+    // suspends it, then charged after the store has obtained a FIFO slot.
+    std::uint32_t deferred_instruction_cycles{};
     CpuStoreArchitecturalGuard architectural_guard{};
 };
 
