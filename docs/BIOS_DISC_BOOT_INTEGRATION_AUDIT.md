@@ -87,3 +87,8 @@ The PS1 bus now accepts a caller-provided BIOS image of exactly 512 KiB through 
 Synthetic bus tests cover wrong-size rejection without publishing a partial image, successful 512 KiB loading, byte/halfword/word reads, the first and final ROM bytes, KSEG1 aliasing, write protection and unload behavior. The first CI attempt using an inline 512 KiB array caused a test-process stack overflow; the implementation was changed to lazily allocated vector storage, with failure-safe replacement and release on unload. The corrected implementation is awaiting the latest GitHub Actions matrix.
 
 **Scope boundary:** this is ROM storage and address decoding only. It does not initialize the R3000A reset state, execute BIOS instructions, validate firmware checksums/revisions, or boot a disc through BIOS-visible CD-ROM/DMA services. The direct ISO-to-PS-X EXE development handoff remains separate.
+
+
+## BIOS ROM boundary and replacement regressions
+
+The bus decoder now treats any halfword or word read that begins inside the BIOS ROM window but extends beyond its end as unmapped. This prevents a malformed access from falling through into another memory region. Regression coverage includes the final ROM byte, a word ending exactly at the final byte, and halfword/word accesses that cross the boundary. A failed wrong-size replacement is also verified not to disturb an already-loaded BIOS image.
