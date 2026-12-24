@@ -189,16 +189,23 @@ auto check_cue_disc_boot_handoff() -> bool {
             nemesis::mips::PsxBootMachineMediaError::bios_not_loaded)
         return false;
     std::array<std::byte, nemesis::mips::PsxBus::bios_rom_size> bios{};
-    // Synthetic firmware program: construct the CD-ROM register base,
-    // select register bank 0, and issue Getstat through guest SB stores.
-    // This verifies the BIOS instruction stream reaches the guest-visible
-    // CD-ROM command path rather than calling the controller from the host.
-    constexpr std::array<std::uint32_t, 5U> bios_program{
+    // Synthetic firmware program: use guest MIPS stores to program
+    // Setloc (00:02:00) and ReadS through the CD-ROM MMIO registers.
+    // Sector delivery and FIFO reads are checked below through the same bus.
+    constexpr std::array<std::uint32_t, 13U> bios_program{
         0x3C011F80U, // lui   r1, 0x1F80
         0x34211800U, // ori   r1, r1, 0x1800
-        0x24020001U, // addiu r2, r0, 1 (Getstat)
         0xA0200000U, // sb    r0, 0(r1)   (select index 0)
-        0xA0220001U  // sb    r2, 1(r1)   (issue command)
+        0x24020000U, // addiu r2, r0, 0  (minute)
+        0xA0220002U, // sb    r2, 2(r1)   (Setloc parameter)
+        0x24020002U, // addiu r2, r0, 2  (second)
+        0xA0220002U, // sb    r2, 2(r1)
+        0x24020000U, // addiu r2, r0, 0  (frame)
+        0xA0220002U, // sb    r2, 2(r1)
+        0x24020002U, // addiu r2, r0, 2  (Setloc)
+        0xA0220001U, // sb    r2, 1(r1)  (issue Setloc)
+        0x2402001BU, // addiu r2, r0, 0x1B (ReadS)
+        0xA0220001U  // sb    r2, 1(r1)  (issue ReadS)
     };
     for (std::size_t instruction = 0U;
          instruction < bios_program.size(); ++instruction) {
@@ -226,11 +233,26 @@ auto check_cue_disc_boot_handoff() -> bool {
             return false;
     }
     std::uint8_t cdrom_response = 0xFFU;
-    if (machine.bus().read8(
-            nemesis::mips::CdromController::base_address + 1U,
-            cdrom_response) != nemesis::mips::MemoryAccess::success ||
-        cdrom_response != 0U)
+    const auto cdrom_base = nemesis::mips::CdromController::base_address;
+    for (std::size_t response = 0U; response < 2U; ++response) {
+        if (machine.bus().read8(cdrom_base + 1U, cdrom_response) !=
+            nemesis::mips::MemoryAccess::success)
+            return false;
+    }
+    machine.bus().advance_cpu_cycles(
+        nemesis::mips::CdromController::normal_sector_period_cycles);
+    if (machine.bus().write8(cdrom_base + 3U, 0x80U) !=
+        nemesis::mips::MemoryAccess::success)
         return false;
+    std::array<std::uint8_t, 8U> bios_read_sector{};
+    for (auto& byte : bios_read_sector) {
+        if (machine.bus().read8(cdrom_base + 2U, byte) !=
+            nemesis::mips::MemoryAccess::success)
+            return false;
+    }
+    constexpr std::array<std::uint8_t, 8U> expected_sector_prefix{
+        1U, 'C', 'D', '0', '0', '1', 1U, 0U};
+    if (bios_read_sector != expected_sector_prefix) return false;
     machine.eject_disc();
     if (machine.disc_loaded() ||
         machine.reset_for_bios_boot() !=
