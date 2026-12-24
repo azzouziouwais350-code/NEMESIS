@@ -15,6 +15,38 @@ auto test_write_queue() -> bool {
     if (!queue.empty() || queue.full() || queue.size() != 0U ||
         queue.front() != nullptr) return false;
 
+    // Entry identities belong to logical FIFO writes, not ring-buffer slots.
+    // They survive pop/refill and clear, so a resumed store cannot confuse a
+    // newly reused slot with the entry it originally published.
+    CpuWriteQueue identity_queue{};
+    std::uint64_t first_id = 0U;
+    std::uint64_t second_id = 0U;
+    std::uint64_t third_id = 0U;
+    if (!identity_queue.enqueue_with_id(0x1000U, 1U, 0x0FU, first_id) ||
+        !identity_queue.enqueue_with_id(0x1004U, 2U, 0x0FU, second_id) ||
+        first_id == 0U || second_id == 0U || first_id == second_id ||
+        identity_queue.front() == nullptr ||
+        identity_queue.front()->entry_id != first_id)
+        return false;
+    CpuWriteQueueEntry identity_entry{};
+    if (!identity_queue.pop(identity_entry) ||
+        identity_entry.entry_id != first_id ||
+        !identity_queue.enqueue_with_id(0x1008U, 3U, 0x0FU, third_id) ||
+        third_id == 0U || third_id == first_id || third_id == second_id ||
+        !identity_queue.pop(identity_entry) ||
+        identity_entry.entry_id != second_id ||
+        !identity_queue.pop(identity_entry) ||
+        identity_entry.entry_id != third_id)
+        return false;
+    identity_queue.clear();
+    std::uint64_t after_clear_id = 0U;
+    if (!identity_queue.enqueue_with_id(
+            0x1000U, 4U, 0x0FU, after_clear_id) ||
+        after_clear_id == first_id || after_clear_id == second_id ||
+        after_clear_id == third_id ||
+        identity_queue.front()->entry_id != after_clear_id)
+        return false;
+
     if (!queue.enqueue(0x00001001U, 0x11223344U) ||
         !queue.enqueue(0x00001008U, 0x55667788U, 0x03U) ||
         !queue.enqueue(0x00001400U, 0xAABBCCDDU) ||
