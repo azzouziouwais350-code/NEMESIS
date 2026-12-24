@@ -573,6 +573,11 @@ auto test_psx_bus() -> bool {
         if (replacement_gpu.write_gp0(0x1F000000U) != MemoryAccess::success ||
             (attachment_bus.interrupts().status() & gpu_irq_line) == 0U)
             return false;
+        // Clear the IRQ raised while the replacement GPU was attached so the
+        // following assertion detects only an incorrectly retained callback.
+        attachment_bus.interrupts().write_status(0xFFFDU);
+        if ((attachment_bus.interrupts().status() & gpu_irq_line) != 0U)
+            return false;
         attachment_bus.set_gpu_dma_sink(nullptr);
         (void)replacement_gpu.write_gp1(0x02000000U);
         if (replacement_gpu.write_gp0(0x1F000000U) != MemoryAccess::success ||
