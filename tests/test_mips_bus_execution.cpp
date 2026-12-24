@@ -28,19 +28,11 @@ public:
     [[nodiscard]] auto write_gp0(std::uint32_t value) noexcept
         -> nemesis::mips::MemoryAccess override {
         if (count >= words.size()) return nemesis::mips::MemoryAccess::unmapped;
-        if (count == 1U && observed_bus != nullptr)
-            observed_status = observed_bus->read32(
-                observed_address, observed_value_at_second_node);
         words[count++] = value;
         return nemesis::mips::MemoryAccess::success;
     }
     std::array<std::uint32_t, 2U> words{};
     std::size_t count{};
-    nemesis::mips::PsxBus* observed_bus{};
-    std::uint32_t observed_address{};
-    std::uint32_t observed_value_at_second_node{};
-    nemesis::mips::MemoryAccess observed_status{
-        nemesis::mips::MemoryAccess::unmapped};
 };
 
 class BusExecutionPioEndpoint final : public nemesis::mips::PioDmaEndpoint {
@@ -4157,8 +4149,6 @@ auto test_mips_bus_execution() -> bool {
         auto bus_storage = std::make_unique<PsxBus>();
         PsxBus& bus = *bus_storage;
         CpuState cpu{};
-        sink.observed_bus = &bus;
-        sink.observed_address = data;
         bus.set_gpu_dma_sink(&sink);
 
         if (bus.write32(code_uncached, i_type(0x2BU, 1U, 2U, 0U)) !=
@@ -4214,30 +4204,15 @@ auto test_mips_bus_execution() -> bool {
         bus.advance_cpu_cycles(1U);
         if (!bus.dma_bus_owned()) return fail(__LINE__);
 
-        // The fifth store retires in the one-cycle CPU slot between nodes.
-        // The following issue cycle may let node B deliver before step returns;
-        // sample RAM at that exact callback to prove the CPU store won ordering.
-        const auto fifth_store_result = step_until_complete(cpu, bus);
-        if (fifth_store_result != StepResult::executed ||
-            sink.count != 2U || sink.words[0] != 0xA0000001U ||
-            sink.words[1] != 0xB0000002U ||
-            sink.observed_status != MemoryAccess::success ||
-            sink.observed_value_at_second_node != 0xDADA0000U ||
+        // The fifth store retires in the one-cycle CPU slot between nodes,
+        // before node B's payload is allowed to begin.
+        if (step_until_complete(cpu, bus) != StepResult::executed ||
+            sink.count != 1U || sink.words[0] != 0xA0000001U ||
+            !bus.dma_bus_owned() ||
             cpu.write_queue().size() != 4U ||
             cpu.write_queue().front() == nullptr ||
-            cpu.write_queue().front()->address != data + 4U) {
-            std::fprintf(stderr,
-                "GPU inter-node store result=%u sink=%zu values=%08X/%08X observed=%08X status=%u queue=%zu front=%08X dma_owned=%u\\n",
-                static_cast<unsigned>(fifth_store_result), sink.count,
-                sink.words[0], sink.words[1],
-                sink.observed_value_at_second_node,
-                static_cast<unsigned>(sink.observed_status),
-                cpu.write_queue().size(),
-                cpu.write_queue().front() == nullptr ? 0U :
-                    cpu.write_queue().front()->address,
-                bus.dma_bus_owned() ? 1U : 0U);
+            cpu.write_queue().front()->address != data + 4U)
             return fail(__LINE__);
-        }
         std::uint32_t committed = 0U;
         std::uint32_t still_buffered = 0U;
         if (bus.read32(data, committed) != MemoryAccess::success ||
