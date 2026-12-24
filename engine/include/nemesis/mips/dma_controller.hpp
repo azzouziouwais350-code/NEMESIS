@@ -860,7 +860,6 @@ private:
         if (channel > 1U || mdec_dma_endpoint_ == nullptr) return;
         auto& state = channels_[channel];
         const bool request_mode = (state.chcr & (3U << 9U)) == (1U << 9U);
-        const bool request_mode_output = channel == 1U && request_mode;
         if (request_mode &&
             mdec_dma_request_block_words_remaining_[channel] == 0U)
             mdec_dma_request_block_words_remaining_[channel] =
