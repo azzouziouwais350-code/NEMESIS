@@ -4112,6 +4112,96 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+    // A full W-buffer may retire one entry in GPU DMA2's documented
+    // inter-node CPU slot. This complements the SPU inter-block regression:
+    // the fifth cached store must use the slot without waiting for the entire
+    // linked-list transfer to finish.
+    {
+        constexpr std::uint32_t code = 0x800C0000U;
+        constexpr std::uint32_t code_uncached = 0xA00C0000U;
+        constexpr std::uint32_t data = 0x0000F000U;
+        constexpr std::uint32_t node_a = 0x00003400U;
+        constexpr std::uint32_t node_b = 0x00003500U;
+        constexpr std::uint32_t dma_madr = DmaController::channel_base + 0x20U;
+        constexpr std::uint32_t dma_bcr = DmaController::channel_base + 0x24U;
+        constexpr std::uint32_t dma_chcr = DmaController::channel_base + 0x28U;
+        BusExecutionGpuSink sink{};
+        auto bus_storage = std::make_unique<PsxBus>();
+        PsxBus& bus = *bus_storage;
+        CpuState cpu{};
+        bus.set_gpu_dma_sink(&sink);
+
+        if (bus.write32(code_uncached, i_type(0x2BU, 1U, 2U, 0U)) !=
+                MemoryAccess::success ||
+            bus.write32(code_uncached + 4U, i_type(0x2BU, 1U, 3U, 4U)) !=
+                MemoryAccess::success ||
+            bus.write32(code_uncached + 8U, i_type(0x2BU, 1U, 4U, 8U)) !=
+                MemoryAccess::success ||
+            bus.write32(code_uncached + 12U, i_type(0x2BU, 1U, 5U, 12U)) !=
+                MemoryAccess::success ||
+            bus.write32(code_uncached + 16U, i_type(0x2BU, 1U, 6U, 16U)) !=
+                MemoryAccess::success ||
+            bus.write32(code_uncached + 20U, 0U) != MemoryAccess::success ||
+            bus.write32(data, 0U) != MemoryAccess::success ||
+            bus.write32(data + 4U, 0U) != MemoryAccess::success ||
+            bus.write32(data + 8U, 0U) != MemoryAccess::success ||
+            bus.write32(data + 12U, 0U) != MemoryAccess::success ||
+            bus.write32(data + 16U, 0U) != MemoryAccess::success ||
+            bus.write32(node_a, (1U << 24U) | node_b) != MemoryAccess::success ||
+            bus.write32(node_a + 4U, 0xA0000001U) != MemoryAccess::success ||
+            bus.write32(node_b, (1U << 24U) | 0x00FFFFFFU) !=
+                MemoryAccess::success ||
+            bus.write32(node_b + 4U, 0xB0000002U) != MemoryAccess::success)
+            return fail(__LINE__);
+
+        cpu.set_pc(code);
+        cpu.set_next_pc(code + 4U);
+        cpu.write_gpr(1U, data);
+        for (std::uint32_t i = 0U; i < 5U; ++i)
+            cpu.write_gpr(static_cast<std::size_t>(2U + i), 0xDADA0000U + i);
+
+        for (std::uint32_t i = 0U; i < 4U; ++i) {
+            if (step_until_complete(cpu, bus) != StepResult::executed ||
+                cpu.write_queue().size() != static_cast<std::size_t>(i + 1U))
+                return fail(__LINE__);
+        }
+        // Fetch the second code line without executing the fifth store, so
+        // its instruction fetch cannot consume the DMA inter-node window.
+        cpu.set_pc(code + 20U);
+        cpu.set_next_pc(code + 24U);
+        if (step_until_complete(cpu, bus) != StepResult::executed ||
+            cpu.write_queue().size() != 4U)
+            return fail(__LINE__);
+        cpu.set_pc(code + 16U);
+        cpu.set_next_pc(code + 20U);
+
+        if (bus.write32(DmaController::dpcr_address, 1U << 11U) !=
+                MemoryAccess::success ||
+            bus.write32(dma_madr, node_a) != MemoryAccess::success ||
+            bus.write32(dma_bcr, 0U) != MemoryAccess::success ||
+            bus.write32(dma_chcr, 0x01000401U) != MemoryAccess::success)
+            return fail(__LINE__);
+        bus.advance_cpu_cycles(1U);
+        if (!bus.dma_bus_owned()) return fail(__LINE__);
+
+        // The fifth store blocks only until node A completes, then retires
+        // the oldest queue entry in the one-cycle CPU slot before node B's
+        // payload is delivered.
+        if (step_until_complete(cpu, bus) != StepResult::executed ||
+            sink.count != 1U || sink.words[0] != 0xA0000001U ||
+            cpu.write_queue().size() != 4U ||
+            cpu.write_queue().front() == nullptr ||
+            cpu.write_queue().front()->address != data + 4U)
+            return fail(__LINE__);
+        std::uint32_t committed = 0U;
+        std::uint32_t still_buffered = 0U;
+        if (bus.read32(data, committed) != MemoryAccess::success ||
+            committed != 0xDADA0000U ||
+            bus.read32(data + 4U, still_buffered) != MemoryAccess::success ||
+            still_buffered != 0U)
+            return fail(__LINE__);
+    }
+
     // Read-after-write ordering: a cached load drains the W-buffer through
     // the newest queued write to its canonical RAM address. Compare a read of
     // the first queued word (one retirement) with a read of the last word
