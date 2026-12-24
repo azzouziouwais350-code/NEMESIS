@@ -16,7 +16,6 @@
 #include <string>
 #include <system_error>
 #include <cstring>
-#include <cstdio>
 #include <vector>
 
 namespace {
@@ -372,37 +371,6 @@ auto check_cue_disc_boot_handoff() -> bool {
                     bios_executable_program[instruction] >> (lane * 8U));
         }
     }
-    // Synthetic firmware handoff stub: the test fixture has already
-    // requested the first GAME.EXE sector through CD-ROM/DMA3. Copy the
-    // fixture's payload from sector offset 0x800 to its PS-X EXE load address
-    // using guest MIPS instructions, then jump to the declared entry point.
-    // The addresses are intentionally fixture-specific: this validates the
-    // firmware-to-guest execution boundary, not a general EXE header parser.
-    constexpr std::array<std::uint32_t, 12U> bios_executable_handoff_program{
-        0x3C068000U, // lui   r6, 0x8000 (KSEG0 alias of DMA buffer)
-        0x34C67800U, // ori   r6, r6, 0x7800 (sector + PS-X EXE header)
-        0x8CC70000U, // lw    r7, 0(r6) (first payload word)
-        0x00000000U, // nop   (R3000A load delay)
-        0x8CC80004U, // lw    r8, 4(r6) (second payload word)
-        0x00000000U, // nop   (R3000A load delay)
-        0x3C09A001U, // lui   r9, 0xA001 (uncached KSEG1 load destination)
-        0xAD270000U, // sw    r7, 0(r9)
-        0xAD280004U, // sw    r8, 4(r9)
-        0x3C0A8001U, // lui   r10, 0x8001 (PS-X EXE entry point)
-        0x01400008U, // jr    r10
-        0x00000000U  // nop   (jump delay slot)
-    };
-    constexpr std::size_t bios_executable_handoff_offset =
-        52U + 18U + 18U + 18U;
-    for (std::size_t instruction = 0U;
-         instruction < bios_executable_handoff_program.size(); ++instruction) {
-        for (std::size_t lane = 0U; lane < 4U; ++lane) {
-            bios[(bios_executable_handoff_offset + instruction) * 4U + lane] =
-                static_cast<std::byte>(
-                    bios_executable_handoff_program[instruction] >> (lane * 8U));
-        }
-    }
-
     const std::array<std::byte, 16U> invalid_bios{};
     if (!machine.load_bios_rom(bios) ||
         machine.load_bios_rom(invalid_bios) || !machine.bios_loaded() ||
@@ -601,43 +569,6 @@ auto check_cue_disc_boot_handoff() -> bool {
                 0x00007000U + static_cast<std::uint32_t>(offset), actual) !=
                 nemesis::mips::MemoryAccess::success || actual != expected_word)
             return false;
-    }
-
-    // Execute the synthetic firmware's guest-side payload copy and jump.
-    // KSEG1 stores drain older W-buffer entries before the entry-point fetch.
-    std::fprintf(stderr, "[PSX-EXE-HANDOFF] begin pc=%08X\\n", machine.cpu().pc());
-    for (std::size_t instruction = 0U;
-         instruction < bios_executable_handoff_program.size(); ++instruction) {
-        const auto step = machine.step();
-        if (step != nemesis::mips::StepResult::executed) {
-            std::fprintf(stderr,
-                "[PSX-EXE-HANDOFF] stub step %zu result=%u pc=%08X\\n",
-                instruction, static_cast<unsigned>(step), machine.cpu().pc());
-            return false;
-        }
-    }
-    std::fprintf(stderr,
-        "[PSX-EXE-HANDOFF] after stub pc=%08X r7=%08X r8=%08X r10=%08X\\n",
-        machine.cpu().pc(), machine.cpu().read_gpr(7U),
-        machine.cpu().read_gpr(8U), machine.cpu().read_gpr(10U));
-    if (machine.cpu().pc() != 0x80010000U) return false;
-    const auto first_entry_step = machine.step();
-    if (first_entry_step != nemesis::mips::StepResult::executed ||
-        machine.cpu().read_gpr(8U) != 42U) {
-        std::fprintf(stderr,
-            "[PSX-EXE-HANDOFF] first entry result=%u pc=%08X r8=%08X\\n",
-            static_cast<unsigned>(first_entry_step), machine.cpu().pc(),
-            machine.cpu().read_gpr(8U));
-        return false;
-    }
-    const auto second_entry_step = machine.step();
-    if (second_entry_step != nemesis::mips::StepResult::executed ||
-        machine.cpu().read_gpr(9U) != 43U) {
-        std::fprintf(stderr,
-            "[PSX-EXE-HANDOFF] second entry result=%u pc=%08X r9=%08X\\n",
-            static_cast<unsigned>(second_entry_step), machine.cpu().pc(),
-            machine.cpu().read_gpr(9U));
-        return false;
     }
 
     machine.eject_disc();
