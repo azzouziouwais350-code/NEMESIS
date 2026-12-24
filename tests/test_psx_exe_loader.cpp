@@ -120,6 +120,11 @@ auto test_psx_exe_loader() -> bool {
     // RAM owned by PsxBus and execute through the timed CPU/bus path.
     nemesis::mips::PsxBus bus{};
     CpuState bus_state{};
+    // Prove the bus-backed overload clears pre-existing BSS bytes rather
+    // than merely observing freshly zero-initialized RAM.
+    if (bus.write32(0x80010008U, 0xFFFFFFFFU) !=
+        nemesis::mips::MemoryAccess::success)
+        return false;
     const auto bus_loaded = load_psx_exe(file, bus_state, bus);
     if (!bus_loaded || bus_state.pc() != 0x80010000U ||
         bus_state.next_pc() != 0x80010004U ||
