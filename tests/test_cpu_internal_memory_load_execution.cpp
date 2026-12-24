@@ -917,8 +917,12 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         deferred_bus.interrupts().write_mask(irq_line);
         synchronous_bus.interrupts().request(irq_line);
         synchronous_bus.interrupts().write_mask(irq_line);
+        CpuInternalMemoryLoadExecutionResult deferred_result{};
         if (!commit_cpu_internal_memory_load_execution(
-                deferred_cpu, *new CpuInternalMemoryLoadExecutionResult{}, continuation))
+                deferred_cpu, deferred_result, continuation) ||
+            deferred_result.sampled_value != expected_value ||
+            deferred_result.result_value != expected_value ||
+            continuation.instruction.phase != CpuInstructionContinuationPhase::idle)
             return false;
         if (execute_instruction(synchronous_cpu, instruction, synchronous_bus) !=
             StepResult::executed ||
