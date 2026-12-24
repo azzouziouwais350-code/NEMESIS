@@ -29,7 +29,7 @@ auto write_u32(std::vector<std::byte>& bytes, std::size_t offset, std::uint32_t 
 }
 
 auto make_executable() -> std::vector<std::byte> {
-    std::vector<std::byte> file(nemesis::psx_exe_header_size + 0x1000U);
+    std::vector<std::byte> file(nemesis::psx_exe_header_size + 0x800U);
     constexpr char magic[] = "PS-X EXE";
     for (std::size_t i = 0; i < sizeof(magic) - 1U; ++i) {
         file[i] = static_cast<std::byte>(magic[i]);
@@ -37,8 +37,8 @@ auto make_executable() -> std::vector<std::byte> {
     write_u32(file, 0x10U, 0x80010000U);
     write_u32(file, 0x14U, 0x12345678U);
     write_u32(file, 0x18U, 0x80010000U);
-    write_u32(file, 0x1CU, 0x1000U);
-    write_u32(file, 0x28U, 0x80011000U);
+    write_u32(file, 0x1CU, 0x800U);
+    write_u32(file, 0x28U, 0x80010800U);
     write_u32(file, 0x2CU, 4U);
     write_u32(file, 0x30U, 0x801F0000U);
     write_u32(file, 0x34U, 0x00001000U);
@@ -966,6 +966,38 @@ auto test_psx_exe_loader() -> bool {
         undersized.iso_error !=
             nemesis::disc::Iso9660Error::output_buffer_too_small ||
         boot_state.pc() != committed_pc)
+        return false;
+
+    // Keep the synthetic guest BIOS fixture within one payload sector: its
+    // hand-written guest program intentionally models only that sector.
+    // Exercise multi-sector ISO file extraction separately through the host
+    // boot-discovery path, which must read the complete contiguous extent.
+    auto multi_sector_executable = make_executable();
+    multi_sector_executable.resize(
+        nemesis::psx_exe_header_size + 0x1000U);
+    write_u32(multi_sector_executable, 0x1CU, 0x1000U);
+    write_u32(multi_sector_executable, 0x28U, 0x80011000U);
+    write_u32(multi_sector_executable,
+        nemesis::psx_exe_header_size + 0xFFCU, 0xC0DEC0DEU);
+    SyntheticBootDisc multi_sector_disc{};
+    if (!populate_synthetic_boot_disc(
+            multi_sector_disc, multi_sector_executable))
+        return false;
+    PsxBus multi_sector_bus{};
+    CpuState multi_sector_state{};
+    std::array<std::uint8_t, 2048U> multi_sector_directory{};
+    std::array<std::uint8_t, 128U> multi_sector_config{};
+    std::array<std::byte, 8192U> multi_sector_buffer{};
+    const auto multi_sector_result = nemesis::mips::load_psx_exe_from_disc(
+        multi_sector_disc, 1U, multi_sector_state, multi_sector_bus,
+        multi_sector_directory, multi_sector_config, multi_sector_buffer);
+    std::uint32_t final_payload_word = 0U;
+    if (!multi_sector_result ||
+        multi_sector_result.executable_size != multi_sector_executable.size() ||
+        multi_sector_state.pc() != 0x80010000U ||
+        multi_sector_bus.read32(0x80010FFCU, final_payload_word) !=
+            nemesis::mips::MemoryAccess::success ||
+        final_payload_word != 0xC0DEC0DEU)
         return false;
 
     if (!check_cue_disc_boot_handoff()) return false;
