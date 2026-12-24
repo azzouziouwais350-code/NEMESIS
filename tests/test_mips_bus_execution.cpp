@@ -3999,8 +3999,15 @@ auto test_mips_bus_execution() -> bool {
             retire_bus.read32(timing_data, retire_oldest) != MemoryAccess::success ||
             control_oldest != 0xA5A50000U ||
             retire_oldest != 0xC0DE0000U ||
-            static_cast<std::uint16_t>(retire_cycles - control_cycles) != 1U)
+            static_cast<std::uint16_t>(retire_cycles - control_cycles) != 1U) {
+            std::fprintf(stderr,
+                "W-buffer timing control=%u retire=%u delta=%u queues=%zu/%zu oldest=%08X/%08X\\n",
+                control_cycles, retire_cycles,
+                static_cast<std::uint16_t>(retire_cycles - control_cycles),
+                control_cpu.write_queue().size(), retire_cpu.write_queue().size(),
+                control_oldest, retire_oldest);
             return fail(__LINE__);
+        }
 
         // Inspect copies so the assertions do not mutate the live CPU queues.
         // The control queue retains all four stores; the retirement path must
