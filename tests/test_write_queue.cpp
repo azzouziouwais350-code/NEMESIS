@@ -1,5 +1,6 @@
 #include <nemesis/mips/write_queue.hpp>
 #include <nemesis/mips/cpu_write_flush_timing.hpp>
+#include <nemesis/mips/cpu_write_flush_progress.hpp>
 
 #include <cstdint>
 
@@ -169,6 +170,76 @@ auto test_write_queue() -> bool {
         cpu_write_ram_page_index(0x00000400U) != 1U ||
         cpu_write_ram_page_index(0x000007FFU) != 1U ||
         cpu_write_ram_page_index(0x00000800U) != 2U)
+        return false;
+
+    using nemesis::mips::CpuWriteFlushAdvanceResult;
+    using nemesis::mips::CpuWriteFlushProgress;
+    using nemesis::mips::CpuWriteFlushProgressState;
+
+    // The progress tracker consumes time only when the caller grants the bus.
+    // It is independent of the interpreter and does not commit RAM itself.
+    CpuWriteFlushProgress progress{};
+    if (progress.state() != CpuWriteFlushProgressState::idle ||
+        progress.remaining_cycles() != 0U ||
+        progress.advance_cycle(true) !=
+            CpuWriteFlushAdvanceResult::no_request ||
+        progress.mark_committed())
+        return false;
+
+    if (!progress.request(0x00001203U, 3U) ||
+        progress.active_address() != 0x00001200U ||
+        progress.remaining_cycles() != 3U ||
+        progress.state() != CpuWriteFlushProgressState::waiting_for_bus ||
+        progress.request(0x00002000U, 1U) ||
+        progress.request(0x00002000U, 0U))
+        return false;
+
+    if (progress.advance_cycle(false) !=
+            CpuWriteFlushAdvanceResult::waiting_for_bus ||
+        progress.remaining_cycles() != 3U ||
+        progress.state() != CpuWriteFlushProgressState::waiting_for_bus)
+        return false;
+
+    if (progress.advance_cycle(true) !=
+            CpuWriteFlushAdvanceResult::cycle_consumed ||
+        progress.remaining_cycles() != 2U ||
+        progress.state() != CpuWriteFlushProgressState::transferring)
+        return false;
+
+    if (progress.advance_cycle(false) !=
+            CpuWriteFlushAdvanceResult::waiting_for_bus ||
+        progress.remaining_cycles() != 2U)
+        return false;
+
+    if (progress.advance_cycle(true) !=
+            CpuWriteFlushAdvanceResult::cycle_consumed ||
+        progress.remaining_cycles() != 1U ||
+        progress.advance_cycle(true) !=
+            CpuWriteFlushAdvanceResult::commit_ready ||
+        progress.remaining_cycles() != 0U ||
+        progress.state() != CpuWriteFlushProgressState::commit_ready)
+        return false;
+
+    // A ready entry remains ready until its owner confirms the RAM commit.
+    if (progress.advance_cycle(false) !=
+            CpuWriteFlushAdvanceResult::commit_ready ||
+        progress.advance_cycle(true) !=
+            CpuWriteFlushAdvanceResult::commit_ready ||
+        progress.remaining_cycles() != 0U ||
+        progress.mark_committed() == false ||
+        progress.state() != CpuWriteFlushProgressState::complete ||
+        progress.mark_committed() ||
+        progress.advance_cycle(true) !=
+            CpuWriteFlushAdvanceResult::no_request)
+        return false;
+
+    // A completed entry can be followed by the next FIFO entry.
+    if (!progress.request(0x00003400U, 1U) ||
+        progress.active_address() != 0x00003400U ||
+        progress.advance_cycle(true) !=
+            CpuWriteFlushAdvanceResult::commit_ready ||
+        !progress.mark_committed() ||
+        progress.state() != CpuWriteFlushProgressState::complete)
         return false;
 
     return queue.empty() && queue.size() == 0U && queue.front() == nullptr;
