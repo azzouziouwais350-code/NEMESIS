@@ -19,6 +19,20 @@ enum class CpuStoreContinuationPhase : std::uint8_t {
     retired
 };
 
+// Architectural state that must remain unchanged while a store is waiting
+// for a W-buffer slot. This is deliberately separate from the queue entry:
+// it guards the not-yet-published guest instruction, not the lifetime of RAM
+// retirement after publication.
+struct CpuStoreArchitecturalGuard final {
+    std::uint32_t pc{};
+    std::uint32_t next_pc{};
+    std::uint32_t pending_load_value{};
+    std::uint8_t pending_load_register{};
+    bool in_delay_slot{};
+    bool pending_load_valid{};
+    bool valid{};
+};
+
 struct CpuStoreContinuationState final {
     CpuStoreContinuationPhase phase{CpuStoreContinuationPhase::idle};
     DecodedInstruction instruction{};
@@ -32,6 +46,7 @@ struct CpuStoreContinuationState final {
     std::uint8_t byte_enable{};
     bool in_delay_slot{};
     std::uint64_t queue_entry_id{};
+    CpuStoreArchitecturalGuard architectural_guard{};
 };
 
 [[nodiscard]] constexpr auto begin_cpu_store_continuation(
@@ -137,6 +152,60 @@ struct CpuStoreContinuationState final {
         return false;
     state.phase = CpuStoreContinuationPhase::retired;
     return true;
+}
+
+// Capture the delayed-load tuple and control-flow state at the point where
+// the interpreter has already fetched/decoded the store. A waiting retry must
+// not observe a later GPR or pending-load mutation as new store operands.
+[[nodiscard]] constexpr auto capture_cpu_store_architectural_guard(
+    std::uint32_t pc,
+    std::uint32_t next_pc,
+    bool in_delay_slot,
+    bool pending_load_valid,
+    std::uint8_t pending_load_register,
+    std::uint32_t pending_load_value,
+    CpuStoreContinuationState& state) noexcept -> bool {
+    if (state.phase != CpuStoreContinuationPhase::captured &&
+        state.phase != CpuStoreContinuationPhase::validated &&
+        state.phase != CpuStoreContinuationPhase::payload_staged)
+        return false;
+    if ((pending_load_valid && pending_load_register == 0U) ||
+        (!pending_load_valid &&
+            (pending_load_register != 0U || pending_load_value != 0U)))
+        return false;
+    if (pc != state.instruction_pc || next_pc != state.next_pc ||
+        in_delay_slot != state.in_delay_slot)
+        return false;
+    state.architectural_guard = CpuStoreArchitecturalGuard{
+        pc, next_pc, pending_load_value, pending_load_register,
+        in_delay_slot, pending_load_valid, true};
+    return true;
+}
+
+// Validate the full architectural snapshot before a suspended store resumes.
+// The caller supplies live source-register and delayed-load values; this pure
+// guard performs no CPU reads and cannot accidentally refetch the instruction.
+[[nodiscard]] constexpr auto cpu_store_architectural_guard_matches(
+    const CpuStoreContinuationState& state,
+    std::uint32_t pc,
+    std::uint32_t next_pc,
+    bool in_delay_slot,
+    std::uint32_t rs_value,
+    std::uint32_t rt_value,
+    bool pending_load_valid,
+    std::uint8_t pending_load_register,
+    std::uint32_t pending_load_value) noexcept -> bool {
+    const auto& guard = state.architectural_guard;
+    return guard.valid &&
+        (state.phase == CpuStoreContinuationPhase::captured ||
+         state.phase == CpuStoreContinuationPhase::validated ||
+         state.phase == CpuStoreContinuationPhase::payload_staged) &&
+        pc == guard.pc && next_pc == guard.next_pc &&
+        in_delay_slot == guard.in_delay_slot &&
+        rs_value == state.rs_value && rt_value == state.rt_value &&
+        pending_load_valid == guard.pending_load_valid &&
+        pending_load_register == guard.pending_load_register &&
+        pending_load_value == guard.pending_load_value;
 }
 
 // Publish the staged payload to the architectural four-entry W-buffer
