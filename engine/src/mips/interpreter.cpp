@@ -1595,7 +1595,13 @@ static auto step_instruction_impl(
         previous.writeback_pending = decode_latch.writeback_pending;
     }
 
-    if (result != StepResult::executed) instruction_cycles = 1U;
+    // A suspended store has not retired yet. Its execution cycle is
+    // consumed by W-buffer transfer progress on a later resume, just as a
+    // suspended RAM load defers its data-access cycles until completion.
+    if (result != StepResult::executed && result != StepResult::waiting)
+        instruction_cycles = 1U;
+    else if (result == StepResult::waiting)
+        instruction_cycles = 0U;
     instruction_cycles += (fetch_cycles - 1U) +
         (timing == nullptr ? hilo_stall_cycles : 0U);
     if (timing == nullptr) {
