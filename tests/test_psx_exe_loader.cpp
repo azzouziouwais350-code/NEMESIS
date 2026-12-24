@@ -194,7 +194,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // enables the CD-ROM data request, and programs DMA3 (DPCR, DICR, MADR,
     // BCR and CHCR). The host advances the shared hardware clock; it does not
     // write the DMA registers or copy sector bytes into RAM.
-    constexpr std::array<std::uint32_t, 42U> bios_program{
+    constexpr std::array<std::uint32_t, 43U> bios_program{
         0x3C011F80U, // lui   r1, 0x1F80
         0x34211800U, // ori   r1, r1, 0x1800
         0xA0200000U, // sb    r0, 0(r1)   (select CD-ROM index 0)
@@ -228,15 +228,16 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x3C051F80U, // lui   r5, 0x1F80
         0x34A51000U, // ori   r5, r5, 0x1000 (DMA register base)
         0x8CA600B8U, // lw    r6, 0xB8(r5) (observe DMA3 CHCR)
-        0xAC064004U, // sw    r6, 0x4004(r0) (save CHCR)
+        0x3C0AA000U, // lui   r10, 0xA000 (KSEG1 RAM, bypass CPU W-buffer)
+        0xAD464004U, // sw    r6, 0x4004(r10) (save CHCR uncached)
         0x8CA600F4U, // lw    r6, 0xF4(r5) (observe DICR)
-        0xAC064008U, // sw    r6, 0x4008(r0) (save DICR)
+        0xAD464008U, // sw    r6, 0x4008(r10) (save DICR uncached)
         0x3C071F80U, // lui   r7, 0x1F80
         0x34E71070U, // ori   r7, r7, 0x1070 (I_STAT)
         0x2408FFF7U, // addiu r8, r0, -9 (clear only IRQ3)
         0xACE80000U, // sw    r8, 0(r7) (guest acknowledges DMA3 IRQ)
         0x8CE90000U, // lw    r9, 0(r7) (read back I_STAT)
-        0xAC09400CU  // sw    r9, 0x400C(r0) (save status)
+        0xAD49400CU  // sw    r9, 0x400C(r10) (save status uncached)
     };
     for (std::size_t instruction = 0U;
          instruction < bios_program.size(); ++instruction) {
