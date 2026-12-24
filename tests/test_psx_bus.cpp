@@ -4,6 +4,8 @@
 #include <array>
 #include <cstdint>
 #include <type_traits>
+#include <span>
+#include <vector>
 
 auto test_psx_bus() -> bool {
     using nemesis::mips::MemoryAccess;
