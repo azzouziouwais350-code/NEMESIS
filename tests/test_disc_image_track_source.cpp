@@ -437,6 +437,30 @@ auto check_cdrom_toc_from_cue(const std::filesystem::path& root) -> bool {
         response[1] != 0x00U || response[2] != 0x02U)
         return false;
 
+    // Read the first sector of track 02 using the MSF reported by its TOC
+    // entry. This cross-checks the TOC against the actual track/LBA mapper.
+    if (!write_cd(0U, 0U) ||
+        !write_cd(2U, 0x00U) || !write_cd(2U, 0x02U) ||
+        !write_cd(2U, 0x02U) ||
+        !write_cd(1U, nemesis::mips::CdromController::command_setloc) ||
+        bus.read8(base + 1U, response[0]) !=
+            nemesis::mips::MemoryAccess::success ||
+        !write_cd(1U, nemesis::mips::CdromController::command_read_s) ||
+        bus.read8(base + 1U, response[0]) !=
+            nemesis::mips::MemoryAccess::success)
+        return false;
+    bus.advance_cpu_cycles(
+        nemesis::mips::CdromController::normal_sector_period_cycles);
+    if (!write_cd(0U, 0U) || !write_cd(3U, 0x80U)) return false;
+    for (std::size_t i = 0U; i < 2048U; ++i) {
+        std::uint8_t actual = 0U;
+        const auto expected = sectors[2U * 2048U + i];
+        if (bus.read8(base + 2U, actual) !=
+                nemesis::mips::MemoryAccess::success ||
+            actual != expected)
+            return false;
+    }
+
     return true;
 }
 
