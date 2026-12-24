@@ -40,13 +40,13 @@ The parser foundation has since been extended beyond PVD parsing:
 - A nested path resolver walks directory extents from the PVD root using caller-owned scratch storage and rejects a non-directory intermediate component.
 - Synthetic coverage resolves a nested executable path and reads its file extent through a sector callback. The complete latest branch CI run (51619676603) passed GCC, Clang and MSVC, including tests-disabled production builds.
 
-Scope constraints: this is a callback-driven ISO 9660 utility layer, not a mounted filesystem or a live CD-ROM integration. It currently assumes 2048-byte user-data sectors and contiguous single extents; Joliet, multi-extent files, mixed-mode/session layouts and physical drives are not claimed. `SYSTEM.CNF` parsing does not itself execute or load the referenced executable.
+Scope constraints: this is a callback-driven ISO 9660 utility layer, not a mounted filesystem or a complete CD-ROM-controller boot sequence. The direct loader consumes the `CdromSectorSource` abstraction; the current end-to-end handoff test uses a synthetic source rather than a real CUE/BIN `DiscImageTrackSource` fixture. It assumes 2048-byte user-data sectors and contiguous single extents; Joliet, multi-extent files, mixed-mode/session layouts and physical drives are not claimed.
 
 ## Direct disc-to-PS-X EXE handoff (not BIOS boot)
 
 - `read_iso9660_boot_executable()` now composes PVD scanning, root-directory lookup of `SYSTEM.CNF;1` (with unversioned fallback), bounded config extraction, BOOT-path resolution and executable-extent reading.
 - `load_psx_exe_from_disc()` selects a caller-specified data track through `CdromSectorSource::get_track_start_lba()`, maps ISO-relative sector addresses to absolute disc LBAs, uses caller-owned bounded buffers, then invokes the existing PS-X EXE loader against `PsxBus`.
-- A synthetic `CdromSectorSource` fixture exercises PVD → SYSTEM.CNF → BOOT file → PS-X EXE → RAM/CPU handoff and executes a small test program. GCC and Clang passed the full test and production-build jobs in workflow 51621755611; Windows/MSVC was still running when this audit update was prepared.
+- A synthetic `CdromSectorSource` fixture exercises PVD → SYSTEM.CNF → BOOT file → PS-X EXE → RAM/CPU handoff and executes a small test program. Negative tests cover a missing track and an undersized executable buffer without changing CPU state. GCC, Clang and MSVC passed the full test and tests-disabled production-build matrix in workflow 51621755611.
 - This is a direct development handoff. It bypasses BIOS firmware startup, BIOS file-system routines and the BIOS-visible CD-ROM/DMA boot sequence. It must not be described as BIOS boot or retail-game compatibility.
 
 ## Missing integration boundary
