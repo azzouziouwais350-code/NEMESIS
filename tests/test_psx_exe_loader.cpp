@@ -309,6 +309,37 @@ auto check_cue_disc_boot_handoff() -> bool {
                 bios_root_directory_program[instruction] >> (lane * 8U));
         }
     }
+    // Third guest program reads SYSTEM.CNF (ISO LBA 21) through CD-ROM
+    // ReadS and DMA3. CPU interrupts remain disabled here; this isolates
+    // sector delivery from the separate IRQ2 handler regression above.
+    constexpr std::array<std::uint32_t, 18U> bios_system_cnf_program{
+        0x24020000U, // addiu r2, r0, 0 (minute)
+        0xA0220002U, // sb    r2, 2(r1)
+        0x24020002U, // addiu r2, r0, 2 (second)
+        0xA0220002U, // sb    r2, 2(r1)
+        0x24020021U, // addiu r2, r0, 0x21 (SYSTEM.CNF ISO LBA 21)
+        0xA0220002U, // sb    r2, 2(r1)
+        0x24020002U, // addiu r2, r0, 2 (Setloc)
+        0xA0220001U, // sb    r2, 1(r1)
+        0x2402001BU, // addiu r2, r0, 0x1B (ReadS)
+        0xA0220001U, // sb    r2, 1(r1)
+        0x24020080U, // addiu r2, r0, 0x80 (enable data request)
+        0xA0220003U, // sb    r2, 3(r1)
+        0x24026000U, // addiu r2, r0, 0x6000 (SYSTEM.CNF destination)
+        0xAC820000U, // sw    r2, 0(r4) (DMA3 MADR)
+        0x24020200U, // addiu r2, r0, 512 (DMA3 BCR words)
+        0xAC820004U, // sw    r2, 4(r4)
+        0x3C021100U, // lui   r2, 0x1100 (manual, from RAM, start)
+        0xAC820008U  // sw    r2, 8(r4) (DMA3 CHCR)
+    };
+    for (std::size_t instruction = 0U;
+         instruction < bios_system_cnf_program.size(); ++instruction) {
+        for (std::size_t lane = 0U; lane < 4U; ++lane) {
+            bios[(52U + bios_root_directory_program.size() + instruction) * 4U + lane] =
+                static_cast<std::byte>(
+                    bios_system_cnf_program[instruction] >> (lane * 8U));
+        }
+    }
     const std::array<std::byte, 16U> invalid_bios{};
     if (!machine.load_bios_rom(bios) ||
         machine.load_bios_rom(invalid_bios) || !machine.bios_loaded() ||
@@ -444,6 +475,36 @@ auto check_cue_disc_boot_handoff() -> bool {
             (static_cast<std::uint32_t>(expected[offset + 3U]) << 24U);
         if (machine.bus().read32(
                 0x00005000U + static_cast<std::uint32_t>(offset), actual) !=
+                nemesis::mips::MemoryAccess::success || actual != expected_word)
+            return false;
+    }
+
+    // The guest now requests the SYSTEM.CNF sector itself. This advances
+    // firmware-side media discovery beyond the root directory without using
+    // the host ISO parser to choose or copy the sector.
+    for (std::size_t instruction = 0U;
+         instruction < bios_system_cnf_program.size(); ++instruction) {
+        if (machine.step() != nemesis::mips::StepResult::executed) return false;
+    }
+    for (std::size_t response = 0U; response < 2U; ++response) {
+        if (machine.bus().read8(cdrom_base + 1U, cdrom_response) !=
+            nemesis::mips::MemoryAccess::success)
+            return false;
+    }
+    machine.bus().advance_cpu_cycles(
+        nemesis::mips::CdromController::normal_sector_period_cycles +
+        512U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
+    for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
+        std::uint32_t actual = 0U;
+        const auto offset = word_index * 4U;
+        const auto& expected = fixture.sectors[21U];
+        const auto expected_word =
+            static_cast<std::uint32_t>(expected[offset]) |
+            (static_cast<std::uint32_t>(expected[offset + 1U]) << 8U) |
+            (static_cast<std::uint32_t>(expected[offset + 2U]) << 16U) |
+            (static_cast<std::uint32_t>(expected[offset + 3U]) << 24U);
+        if (machine.bus().read32(
+                0x00006000U + static_cast<std::uint32_t>(offset), actual) !=
                 nemesis::mips::MemoryAccess::success || actual != expected_word)
             return false;
     }
