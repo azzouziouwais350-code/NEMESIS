@@ -1156,6 +1156,10 @@ private:
             gpu_dma_active_ = false;
             complete_channel(2U, interrupts);
         } else {
+            // DICR bit 2 requests a channel interrupt at each completed
+            // linked-list node, in addition to the final-list completion.
+            if ((dicr_control_ & (1U << 2U)) != 0U)
+                complete_channel(2U, interrupts);
             // The PS1 allows the CPU to run between linked-list nodes.
             gpu_dma_cpu_gap_cycles_remaining_ = gpu_dma_cpu_gap_cycles;
         }
