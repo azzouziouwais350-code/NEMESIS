@@ -872,10 +872,7 @@ auto test_cpu_state() -> bool {
             !suspend_cpu_instruction_continuation(
                 continuation, test_case.address) ||
             !prepare_cpu_instruction_resume(0U, continuation) ||
-            !stage_cpu_instruction_memory_write(
-                test_case.address & ~((test_case.operation == Operation::swl ||
-                    test_case.operation == Operation::swr) ? 3U : 0U),
-                test_case.bus_value, test_case.byte_enable, continuation) ||
+            !stage_cpu_instruction_store_from_snapshot(continuation) ||
             !stage_cpu_instruction_pc_update(
                 0x80010004U, 0x80010008U, false, continuation))
             return false;
