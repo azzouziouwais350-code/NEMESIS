@@ -287,6 +287,32 @@ auto test_cdrom_controller() -> bool {
         value != 151U)
         return false;
 
+    // Sector cadence is invariant to how the shared clock batches cycles:
+    // a split advance must preserve the fractional sector accumulator exactly.
+    PsxBus split_clock_bus{};
+    TestCdromSectorSource split_clock_source{};
+    split_clock_bus.set_cdrom_sector_source(&split_clock_source);
+    const auto split_clock_write = [&split_clock_bus](
+        std::uint32_t offset, std::uint8_t data) {
+        return split_clock_bus.write8(CdromController::base_address + offset, data) ==
+            MemoryAccess::success;
+    };
+    if (!split_clock_write(0U, 0U) || !split_clock_write(2U, 0x00U) ||
+        !split_clock_write(2U, 0x02U) || !split_clock_write(2U, 0x00U) ||
+        !split_clock_write(1U, CdromController::command_setloc) ||
+        split_clock_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        !split_clock_write(1U, CdromController::command_read_n) ||
+        split_clock_bus.read8(base + 1U, value) != MemoryAccess::success)
+        return false;
+    split_clock_bus.advance_cpu_cycles(sector_period - 1U);
+    if (split_clock_source.sectors_read != 0U) return false;
+    split_clock_bus.advance_cpu_cycles(1U);
+    if (split_clock_source.sectors_read != 1U) return false;
+    split_clock_bus.advance_cpu_cycles(sector_period / 3U);
+    if (split_clock_source.sectors_read != 1U) return false;
+    split_clock_bus.advance_cpu_cycles(sector_period - sector_period / 3U);
+    if (split_clock_source.sectors_read != 2U) return false;
+
     // GetTN/GetTD read the optional TOC metadata from the configured source.
     PsxBus toc_bus{};
     TestCdromSectorSource toc_source{};
