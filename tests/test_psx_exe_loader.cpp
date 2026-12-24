@@ -1,5 +1,6 @@
 #include <nemesis/mips/psx_exe_loader.hpp>
 #include <nemesis/mips/interpreter.hpp>
+#include <nemesis/mips/exception.hpp>
 #include <nemesis/mips/psx_bus.hpp>
 #include <nemesis/mips/psx_boot_machine.hpp>
 #include <nemesis/mips/cdrom_sector_source.hpp>
