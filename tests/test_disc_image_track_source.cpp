@@ -236,6 +236,77 @@ auto check_xa_track(const std::filesystem::path& root, const std::string& name,
 }
 
 
+auto check_cue_index00_and_virtual_pregap(
+    const std::filesystem::path& root) -> bool {
+    const auto bin_path = root / "cue_index00_pregap.bin";
+    const auto cue_path = root / "cue_index00_pregap.cue";
+    constexpr std::size_t sector_bytes = 2048U;
+    constexpr std::size_t sector_count = 5U;
+    std::array<std::uint8_t, sector_bytes * sector_count> payload{};
+    for (std::size_t sector = 0U; sector < sector_count; ++sector) {
+        for (std::size_t byte = 0U; byte < sector_bytes; ++byte) {
+            payload[sector * sector_bytes + byte] =
+                static_cast<std::uint8_t>(0x20U + sector * 0x10U + (byte & 0x0FU));
+        }
+    }
+    {
+        std::ofstream bin(bin_path, std::ios::binary);
+        if (!bin) return false;
+        bin.write(reinterpret_cast<const char*>(payload.data()),
+                  static_cast<std::streamsize>(payload.size()));
+    }
+    {
+        std::ofstream cue(cue_path, std::ios::binary);
+        if (!cue) return false;
+        cue << "FILE \"cue_index00_pregap.bin\" BINARY\n"
+               "TRACK 01 MODE1/2048\n"
+               "INDEX 01 00:00:00\n"
+               "TRACK 02 MODE1/2048\n"
+               "PREGAP 00:00:02\n"
+               "INDEX 00 00:00:02\n"
+               "INDEX 01 00:00:04\n";
+    }
+
+    const auto opened = nemesis::disc::DiscImage::open(cue_path);
+    if (!opened) return false;
+    const auto* track2 = opened.image.track_info(2U);
+    if (track2 == nullptr || track2->index00_lba != 154U ||
+        track2->index01_lba != 156U || track2->end_lba != 157U ||
+        track2->virtual_pregap_frames != 2U || !track2->has_stored_index00)
+        return false;
+
+    // The virtual PREGAP occupies LBA 152-153 but has no bytes in the BIN.
+    // The stored INDEX 00 pregap begins at LBA 154 and maps to file sector 2.
+    if (opened.image.track_at_lba(152U) != nullptr ||
+        opened.image.track_at_lba(153U) != nullptr ||
+        opened.image.track_at_lba(154U) == nullptr ||
+        opened.image.track_at_lba(154U)->number != 2U ||
+        opened.image.track_at_lba(156U) == nullptr ||
+        opened.image.track_at_lba(156U)->number != 2U ||
+        opened.image.track_at_lba(157U) != nullptr)
+        return false;
+
+    std::array<std::byte, sector_bytes> decoded{};
+    if (opened.image.read_disc_sector(152U, decoded) !=
+            nemesis::disc::DiscImageError::sector_out_of_range ||
+        opened.image.read_disc_sector(154U, decoded) !=
+            nemesis::disc::DiscImageError::none)
+        return false;
+    for (std::size_t i = 0U; i < decoded.size(); ++i) {
+        if (std::to_integer<std::uint8_t>(decoded[i]) != payload[2U * sector_bytes + i])
+            return false;
+    }
+    if (opened.image.read_disc_sector(156U, decoded) !=
+        nemesis::disc::DiscImageError::none)
+        return false;
+    for (std::size_t i = 0U; i < decoded.size(); ++i) {
+        if (std::to_integer<std::uint8_t>(decoded[i]) != payload[4U * sector_bytes + i])
+            return false;
+    }
+    return opened.image.read_disc_sector(157U, decoded) ==
+        nemesis::disc::DiscImageError::sector_out_of_range;
+}
+
 auto check_cdrom_read_from_cue(const std::filesystem::path& root) -> bool {
     const auto bin_path = root / "cdrom_integration.bin";
     const auto cue_path = root / "cdrom_integration.cue";
@@ -532,6 +603,7 @@ auto test_disc_image_track_source() -> bool {
         check_damaged_sector_rejected(root, "mode2_bad_ecc", true, true) &&
         check_xa_track(root, "xa_form2_2352", "MODE2/2352", 2352U, 0x64U) &&
         check_xa_track(root, "xa_form2_2336", "MODE2/2336", 2336U, 0x75U) &&
+        check_cue_index00_and_virtual_pregap(root) &&
         check_cdrom_read_from_cue(root) &&
         check_cdrom_dma3_from_cue(root) &&
         check_cdrom_toc_from_cue(root);
