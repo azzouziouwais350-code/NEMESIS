@@ -47,6 +47,22 @@ auto make_directory_record(std::span<std::uint8_t> out,
     out[32U] = 1U;
     out[33U] = identifier;
 }
+
+auto make_directory_record_name(std::span<std::uint8_t> out,
+                                std::uint32_t extent, std::uint32_t size,
+                                std::uint8_t flags,
+                                std::span<const std::uint8_t> identifier) -> void {
+    const auto padding = (identifier.size() & 1U) == 0U ? 1U : 0U;
+    const auto length = 33U + identifier.size() + padding;
+    out[0U] = static_cast<std::uint8_t>(length);
+    put_both32(out, 2U, extent);
+    put_both32(out, 10U, size);
+    out[25U] = flags;
+    put_both16(out, 28U, 1U);
+    out[32U] = static_cast<std::uint8_t>(identifier.size());
+    for (std::size_t i = 0U; i < identifier.size(); ++i)
+        out[33U + i] = identifier[i];
+}
 } // namespace
 
 auto test_iso9660() -> bool {
@@ -105,6 +121,34 @@ auto test_iso9660() -> bool {
         parsed.extent_lba != 77U || parsed.data_length != 4096U ||
         parsed.identifier_length != 1U || parsed.identifier[0U] != 'A')
         return fail(6);
+
+    std::array<std::uint8_t, 4096U> directory{};
+    constexpr std::array<std::uint8_t, 12U> system_cnf{
+        'S','Y','S','T','E','M','.','C','N','F',';','1'};
+    make_directory_record_name(
+        std::span<std::uint8_t>(directory).subspan(2048U, 48U),
+        90U, 128U, 0U, system_cnf);
+    Iso9660DirectoryRecord found{};
+    if (find_iso9660_directory_entry(directory, system_cnf, found) !=
+            Iso9660Error::none ||
+        found.extent_lba != 90U || found.data_length != 128U ||
+        found.identifier_length != system_cnf.size())
+        return fail(8);
+
+    constexpr std::array<std::uint8_t, 8U> missing_name{
+        'M','I','S','S','I','N','G',';'};
+    if (find_iso9660_directory_entry(directory, missing_name, found) !=
+        Iso9660Error::directory_entry_not_found)
+        return fail(9);
+
+    std::array<std::uint8_t, 4096U> crossing{};
+    make_directory_record_name(
+        std::span<std::uint8_t>(crossing).subspan(2040U, 48U),
+        90U, 128U, 0U, system_cnf);
+    if (find_iso9660_directory_entry(crossing, system_cnf, found) !=
+        Iso9660Error::invalid_directory_data)
+        return fail(10);
+
     record[14U] ^= 0x80U;
     if (parse_iso9660_directory_record(record, parsed) !=
         Iso9660Error::inconsistent_both_endian_value) return fail(99);
