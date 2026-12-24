@@ -645,10 +645,13 @@ auto check_cue_disc_boot_handoff() -> bool {
         machine.cpu().read_gpr(28U) != 0x12345678U ||
         machine.cpu().read_gpr(29U) != 0x801F1000U ||
         machine.cpu().read_gpr(30U) != 0x801F1000U) {
+        std::uint32_t stack_offset_word = 0U;
+        (void)machine.bus().read32(0x00007034U, stack_offset_word);
         std::fprintf(stderr,
-            "EXE guest header state: pc=%08X gp=%08X sp=%08X fp=%08X\\n",
+            "EXE guest header state: pc=%08X gp=%08X sp=%08X fp=%08X r11=%08X header_sp_offset=%08X\\n",
             machine.cpu().pc(), machine.cpu().read_gpr(28U),
-            machine.cpu().read_gpr(29U), machine.cpu().read_gpr(30U));
+            machine.cpu().read_gpr(29U), machine.cpu().read_gpr(30U),
+            machine.cpu().read_gpr(11U), stack_offset_word);
         return false;
     }
     std::uint32_t loaded_payload_first = 0U;
