@@ -643,8 +643,8 @@ auto check_cue_disc_boot_handoff() -> bool {
     }
     if (machine.cpu().pc() != 0x80010000U ||
         machine.cpu().read_gpr(28U) != 0x12345678U ||
-        machine.cpu().read_gpr(29U) != 0x80200000U ||
-        machine.cpu().read_gpr(30U) != 0x80200000U) {
+        machine.cpu().read_gpr(29U) != 0x801F1000U ||
+        machine.cpu().read_gpr(30U) != 0x801F1000U) {
         std::fprintf(stderr,
             "EXE guest header state: pc=%08X gp=%08X sp=%08X fp=%08X\\n",
             machine.cpu().pc(), machine.cpu().read_gpr(28U),
