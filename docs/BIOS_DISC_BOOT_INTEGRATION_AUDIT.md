@@ -154,3 +154,30 @@ This evidence validates compilation and the automated regression suite for
 the current reset-profile change. It does not validate reset electrical state
 on physical PS1 revisions, BIOS firmware compatibility, device-wide reset
 ordering, or BIOS-mediated disc boot.
+
+
+## BIOS reset-vector instruction-fetch smoke test
+
+The latest Phase E regression extends reset-profile validation through the real
+CPU instruction-fetch/execution path. tests/test_mips_bus_execution.cpp
+constructs a synthetic 512 KiB BIOS image, places a single ADDIU r1, r0, 42
+instruction at ROM offset zero, loads it with PsxBus::load_bios_rom(), calls
+CpuState::reset_to_bios_entry(), and executes one interpreter instruction.
+The assertions verify that r1 receives 42 and that PC/next-PC advance to
+0xBFC00004 / 0xBFC00008.
+
+Commit: acace151d03ce3af853592fde3276172186d298e.
+
+GitHub Actions workflow 51628138258 completed successfully on all three
+configured environments:
+
+- Ubuntu / Clang: configure, build, tests and tests-disabled production build.
+- Ubuntu / GCC: configure, build, tests and tests-disabled production build.
+- Windows / MSVC: configure, build, tests and tests-disabled production build.
+
+This proves the synthetic BIOS mapping, reset-vector fetch and one-instruction
+execution path work together in the tested software configuration. It does
+not validate a real BIOS firmware image, BIOS startup routines, device-wide
+reset sequencing, CD-ROM/DMA firmware services, or BIOS-mediated disc boot.
+The existing direct ISO-to-PS-X EXE loader remains a separate development
+bypass and must not be conflated with this smoke test.
