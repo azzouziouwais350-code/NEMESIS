@@ -309,6 +309,14 @@ auto test_iso9660() -> bool {
         Iso9660Error::unsupported_multi_extent)
         return fail(14);
 
+    invalid_file = file;
+    invalid_file.data_length = 0U;
+    read_count = 0U;
+    if (read_iso9660_file(
+            descriptor, invalid_file, file_bytes, sector_reader) !=
+            Iso9660Error::none || read_count != 0U)
+        return fail(20);
+
     record[14U] ^= 0x80U;
     if (parse_iso9660_directory_record(record, parsed) !=
         Iso9660Error::inconsistent_both_endian_value) return fail(99);
