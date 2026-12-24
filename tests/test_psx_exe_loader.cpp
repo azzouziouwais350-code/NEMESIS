@@ -200,7 +200,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         0xA0220002U, // sb    r2, 2(r1)   (Setloc parameter)
         0x24020002U, // addiu r2, r0, 2  (second)
         0xA0220002U, // sb    r2, 2(r1)
-        0x24020000U, // addiu r2, r0, 0  (frame)
+        0x24020016U, // addiu r2, r0, 0x16 (frame 16: ISO PVD)
         0xA0220002U, // sb    r2, 2(r1)
         0x24020002U, // addiu r2, r0, 2  (Setloc)
         0xA0220001U, // sb    r2, 1(r1)  (issue Setloc)
