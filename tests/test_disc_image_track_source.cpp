@@ -303,8 +303,25 @@ auto check_cue_index00_and_virtual_pregap(
         if (std::to_integer<std::uint8_t>(decoded[i]) != payload[4U * sector_bytes + i])
             return false;
     }
-    return opened.image.read_disc_sector(157U, decoded) ==
-        nemesis::disc::DiscImageError::sector_out_of_range;
+    if (opened.image.read_disc_sector(157U, decoded) !=
+        nemesis::disc::DiscImageError::sector_out_of_range)
+        return false;
+
+    // Exercise the TOC-backed CD-ROM sector adapter across the same stored
+    // INDEX 00 range; virtual PREGAP has no backing sector to return.
+    nemesis::disc::DiscImageTrackSource source(opened.image);
+    std::array<std::uint8_t, sector_bytes> user_data{};
+    if (source.read_user_data_sector(152U, user_data) ||
+        !source.read_user_data_sector(154U, user_data))
+        return false;
+    for (std::size_t i = 0U; i < user_data.size(); ++i) {
+        if (user_data[i] != payload[2U * sector_bytes + i]) return false;
+    }
+    if (!source.read_user_data_sector(156U, user_data)) return false;
+    for (std::size_t i = 0U; i < user_data.size(); ++i) {
+        if (user_data[i] != payload[4U * sector_bytes + i]) return false;
+    }
+    return true;
 }
 
 auto check_cdrom_read_from_cue(const std::filesystem::path& root) -> bool {
