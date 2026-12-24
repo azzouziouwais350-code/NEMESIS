@@ -3,6 +3,8 @@
 #include <nemesis/mips/cpu_write_flush_progress.hpp>
 #include <nemesis/mips/cpu_write_flush_cycle_driver.hpp>
 #include <nemesis/mips/cpu_shared_clock_scheduler.hpp>
+#include <nemesis/mips/cpu_write_buffer.hpp>
+#include <nemesis/mips/psx_bus.hpp>
 #include <nemesis/mips/cpu_state.hpp>
 
 #include <cstdint>
@@ -380,6 +382,51 @@ auto test_write_queue() -> bool {
         !ready_progress.mark_committed() ||
         ready_progress.state() != CpuWriteFlushProgressState::complete ||
         ready_progress.mark_committed())
+        return false;
+
+    // The real retirement adapter acknowledges the suspended guest store
+    // only when its matching FIFO identity reaches the head and commits.
+    nemesis::mips::PsxBus retirement_bus{};
+    nemesis::mips::CpuState retirement_cpu{};
+    nemesis::mips::CpuSharedClockScheduler retirement_scheduler{};
+    auto& store_continuation = retirement_cpu.cpu_store_continuation();
+    nemesis::mips::DecodedInstruction store_instruction{};
+    store_instruction.raw = 0xAC220000U;
+    store_instruction.operation = nemesis::mips::Operation::sw;
+    store_instruction.rs = 1U;
+    store_instruction.rt = 2U;
+    std::uint64_t older_entry_id = 0U;
+    std::uint64_t store_entry_id = 0U;
+    if (!retirement_cpu.write_queue().enqueue_with_id(
+            0x00000FF0U, 0x11223344U, 0x0FU, older_entry_id) ||
+        !nemesis::mips::begin_cpu_store_continuation(
+            store_instruction, 0x80001000U, 0x80001004U, false,
+            0x00001000U, 0x00001000U, 0xAABBCCDDU, store_continuation) ||
+        !nemesis::mips::validate_cpu_store_continuation(store_continuation) ||
+        !nemesis::mips::stage_cpu_store_continuation_payload(store_continuation) ||
+        !retirement_cpu.write_queue().enqueue_with_id(
+            store_continuation.bus_address, store_continuation.bus_value,
+            store_continuation.byte_enable, store_entry_id) ||
+        !nemesis::mips::mark_cpu_store_continuation_enqueued(
+            store_entry_id, store_continuation) ||
+        older_entry_id == store_entry_id)
+        return false;
+
+    nemesis::mips::CpuWriteBuffer retirement_buffer{
+        retirement_bus, retirement_cpu, retirement_scheduler};
+    if (retirement_buffer.advance_retirement() !=
+            nemesis::mips::CpuWriteFlushStepResult::committed ||
+        store_continuation.phase !=
+            nemesis::mips::CpuStoreContinuationPhase::enqueued ||
+        retirement_buffer.advance_retirement() !=
+            nemesis::mips::CpuWriteFlushStepResult::committed ||
+        store_continuation.phase !=
+            nemesis::mips::CpuStoreContinuationPhase::retired)
+        return false;
+    std::uint32_t retired_store_value = 0U;
+    if (retirement_bus.read32(0x00001000U, retired_store_value) !=
+            nemesis::mips::MemoryAccess::success ||
+        retired_store_value != 0xAABBCCDDU)
         return false;
 
     return queue.empty() && queue.size() == 0U && queue.front() == nullptr;
