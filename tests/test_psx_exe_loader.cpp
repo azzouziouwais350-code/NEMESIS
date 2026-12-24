@@ -193,7 +193,9 @@ auto check_cue_disc_boot_handoff() -> bool {
     for (std::size_t lane = 0U; lane < 4U; ++lane)
         bios[lane] = static_cast<std::byte>(
             bios_addiu_r1_42 >> (lane * 8U));
+    const std::array<std::byte, 16U> invalid_bios{};
     if (!machine.load_bios_rom(bios) ||
+        machine.load_bios_rom(invalid_bios) || !machine.bios_loaded() ||
         machine.insert_disc(cue_path) !=
             nemesis::mips::PsxBootMachineMediaError::none ||
         !machine.disc_loaded() ||
