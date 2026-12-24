@@ -219,15 +219,23 @@ auto test_iso9660() -> bool {
     std::array<std::uint8_t, 64U> boot_executable_bytes{};
     std::array<std::uint8_t, 64U> system_cnf_scratch{};
     Iso9660BootExecutableInfo boot_info{};
-    if (read_iso9660_boot_executable(
-            iso_sector_reader, directory_scratch, system_cnf_scratch,
-            boot_executable_bytes, boot_info) != Iso9660Error::none ||
+    const auto boot_executable_error = read_iso9660_boot_executable(
+        iso_sector_reader, directory_scratch, system_cnf_scratch,
+        boot_executable_bytes, boot_info);
+    if (boot_executable_error != Iso9660Error::none ||
         boot_info.system_cnf_file.extent_lba != 50U ||
         boot_info.executable_file.extent_lba != 40U ||
         boot_info.executable_size != boot_executable_bytes.size() ||
         boot_executable_bytes.front() != 0xA5U ||
-        boot_executable_bytes.back() != 0xA5U)
+        boot_executable_bytes.back() != 0xA5U) {
+        std::fprintf(stderr,
+            "[ISO9660] boot pipeline error=%u system=%u executable=%u size=%u\\n",
+            static_cast<unsigned>(boot_executable_error),
+            boot_info.system_cnf_file.extent_lba,
+            boot_info.executable_file.extent_lba,
+            boot_info.executable_size);
         return fail(24);
+    }
 
     std::array<std::uint8_t, 64U> executable_prefix{};
     if (read_iso9660_file(
