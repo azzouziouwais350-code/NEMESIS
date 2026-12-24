@@ -451,6 +451,21 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         !cpu_internal_memory_load_execution_is_coherent(state))
         return false;
 
+    // Once the memory read has sampled, cancellation is forbidden: the
+    // captured value must survive until its normal architectural retirement.
+    auto sampled_cancellation_attempt = state;
+    if (cancel_unstarted_cpu_internal_memory_load_execution(
+            sampled_cancellation_attempt) ||
+        sampled_cancellation_attempt.instruction.phase !=
+            CpuInstructionContinuationPhase::suspended ||
+        !sampled_cancellation_attempt.instruction.sample_valid ||
+        sampled_cancellation_attempt.instruction.sampled_value != 0x80U ||
+        sampled_cancellation_attempt.memory.phase !=
+            CpuInternalMemoryPhase::completed ||
+        !cpu_internal_memory_load_execution_is_coherent(
+            sampled_cancellation_attempt))
+        return false;
+
     // Signed-byte extension is the same pure transform used by the
     // synchronous interpreter. Completion does not re-read memory.
     if (!complete_cpu_internal_memory_load_execution(state) ||
@@ -459,6 +474,18 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         state.instruction.result_value != 0xFFFFFF80U ||
         probe.reads != 2U ||
         !cpu_internal_memory_load_execution_is_coherent(state))
+        return false;
+
+    auto ready_cancellation_attempt = state;
+    if (cancel_unstarted_cpu_internal_memory_load_execution(
+            ready_cancellation_attempt) ||
+        ready_cancellation_attempt.instruction.phase !=
+            CpuInstructionContinuationPhase::ready_to_resume ||
+        !ready_cancellation_attempt.instruction.sample_valid ||
+        !ready_cancellation_attempt.instruction.result_valid ||
+        ready_cancellation_attempt.instruction.result_value != 0xFFFFFF80U ||
+        !cpu_internal_memory_load_execution_is_coherent(
+            ready_cancellation_attempt))
         return false;
 
     CpuInternalMemoryLoadExecutionResult result{};
