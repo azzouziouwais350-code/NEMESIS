@@ -4,6 +4,7 @@
 #include <nemesis/mips/cpu_pipeline_state.hpp>
 #include <nemesis/mips/cpu_internal_memory_load_execution.hpp>
 #include <nemesis/mips/cpu_shared_clock_scheduler.hpp>
+#include <nemesis/mips/cpu_write_flush_progress.hpp>
 #include <nemesis/mips/instruction_cache.hpp>
 #include <nemesis/mips/write_queue.hpp>
 
@@ -35,6 +36,7 @@ public:
         cpu_load_execution_ = {};
         cpu_internal_memory_load_execution_ = {};
         cpu_shared_clock_scheduler_.reset_ledger();
+        cpu_write_flush_progress_ = {};
         cpu_pipeline_state_.reset();
         instruction_cache_.reset();
         write_queue_.clear();
@@ -150,6 +152,18 @@ public:
     [[nodiscard]] auto cpu_pipeline_state() const noexcept
         -> const CpuPipelineState& {
         return cpu_pipeline_state_;
+    }
+
+    // The W-buffer and its in-flight retirement progress are CPU state. Both
+    // survive adapter recreation and are cleared together by reset().
+    [[nodiscard]] auto cpu_write_flush_progress() noexcept
+        -> CpuWriteFlushProgress& {
+        return cpu_write_flush_progress_;
+    }
+
+    [[nodiscard]] auto cpu_write_flush_progress() const noexcept
+        -> const CpuWriteFlushProgress& {
+        return cpu_write_flush_progress_;
     }
 
     // The W-buffer is CPU state and therefore persists across interpreter
@@ -284,6 +298,7 @@ private:
     CpuPipelineState cpu_pipeline_state_{};
     InstructionCache instruction_cache_{};
     CpuWriteQueue write_queue_{};
+    CpuWriteFlushProgress cpu_write_flush_progress_{};
     std::size_t instruction_cache_refill_words_{4U};
 };
 
