@@ -13,6 +13,7 @@ namespace {
 struct LoadProbe final {
     bool grant{};
     bool reader_succeeds{true};
+    bool prepare_succeeds{true};
     std::uint32_t prepares{};
     std::uint32_t grants{};
     std::uint32_t reads{};
@@ -84,8 +85,9 @@ struct LoadCpu final {
 
 auto prepare_load(void* context,
     const nemesis::mips::CpuInternalMemoryRequest&) noexcept -> bool {
-    ++static_cast<LoadProbe*>(context)->prepares;
-    return true;
+    auto& probe = *static_cast<LoadProbe*>(context);
+    ++probe.prepares;
+    return probe.prepare_succeeds;
 }
 
 auto grant_load(void* context, std::uint32_t) noexcept -> bool {
@@ -340,6 +342,40 @@ auto test_cpu_internal_memory_load_execution() -> bool {
             CpuInstructionContinuationPhase::idle ||
         cancelled_waiting_state.memory.phase != CpuInternalMemoryPhase::idle ||
         !cpu_internal_memory_load_execution_is_coherent(state))
+        return false;
+
+    // A read-ordering preparation may make partial write-buffer progress
+    // before failing. The transaction must remain ungranted and retry the
+    // preparation, without sampling memory or advancing the shared clock.
+    CpuInternalMemoryLoadExecutionState preparation_retry_state{};
+    if (!begin_cpu_internal_memory_load_execution(request, preparation_retry_state))
+        return false;
+    LoadProbe preparation_probe{};
+    preparation_probe.prepare_succeeds = false;
+    if (step_cpu_internal_memory_load_execution(
+            &preparation_probe, grant_load, prepare_load, read_load,
+            preparation_retry_state, bus, cpu, scheduler, synchronize) !=
+            CpuInternalMemoryStepResult::preparation_failed ||
+        preparation_retry_state.instruction.phase !=
+            CpuInstructionContinuationPhase::suspended ||
+        preparation_retry_state.memory.phase != CpuInternalMemoryPhase::issued ||
+        preparation_retry_state.memory.read_ordering_prepared ||
+        preparation_probe.prepares != 1U || preparation_probe.grants != 0U ||
+        preparation_probe.reads != 0U || scheduler.ledger().total_cycles != 1U ||
+        !cpu_internal_memory_load_execution_is_coherent(preparation_retry_state))
+        return false;
+
+    preparation_probe.prepare_succeeds = true;
+    if (step_cpu_internal_memory_load_execution(
+            &preparation_probe, grant_load, prepare_load, read_load,
+            preparation_retry_state, bus, cpu, scheduler, synchronize) !=
+            CpuInternalMemoryStepResult::waiting ||
+        preparation_retry_state.memory.phase != CpuInternalMemoryPhase::waiting ||
+        !preparation_retry_state.memory.read_ordering_prepared ||
+        preparation_probe.prepares != 2U || preparation_probe.grants != 1U ||
+        preparation_probe.reads != 0U || scheduler.ledger().total_cycles != 2U ||
+        !cpu_internal_memory_load_execution_is_coherent(preparation_retry_state) ||
+        !cancel_unstarted_cpu_internal_memory_load_execution(preparation_retry_state))
         return false;
 
     // Once DMA grants the bus, a side-effect-free RAM reader failure
