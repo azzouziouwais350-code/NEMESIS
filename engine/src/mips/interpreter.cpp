@@ -449,6 +449,18 @@ public:
         history.gpr_write_mask = gpr_write_mask(completed_instruction);
         history.destination_register = 0U;
         history.writeback_pending = false;
+
+        // The W-buffer transfer consumed its own cycle above. Preserve the
+        // ordinary store instruction issue cycle as a separate clock slot.
+        const auto synchronize_interrupt_line = [this, &cpu]() noexcept {
+            auto cause = cpu.read_cop0(cop0_cause);
+            if (bus_.interrupts().pending()) cause |= (1U << 10U);
+            else cause &= ~(1U << 10U);
+            cpu.write_cop0(cop0_cause, cause);
+        };
+        if (!scheduler_.advance_cycles(
+                bus_, cpu, 1U, synchronize_interrupt_line))
+            return {true, StepResult::continuation_conflict, 0U};
         return {true, StepResult::executed, 0U};
     }
 
