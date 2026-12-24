@@ -16,6 +16,7 @@
 #include <string>
 #include <system_error>
 #include <cstring>
+#include <cstdio>
 #include <vector>
 
 namespace {
@@ -604,16 +605,40 @@ auto check_cue_disc_boot_handoff() -> bool {
 
     // Execute the synthetic firmware's guest-side payload copy and jump.
     // KSEG1 stores drain older W-buffer entries before the entry-point fetch.
+    std::fprintf(stderr, "[PSX-EXE-HANDOFF] begin pc=%08X\\n", machine.cpu().pc());
     for (std::size_t instruction = 0U;
          instruction < bios_executable_handoff_program.size(); ++instruction) {
-        if (machine.step() != nemesis::mips::StepResult::executed) return false;
+        const auto step = machine.step();
+        if (step != nemesis::mips::StepResult::executed) {
+            std::fprintf(stderr,
+                "[PSX-EXE-HANDOFF] stub step %zu result=%u pc=%08X\\n",
+                instruction, static_cast<unsigned>(step), machine.cpu().pc());
+            return false;
+        }
     }
-    if (machine.cpu().pc() != 0x80010000U ||
-        machine.step() != nemesis::mips::StepResult::executed ||
-        machine.cpu().read_gpr(8U) != 42U ||
-        machine.step() != nemesis::mips::StepResult::executed ||
-        machine.cpu().read_gpr(9U) != 43U)
+    std::fprintf(stderr,
+        "[PSX-EXE-HANDOFF] after stub pc=%08X r7=%08X r8=%08X r10=%08X\\n",
+        machine.cpu().pc(), machine.cpu().read_gpr(7U),
+        machine.cpu().read_gpr(8U), machine.cpu().read_gpr(10U));
+    if (machine.cpu().pc() != 0x80010000U) return false;
+    const auto first_entry_step = machine.step();
+    if (first_entry_step != nemesis::mips::StepResult::executed ||
+        machine.cpu().read_gpr(8U) != 42U) {
+        std::fprintf(stderr,
+            "[PSX-EXE-HANDOFF] first entry result=%u pc=%08X r8=%08X\\n",
+            static_cast<unsigned>(first_entry_step), machine.cpu().pc(),
+            machine.cpu().read_gpr(8U));
         return false;
+    }
+    const auto second_entry_step = machine.step();
+    if (second_entry_step != nemesis::mips::StepResult::executed ||
+        machine.cpu().read_gpr(9U) != 43U) {
+        std::fprintf(stderr,
+            "[PSX-EXE-HANDOFF] second entry result=%u pc=%08X r9=%08X\\n",
+            static_cast<unsigned>(second_entry_step), machine.cpu().pc(),
+            machine.cpu().read_gpr(9U));
+        return false;
+    }
 
     machine.eject_disc();
     if (machine.disc_loaded() ||
