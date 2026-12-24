@@ -905,3 +905,29 @@ not establish physical PS1 interrupt sampling timing or hardware behavior.
 The next useful audit should inspect other guarded continuation failure paths
 for the same no-consumption guarantee, without duplicating already-covered
 DMA wait, post-sample interrupt, or successful retirement cases.
+
+### Deferred-load snapshot guard matrix
+
+[V] Extended the post-sample/pre-retirement continuation regression to exercise
+each live snapshot guard independently: architectural PC, next-PC, delay-slot
+state, destination GPR snapshot, and source-address GPR snapshot. For every
+intentional mismatch, the guarded commit is rejected while the continuation
+remains coherent and in `ready_to_resume`; the sampled value remains valid,
+the memory probe remains at exactly one read, and the caller's output sentinel
+is unchanged. The test restores the mismatched field before proceeding to the
+next guard and ultimately retries the original continuation successfully.
+
+[V] This matrix complements the earlier interrupt/commit-conflict case. It
+checks that rejected retirement attempts neither consume the sampled
+transaction nor overwrite caller output nor trigger a second memory access.
+GitHub Actions run 51539073500 passed Ubuntu GCC, Ubuntu Clang, and Windows
+MSVC. All three jobs completed build, test, and production-build steps.
+
+[H] This is regression coverage for the current software continuation
+snapshot contract. It does not qualify physical PS1 bus timing, hardware
+interrupt sampling, or a cycle-stepped pipeline.
+
+[R] Keep the interpreter and guarded continuation as the reference behavior.
+Do not connect the shadow pipeline to live execution until the remaining
+continuation invariants and differential boundaries are independently
+specified and tested.
