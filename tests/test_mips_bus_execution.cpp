@@ -2800,6 +2800,9 @@ auto test_mips_bus_execution() -> bool {
                 CpuStoreContinuationPhase::payload_staged)
             return fail(__LINE__);
         if (step_until_complete(cpu, bus) != StepResult::executed ||
+            cpu.pc() != cached_code + 16U ||
+            cpu.next_pc() != cached_code + 20U ||
+            cpu.cpu_store_continuation().phase != CpuStoreContinuationPhase::idle ||
             cpu.write_queue().size() != 4U ||
             cpu.write_queue().front() == nullptr ||
             cpu.write_queue().front()->address != data + 4U)
