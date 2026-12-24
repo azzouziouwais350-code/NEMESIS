@@ -3,10 +3,16 @@
 
 #include <array>
 #include <cstdint>
+#include <type_traits>
 
 auto test_psx_bus() -> bool {
     using nemesis::mips::MemoryAccess;
     using nemesis::mips::PsxBus;
+
+    static_assert(!std::is_copy_constructible_v<PsxBus>);
+    static_assert(!std::is_copy_assignable_v<PsxBus>);
+    static_assert(!std::is_move_constructible_v<PsxBus>);
+    static_assert(!std::is_move_assignable_v<PsxBus>);
 
     PsxBus bus{};
     constexpr std::uint32_t ram = 0x80012000U;
