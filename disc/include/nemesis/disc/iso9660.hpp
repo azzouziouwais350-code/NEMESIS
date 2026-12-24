@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -20,7 +21,8 @@ struct Iso9660DirectoryRecord final {
     std::uint32_t data_length{};
     std::uint16_t volume_sequence_number{};
     std::uint8_t flags{};
-    std::span<const std::uint8_t> identifier{};
+    std::array<std::uint8_t, 255U> identifier{};
+    std::uint8_t identifier_length{};
 };
 
 struct Iso9660PrimaryVolumeDescriptor final {
@@ -91,9 +93,15 @@ namespace detail {
     if (extent_le != extent_be || size_le != size_be ||
         sequence_le != sequence_be)
         return Iso9660Error::inconsistent_both_endian_value;
-    output = {
-        extent_le, size_le, sequence_le, record[25U],
-        record.subspan(33U, identifier_length)};
+    Iso9660DirectoryRecord parsed{};
+    parsed.extent_lba = extent_le;
+    parsed.data_length = size_le;
+    parsed.volume_sequence_number = sequence_le;
+    parsed.flags = record[25U];
+    parsed.identifier_length = static_cast<std::uint8_t>(identifier_length);
+    for (std::size_t i = 0U; i < identifier_length; ++i)
+        parsed.identifier[i] = record[33U + i];
+    output = parsed;
     return Iso9660Error::none;
 }
 
@@ -132,7 +140,7 @@ namespace detail {
     const auto root_error = parse_iso9660_directory_record(
         sector.subspan(156U, 34U), root);
     if (root_error != Iso9660Error::none ||
-        root.identifier.size() != 1U || root.identifier[0U] != 0U ||
+        root.identifier_length != 1U || root.identifier[0U] != 0U ||
         (root.flags & 0x02U) == 0U || root.data_length == 0U ||
         root.extent_lba >= volume_space_le)
         return Iso9660Error::invalid_root_directory;
