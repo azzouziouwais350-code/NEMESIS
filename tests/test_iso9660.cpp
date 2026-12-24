@@ -1,5 +1,6 @@
 #include <nemesis/disc/iso9660.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -148,6 +149,47 @@ auto test_iso9660() -> bool {
     if (find_iso9660_directory_entry(crossing, system_cnf, found) !=
         Iso9660Error::invalid_directory_data)
         return fail(10);
+
+
+    auto file = found;
+    file.extent_lba = 100U;
+    file.data_length = 2050U;
+    std::array<std::uint8_t, 2050U> file_bytes{};
+    std::uint32_t read_count = 0U;
+    const auto sector_reader = [&read_count](
+        std::uint32_t lba, std::span<std::uint8_t, 2048U> bytes) {
+        if (lba != 100U + read_count) return false;
+        const auto value = static_cast<std::uint8_t>(0x11U + read_count);
+        std::fill(bytes.begin(), bytes.end(), value);
+        ++read_count;
+        return true;
+    };
+    if (read_iso9660_file(
+            descriptor, file, file_bytes, sector_reader) != Iso9660Error::none ||
+        read_count != 2U || file_bytes[0U] != 0x11U ||
+        file_bytes[2047U] != 0x11U || file_bytes[2048U] != 0x12U ||
+        file_bytes[2049U] != 0x12U)
+        return fail(11);
+
+    std::array<std::uint8_t, 16U> too_small{};
+    if (read_iso9660_file(
+            descriptor, file, too_small, sector_reader) !=
+        Iso9660Error::output_buffer_too_small)
+        return fail(12);
+
+    auto invalid_file = file;
+    invalid_file.extent_lba = 1199U;
+    if (read_iso9660_file(
+            descriptor, invalid_file, file_bytes, sector_reader) !=
+        Iso9660Error::invalid_file_record)
+        return fail(13);
+
+    invalid_file = file;
+    invalid_file.flags = 0x80U;
+    if (read_iso9660_file(
+            descriptor, invalid_file, file_bytes, sector_reader) !=
+        Iso9660Error::unsupported_multi_extent)
+        return fail(14);
 
     record[14U] ^= 0x80U;
     if (parse_iso9660_directory_record(record, parsed) !=
