@@ -189,10 +189,24 @@ auto check_cue_disc_boot_handoff() -> bool {
             nemesis::mips::PsxBootMachineMediaError::bios_not_loaded)
         return false;
     std::array<std::byte, nemesis::mips::PsxBus::bios_rom_size> bios{};
-    constexpr std::uint32_t bios_addiu_r1_42 = 0x2401002AU;
-    for (std::size_t lane = 0U; lane < 4U; ++lane)
-        bios[lane] = static_cast<std::byte>(
-            bios_addiu_r1_42 >> (lane * 8U));
+    // Synthetic firmware program: construct the CD-ROM register base,
+    // select register bank 0, and issue Getstat through guest SB stores.
+    // This verifies the BIOS instruction stream reaches the guest-visible
+    // CD-ROM command path rather than calling the controller from the host.
+    constexpr std::array<std::uint32_t, 5U> bios_program{
+        0x3C011F80U, // lui   r1, 0x1F80
+        0x34211800U, // ori   r1, r1, 0x1800
+        0x24020001U, // addiu r2, r0, 1 (Getstat)
+        0xA0200000U, // sb    r0, 0(r1)   (select index 0)
+        0xA0220001U  // sb    r2, 1(r1)   (issue command)
+    };
+    for (std::size_t instruction = 0U;
+         instruction < bios_program.size(); ++instruction) {
+        for (std::size_t lane = 0U; lane < 4U; ++lane) {
+            bios[instruction * 4U + lane] = static_cast<std::byte>(
+                bios_program[instruction] >> (lane * 8U));
+        }
+    }
     const std::array<std::byte, 16U> invalid_bios{};
     if (!machine.load_bios_rom(bios) ||
         machine.load_bios_rom(invalid_bios) || !machine.bios_loaded() ||
@@ -204,9 +218,18 @@ auto check_cue_disc_boot_handoff() -> bool {
         !machine.disc_loaded() ||
         machine.reset_for_bios_boot() !=
             nemesis::mips::PsxBootMachineMediaError::none ||
-        machine.cpu().pc() != nemesis::mips::CpuState::psx_bios_entry_address ||
-        machine.step() != nemesis::mips::StepResult::executed ||
-        machine.cpu().read_gpr(1U) != 42U)
+        machine.cpu().pc() != nemesis::mips::CpuState::psx_bios_entry_address)
+        return false;
+    for (std::size_t instruction = 0U;
+         instruction < bios_program.size(); ++instruction) {
+        if (machine.step() != nemesis::mips::StepResult::executed)
+            return false;
+    }
+    std::uint8_t cdrom_response = 0xFFU;
+    if (machine.bus().read8(
+            nemesis::mips::CdromController::base_address + 1U,
+            cdrom_response) != nemesis::mips::MemoryAccess::success ||
+        cdrom_response != 0U)
         return false;
     machine.eject_disc();
     if (machine.disc_loaded() ||
