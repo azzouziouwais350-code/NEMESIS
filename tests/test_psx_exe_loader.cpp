@@ -340,9 +340,24 @@ auto check_cue_disc_boot_handoff() -> bool {
                     bios_system_cnf_program[instruction] >> (lane * 8U));
         }
     }
+    // After SYSTEM.CNF, jump around the fixed BIOS exception vector at
+    // 0xBFC00180. The handler occupies instruction slots 96-106; the target
+    // program starts at slot 108 (0xBFC001B0).
+    constexpr std::array<std::uint32_t, 2U> bios_executable_jump_stub{
+        0x0BF0006CU, // j 0xBFC001B0
+        0x00000000U  // nop (jump delay slot)
+    };
+    constexpr std::size_t bios_executable_jump_offset = 52U + 18U + 18U;
+    for (std::size_t instruction = 0U;
+         instruction < bios_executable_jump_stub.size(); ++instruction) {
+        for (std::size_t lane = 0U; lane < 4U; ++lane) {
+            bios[(bios_executable_jump_offset + instruction) * 4U + lane] =
+                static_cast<std::byte>(
+                    bios_executable_jump_stub[instruction] >> (lane * 8U));
+        }
+    }
+
     // Fourth guest program requests the first GAME.EXE sector (ISO LBA 22).
-    // Start after the fixed BIOS exception vector at 0xBFC00180: the preceding
-    // 20 zero-filled instructions are NOPs, preserving sequential guest flow.
     constexpr std::array<std::uint32_t, 18U> bios_executable_program{
         0x24020000U, // addiu r2, r0, 0 (minute)
         0xA0220002U, // sb    r2, 2(r1)
@@ -543,11 +558,12 @@ auto check_cue_disc_boot_handoff() -> bool {
             return false;
     }
 
-    // Skip the 20 NOP words that keep the guest program beyond the
-    // fixed 0xBFC00180 BIOS exception vector, then request GAME.EXE's sector.
-    for (std::size_t instruction = 0U; instruction < 20U; ++instruction) {
+    // Follow the guest jump around the BIOS exception-vector handler.
+    for (std::size_t instruction = 0U;
+         instruction < bios_executable_jump_stub.size(); ++instruction) {
         if (machine.step() != nemesis::mips::StepResult::executed) return false;
     }
+    if (machine.cpu().pc() != 0xBFC001B0U) return false;
     for (std::size_t instruction = 0U;
          instruction < bios_executable_program.size(); ++instruction) {
         if (machine.step() != nemesis::mips::StepResult::executed) return false;
