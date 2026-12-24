@@ -103,7 +103,7 @@ A milestone is complete only when acceptance criteria, test evidence and known l
 - [x] Stop ReadN on a sector-source failure and report the CD-ROM error interrupt.
 - [x] Require FIFO drain and INT1 acknowledgement before the next sector interval.
 - [x] Advance the CD-ROM stream and service pending DMA3 from the PS1 bus cycle tick.
-- [ ] Model the CD-ROM's limited sector queue and silent sector loss on overrun; do not invent an overrun interrupt.
+- [x] Add a bounded two-sector queue for unrequested CD-ROM sectors; on overflow, discard the oldest unrequested sector without inventing an overrun interrupt. The BFRD-promoted data FIFO remains stable while later sectors arrive. Synthetic tests verify overflow order and immutable in-flight sector data. This is a deterministic approximation, not a claim about physical decoder SRAM capacity.
 - [ ] Validate per-sector DMA re-arming and add DMA transfer timing/chopping where required.
 - [ ] Implement CD-ROM command/interrupt latency and multi-track TOC mapping.
 
