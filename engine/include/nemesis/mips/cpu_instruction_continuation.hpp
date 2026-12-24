@@ -218,7 +218,7 @@ struct CpuInstructionContinuation final {
     case Operation::sh:
         if ((state.effective_address & 1U) != 0U) return false;
         expected_mask = static_cast<std::uint8_t>(3U << (offset & 2U));
-        expected_bus_value &= 0xFFFFU;
+        expected_bus_value = (expected_bus_value & 0xFFFFU) << ((offset & 2U) * 8U);
         break;
     case Operation::sw:
         if (offset != 0U) return false;
