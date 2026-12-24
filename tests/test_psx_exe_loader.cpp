@@ -394,7 +394,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     }
 
     // Guest-side PS-X EXE header handoff. This fixture-specific loader
-    // reads GP/SP fields and the two-word payload from the DMA buffer, copies
+    // reads GP/SP fields and the five-word payload from the DMA buffer, copies
     // the payload to the declared RAM address, then jumps to the EXE entry.
     constexpr std::array<std::uint32_t, 31U> bios_executable_handoff_program{
         0x3C068000U, // lui   r6, 0x8000 (cached alias of DMA buffer)
@@ -451,7 +451,6 @@ auto check_cue_disc_boot_handoff() -> bool {
             nemesis::mips::PsxBootMachineMediaError::none ||
         machine.cpu().pc() != nemesis::mips::CpuState::psx_bios_entry_address)
         return false;
-    std::fprintf(stderr, "BOOT-STAGE-0\n");
     // Execute only the setup portion before device time advances. The
     // completion/IRQ-observation instructions must run after DMA3 finishes.
     constexpr std::size_t bios_setup_instruction_count = 33U;
@@ -548,7 +547,6 @@ auto check_cue_disc_boot_handoff() -> bool {
         (machine.bus().interrupts().status() & (1U << 3U)) != 0U) {
         return false;
     }
-    std::fprintf(stderr, "BOOT-STAGE-1\n");
     // Execute the second guest-side sector request. The host only drains
     // command responses and advances device time; all Setloc, ReadS and DMA3
     // programming above was performed by the synthetic BIOS guest.
@@ -579,7 +577,6 @@ auto check_cue_disc_boot_handoff() -> bool {
             return false;
     }
 
-    std::fprintf(stderr, "BOOT-STAGE-2\n");
     // The guest now requests the SYSTEM.CNF sector itself. This advances
     // firmware-side media discovery beyond the root directory without using
     // the host ISO parser to choose or copy the sector.
@@ -610,7 +607,6 @@ auto check_cue_disc_boot_handoff() -> bool {
             return false;
     }
 
-    std::fprintf(stderr, "BOOT-STAGE-3\n");
     // Follow the guest jump around the BIOS exception-vector handler.
     for (std::size_t instruction = 0U;
          instruction < bios_executable_jump_stub.size(); ++instruction) {
@@ -644,7 +640,6 @@ auto check_cue_disc_boot_handoff() -> bool {
             return false;
     }
 
-    std::fprintf(stderr, "BOOT-STAGE-4\n");
     // Execute the synthetic firmware's guest-side EXE setup, payload copy
     // and jump. The host only schedules guest instructions and verifies the
     // resulting architectural state; it does not call the host EXE loader.
@@ -671,7 +666,6 @@ auto check_cue_disc_boot_handoff() -> bool {
             machine.cpu().read_gpr(11U), stack_offset_word);
         return false;
     }
-    std::fprintf(stderr, "BOOT-STAGE-5\n");
     std::uint32_t loaded_payload_first = 0U;
     std::uint32_t loaded_payload_second = 0U;
     if (machine.bus().read32(0x00010000U, loaded_payload_first) !=
@@ -714,7 +708,6 @@ auto check_cue_disc_boot_handoff() -> bool {
         return false;
     }
 
-    std::fprintf(stderr, "BOOT-STAGE-6\n");
     machine.eject_disc();
     if (machine.disc_loaded() ||
         machine.reset_for_bios_boot() !=
@@ -726,7 +719,6 @@ auto check_cue_disc_boot_handoff() -> bool {
             nemesis::mips::PsxBootMachineMediaError::bios_not_loaded)
         return false;
 
-    std::fprintf(stderr, "BOOT-STAGE-7\n");
     auto opened = nemesis::disc::DiscImage::open(cue_path);
     if (!opened) return false;
     nemesis::disc::DiscImageTrackSource source(opened.image);
