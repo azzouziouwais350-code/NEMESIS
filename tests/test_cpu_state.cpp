@@ -894,19 +894,22 @@ auto test_cpu_state() -> bool {
     // Store publication has an explicit, monotonic lifecycle. Before
     // enqueue the continuation may be cancelled; after enqueue only the
     // matching queue entry may retire it, and duplicate publication is denied.
+    const DecodedInstruction captured_swr{
+        0U, Operation::swr, 1U, 2U, 0U, 0U, 3, 0U, 0U};
     CpuStoreContinuationState store_lifecycle{};
     if (!begin_cpu_store_continuation(
-            0x80018000U, 0x80018004U, true, 0x00002003U,
+            captured_swr, 0x80018000U, 0x80018004U, true, 0x00002003U,
             0x00002000U, 0xA1B2C3D4U, store_lifecycle) ||
         begin_cpu_store_continuation(
-            0x80018000U, 0x80018004U, true, 0x00002003U,
+            captured_swr, 0x80018000U, 0x80018004U, true, 0x00002003U,
             0x00002000U, 0xA1B2C3D4U, store_lifecycle) ||
         store_lifecycle.phase != CpuStoreContinuationPhase::captured ||
         !validate_cpu_store_continuation(store_lifecycle) ||
-        !stage_cpu_store_continuation_payload(
-            0x00002000U, 0xA1B2C3D4U, 0x08U, store_lifecycle) ||
-        stage_cpu_store_continuation_payload(
-            0x00002000U, 0xA1B2C3D4U, 0x08U, store_lifecycle) ||
+        !stage_cpu_store_continuation_payload(store_lifecycle) ||
+        stage_cpu_store_continuation_payload(store_lifecycle) ||
+        store_lifecycle.bus_address != 0x00002000U ||
+        store_lifecycle.bus_value != 0xD4000000U ||
+        store_lifecycle.byte_enable != 0x08U ||
         !mark_cpu_store_continuation_enqueued(7U, store_lifecycle) ||
         mark_cpu_store_continuation_enqueued(8U, store_lifecycle) ||
         cancel_unpublished_cpu_store_continuation(store_lifecycle) ||
@@ -918,14 +921,28 @@ auto test_cpu_state() -> bool {
         store_lifecycle.instruction_pc != 0x80018000U ||
         store_lifecycle.next_pc != 0x80018004U ||
         !store_lifecycle.in_delay_slot ||
+        store_lifecycle.instruction.operation != Operation::swr ||
         store_lifecycle.rs_value != 0x00002000U ||
         store_lifecycle.rt_value != 0xA1B2C3D4U ||
         store_lifecycle.queue_entry_id != 7U)
         return false;
 
-    CpuStoreContinuationState cancellable_store{};
+    CpuStoreContinuationState invalid_alignment_store{};
+    const DecodedInstruction captured_sh{
+        0U, Operation::sh, 1U, 2U, 0U, 0U, 1, 0U, 0U};
     if (!begin_cpu_store_continuation(
-            0x80019000U, 0x80019004U, false, 0x00003000U,
+            captured_sh, 0x80018800U, 0x80018804U, false, 0x00003001U,
+            0x00003000U, 0x12345678U, invalid_alignment_store) ||
+        validate_cpu_store_continuation(invalid_alignment_store) ||
+        invalid_alignment_store.phase != CpuStoreContinuationPhase::captured ||
+        !cancel_unpublished_cpu_store_continuation(invalid_alignment_store))
+        return false;
+
+    CpuStoreContinuationState cancellable_store{};
+    const DecodedInstruction captured_sb{
+        0U, Operation::sb, 1U, 2U, 0U, 0U, 0, 0U, 0U};
+    if (!begin_cpu_store_continuation(
+            captured_sb, 0x80019000U, 0x80019004U, false, 0x00003000U,
             0x00003000U, 0x12345678U, cancellable_store) ||
         !validate_cpu_store_continuation(cancellable_store) ||
         !cancel_unpublished_cpu_store_continuation(cancellable_store) ||
@@ -933,8 +950,10 @@ auto test_cpu_state() -> bool {
         return false;
 
     CpuState store_reset_cpu{};
+    const DecodedInstruction captured_sw{
+        0U, Operation::sw, 1U, 2U, 0U, 0U, 0, 0U, 0U};
     if (!begin_cpu_store_continuation(
-            0x8001A000U, 0x8001A004U, false, 0x00004000U,
+            captured_sw, 0x8001A000U, 0x8001A004U, false, 0x00004000U,
             0x00004000U, 0xCAFEBABEU,
             store_reset_cpu.cpu_store_continuation()))
         return false;
