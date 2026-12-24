@@ -33,6 +33,7 @@ add_executable(nemesis_tests
     test_cdrom_controller.cpp
     test_cdrom_sector_stream.cpp
     test_disc_image_track_source.cpp
+    test_iso9660.cpp
     test_xa_adpcm_decoder.cpp
     test_spu_cd_audio_input.cpp
     test_spu_adpcm_decoder.cpp
