@@ -58,7 +58,17 @@ public:
         dma_controller_.set_mdec_dma_endpoint(&mdec_controller_);
     }
 
+    // A PsxGpu attached through this interface must outlive the bus. The bus
+    // detaches its interrupt-controller callback when the GPU is replaced or
+    // when the bus is destroyed.
+    ~PsxBus() {
+        if (gpu_device_ != nullptr)
+            gpu_device_->set_interrupt_controller(nullptr);
+    }
+
     auto set_gpu_dma_sink(GpuDmaSink* sink) noexcept -> void {
+        if (gpu_device_ != nullptr)
+            gpu_device_->set_interrupt_controller(nullptr);
         dma_controller_.set_gpu_sink(sink);
         gpu_sink_ = sink;
         gpu_device_ = nullptr;
@@ -73,6 +83,8 @@ public:
     }
 
     auto set_gpu_device(PsxGpu* gpu) noexcept -> void {
+        if (gpu_device_ != nullptr && gpu_device_ != gpu)
+            gpu_device_->set_interrupt_controller(nullptr);
         dma_controller_.set_gpu_sink(gpu);
         gpu_sink_ = gpu;
         gpu_device_ = gpu;
