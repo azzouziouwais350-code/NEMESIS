@@ -33,6 +33,7 @@ auto read_cpu_load_probe(void* context, std::uint32_t& value) noexcept -> bool {
         if (bus.write32(irq_pc, 0x24080007U) != MemoryAccess::success ||
             bus.write32(irq_pc + 4U, 0x24090009U) != MemoryAccess::success)
             return fail(__LINE__);
+        bus.interrupts().write_mask(irq_line);
         bus.interrupts().request(irq_line);
         bus_state.set_pc(irq_pc);
         bus_state.set_next_pc(irq_pc + 4U);
@@ -42,7 +43,6 @@ auto read_cpu_load_probe(void* context, std::uint32_t& value) noexcept -> bool {
             (bus_state.read_cop0(cop0_cause) & cause_ip2) == 0U)
             return fail(__LINE__);
 
-        bus.interrupts().write_mask(irq_line);
         bus_state.write_cop0(cop0_status, 1U | cause_ip2);
         if (step_instruction(bus_state, bus) != StepResult::exception_taken ||
             bus_state.read_cop0(cop0_epc) != irq_pc + 4U ||
