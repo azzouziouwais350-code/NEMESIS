@@ -216,3 +216,16 @@ not validate a real BIOS firmware image, BIOS startup routines, device-wide
 reset sequencing, CD-ROM/DMA firmware services, or BIOS-mediated disc boot.
 The existing direct ISO-to-PS-X EXE loader remains a separate development
 bypass and must not be conflated with this smoke test.
+
+## Next executable boot milestone: synthetic firmware-driven disc handoff
+
+The next Phase E implementation should be a bounded synthetic-firmware integration test, not a claim that the retail Sony BIOS has already been validated. It should use the existing `PsxBootMachine` entry path and a synthetic 512 KiB BIOS image whose guest MIPS program performs the boot-facing work through guest-visible registers:
+
+1. Start only after a user-supplied BIOS image has been accepted and `reset_for_bios_boot()` has placed the CPU at `0xBFC00000`.
+2. Issue CD-ROM initialization and status/interrupt polling through the MMIO interface; do not let the test harness directly invoke CD-ROM controller commands after guest execution begins.
+3. Read the ISO descriptor and the directory sectors needed to resolve `SYSTEM.CNF`, then read the configured boot executable sectors using the guest-visible CD-ROM data path and DMA3.
+4. Verify the transferred bytes in guest RAM, including the executable header, load address, entry point and payload; then transfer control to the loaded test executable using guest instructions.
+5. Have the test executable publish a deterministic completion marker in RAM. The harness may advance the shared clock and inspect that marker, but must not perform the guest's disc discovery, data transfer, executable loading or jump itself.
+6. Add negative cases for absent media, missing sectors, malformed `SYSTEM.CNF`, invalid executable ranges, CD-ROM error IRQ and DMA starvation/recovery.
+
+This test would prove the BIOS-entry → guest MMIO → CD-ROM → DMA3 → guest RAM → executable handoff software path with synthetic firmware. It would still not prove compatibility with retail BIOS revisions, physical console timing, mixed-mode discs or a complete Resident Evil 3 boot. The existing direct ISO loader remains a separate host-side development path and must not be used by this test.
