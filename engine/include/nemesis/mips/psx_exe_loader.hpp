@@ -1,6 +1,8 @@
 #pragma once
 
 #include <nemesis/mips/cpu_state.hpp>
+#include <nemesis/mips/cdrom_sector_source.hpp>
+#include <nemesis/disc/iso9660.hpp>
 #include <nemesis/mips/guest_memory.hpp>
 #include <nemesis/psx_exe.hpp>
 
@@ -40,5 +42,37 @@ struct PsxExeLoadResult final {
     std::span<const std::byte> file,
     CpuState& state,
     PsxBus& bus) noexcept -> PsxExeLoadResult;
+
+
+enum class PsxDiscBootError : unsigned char {
+    none,
+    track_not_found,
+    iso_discovery_failed,
+    executable_load_failed
+};
+
+struct PsxDiscBootResult final {
+    PsxDiscBootError error{PsxDiscBootError::none};
+    nemesis::disc::Iso9660Error iso_error{nemesis::disc::Iso9660Error::none};
+    PsxExeLoadResult executable_result{};
+    std::uint32_t executable_size{};
+
+    [[nodiscard]] explicit operator bool() const noexcept {
+        return error == PsxDiscBootError::none;
+    }
+};
+
+// Resolve SYSTEM.CNF and its BOOT target from one data track, read the
+// executable through the decoded CD-ROM sector source, then hand it to the
+// existing PS-X EXE loader. This is a direct EXE handoff, not BIOS execution.
+// All working buffers are caller-owned and bounded.
+[[nodiscard]] auto load_psx_exe_from_disc(
+    CdromSectorSource& source,
+    std::uint8_t data_track_number,
+    CpuState& state,
+    PsxBus& bus,
+    std::span<std::uint8_t> directory_scratch,
+    std::span<std::uint8_t> system_cnf_scratch,
+    std::span<std::byte> executable_buffer) noexcept -> PsxDiscBootResult;
 
 } // namespace nemesis::mips
