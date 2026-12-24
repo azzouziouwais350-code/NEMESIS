@@ -983,7 +983,7 @@ auto test_psx_exe_loader() -> bool {
     if (!populate_synthetic_boot_disc(
             multi_sector_disc, multi_sector_executable))
         return false;
-    PsxBus multi_sector_bus{};
+    nemesis::mips::PsxBus multi_sector_bus{};
     CpuState multi_sector_state{};
     std::array<std::uint8_t, 2048U> multi_sector_directory{};
     std::array<std::uint8_t, 128U> multi_sector_config{};
