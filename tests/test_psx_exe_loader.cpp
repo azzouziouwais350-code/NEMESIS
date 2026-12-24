@@ -164,7 +164,12 @@ auto check_cue_disc_boot_handoff() -> bool {
     } cleanup{root};
 
     SyntheticBootDisc fixture{};
-    const auto executable = make_executable();
+    auto executable = make_executable();
+    executable.resize(nemesis::psx_exe_header_size + 0x1000U);
+    write_u32(executable, 0x1CU, 0x1000U);
+    write_u32(executable, 0x28U, 0x80011000U);
+    write_u32(executable, nemesis::psx_exe_header_size + 0xFFCU,
+              0xC0DEC0DEU);
     if (!populate_synthetic_boot_disc(fixture, executable)) return false;
     const auto bin_path = root / "boot.bin";
     const auto cue_path = root / "boot.cue";
@@ -792,9 +797,13 @@ auto check_cue_disc_boot_handoff() -> bool {
     const auto result = nemesis::mips::load_psx_exe_from_disc(
         source, 1U, state, bus, directory_scratch, config_scratch,
         executable_scratch);
+    std::uint32_t final_payload_word = 0U;
     return result && result.executable_size == executable.size() &&
         state.pc() == 0x80010000U &&
         state.read_gpr(28U) == 0x12345678U &&
+        bus.read32(0x80010FFCU, final_payload_word) ==
+            nemesis::mips::MemoryAccess::success &&
+        final_payload_word == 0xC0DEC0DEU &&
         nemesis::mips::step_instruction(state, bus) ==
             nemesis::mips::StepResult::executed &&
         state.read_gpr(8U) == 42U;
