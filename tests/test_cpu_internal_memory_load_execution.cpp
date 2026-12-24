@@ -939,6 +939,39 @@ auto test_cpu_internal_memory_load_execution() -> bool {
             deferred_cpu.pc() != instruction_pc ||
             deferred_cpu.next_pc() != successor_pc)
             return false;
+
+        // Exercise the remaining live architectural snapshot guards. Each
+        // rejection must preserve the sampled transaction and caller output.
+        const auto rejected_without_consuming = [&]() noexcept {
+            return !commit_cpu_internal_memory_load_execution(
+                    deferred_cpu, deferred_result, continuation) &&
+                cpu_internal_memory_load_execution_is_coherent(continuation) &&
+                continuation.instruction.phase ==
+                    CpuInstructionContinuationPhase::ready_to_resume &&
+                continuation.instruction.sample_valid &&
+                continuation.instruction.sampled_value == expected_value &&
+                probe.reads == 1U &&
+                deferred_result.instruction_pc == 0xAAAAAAAAU &&
+                deferred_result.instruction_word == 0xBBBBBBBBU &&
+                deferred_result.sampled_value == 0xDDDDDDDDU;
+        };
+
+        deferred_cpu.set_pc(instruction_pc + 4U);
+        if (!rejected_without_consuming()) return false;
+        deferred_cpu.set_pc(instruction_pc);
+
+        deferred_cpu.set_next_pc(successor_pc + 4U);
+        if (!rejected_without_consuming()) return false;
+        deferred_cpu.set_next_pc(successor_pc);
+
+        deferred_cpu.set_in_delay_slot(true);
+        if (!rejected_without_consuming()) return false;
+        deferred_cpu.set_in_delay_slot(false);
+
+        deferred_cpu.write_gpr(2U, 0x87654321U);
+        if (!rejected_without_consuming()) return false;
+        deferred_cpu.write_gpr(2U, 0x12345678U);
+
         deferred_cpu.write_gpr(1U, ram_address);
         if (!commit_cpu_internal_memory_load_execution(
                 deferred_cpu, deferred_result, continuation) ||
