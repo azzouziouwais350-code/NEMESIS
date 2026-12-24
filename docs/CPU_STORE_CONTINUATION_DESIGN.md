@@ -50,6 +50,14 @@ The production design must therefore separate two lifetimes:
    per-entry ledger, never a single instruction slot that blocks the next
    guest store.
 
+The helper `release_cpu_store_continuation_after_enqueue()` now implements
+the instruction-slot release boundary. A regression publishes one store,
+releases the continuation slot, publishes a second store before the first
+retires, then verifies that retiring the older entry does not acknowledge or
+corrupt the second continuation. The two queue entries subsequently retire
+in FIFO order and both RAM values are checked. This validates the ownership
+primitive, not live interpreter suspension/resumption.
+
 Consequences for the next implementation:
 - Do not use the current CPU-owned single continuation record as a tracker
   for a store after it has been published.
