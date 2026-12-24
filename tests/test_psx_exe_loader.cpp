@@ -820,7 +820,7 @@ auto test_psx_exe_loader() -> bool {
         do { std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false; } while (false);
 
     auto short_payload = file;
-    write_u32(short_payload, 0x1CU, 21U);
+    write_u32(short_payload, 0x1CU, 0x801U);
     const auto short_payload_result = nemesis::parse_psx_exe(short_payload);
     if (short_payload_result.error != nemesis::PsxExeError::payload_too_small)
         do { std::fprintf(stderr, "[PS-X EXE loader] failure at line %d\n", __LINE__); return false; } while (false);
