@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nemesis/mips/instruction.hpp>
+#include <nemesis/mips/write_queue.hpp>
 
 #include <cstdint>
 
@@ -135,6 +136,28 @@ struct CpuStoreContinuationState final {
         queue_entry_id == 0U || queue_entry_id != state.queue_entry_id)
         return false;
     state.phase = CpuStoreContinuationPhase::retired;
+    return true;
+}
+
+// Publish the staged payload to the architectural four-entry W-buffer
+// and capture the exact FIFO identity in one operation. A full queue leaves
+// the continuation in payload_staged so its owner can retry without
+// recomputing the effective address or rereading source GPRs.
+[[nodiscard]] constexpr auto publish_cpu_store_continuation(
+    CpuWriteQueue& queue,
+    CpuStoreContinuationState& state) noexcept -> bool {
+    if (state.phase != CpuStoreContinuationPhase::payload_staged) return false;
+    std::uint64_t entry_id = 0U;
+    if (!queue.enqueue_with_id(
+            state.bus_address, state.bus_value, state.byte_enable, entry_id))
+        return false;
+    if (!mark_cpu_store_continuation_enqueued(entry_id, state)) {
+        // This transition is guaranteed by the phase check above; keep the
+        // defensive rollback explicit if the lifecycle is extended later.
+        CpuWriteQueueEntry discarded{};
+        (void)queue.pop(discarded);
+        return false;
+    }
     return true;
 }
 
