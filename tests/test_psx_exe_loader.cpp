@@ -15,6 +15,7 @@
 #include <string>
 #include <system_error>
 #include <cstring>
+#include <cstdio>
 #include <vector>
 
 namespace {
@@ -264,8 +265,11 @@ auto check_cue_disc_boot_handoff() -> bool {
     constexpr std::size_t bios_setup_instruction_count = 30U;
     for (std::size_t instruction = 0U;
          instruction < bios_setup_instruction_count; ++instruction) {
-        if (machine.step() != nemesis::mips::StepResult::executed)
+        const auto step = machine.step();
+        if (step != nemesis::mips::StepResult::executed) {
+            std::fprintf(stderr, "BIOS setup step %zu failed: %u PC=%08X\\n", instruction, static_cast<unsigned>(step), machine.cpu().pc());
             return false;
+        }
     }
     std::uint8_t cdrom_response = 0xFFU;
     const auto cdrom_base = nemesis::mips::CdromController::base_address;
@@ -277,12 +281,19 @@ auto check_cue_disc_boot_handoff() -> bool {
     machine.bus().advance_cpu_cycles(
         nemesis::mips::CdromController::normal_sector_period_cycles +
         512U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
+    std::uint32_t debug_chcr = 0U, debug_dicr = 0U;
+    machine.bus().read32(0x1F8010B8U, debug_chcr);
+    machine.bus().read32(0x1F8010F4U, debug_dicr);
+    std::fprintf(stderr, "after DMA advance: PC=%08X CHCR=%08X DICR=%08X I_STAT=%08X\\n", machine.cpu().pc(), debug_chcr, debug_dicr, machine.bus().interrupts().status());
     // Resume guest firmware after the host advances device time. The guest
     // reads DMA3 completion state and acknowledges only IRQ3 through I_STAT.
     for (std::size_t instruction = 30U;
          instruction < bios_program.size(); ++instruction) {
-        if (machine.step() != nemesis::mips::StepResult::executed)
+        const auto step = machine.step();
+        if (step != nemesis::mips::StepResult::executed) {
+            std::fprintf(stderr, "BIOS completion step %zu failed: %u PC=%08X\\n", instruction, static_cast<unsigned>(step), machine.cpu().pc());
             return false;
+        }
     }
     for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
         std::uint32_t actual = 0U;
@@ -295,9 +306,10 @@ auto check_cue_disc_boot_handoff() -> bool {
             (static_cast<std::uint32_t>(expected[offset + 3U]) << 24U);
         if (machine.bus().read32(
                 0x00004000U + static_cast<std::uint32_t>(offset), actual) !=
-                nemesis::mips::MemoryAccess::success ||
-            actual != expected_word)
+                nemesis::mips::MemoryAccess::success || actual != expected_word) {
+            std::fprintf(stderr, "DMA RAM mismatch word=%zu actual=%08X expected=%08X\\n", word_index, actual, expected_word);
             return false;
+        }
     }
     std::uint32_t dma_control = 0U;
     std::uint32_t dma_interrupt = 0U;
@@ -308,8 +320,10 @@ auto check_cue_disc_boot_handoff() -> bool {
         (dma_control & (1U << 24U)) != 0U ||
         (dma_interrupt & ((1U << 27U) | (1U << 31U))) !=
             ((1U << 27U) | (1U << 31U)) ||
-        (machine.bus().interrupts().status() & (1U << 3U)) == 0U)
+        (machine.bus().interrupts().status() & (1U << 3U)) == 0U) {
+        std::fprintf(stderr, "DMA status check failed CHCR=%08X DICR=%08X I_STAT=%08X\\n", dma_control, dma_interrupt, machine.bus().interrupts().status());
         return false;
+    }
     std::uint32_t guest_chcr = 0U;
     std::uint32_t guest_dicr = 0U;
     std::uint32_t guest_i_stat = 0xFFFFFFFFU;
@@ -322,8 +336,10 @@ auto check_cue_disc_boot_handoff() -> bool {
         (guest_chcr & (1U << 24U)) != 0U ||
         (guest_dicr & ((1U << 27U) | (1U << 31U))) !=
             ((1U << 27U) | (1U << 31U)) || guest_i_stat != 0U ||
-        (machine.bus().interrupts().status() & (1U << 3U)) != 0U)
+        (machine.bus().interrupts().status() & (1U << 3U)) != 0U) {
+        std::fprintf(stderr, "Guest status failed CHCR=%08X DICR=%08X I_STAT=%08X IRQ=%08X\\n", guest_chcr, guest_dicr, guest_i_stat, machine.bus().interrupts().status());
         return false;
+    }
     machine.eject_disc();
     if (machine.disc_loaded() ||
         machine.reset_for_bios_boot() !=
