@@ -33,6 +33,7 @@ auto test_disc_image() -> bool;
 auto test_cdrom_controller() -> bool;
 auto test_cdrom_sector_stream() -> bool;
 auto test_disc_image_track_source() -> bool;
+auto test_iso9660() -> bool;
 auto test_xa_adpcm_decoder() -> bool;
 auto test_spu_cd_audio_input() -> bool;
 auto test_spu_adpcm_decoder() -> bool;
@@ -110,6 +111,8 @@ int main() {
     const bool cdrom_sector_stream_ok = test_cdrom_sector_stream();
     std::cerr << "[RUN] test_disc_image_track_source" << std::endl;
     const bool disc_image_track_source_ok = test_disc_image_track_source();
+    std::cerr << "[RUN] test_iso9660" << std::endl;
+    const bool iso9660_ok = test_iso9660();
     std::cerr << "[RUN] test_xa_adpcm_decoder" << std::endl;
     const bool xa_adpcm_decoder_ok = test_xa_adpcm_decoder();
     std::cerr << "[RUN] test_spu_cd_audio_input" << std::endl;
@@ -175,5 +178,5 @@ int main() {
         mips_memory_ok && psx_exe_loader_ok && mips_exceptions_ok &&
         interrupt_controller_ok && sio0_ok && sio1_ok && memory_card_storage_ok && psx_bus_ok && mips_bus_execution_ok &&
         dma_controller_ok && mdec_controller_ok && psx_gpu_ok && timer_controller_ok && video_clock_bridge_ok && rational_phase_accumulator_ok && cue_sheet_ok &&
-        disc_image_ok && cdrom_controller_ok && cdrom_sector_stream_ok && disc_image_track_source_ok && xa_adpcm_decoder_ok && spu_cd_audio_input_ok && spu_adpcm_decoder_ok && spu_adsr_ok && spu_ram_ok && spu_voice_registers_ok && spu_voice_playback_ok && spu_voice_playback_bank_ok && spu_register_file_ok && spu_reverb_ok) ? EXIT_SUCCESS : EXIT_FAILURE;
+        disc_image_ok && cdrom_controller_ok && cdrom_sector_stream_ok && disc_image_track_source_ok && iso9660_ok && xa_adpcm_decoder_ok && spu_cd_audio_input_ok && spu_adpcm_decoder_ok && spu_adsr_ok && spu_ram_ok && spu_voice_registers_ok && spu_voice_playback_ok && spu_voice_playback_bank_ok && spu_register_file_ok && spu_reverb_ok) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
