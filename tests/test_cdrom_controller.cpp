@@ -248,6 +248,45 @@ auto test_cdrom_controller() -> bool {
     if (first_source.sectors_read != 1U || replacement_source.sectors_read != 1U)
         return false;
 
+    // ReadS is a one-sector command even when the host advances several
+    // sector periods at once. The unused elapsed time must not leak into the
+    // next ReadS command as an immediate catch-up burst.
+    PsxBus single_read_bus{};
+    TestCdromSectorSource single_read_source{};
+    single_read_bus.set_cdrom_sector_source(&single_read_source);
+    const auto single_read_write = [&single_read_bus](
+        std::uint32_t offset, std::uint8_t data) {
+        return single_read_bus.write8(CdromController::base_address + offset, data) ==
+            MemoryAccess::success;
+    };
+    if (!single_read_write(0U, 0U) ||
+        !single_read_write(2U, 0x00U) || !single_read_write(2U, 0x02U) ||
+        !single_read_write(2U, 0x00U) ||
+        !single_read_write(1U, CdromController::command_setloc) ||
+        single_read_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        !single_read_write(1U, CdromController::command_read_s) ||
+        single_read_bus.read8(base + 1U, value) != MemoryAccess::success)
+        return false;
+    single_read_bus.advance_cpu_cycles(sector_period * 3U);
+    if (single_read_source.sectors_read != 1U ||
+        !single_read_write(3U, 0x80U))
+        return false;
+    for (unsigned i = 0U; i < 2048U; ++i) {
+        if (single_read_bus.read8(base + 2U, value) != MemoryAccess::success ||
+            value != 150U) return false;
+    }
+    if (!single_read_write(0U, 1U) || !single_read_write(3U, 0x01U) ||
+        !single_read_write(0U, 0U) ||
+        !single_read_write(1U, CdromController::command_read_s) ||
+        single_read_bus.read8(base + 1U, value) != MemoryAccess::success)
+        return false;
+    single_read_bus.advance_cpu_cycles(sector_period);
+    if (single_read_source.sectors_read != 2U ||
+        !single_read_write(3U, 0x80U) ||
+        single_read_bus.read8(base + 2U, value) != MemoryAccess::success ||
+        value != 151U)
+        return false;
+
     // GetTN/GetTD read the optional TOC metadata from the configured source.
     PsxBus toc_bus{};
     TestCdromSectorSource toc_source{};
