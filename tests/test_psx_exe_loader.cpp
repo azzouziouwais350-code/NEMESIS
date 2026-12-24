@@ -190,13 +190,14 @@ auto check_cue_disc_boot_handoff() -> bool {
             nemesis::mips::PsxBootMachineMediaError::bios_not_loaded)
         return false;
     std::array<std::byte, nemesis::mips::PsxBus::bios_rom_size> bios{};
-    // Synthetic firmware program: use guest MIPS stores to program
-    // Setloc (00:02:00) and ReadS through the CD-ROM MMIO registers.
-    // Sector delivery and FIFO reads are checked below through the same bus.
-    constexpr std::array<std::uint32_t, 13U> bios_program{
+    // Synthetic firmware program: guest MIPS code configures Setloc/ReadS,
+    // enables the CD-ROM data request, and programs DMA3 (DPCR, DICR, MADR,
+    // BCR and CHCR). The host advances the shared hardware clock; it does not
+    // write the DMA registers or copy sector bytes into RAM.
+    constexpr std::array<std::uint32_t, 27U> bios_program{
         0x3C011F80U, // lui   r1, 0x1F80
         0x34211800U, // ori   r1, r1, 0x1800
-        0xA0200000U, // sb    r0, 0(r1)   (select index 0)
+        0xA0200000U, // sb    r0, 0(r1)   (select CD-ROM index 0)
         0x24020000U, // addiu r2, r0, 0  (minute)
         0xA0220002U, // sb    r2, 2(r1)   (Setloc parameter)
         0x24020002U, // addiu r2, r0, 2  (second)
@@ -206,7 +207,24 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x24020002U, // addiu r2, r0, 2  (Setloc)
         0xA0220001U, // sb    r2, 1(r1)  (issue Setloc)
         0x2402001BU, // addiu r2, r0, 0x1B (ReadS)
-        0xA0220001U  // sb    r2, 1(r1)  (issue ReadS)
+        0xA0220001U, // sb    r2, 1(r1)  (issue ReadS)
+        0x24020080U, // addiu r2, r0, 0x80 (enable data request)
+        0xA0220003U, // sb    r2, 3(r1)
+        0x3C031F80U, // lui   r3, 0x1F80
+        0x346310F0U, // ori   r3, r3, 0x10F0 (DMA DPCR)
+        0x3C020765U, // lui   r2, 0x0765
+        0x3442C321U, // ori   r2, r2, 0xC321
+        0xAC620000U, // sw    r2, 0(r3) (enable DMA3 priority)
+        0x3C020088U, // lui   r2, 0x0088 (DICR master + channel 3 enable)
+        0xAC620004U, // sw    r2, 4(r3)
+        0x3C041F80U, // lui   r4, 0x1F80
+        0x348410B0U, // ori   r4, r4, 0x10B0 (DMA3 channel)
+        0x24024000U, // addiu r2, r0, 0x4000 (destination)
+        0xAC820000U, // sw    r2, 0(r4) (MADR)
+        0x24020200U, // addiu r2, r0, 512 (BCR words)
+        0xAC820004U, // sw    r2, 4(r4) (BCR)
+        0x3C021100U, // lui   r2, 0x1100 (manual, from RAM, start)
+        0xAC820008U  // sw    r2, 8(r4) (CHCR)
     };
     for (std::size_t instruction = 0U;
          instruction < bios_program.size(); ++instruction) {
@@ -241,19 +259,33 @@ auto check_cue_disc_boot_handoff() -> bool {
             return false;
     }
     machine.bus().advance_cpu_cycles(
-        nemesis::mips::CdromController::normal_sector_period_cycles);
-    if (machine.bus().write8(cdrom_base + 3U, 0x80U) !=
-        nemesis::mips::MemoryAccess::success)
-        return false;
-    std::array<std::uint8_t, 2048U> bios_read_sector{};
-    for (auto& byte : bios_read_sector) {
-        if (machine.bus().read8(cdrom_base + 2U, byte) !=
-            nemesis::mips::MemoryAccess::success)
+        nemesis::mips::CdromController::normal_sector_period_cycles +
+        512U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
+    for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
+        std::uint32_t actual = 0U;
+        const auto offset = word_index * 4U;
+        const auto& expected = fixture.sectors[16U];
+        const auto expected_word =
+            static_cast<std::uint32_t>(expected[offset]) |
+            (static_cast<std::uint32_t>(expected[offset + 1U]) << 8U) |
+            (static_cast<std::uint32_t>(expected[offset + 2U]) << 16U) |
+            (static_cast<std::uint32_t>(expected[offset + 3U]) << 24U);
+        if (machine.bus().read32(
+                0x00004000U + static_cast<std::uint32_t>(offset), actual) !=
+                nemesis::mips::MemoryAccess::success ||
+            actual != expected_word)
             return false;
     }
-    if (!std::equal(
-            bios_read_sector.begin(), bios_read_sector.end(),
-            fixture.sectors[16U].begin()))
+    std::uint32_t dma_control = 0U;
+    std::uint32_t dma_interrupt = 0U;
+    if (machine.bus().read32(0x1F8010B8U, dma_control) !=
+            nemesis::mips::MemoryAccess::success ||
+        machine.bus().read32(0x1F8010F4U, dma_interrupt) !=
+            nemesis::mips::MemoryAccess::success ||
+        (dma_control & (1U << 24U)) != 0U ||
+        (dma_interrupt & ((1U << 27U) | (1U << 31U))) !=
+            ((1U << 27U) | (1U << 31U)) ||
+        (machine.bus().interrupts().status() & (1U << 3U)) == 0U)
         return false;
     machine.eject_disc();
     if (machine.disc_loaded() ||
