@@ -1,5 +1,6 @@
 #include <nemesis/mips/psx_exe_loader.hpp>
 #include <nemesis/mips/interpreter.hpp>
+#include <nemesis/mips/psx_bus.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -114,6 +115,26 @@ auto test_psx_exe_loader() -> bool {
     write_u32(bad_entry, 0x10U, 0x80010002U);
     const auto entry_result = load_psx_exe(bad_entry, state, memory);
     if (entry_result.error != PsxExeLoadError::invalid_entry_point) return false;
+
+    // Full-machine handoff: the same PS-X EXE fixture must load into the
+    // RAM owned by PsxBus and execute through the timed CPU/bus path.
+    nemesis::mips::PsxBus bus{};
+    CpuState bus_state{};
+    const auto bus_loaded = load_psx_exe(file, bus_state, bus);
+    if (!bus_loaded || bus_state.pc() != 0x80010000U ||
+        bus_state.next_pc() != 0x80010004U ||
+        bus_state.read_gpr(28U) != 0x12345678U ||
+        bus_state.read_gpr(29U) != 0x801F1000U ||
+        step_instruction(bus_state, bus) != StepResult::executed ||
+        bus_state.read_gpr(8U) != 42U ||
+        step_instruction(bus_state, bus) != StepResult::executed ||
+        bus_state.read_gpr(9U) != 43U ||
+        bus_state.cpu_shared_clock_scheduler().ledger().total_cycles == 0U)
+        return false;
+    std::uint32_t bus_bss = 0xFFFFFFFFU;
+    if (bus.read32(0x80010008U, bus_bss) !=
+            nemesis::mips::MemoryAccess::success || bus_bss != 0U)
+        return false;
 
     return true;
 }

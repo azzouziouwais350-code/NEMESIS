@@ -1,4 +1,5 @@
 #include <nemesis/mips/psx_exe_loader.hpp>
+#include <nemesis/mips/psx_bus.hpp>
 
 #include <cstdint>
 
@@ -55,6 +56,13 @@ auto load_psx_exe(
     state.set_next_pc(header.entry_point + 4U);
 
     return {};
+}
+
+auto load_psx_exe(
+    std::span<const std::byte> file,
+    CpuState& state,
+    PsxBus& bus) noexcept -> PsxExeLoadResult {
+    return load_psx_exe(file, state, bus.memory());
 }
 
 } // namespace nemesis::mips

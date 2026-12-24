@@ -8,6 +8,8 @@
 
 namespace nemesis::mips {
 
+class PsxBus;
+
 enum class PsxExeLoadError : unsigned char {
     none,
     invalid_executable,
@@ -31,5 +33,12 @@ struct PsxExeLoadResult final {
     std::span<const std::byte> file,
     CpuState& state,
     GuestMemory& memory) noexcept -> PsxExeLoadResult;
+
+// Full-machine overload: loads through the RAM owned by PsxBus so the
+// executable can be stepped immediately with the timed bus interpreter.
+[[nodiscard]] auto load_psx_exe(
+    std::span<const std::byte> file,
+    CpuState& state,
+    PsxBus& bus) noexcept -> PsxExeLoadResult;
 
 } // namespace nemesis::mips
