@@ -174,7 +174,7 @@ auto test_iso9660() -> bool {
         return fail(16);
 
     constexpr char boot_config_text[] =
-        "TCB = 4\\r\\nBOOT = cdrom:\\\\SLUS_005.06;1\\r\\n";
+        "TCB = 4\r\nBOOT = cdrom:\\SLUS_005.06;1\r\n";
     const auto boot_bytes = std::span<const std::uint8_t>(
         reinterpret_cast<const std::uint8_t*>(boot_config_text),
         sizeof(boot_config_text) - 1U);
@@ -186,7 +186,7 @@ auto test_iso9660() -> bool {
                          boot_config.boot_path_length) != "SLUS_005.06;1")
         return fail(17);
 
-    constexpr char nested_boot_text[] = "boot = CDROM:/DIR/GAME.EXE;1\\n";
+    constexpr char nested_boot_text[] = "boot = CDROM:/DIR/GAME.EXE;1\n";
     const auto nested_boot_bytes = std::span<const std::uint8_t>(
         reinterpret_cast<const std::uint8_t*>(nested_boot_text),
         sizeof(nested_boot_text) - 1U);
@@ -196,7 +196,7 @@ auto test_iso9660() -> bool {
                          boot_config.boot_path_length) != "DIR/GAME.EXE;1")
         return fail(18);
 
-    constexpr char no_boot_text[] = "TCB = 4\\r\\n";
+    constexpr char no_boot_text[] = "TCB = 4\r\n";
     const auto no_boot_bytes = std::span<const std::uint8_t>(
         reinterpret_cast<const std::uint8_t*>(no_boot_text),
         sizeof(no_boot_text) - 1U);
