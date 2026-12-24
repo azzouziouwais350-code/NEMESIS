@@ -143,6 +143,10 @@ auto test_iso9660() -> bool {
         return fail(9);
 
     std::array<std::uint8_t, 4096U> crossing{};
+    for (std::size_t i = 0U; i < 60U; ++i)
+        make_directory_record(
+            std::span<std::uint8_t>(crossing).subspan(i * 34U, 34U),
+            10U, 1U, 0U, static_cast<std::uint8_t>('A'));
     make_directory_record_name(
         std::span<std::uint8_t>(crossing).subspan(2040U, 48U),
         90U, 128U, 0U, system_cnf);
