@@ -1,6 +1,6 @@
 # DMA Bus Arbitration Audit
 
-Status: **All seven PS1 DMA channels have a shared request/grant path. MDEC now has a software block-to-pixel pipeline with DMA0 input and DMA1 output coverage across 4/8-bit monochrome and 15/24-bit RGB; hardware fidelity and timing remain provisional. Expansion PIO remains an endpoint adapter. Timing calibration and hardware validation remain open.**
+Status: **All seven PS1 DMA channels have a shared request/grant path. MDEC now has a software block-to-pixel pipeline with DMA0 input and DMA1 output coverage across 4/8-bit monochrome and 15/24-bit RGB. DICR channel flags are generated at completed GPU linked-list nodes and MDEC/SPU SyncMode 1 block boundaries when the corresponding channel enable is set; hardware fidelity and timing remain provisional. Expansion PIO remains an endpoint adapter. Timing calibration and hardware validation remain open.**
 
 ## Implemented architecture
 
@@ -45,6 +45,7 @@ No cycle-accuracy claim is made.
 - [x] Timed CPU `LW` stalls through an active GPU DMA2 node, then completes in the inter-node CPU slot before the next node payload is delivered; four-platform CI passed in workflow `50618581713`.
 - [x] DMA0 input and DMA1 output endpoint transfers, request-mode backpressure/resume, completion and MADR updates.
 - [x] MDEC DMA0 request-mode starvation/resume against a full input FIFO and DMA1 staged-output refill across split requests; see `docs/MDEC_PIPELINE_AUDIT.md`.
+- [x] DICR per-slice completion flags: GPU DMA2 linked-list nodes (channel flag bit 26), MDEC DMA0/1 SyncMode 1 blocks (bits 24/25), and SPU DMA4 SyncMode 1 blocks (bit 28). Regression coverage verifies a non-final node/block raises DICR and I_STAT while CHCR remains BUSY, with final completion retaining its existing behavior. MDEC input and SPU block paths are directly exercised; the shared MDEC request-mode logic also handles DMA1 output. GCC, Clang and MSVC passed workflow `51561735177`.
 - [x] MDEC0/MDEC1 MMIO mapping, reset/status/control behavior, MDEC(1)/(2)/(3) parameter-word accounting, and internal MDEC DMA endpoint wiring; see `mdec_controller.hpp`.
 - [x] DMA5 manual-mode RAM-to-expansion and expansion-to-RAM transfers, readiness starvation and resume in both directions without losing MADR progress, and unsupported-mode rejection; four-platform CI passed in workflow `50818709560`.
 - [x] DMA5 PIO starvation versus DMA6 OTC startup arbitration is checked one system clock at a time: PIO remains pending at its original MADR through the three-clock OTC startup window, OTC then receives its grant, and PIO resumes after readiness returns. The regression also checks DICR channel flags and I_STAT IRQ visibility at each boundary: no completion flags/IRQ during startup, DMA6 only after OTC completion, then DMA5 and DMA6 after PIO resumes. Workflow `50843158330` (attempt 2) passed all four CI environments: GCC, Clang, AppleClang and MSVC.
