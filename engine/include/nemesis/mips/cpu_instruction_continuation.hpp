@@ -273,12 +273,12 @@ struct CpuInstructionContinuation final {
      switch (state.instruction.operation) {
      case Operation::sb:
          byte_enable = static_cast<std::uint8_t>(1U << offset);
-         bus_value &= 0xFFU;
+         bus_value = (bus_value & 0xFFU) << (offset * 8U);
          break;
      case Operation::sh:
          if ((address & 1U) != 0U) return false;
          byte_enable = static_cast<std::uint8_t>(3U << (offset & 2U));
-         bus_value &= 0xFFFFU;
+         bus_value = (bus_value & 0xFFFFU) << ((offset & 2U) * 8U);
          break;
      case Operation::sw:
          if (offset != 0U) return false;
