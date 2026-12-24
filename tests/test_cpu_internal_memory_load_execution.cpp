@@ -917,12 +917,35 @@ auto test_cpu_internal_memory_load_execution() -> bool {
         deferred_bus.interrupts().write_mask(irq_line);
         synchronous_bus.interrupts().request(irq_line);
         synchronous_bus.interrupts().write_mask(irq_line);
-        CpuInternalMemoryLoadExecutionResult deferred_result{};
+        CpuInternalMemoryLoadExecutionResult deferred_result{
+            0xAAAAAAAAU, 0xBBBBBBBBU, 0xCCCCCCCCU, 0xDDDDDDDDU,
+            0xEEEEEEEEU, 0xFFFFFFFFU, 0x12345678U, 9U, 10U, true, true
+        };
+        // A live-state conflict must not consume the captured sample or
+        // overwrite the caller's output. The pending IRQ remains asserted
+        // while the caller restores the instruction's source snapshot.
+        deferred_cpu.write_gpr(1U, ram_address + 4U);
+        if (commit_cpu_internal_memory_load_execution(
+                deferred_cpu, deferred_result, continuation) ||
+            !cpu_internal_memory_load_execution_is_coherent(continuation) ||
+            continuation.instruction.phase !=
+                CpuInstructionContinuationPhase::ready_to_resume ||
+            !continuation.instruction.sample_valid ||
+            continuation.instruction.sampled_value != expected_value ||
+            probe.reads != 1U ||
+            deferred_result.instruction_pc != 0xAAAAAAAAU ||
+            deferred_result.instruction_word != 0xBBBBBBBBU ||
+            deferred_result.sampled_value != 0xDDDDDDDDU ||
+            deferred_cpu.pc() != instruction_pc ||
+            deferred_cpu.next_pc() != successor_pc)
+            return false;
+        deferred_cpu.write_gpr(1U, ram_address);
         if (!commit_cpu_internal_memory_load_execution(
                 deferred_cpu, deferred_result, continuation) ||
             deferred_result.sampled_value != expected_value ||
             deferred_result.result_value != expected_value ||
-            continuation.instruction.phase != CpuInstructionContinuationPhase::idle)
+            continuation.instruction.phase != CpuInstructionContinuationPhase::idle ||
+            probe.reads != 1U)
             return false;
         if (execute_instruction(synchronous_cpu, instruction, synchronous_bus) !=
             StepResult::executed ||
