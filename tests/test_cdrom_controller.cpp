@@ -4,6 +4,8 @@
 #include <nemesis/mips/cpu_state.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 
@@ -44,6 +46,26 @@ public:
         return true;
     }
     std::uint32_t sectors_read{};
+};
+
+class TestCdromPioEndpoint final : public nemesis::mips::PioDmaEndpoint {
+public:
+    [[nodiscard]] auto can_accept_input() const noexcept -> bool override {
+        return false;
+    }
+    auto write_input(std::uint32_t) noexcept -> bool override { return false; }
+    [[nodiscard]] auto has_output() const noexcept -> bool override {
+        return output_ready && output_index < output_words.size();
+    }
+    auto read_output(std::uint32_t& word) noexcept -> bool override {
+        if (!has_output()) return false;
+        word = output_words[output_index++];
+        return true;
+    }
+    std::array<std::uint32_t, 2U> output_words{
+        0xA1B2C3D4U, 0xE5F60718U};
+    std::size_t output_index{};
+    bool output_ready{true};
 };
 
 class TestXaSectorSource final : public nemesis::mips::CdromSectorSource {
@@ -635,6 +657,106 @@ auto test_cdrom_controller() -> bool {
     if (bus.write8(base + 4U, 0U) != MemoryAccess::unmapped ||
         bus.read8(base + 4U, value) != MemoryAccess::unmapped)
         return false;
+    // Runtime DPCR rewrites during an active CD-ROM transfer. DMA3 wins
+    // its first ready word, PIO5 takes the next arbitration boundary, then
+    // DMA3 reclaims the bus when both requests become ready together.
+    {
+        PsxBus dynamic_bus{};
+        TestCdromSectorSource dynamic_source{};
+        TestCdromPioEndpoint dynamic_pio{};
+        dynamic_bus.set_cdrom_sector_source(&dynamic_source);
+        dynamic_bus.set_pio_dma_endpoint(&dynamic_pio);
+        const auto cd_write = [&dynamic_bus](std::uint32_t offset,
+                                               std::uint8_t data) {
+            return dynamic_bus.write8(CdromController::base_address + offset, data) ==
+                MemoryAccess::success;
+        };
+        constexpr std::uint32_t dma3_madr = 0x1F8010B0U;
+        constexpr std::uint32_t dma3_bcr = 0x1F8010B4U;
+        constexpr std::uint32_t dma3_chcr = 0x1F8010B8U;
+        constexpr std::uint32_t dma5_madr = 0x1F8010D0U;
+        constexpr std::uint32_t dma5_bcr = 0x1F8010D4U;
+        constexpr std::uint32_t dma5_chcr = 0x1F8010D8U;
+        constexpr std::uint32_t cd_destination = 0x0000C000U;
+        constexpr std::uint32_t pio_destination = 0x0000C100U;
+        constexpr std::uint32_t dpcr_dma3_first = 0x00F08000U;
+        constexpr std::uint32_t dpcr_dma5_first = 0x0080F000U;
+        if (!cd_write(0U, 0U) || !cd_write(2U, 0x00U) ||
+            !cd_write(2U, 0x02U) || !cd_write(2U, 0x00U) ||
+            !cd_write(1U, CdromController::command_setloc) ||
+            !cd_write(1U, CdromController::command_read_n))
+            return false;
+        dynamic_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
+        if (!cd_write(0U, 0U) || !cd_write(3U, 0x80U) ||
+            dynamic_bus.write32(0x1F801018U, 0x22000000U) !=
+                MemoryAccess::success ||
+            dynamic_bus.write32(cd_destination, 0xDEADC0DEU) !=
+                MemoryAccess::success ||
+            dynamic_bus.write32(cd_destination + 4U, 0xDEADC0DEU) !=
+                MemoryAccess::success ||
+            dynamic_bus.write32(pio_destination, 0xDEADC0DEU) !=
+                MemoryAccess::success ||
+            dynamic_bus.write32(pio_destination + 4U, 0xDEADC0DEU) !=
+                MemoryAccess::success ||
+            dynamic_bus.write32(dma3_madr, cd_destination) != MemoryAccess::success ||
+            dynamic_bus.write32(dma3_bcr, 2U) != MemoryAccess::success ||
+            dynamic_bus.write32(dma3_chcr, 0x11000000U) != MemoryAccess::success ||
+            dynamic_bus.write32(dma5_madr, pio_destination) != MemoryAccess::success ||
+            dynamic_bus.write32(dma5_bcr, 2U) != MemoryAccess::success ||
+            dynamic_bus.write32(dma_dpcr, dpcr_dma3_first) != MemoryAccess::success)
+            return false;
+
+        // Leave one clock on DMA3's 15-clock DEV5 interval, then make PIO
+        // pending. Both requests are eligible at the following arbitration.
+        dynamic_bus.advance_cpu_cycles(14U);
+        if (dynamic_bus.write32(dma5_chcr, 0x11000000U) !=
+                MemoryAccess::success)
+            return false;
+        dynamic_bus.advance_cpu_cycles(1U);
+        if (dynamic_bus.read32(cd_destination, dma_word) !=
+                MemoryAccess::success || dma_word != 0x96969696U ||
+            dynamic_bus.read32(pio_destination, dma_word) !=
+                MemoryAccess::success || dma_word != 0xDEADC0DEU)
+            return false;
+
+        // Reverse priority: PIO5 receives the next available grant.
+        if (dynamic_bus.write32(dma_dpcr, dpcr_dma5_first) != MemoryAccess::success)
+            return false;
+        dynamic_bus.advance_cpu_cycles(1U);
+        if (dynamic_pio.output_index != 1U ||
+            dynamic_bus.read32(pio_destination, dma_word) !=
+                MemoryAccess::success || dma_word != 0xA1B2C3D4U)
+            return false;
+
+        // Hold PIO's second request while DMA3's next word timer matures.
+        dynamic_pio.output_ready = false;
+        dynamic_bus.advance_cpu_cycles(13U);
+        if (dynamic_bus.read32(cd_destination + 4U, dma_word) !=
+                MemoryAccess::success || dma_word != 0xDEADC0DEU ||
+            dynamic_pio.output_index != 1U)
+            return false;
+
+        // Restore DMA3 priority just before both requests are ready. The CD
+        // word must win this boundary; PIO resumes on the following clock.
+        dynamic_pio.output_ready = true;
+        if (dynamic_bus.write32(dma_dpcr, dpcr_dma3_first) != MemoryAccess::success)
+            return false;
+        dynamic_bus.advance_cpu_cycles(1U);
+        if (dynamic_bus.read32(cd_destination + 4U, dma_word) !=
+                MemoryAccess::success || dma_word != 0x96969696U ||
+            dynamic_pio.output_index != 1U)
+            return false;
+        dynamic_bus.advance_cpu_cycles(1U);
+        if (dynamic_pio.output_index != 2U ||
+            dynamic_bus.read32(pio_destination + 4U, dma_word) !=
+                MemoryAccess::success || dma_word != 0xE5F60718U ||
+            dynamic_bus.read32(dma3_chcr, dma_word) != MemoryAccess::success ||
+            (dma_word & (1U << 24U)) != 0U ||
+            dynamic_bus.read32(dma5_chcr, dma_word) != MemoryAccess::success ||
+            (dma_word & (1U << 24U)) != 0U)
+            return false;
+    }
+
     // Shared-bus arbitration: DMA4 has higher DPCR priority than DMA3.
     // DMA4 owns the first complete 16-word block; DMA3 then uses the bus
     // during the SPU FIFO/DREQ gap before DMA4 receives its next block.
