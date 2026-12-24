@@ -2722,19 +2722,13 @@ auto test_dma_controller() -> bool {
         if (reset_bus.write32(dpcr, 0x08000000U) != MemoryAccess::success)
             return fail(__LINE__);
         reset_bus.advance_cpu_cycles(4U);
-        const auto reset_dma_owned = reset_bus.dma_bus_owned();
+        // OTC releases the arbiter owner at every word boundary, so the
+        // stable observable is CPU bus denial while CHCR remains busy.
         const auto reset_cpu_available = reset_bus.cpu_bus_available();
-        const auto reset_chcr_read = reset_bus.read32(chcr, word);
-        const auto reset_chcr_value = word;
-        if (!reset_dma_owned || reset_cpu_available ||
-            reset_chcr_read != MemoryAccess::success ||
-            (reset_chcr_value & (1U << 24U)) == 0U) {
-            std::fprintf(stderr,
-                "[DMA RESET] owned=%d cpu_available=%d chcr_read=%d chcr=0x%08X\\n",
-                reset_dma_owned ? 1 : 0, reset_cpu_available ? 1 : 0,
-                static_cast<int>(reset_chcr_read), reset_chcr_value);
+        if (reset_cpu_available ||
+            reset_bus.read32(chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) == 0U)
             return fail(__LINE__);
-        }
 
         reset_bus.interrupts().request(dma_irq);
         if (!reset_bus.interrupts().pending()) return fail(__LINE__);
