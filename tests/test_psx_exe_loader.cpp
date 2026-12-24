@@ -696,12 +696,15 @@ auto check_cue_disc_boot_handoff() -> bool {
         machine.cpu().read_gpr(9U) != 43U ||
         machine.cpu().pc() != 0x80010014U ||
         machine.bus().read32(0x00020000U, completion_marker) !=
-            nemesis::mips::MemoryAccess::success || completion_marker != 0x5A5A5A5AU) {
+            nemesis::mips::MemoryAccess::success || completion_marker != 0x00005A5AU) {
         std::fprintf(stderr,
-            "EXE guest entry: first=%u second=%u r8=%08X r9=%08X pc=%08X\\n",
-            static_cast<unsigned>(entry_first),
-            static_cast<unsigned>(entry_second), machine.cpu().read_gpr(8U),
-            machine.cpu().read_gpr(9U), machine.cpu().pc());
+            "EXE guest entry: steps=%u,%u,%u,%u,%u r8=%08X r9=%08X pc=%08X marker=%08X\\n",
+            static_cast<unsigned>(entry_results[0]),
+            static_cast<unsigned>(entry_results[1]),
+            static_cast<unsigned>(entry_results[2]),
+            static_cast<unsigned>(entry_results[3]),
+            static_cast<unsigned>(entry_results[4]), machine.cpu().read_gpr(8U),
+            machine.cpu().read_gpr(9U), machine.cpu().pc(), completion_marker);
         return false;
     }
 
