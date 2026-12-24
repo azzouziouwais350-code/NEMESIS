@@ -374,6 +374,58 @@ struct Iso9660BootConfig final {
     return Iso9660Error::boot_entry_not_found;
 }
 
+// Resolves a slash-separated ISO 9660 path starting at the PVD root.
+// A caller-owned scratch buffer is reused for each directory level.
+template <typename ReadSector>
+[[nodiscard]] auto resolve_iso9660_path(
+    const Iso9660PrimaryVolumeDescriptor& volume,
+    std::span<const char> path,
+    std::span<std::uint8_t> directory_scratch,
+    ReadSector&& read_sector,
+    Iso9660DirectoryRecord& output) -> Iso9660Error {
+    if (path.empty() || path.front() == '/' || path.back() == '/')
+        return Iso9660Error::invalid_iso_path;
+    auto current_directory = volume.root_directory;
+    std::size_t component_start = 0U;
+    while (component_start < path.size()) {
+        auto component_end = component_start;
+        while (component_end < path.size() && path[component_end] != '/')
+            ++component_end;
+        const auto component_length = component_end - component_start;
+        if (component_length == 0U)
+            return Iso9660Error::invalid_iso_path;
+        for (std::size_t i = component_start; i < component_end; ++i)
+            if (path[i] == '\\' || path[i] < 0x21 || path[i] > 0x7E)
+                return Iso9660Error::invalid_iso_path;
+
+        const auto read_error = read_iso9660_directory(
+            volume, current_directory, directory_scratch, read_sector);
+        if (read_error != Iso9660Error::none) return read_error;
+        const auto directory_bytes = std::span<const std::uint8_t>(
+            directory_scratch.data(), current_directory.data_length);
+        const auto component_bytes = std::span<const std::uint8_t>(
+            reinterpret_cast<const std::uint8_t*>(path.data() + component_start),
+            component_length);
+        Iso9660DirectoryRecord found{};
+        const auto find_error = find_iso9660_directory_entry(
+            directory_bytes, component_bytes, found);
+        if (find_error != Iso9660Error::none) return find_error;
+
+        const bool last_component = component_end == path.size();
+        const bool is_directory = (found.flags & 0x02U) != 0U;
+        if (last_component) {
+            if (is_directory) return Iso9660Error::invalid_file_record;
+            output = found;
+            return Iso9660Error::none;
+        }
+        if (!is_directory)
+            return Iso9660Error::path_component_not_directory;
+        current_directory = found;
+        component_start = component_end + 1U;
+    }
+    return Iso9660Error::invalid_iso_path;
+}
+
 template <typename ReadSector>
 [[nodiscard]] auto read_iso9660_primary_volume_descriptor(
     ReadSector&& read_sector,
