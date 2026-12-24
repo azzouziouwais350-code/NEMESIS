@@ -68,7 +68,7 @@ auto test_iso9660() -> bool {
         descriptor.logical_block_size != 2048U ||
         descriptor.root_directory.extent_lba != 20U ||
         descriptor.root_directory.data_length != 2048U ||
-        descriptor.root_directory.identifier.size() != 1U)
+        descriptor.root_directory.identifier_length != 1U)
         return false;
 
     auto malformed = sector;
@@ -94,7 +94,7 @@ auto test_iso9660() -> bool {
     Iso9660DirectoryRecord parsed{};
     if (parse_iso9660_directory_record(record, parsed) != Iso9660Error::none ||
         parsed.extent_lba != 77U || parsed.data_length != 4096U ||
-        parsed.identifier.size() != 1U || parsed.identifier[0U] != 'A')
+        parsed.identifier_length != 1U || parsed.identifier[0U] != 'A')
         return false;
     record[14U] ^= 0x80U;
     return parse_iso9660_directory_record(record, parsed) ==
