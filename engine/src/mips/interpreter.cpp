@@ -423,6 +423,7 @@ public:
                 return {true, StepResult::continuation_conflict, 0U};
         }
 
+        const auto completed_instruction = continuation.instruction;
         if (!publish_cpu_store_continuation(cpu.write_queue(), continuation) ||
             !release_cpu_store_continuation_after_enqueue(continuation))
             return {true, StepResult::continuation_conflict, 0U};
@@ -441,7 +442,7 @@ public:
         auto& history = cpu.cpu_pipeline_state().last_completed_instruction();
         history.valid = true;
         history.successor_pc = successor;
-        history.gpr_write_mask = gpr_write_mask(continuation.instruction);
+        history.gpr_write_mask = gpr_write_mask(completed_instruction);
         history.destination_register = 0U;
         history.writeback_pending = false;
         return {true, StepResult::executed, 0U};
