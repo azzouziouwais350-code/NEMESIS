@@ -2706,6 +2706,41 @@ auto test_dma_controller() -> bool {
         }
     }
 
+    // Reset during an active OTC transfer must release DMA bus ownership,
+    // clear the DMA request/interrupt state, and restore channel registers.
+    {
+        PsxBus reset_bus{};
+        constexpr std::uint32_t reset_destination = 0x00006000U;
+        constexpr std::uint32_t dma_irq = 1U << 3U;
+        if (reset_bus.write32(madr, reset_destination) != MemoryAccess::success ||
+            reset_bus.write32(bcr, 3U) != MemoryAccess::success ||
+            reset_bus.write32(dpcr, 0x08000000U) != MemoryAccess::success ||
+            reset_bus.write32(chcr, 0x11000000U) != MemoryAccess::success)
+            return fail(__LINE__);
+        reset_bus.advance_cpu_cycles(4U);
+        if (!reset_bus.dma_bus_owned() || reset_bus.cpu_bus_available() ||
+            reset_bus.read32(chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) == 0U)
+            return fail(__LINE__);
+
+        reset_bus.interrupts().request(dma_irq);
+        if (!reset_bus.interrupts().pending()) return fail(__LINE__);
+        reset_bus.reset_devices();
+
+        std::uint16_t irq_status = 0xFFFFU;
+        std::uint16_t irq_mask = 0xFFFFU;
+        if (reset_bus.dma_bus_owned() || !reset_bus.cpu_bus_available() ||
+            reset_bus.interrupts().pending() ||
+            reset_bus.read16(0x1F801070U, irq_status) != MemoryAccess::success ||
+            irq_status != 0U ||
+            reset_bus.read16(0x1F801074U, irq_mask) != MemoryAccess::success ||
+            irq_mask != 0U ||
+            reset_bus.read32(chcr, word) != MemoryAccess::success ||
+            (word & (1U << 24U)) != 0U ||
+            reset_bus.read32(dicr, word) != MemoryAccess::success || word != 0U)
+            return fail(__LINE__);
+    }
+
     bus.reset_devices();
     if (bus.read32(dpcr, word) != MemoryAccess::success ||
         word != 0x07654321U) return fail(__LINE__);
