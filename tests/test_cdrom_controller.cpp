@@ -199,6 +199,33 @@ auto test_cdrom_controller() -> bool {
         value != 153U)
         return false;
 
+    // Replacing a sector source during an active ReadN stream takes effect
+    // at the next sector boundary; the completed sector remains accounted to
+    // the source that supplied it.
+    PsxBus source_replace_bus{};
+    TestCdromSectorSource first_source{};
+    TestCdromSectorSource replacement_source{};
+    source_replace_bus.set_cdrom_sector_source(&first_source);
+    const auto write_source_replace = [&source_replace_bus](
+        std::uint32_t offset, std::uint8_t data) {
+        return source_replace_bus.write8(CdromController::base_address + offset, data) ==
+            MemoryAccess::success;
+    };
+    if (!write_source_replace(0U, 0U) || !write_source_replace(2U, 0U) ||
+        !write_source_replace(2U, 2U) || !write_source_replace(2U, 0U) ||
+        !write_source_replace(1U, CdromController::command_setloc) ||
+        source_replace_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        !write_source_replace(1U, CdromController::command_read_n) ||
+        source_replace_bus.read8(base + 1U, value) != MemoryAccess::success)
+        return false;
+    source_replace_bus.advance_cpu_cycles(sector_period);
+    if (first_source.sectors_read != 1U || replacement_source.sectors_read != 0U)
+        return false;
+    source_replace_bus.set_cdrom_sector_source(&replacement_source);
+    source_replace_bus.advance_cpu_cycles(sector_period);
+    if (first_source.sectors_read != 1U || replacement_source.sectors_read != 1U)
+        return false;
+
     // GetTN/GetTD read the optional TOC metadata from the configured source.
     PsxBus toc_bus{};
     TestCdromSectorSource toc_source{};
