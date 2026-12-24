@@ -841,6 +841,101 @@ auto test_cpu_internal_memory_load_execution() -> bool {
             return false;
     }
 
+    // An IRQ that arrives after the memory sample but before guarded
+    // architectural retirement must not replay or discard the sampled load.
+    // It is recognized at the next ordinary instruction boundary, matching
+    // the synchronous interpreter's architectural result.
+    {
+        PsxBus deferred_bus{};
+        PsxBus synchronous_bus{};
+        CpuState deferred_cpu{};
+        CpuState synchronous_cpu{};
+        CpuSharedClockScheduler deferred_scheduler{};
+        constexpr std::uint32_t ram_address = 0x80000240U;
+        constexpr std::uint32_t expected_value = 0xC001D00DU;
+        constexpr std::uint32_t instruction_pc = 0x80009000U;
+        constexpr std::uint32_t successor_pc = 0x80009004U;
+        constexpr std::uint32_t irq_line = 1U << 3U;
+        constexpr std::uint32_t irq_mask = 0x1F801074U;
+        if (deferred_bus.write32(ram_address, expected_value) !=
+                MemoryAccess::success ||
+            synchronous_bus.write32(ram_address, expected_value) !=
+                MemoryAccess::success ||
+            deferred_bus.write16(irq_mask,
+                static_cast<std::uint16_t>(irq_line)) != MemoryAccess::success ||
+            synchronous_bus.write16(irq_mask,
+                static_cast<std::uint16_t>(irq_line)) != MemoryAccess::success)
+            return false;
+
+        for (auto* cpu : {&deferred_cpu, &synchronous_cpu}) {
+            cpu->set_pc(instruction_pc);
+            cpu->set_next_pc(successor_pc);
+            cpu->write_cop0(12U, (1U << 10U) | 1U);
+            cpu->write_gpr(1U, ram_address);
+            cpu->write_gpr(2U, 0x12345678U);
+        }
+        DecodedInstruction instruction{};
+        instruction.raw = 0x8C220000U;
+        instruction.operation = Operation::lw;
+        instruction.rs = 1U;
+        instruction.rt = 2U;
+        CpuInternalMemoryLoadExecutionRequest request{};
+        request.instruction = instruction;
+        request.instruction_pc = instruction_pc;
+        request.next_pc = successor_pc;
+        request.rs_value = ram_address;
+        request.rt_value = 0x12345678U;
+        request.architectural = {
+            instruction_pc, instruction.raw, ram_address, request.rt_value,
+            2U, 4U, false, successor_pc, 0U, 0U, false, false
+        };
+        request.internal = {
+            ram_address, 4U, CpuInternalMemoryRegion::main_ram
+        };
+        CpuInternalMemoryLoadExecutionState continuation{};
+        if (!begin_cpu_internal_memory_load_execution(request, continuation))
+            return false;
+        LiveLoadProbe probe{&deferred_bus, &deferred_cpu, &deferred_scheduler};
+        const auto synchronize_irq = [&]() noexcept {
+            auto cause = deferred_cpu.read_cop0(13U);
+            if (deferred_bus.interrupts().pending()) cause |= (1U << 10U);
+            else cause &= ~(1U << 10U);
+            deferred_cpu.write_cop0(13U, cause);
+        };
+        if (step_cpu_internal_memory_load_execution(
+                &probe, live_grant_load, live_prepare_load, live_read_load,
+                continuation, deferred_bus, deferred_cpu, deferred_scheduler,
+                synchronize_irq) != CpuInternalMemoryStepResult::completed ||
+            !continuation.instruction.sample_valid ||
+            continuation.instruction.sampled_value != expected_value ||
+            probe.reads != 1U ||
+            !complete_cpu_internal_memory_load_execution(continuation))
+            return false;
+
+        // Inject the interrupt strictly after the sample has been captured.
+        deferred_bus.interrupts().request(irq_line);
+        deferred_bus.interrupts().write_mask(irq_line);
+        synchronous_bus.interrupts().request(irq_line);
+        synchronous_bus.interrupts().write_mask(irq_line);
+        if (!commit_cpu_internal_memory_load_execution(
+                deferred_cpu, *new CpuInternalMemoryLoadExecutionResult{}, continuation))
+            return false;
+        if (execute_instruction(synchronous_cpu, instruction, synchronous_bus) !=
+            StepResult::executed ||
+            step_instruction(deferred_cpu, deferred_bus) != StepResult::exception_taken ||
+            step_instruction(synchronous_cpu, synchronous_bus) != StepResult::exception_taken ||
+            probe.reads != 1U || deferred_cpu.pc() != synchronous_cpu.pc() ||
+            deferred_cpu.next_pc() != synchronous_cpu.next_pc() ||
+            deferred_cpu.read_cop0(12U) != synchronous_cpu.read_cop0(12U) ||
+            deferred_cpu.read_cop0(13U) != synchronous_cpu.read_cop0(13U) ||
+            deferred_cpu.read_cop0(14U) != synchronous_cpu.read_cop0(14U))
+            return false;
+        for (std::uint32_t reg = 0U; reg < 32U; ++reg) {
+            if (deferred_cpu.read_gpr(reg) != synchronous_cpu.read_gpr(reg))
+                return false;
+        }
+    }
+
     // Misaligned LH/LW requests are synchronous address-error candidates:
     // they must be rejected before an internal transaction is issued, with
     // no sampled data, bus grant, or architectural state mutation.
