@@ -845,7 +845,7 @@ auto test_cpu_state() -> bool {
         std::uint8_t byte_enable;
     };
     constexpr std::array<StoreCase, 13U> store_cases{{
-        {Operation::sb,   0x1001U, 0x000000D4U, 0x02U},
+        {Operation::sb,   0x1001U, 0x0000D400U, 0x02U},
         {Operation::sh,   0x1002U, 0xC3D40000U, 0x0CU},
         {Operation::sw,   0x1000U, 0xA1B2C3D4U, 0x0FU},
         {Operation::swl,  0x1000U, 0x000000A1U, 0x01U},
@@ -856,7 +856,7 @@ auto test_cpu_state() -> bool {
         {Operation::swr,  0x1001U, 0xB2C3D400U, 0x0EU},
         {Operation::swr,  0x1002U, 0xC3D40000U, 0x0CU},
         {Operation::swr,  0x1003U, 0xD4000000U, 0x08U},
-        {Operation::sb,   0x1003U, 0x000000D4U, 0x08U},
+        {Operation::sb,   0x1003U, 0xD4000000U, 0x08U},
         {Operation::sh,   0x1000U, 0x0000C3D4U, 0x03U}
     }};
     // Exercise the newer store-continuation lifecycle against the same
