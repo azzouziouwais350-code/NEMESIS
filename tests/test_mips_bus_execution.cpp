@@ -2837,6 +2837,18 @@ auto test_mips_bus_execution() -> bool {
             cpu.write_queue().front() == nullptr ||
             cpu.write_queue().front()->address != data + 12U)
             return fail(__LINE__);
+
+        // A pending hardware interrupt must be observed only at the next
+        // architectural boundary, after the resumed store and its successors
+        // have retired. It must not replay or discard the suspended SW.
+        cpu.write_cop0(cop0_status, 0x00000401U); // IEc + IM2
+        bus.interrupts().write_mask(1U);
+        bus.interrupts().request(1U);
+        if (step_instruction(cpu, bus) != StepResult::exception_taken ||
+            cpu.read_cop0(cop0_epc) != cached_code + 24U ||
+            (cpu.read_cop0(cop0_cause) & 0x7CU) != 0U ||
+            (cpu.read_cop0(cop0_cause) & (1U << 31U)) != 0U)
+            return fail(__LINE__);
     }
 
     // An uncached KSEG1 instruction fetch is an external-bus access and
