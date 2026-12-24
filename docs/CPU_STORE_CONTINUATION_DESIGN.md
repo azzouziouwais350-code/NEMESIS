@@ -1,0 +1,63 @@
+# CPU Store Continuation — Phase D Integration Audit
+
+## Status
+
+This document records a source-level audit of the timed interpreter and defines the acceptance contract for suspending and resuming a guest store when the CPU W-buffer cannot accept it immediately.
+
+No guest-store continuation is claimed to be implemented by this audit.
+
+## Verified implementation boundary
+
+The following observations were verified against the active `feature/r3000a-multiply-divide` branch:
+
+1. `CpuState` owns a persistent `CpuInstructionContinuation` through `CpuLoadExecutionState::instruction`. The continuation record already has fields for the decoded instruction, instruction PC, next PC, delay-slot state, captured GPR operands, effective address, staged result and staged memory-write effects.
+2. The generic continuation helpers can capture and suspend a memory instruction. The one-shot effect transfer checks that store instructions have a staged `memory_write_valid` effect.
+3. The live `step_instruction(CpuState&, PsxBus&)` path resumes `resume_internal_memory_load()` before fetching another instruction. This is currently a load-specific resume path.
+4. Timed store execution still reaches `execute_instruction_impl()` synchronously. Its memory-operation switch calls the `CpuBusMemory` write methods directly.
+5. `CpuBusMemory::enqueue_store()` loops while the four-entry queue is full and calls synchronous `retire_one()`. It does not return a resumable wait result to the interpreter.
+6. `CpuWriteBuffer::advance_retirement()` provides a bounded one-step adapter and preserves the FIFO head while bus ownership is denied. This API is not yet the instruction executor's continuation driver.
+7. The existing `StepResult::waiting` contract is documented for bus-backed RAM loads; it is not currently emitted for a full-queue guest store.
+
+Consequently, a full W-buffer during DMA can block inside the current store execution path. It is not accurate to describe this as guest instruction suspension/resumption.
+
+## Required store continuation contract
+
+A production implementation must satisfy all of the following before the Phase D store-continuation item can be marked complete:
+
+- Capture the fetched instruction word and decoded operation exactly once, together with instruction PC, next PC, delay-slot metadata, source register values and effective address.
+- Calculate and retain the exact store payload and byte-enable mask before yielding. This includes the lane transformations for `SB`, `SH`, `SW`, `SWL` and `SWR`.
+- Preserve the existing DCIC discard-store behavior, privilege checks, alignment exceptions and instruction-cache-isolation path. A yielded store must not later be reinterpreted under changed source registers or COP0 state.
+- If the W-buffer has capacity, enqueue the captured store exactly once and retire the instruction normally.
+- If the W-buffer is full, advance at most one bounded retirement step per interpreter call. When the bus is denied, return `StepResult::waiting` without refetching or re-executing the guest instruction.
+- On resume, validate the captured continuation and continue the same pending operation. Do not recalculate its effective address or store data from live GPRs.
+- Once a queue slot is available, enqueue exactly once, then publish the architectural PC/delay-slot and delayed-load effects exactly once.
+- Preserve FIFO order and the existing dependent-read, KSEG1 and DMA-start ordering rules.
+- Define and test exception/interrupt boundaries while suspended. In particular, do not accept a new guest instruction or overwrite the continuation while a store owns a pending retirement.
+- Define reset/cancellation semantics without silently losing an already-enqueued or already-committed store.
+
+## Required regression matrix
+
+Tests must cover:
+
+1. Each of the five store operations with a non-full queue.
+2. A full four-entry queue while DMA continuously denies CPU bus access: the first call yields, the continuation remains stable, and the PC does not advance.
+3. DMA yield/release followed by resumption: the fifth store is enqueued once and all five writes become visible in FIFO order.
+4. All `SWL`/`SWR` offsets and byte-enable masks across a yield.
+5. Source GPR mutation attempts while suspended: the captured address/data must remain authoritative or the operation must report a continuation conflict without duplicate effects.
+6. Delay-slot store suspension and correct branch-target retirement.
+7. Pending delayed-load writeback ordering relative to the suspended store.
+8. Interrupt/exception observation at the chosen resume boundary.
+9. Reset while waiting, plus reset after the store has been enqueued.
+10. No duplicate enqueue, no duplicate RAM commit, and no skipped queue entry under retry/error paths.
+
+## Recommended implementation sequence
+
+1. Add a dedicated persistent store-execution record or extend the existing composite continuation with an explicitly typed store phase. Avoid making the load dispatcher pretend to own a store transaction.
+2. Split store preparation from architectural instruction retirement: validation and payload/mask capture first, queue insertion second, PC/register publication last.
+3. Add a bounded store-resume driver that uses `CpuWriteBuffer::advance_retirement()` once per call and returns `waiting` when the bus is denied.
+4. Integrate the resume check before instruction fetch in `step_instruction(CpuState&, PsxBus&)`, alongside but independent from the internal-memory-load resume path.
+5. Add the regression matrix above, then validate GCC, Clang and MSVC builds/tests through GitHub Actions.
+
+## Validation boundary
+
+This is a source audit and design contract only. It does not claim physical-console W-buffer timing, autonomous background draining, DMA visibility of pending CPU stores, or completed guest-store suspension. The Sony timing-source discrepancy and the provisional one-clock retirement adapter remain documented in `WRITE_QUEUE_INTEGRATION_AUDIT.md`.
