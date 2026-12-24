@@ -455,4 +455,80 @@ template <typename ReadSector>
     return Iso9660Error::primary_volume_descriptor_not_found;
 }
 
+
+struct Iso9660BootExecutableInfo final {
+    Iso9660PrimaryVolumeDescriptor volume{};
+    Iso9660DirectoryRecord system_cnf_file{};
+    Iso9660DirectoryRecord executable_file{};
+    std::uint32_t executable_size{};
+};
+
+// Disc-level boot discovery pipeline. The callback accepts ISO-relative LBAs
+// and returns decoded 2048-byte user-data sectors. Caller-owned buffers bound
+// directory, SYSTEM.CNF and executable memory use; output is published only
+// after the complete file has been read successfully.
+template <typename ReadSector>
+[[nodiscard]] auto read_iso9660_boot_executable(
+    ReadSector&& read_sector,
+    std::span<std::uint8_t> directory_scratch,
+    std::span<std::uint8_t> system_cnf_scratch,
+    std::span<std::uint8_t> executable_output,
+    Iso9660BootExecutableInfo& output) -> Iso9660Error {
+    Iso9660PrimaryVolumeDescriptor volume{};
+    const auto volume_error =
+        read_iso9660_primary_volume_descriptor(read_sector, volume);
+    if (volume_error != Iso9660Error::none) return volume_error;
+
+    const auto root_error = read_iso9660_directory(
+        volume, volume.root_directory, directory_scratch, read_sector);
+    if (root_error != Iso9660Error::none) return root_error;
+    const auto root_bytes = std::span<const std::uint8_t>(
+        directory_scratch.data(), volume.root_directory.data_length);
+
+    constexpr std::array<std::uint8_t, 12U> system_cnf_versioned{
+        'S','Y','S','T','E','M','.','C','N','F',';','1'};
+    constexpr std::array<std::uint8_t, 10U> system_cnf_unversioned{
+        'S','Y','S','T','E','M','.','C','N','F'};
+    Iso9660DirectoryRecord system_cnf{};
+    auto system_error = find_iso9660_directory_entry(
+        root_bytes, system_cnf_versioned, system_cnf);
+    if (system_error == Iso9660Error::directory_entry_not_found) {
+        system_error = find_iso9660_directory_entry(
+            root_bytes, system_cnf_unversioned, system_cnf);
+    }
+    if (system_error != Iso9660Error::none) return system_error;
+    if (system_cnf.data_length > system_cnf_scratch.size())
+        return Iso9660Error::output_buffer_too_small;
+
+    const auto config_read_error = read_iso9660_file(
+        volume, system_cnf,
+        system_cnf_scratch.first(system_cnf.data_length), read_sector);
+    if (config_read_error != Iso9660Error::none) return config_read_error;
+
+    Iso9660BootConfig config{};
+    const auto config_error = parse_iso9660_system_cnf(
+        std::span<const std::uint8_t>(
+            system_cnf_scratch.data(), system_cnf.data_length), config);
+    if (config_error != Iso9660Error::none) return config_error;
+
+    Iso9660DirectoryRecord executable{};
+    const auto path_error = resolve_iso9660_path(
+        volume,
+        std::span<const char>(config.boot_path.data(),
+                              config.boot_path_length),
+        directory_scratch, read_sector, executable);
+    if (path_error != Iso9660Error::none) return path_error;
+    if (executable.data_length > executable_output.size())
+        return Iso9660Error::output_buffer_too_small;
+
+    const auto executable_read_error = read_iso9660_file(
+        volume, executable,
+        executable_output.first(executable.data_length), read_sector);
+    if (executable_read_error != Iso9660Error::none)
+        return executable_read_error;
+
+    output = {volume, system_cnf, executable, executable.data_length};
+    return Iso9660Error::none;
+}
+
 } // namespace nemesis::disc
