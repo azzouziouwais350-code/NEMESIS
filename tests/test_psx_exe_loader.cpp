@@ -783,7 +783,7 @@ auto test_psx_exe_loader() -> bool {
     state.write_gpr(10U, 0xDEADBEEFU);
     state.write_cop0(12U, 0xFFFFFFFFU);
 
-    if (memory.write32(0x80010008U, 0xFFFFFFFFU) !=
+    if (memory.write32(0x80010014U, 0xFFFFFFFFU) !=
         nemesis::mips::MemoryAccess::success) return false;
 
     const auto loaded = load_psx_exe(file, state, memory);
@@ -794,7 +794,7 @@ auto test_psx_exe_loader() -> bool {
         state.read_gpr(10U) != 0U || state.read_cop0(12U) != 0U) return false;
 
     std::uint32_t word = 0U;
-    if (memory.read32(0x80010008U, word) != nemesis::mips::MemoryAccess::success ||
+    if (memory.read32(0x80010014U, word) != nemesis::mips::MemoryAccess::success ||
         word != 0U) return false;
 
     if (step_instruction(state, memory) != StepResult::executed ||
@@ -855,7 +855,7 @@ auto test_psx_exe_loader() -> bool {
     CpuState bus_state{};
     // Prove the bus-backed overload clears pre-existing BSS bytes rather
     // than merely observing freshly zero-initialized RAM.
-    if (bus.write32(0x80010008U, 0xFFFFFFFFU) !=
+    if (bus.write32(0x80010014U, 0xFFFFFFFFU) !=
         nemesis::mips::MemoryAccess::success)
         return false;
     const auto bus_loaded = load_psx_exe(file, bus_state, bus);
@@ -870,7 +870,7 @@ auto test_psx_exe_loader() -> bool {
         bus_state.cpu_shared_clock_scheduler().ledger().total_cycles == 0U)
         return false;
     std::uint32_t bus_bss = 0xFFFFFFFFU;
-    if (bus.read32(0x80010008U, bus_bss) !=
+    if (bus.read32(0x80010014U, bus_bss) !=
             nemesis::mips::MemoryAccess::success || bus_bss != 0U)
         return false;
 
