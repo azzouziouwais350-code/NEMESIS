@@ -18,8 +18,9 @@ This is a source-level integration audit and implementation plan. It does not cl
 - The corresponding DMA3 path transfers 512 words into guest RAM and checks completion plus IRQ3.
 - A synthetic two-track CUE exercises guest-visible `GetTN`/`GetTD`, including track 2 start MSF and lead-out MSF. The latest regression also seeks to the reported track 2 start, issues `ReadS`, and compares the delivered sector with the second-track payload.
 - The multi-track TOC/sector mapping test passed GitHub Actions on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC (run 51613787811). The roadmap records this exact scope.
+- A same-BIN MODE1/2048 fixture combines an explicit virtual `PREGAP` with stored `INDEX 00` and `INDEX 01`. It checks absolute LBA boundaries, confirms that virtual-gap LBAs have no backing sector, and verifies that the stored INDEX 00 and INDEX 01 LBAs return the expected BIN-sector payloads through `DiscImageTrackSource`. GCC, Clang and MSVC passed (workflow 51615710111); the parser/metadata companion test passed all three jobs (workflow 51615542843).
 
-These are deterministic software integration regressions for the current single-session MODE1/2048 path. They do not prove mixed-mode/multi-session support, physical-drive behavior, BIOS startup, or a retail-game boot.
+These are deterministic software integration regressions for selected single-session MODE1/2048 paths. The pregap fixture covers one same-BIN layout with a virtual pregap and stored INDEX 00; it does not prove general mixed-sector-size mapping, mixed-mode/multi-session support, physical-drive behavior, BIOS startup, or a retail-game boot.
 - `load_psx_exe()` parses a PS-X EXE, copies its payload into guest memory, clears BSS and initializes GP/SP/FP and PC. Its documented contract explicitly excludes BIOS loading, hardware initialization and disc mounting.
 
 ## Missing integration boundary
