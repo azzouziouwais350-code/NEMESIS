@@ -5,6 +5,7 @@
 #include <nemesis/mips/pio_dma_endpoint.hpp>
 #include <nemesis/mips/mdec_dma_endpoint.hpp>
 #include <nemesis/mips/cpu_shared_clock_scheduler.hpp>
+#include <nemesis/mips/cpu_write_buffer.hpp>
 
 #include <algorithm>
 #include <array>
@@ -4847,6 +4848,58 @@ auto test_mips_bus_execution() -> bool {
         std::uint32_t original_data = 0U;
         if (fault_bus.read32(fault_data, original_data) != MemoryAccess::success ||
             original_data != 0x89ABCDEFU)
+            return fail(__LINE__);
+    }
+
+    // Bounded W-buffer retirement can yield between calls while DMA owns the
+    // bus. The queue head and CPU-owned cursor must survive each yield, then
+    // commit exactly once after the DMA grant becomes available.
+    {
+        constexpr std::uint32_t data = 0x0000F000U;
+        constexpr std::uint32_t destination = 0x00008000U;
+        constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
+        constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
+        constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
+        PsxBus bus{};
+        CpuState cpu{};
+        CpuSharedClockScheduler scheduler{};
+        if (!cpu.write_queue().enqueue(data, 0xC0DEC0DEU) ||
+            bus.write32(destination, 0x12345678U) != MemoryAccess::success ||
+            bus.write32(otc_madr, destination) != MemoryAccess::success ||
+            bus.write32(otc_bcr, 16U) != MemoryAccess::success ||
+            bus.write32(DmaController::dpcr_address, 0x08000000U) !=
+                MemoryAccess::success ||
+            bus.write32(otc_chcr, 0x11000000U) != MemoryAccess::success)
+            return fail(__LINE__);
+
+        CpuWriteBuffer writer{bus, cpu, scheduler};
+        const auto first = writer.advance_retirement();
+        if (first != CpuWriteFlushStepResult::waiting_for_bus ||
+            cpu.write_queue().size() != 1U ||
+            cpu.write_queue().front() == nullptr ||
+            cpu.write_queue().front()->address != data ||
+            cpu.cpu_write_flush_progress().active_address() != data ||
+            cpu.cpu_write_flush_progress().state() !=
+                CpuWriteFlushProgressState::waiting_for_bus)
+            return fail(__LINE__);
+
+        std::uint32_t wait_steps = 1U;
+        CpuWriteFlushStepResult step = first;
+        while (step == CpuWriteFlushStepResult::waiting_for_bus &&
+               wait_steps < 256U) {
+            step = writer.advance_retirement();
+            ++wait_steps;
+        }
+        if (step != CpuWriteFlushStepResult::committed ||
+            cpu.write_queue().size() != 0U ||
+            cpu.cpu_write_flush_progress().state() !=
+                CpuWriteFlushProgressState::complete)
+            return fail(__LINE__);
+
+        std::uint32_t committed = 0U;
+        if (bus.read32(data, committed) != MemoryAccess::success ||
+            committed != 0xC0DEC0DEU ||
+            writer.advance_retirement() != CpuWriteFlushStepResult::empty)
             return fail(__LINE__);
     }
 
