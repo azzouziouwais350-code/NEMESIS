@@ -1174,7 +1174,8 @@ auto test_dma_controller() -> bool {
             mdec_slice_bus.read32(slice_chcr, word) != MemoryAccess::success ||
             (word & (1U << 24U)) == 0U)
             return fail(__LINE__);
-        if (mdec_slice_bus.write32(dicr, 1U << 24U) != MemoryAccess::success ||
+        if (mdec_slice_bus.write32(dicr,
+                (1U << 23U) | (1U << 16U) | (1U << 24U) | 1U) != MemoryAccess::success ||
             mdec_slice_bus.write16(0x1F801070U, static_cast<std::uint16_t>(~(1U << 3U))) !=
                 MemoryAccess::success)
             return fail(__LINE__);
