@@ -767,7 +767,7 @@ auto test_psx_exe_loader() -> bool {
         return false;
 
     auto short_payload = file;
-    write_u32(short_payload, 0x1CU, 9U);
+    write_u32(short_payload, 0x1CU, 21U);
     const auto short_payload_result = nemesis::parse_psx_exe(short_payload);
     if (short_payload_result.error != nemesis::PsxExeError::payload_too_small)
         return false;
