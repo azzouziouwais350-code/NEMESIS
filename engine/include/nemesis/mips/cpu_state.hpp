@@ -4,6 +4,7 @@
 #include <nemesis/mips/cpu_pipeline_state.hpp>
 #include <nemesis/mips/cpu_internal_memory_load_execution.hpp>
 #include <nemesis/mips/cpu_shared_clock_scheduler.hpp>
+#include <nemesis/mips/cpu_store_continuation.hpp>
 #include <nemesis/mips/cpu_write_flush_progress.hpp>
 #include <nemesis/mips/instruction_cache.hpp>
 #include <nemesis/mips/write_queue.hpp>
@@ -35,6 +36,7 @@ public:
         clear_pending_load();
         cpu_load_execution_ = {};
         cpu_internal_memory_load_execution_ = {};
+        cpu_store_continuation_ = {};
         cpu_shared_clock_scheduler_.reset_ledger();
         cpu_write_flush_progress_ = {};
         cpu_pipeline_state_.reset();
@@ -148,6 +150,12 @@ public:
         -> const CpuInternalMemoryLoadExecutionState& {
         return cpu_internal_memory_load_execution_;
     }
+
+    [[nodiscard]] auto cpu_store_continuation() noexcept
+        -> CpuStoreContinuationState& { return cpu_store_continuation_; }
+
+    [[nodiscard]] auto cpu_store_continuation() const noexcept
+        -> const CpuStoreContinuationState& { return cpu_store_continuation_; }
 
     // The scheduler ledger and its ownership survive interpreter step calls.
     [[nodiscard]] auto cpu_shared_clock_scheduler() noexcept
@@ -310,6 +318,7 @@ private:
     std::uint32_t pending_load_value_{};
     CpuLoadExecutionState cpu_load_execution_{};
     CpuInternalMemoryLoadExecutionState cpu_internal_memory_load_execution_{};
+    CpuStoreContinuationState cpu_store_continuation_{};
     CpuSharedClockScheduler cpu_shared_clock_scheduler_{};
     CpuPipelineState cpu_pipeline_state_{};
     InstructionCache instruction_cache_{};
