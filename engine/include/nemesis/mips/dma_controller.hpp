@@ -540,6 +540,10 @@ public:
                         dma_bus_owner_ = -1;
                         complete_channel(4U, interrupts);
                     } else {
+                        // DICR bit 4 requests an interrupt after every
+                        // completed SyncMode 1 SPU block.
+                        if ((dicr_control_ & (1U << 4U)) != 0U)
+                            complete_channel(4U, interrupts);
                         // The next SPU request is delayed by FIFO drain and
                         // calibrated device overhead; its bus cost is separate.
                         spu_dma_request_wait_cycles_ =
@@ -842,7 +846,7 @@ private:
         mdec_dma_address_[channel] = state.madr & 0x00FFFFFFU;
         mdec_dma_words_remaining_[channel] = static_cast<std::uint32_t>(words);
         mdec_dma_request_block_words_[channel] =
-            channel == 1U && mode == request
+            mode == request
                 ? static_cast<std::uint32_t>((state.bcr & 0xFFFFU) == 0U
                     ? 0x10000U : (state.bcr & 0xFFFFU))
                 : 0U;
@@ -855,9 +859,9 @@ private:
         InterruptController& interrupts) noexcept -> void {
         if (channel > 1U || mdec_dma_endpoint_ == nullptr) return;
         auto& state = channels_[channel];
-        const bool request_mode_output = channel == 1U &&
-            (state.chcr & (3U << 9U)) == (1U << 9U);
-        if (request_mode_output &&
+        const bool request_mode = (state.chcr & (3U << 9U)) == (1U << 9U);
+        const bool request_mode_output = channel == 1U && request_mode;
+        if (request_mode &&
             mdec_dma_request_block_words_remaining_[channel] == 0U)
             mdec_dma_request_block_words_remaining_[channel] =
                 mdec_dma_request_block_words_[channel];
@@ -886,10 +890,17 @@ private:
             : ((mdec_dma_address_[channel] + 4U) & 0x00FFFFFFU);
         state.madr = mdec_dma_address_[channel];
         --mdec_dma_words_remaining_[channel];
-        if (request_mode_output &&
+        if (request_mode &&
             mdec_dma_request_block_words_remaining_[channel] != 0U)
             --mdec_dma_request_block_words_remaining_[channel];
         dma_bus_owner_ = -1;
+        if (mdec_dma_words_remaining_[channel] != 0U && request_mode &&
+            mdec_dma_request_block_words_remaining_[channel] == 0U &&
+            (dicr_control_ & (1U << channel)) != 0U) {
+            // DICR bit 0/1 requests an interrupt at each completed
+            // SyncMode 1 block, not at each individual word.
+            complete_channel(channel, interrupts);
+        }
         if (mdec_dma_words_remaining_[channel] == 0U) {
             state.chcr &= ~((1U << 24U) | (1U << 28U));
             mdec_dma_active_[channel] = false;
