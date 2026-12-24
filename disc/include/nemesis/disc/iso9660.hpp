@@ -71,8 +71,8 @@ namespace detail {
 
 } // namespace detail
 
-// Parses one ISO 9660 directory record. The returned identifier is a view
-// into the caller-owned sector; it must not outlive that storage.
+// Parses one ISO 9660 directory record and copies its identifier into the
+// bounded result record, so the result does not depend on sector-buffer lifetime.
 [[nodiscard]] constexpr auto parse_iso9660_directory_record(
     std::span<const std::uint8_t> bytes,
     Iso9660DirectoryRecord& output) noexcept -> Iso9660Error {
