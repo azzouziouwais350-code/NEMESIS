@@ -283,6 +283,25 @@ auto test_psx_exe_loader() -> bool {
         boot_state.read_gpr(8U) != 42U)
         return false;
 
+    // Missing tracks and undersized caller buffers fail before changing CPU
+    // state or attempting a partial executable load.
+    const auto committed_pc = boot_state.pc();
+    const auto missing_track = nemesis::mips::load_psx_exe_from_disc(
+        boot_disc, 2U, boot_state, boot_bus, boot_directory_scratch,
+        boot_config_scratch, boot_executable_buffer);
+    if (missing_track.error != nemesis::mips::PsxDiscBootError::track_not_found ||
+        boot_state.pc() != committed_pc)
+        return false;
+    std::array<std::byte, 16U> undersized_executable_buffer{};
+    const auto undersized = nemesis::mips::load_psx_exe_from_disc(
+        boot_disc, 1U, boot_state, boot_bus, boot_directory_scratch,
+        boot_config_scratch, undersized_executable_buffer);
+    if (undersized.error !=
+            nemesis::mips::PsxDiscBootError::iso_discovery_failed ||
+        undersized.iso_error !=
+            nemesis::disc::Iso9660Error::output_buffer_too_small ||
+        boot_state.pc() != committed_pc)
+        return false;
 
     return true;
 }
