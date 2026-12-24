@@ -197,8 +197,7 @@ address rather than assuming every instruction is followed by PC+4. It does
 not independently decode or predict the jump, and it does not add a fetch.
 
 [H] This is still an adjacent architectural-step trace, not evidence of
-cycle-level bypass timing. JAL/JALR link forwarding, branch operand timing,
-and the exact R3000A interlock schedule remain separate hardware-qualification
+cycle-level bypass timing. JAL/JALR link forwarding, branch operand timing,and the exact R3000A interlock schedule remain separate hardware-qualification
 items. Conditional taken/not-taken branch paths and exception-boundary
 history invalidation also remain to be covered before promoting the observer
 to a pipeline timing model.
@@ -398,7 +397,6 @@ A backing-memory read counter alone is insufficient on cache misses because
 one cache fetch may legitimately refill multiple words. Do not introduce a
 second fetch path or predicted PC+4 access.
 
-
 ### Explicit authoritative fetch-result record
 
 [V] The interpreter now freezes the result of its single successful
@@ -597,7 +595,6 @@ pending-event signals.
 
 
 ### IF-to-RD handshake boundary and cycle-driver gate
-
 [V] The current `transfer_fetch_to_decode(decode_ready)` operation implements
 one bounded state transition. When RD is not ready, it preserves both IF and
 RD exactly. When RD is ready, it transfers the complete IF record and clears
@@ -797,8 +794,7 @@ and invalidation of delay-slot state, fetch observation, completed-instruction
 history, and all five shadow stage latches.
 
 [V] GitHub Actions run 51448682895 completed successfully on Ubuntu GCC,
-Ubuntu Clang, and Windows MSVC. All three jobs passed configure, build, test,
-and production-build steps.
+Ubuntu Clang, and Windows MSVC. All three jobs passed configure, build, test,and production-build steps.
 
 [H] This adds interpreter regression coverage for this reserved-instruction
 encoding and branch-delay context only. It does not hardware-qualify Cause.BT,
@@ -880,3 +876,32 @@ sampling cycle or hardware timing during an internal memory transaction.
 cycle-stepped pipeline, continue auditing distinct continuation phases and
 debug/interrupt arbitration without duplicating already-covered DMA wait,
 sample, or commit cases.
+
+### Deferred-load commit guard conflict under a pending interrupt
+
+[V] Extended the post-sample/pre-retirement interrupt regression with an
+intentional guarded-commit conflict. After the bus-backed LW has sampled its
+value exactly once and the PS1 interrupt has been raised, the fixture changes
+the captured source-address register so the continuation's commit guard
+rejects the first retirement attempt.
+
+[V] The failed attempt is checked for non-consumption: the continuation stays
+in `ready_to_resume`, the sampled value remains valid and unchanged, the read
+probe still reports exactly one access, the caller's result sentinel is
+preserved, and architectural PC/next-PC remain unchanged. The fixture then
+restores the original source register and retries the same continuation.
+Retirement succeeds with the original sampled value, the continuation returns
+to idle, and the memory read count remains one.
+
+[V] GitHub Actions run 51537915499 passed Ubuntu GCC, Ubuntu Clang, and
+Windows MSVC. Each job completed configure, build, test, and production-build
+steps successfully.
+
+[H] This verifies the current software commit-guard and sample-retention
+contract for the tested LW continuation under a pending interrupt. It does
+not establish physical PS1 interrupt sampling timing or hardware behavior.
+
+[R] Preserve this regression as a guard against future continuation changes.
+The next useful audit should inspect other guarded continuation failure paths
+for the same no-consumption guarantee, without duplicating already-covered
+DMA wait, post-sample interrupt, or successful retirement cases.
