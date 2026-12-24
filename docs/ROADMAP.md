@@ -56,6 +56,7 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [x] Add basic CPU external-bus waits while DMA0/DMA1/DMA2/DMA3/DMA4/DMA5/OTC owns or continuously requests the bus; instruction-cache hits and scratchpad accesses bypass the wait, as do modeled GPU/SPU yield windows.
 - [x] Extend shared bus grants to GPU linked-list DMA2 with node-boundary arbitration and a CPU yield slot.
 - [x] Integrate the four-entry R3000A CPU write queue for timed CPU stores, dependent reads, KSEG1 drains and CPU-issued DMA CHCR/DPCR ordering; timing calibration and full DMA grant coupling remain open.
+- [x] Add bounded W-buffer retirement coverage across an active OTC DMA wait, preserving all four FIFO entries and committing each once in order after bus ownership returns. This verifies the software adapter contract only; hardware flush timing and DMA visibility remain open.
 - [x] Add CPU-visible MDEC0/MDEC1 registers, reset/status/control, MDEC(1)/(2)/(3) parameter-word accounting, retained packed quantization tables and signed scale coefficients, bounded output FIFO and internal DMA0/1 endpoint wiring.
 - [x] Add MDEC RLE/dequantization, provisional IDCT, YUV/monochrome conversion, six-block macroblock assembly, integrated monochrome 4/8-bit and RGB 15/24-bit staged output, and DMA0→MDEC→DMA1 tests for all output depths. RGB24 coverage spans two macroblocks and splits DMA1 across requests to exercise staged FIFO refill and DREQ1 transitions. Hardware-reference vectors, exact fixed-point rounding and hardware FIFO timing remain open. See `docs/MDEC_PIPELINE_AUDIT.md`.
 - [x] Add MDEC DMA0/1 transfers through the MDEC endpoint, including DPCR arbitration, manual/request sync modes, DMA0 request-mode pause/resume against a full MDEC input FIFO, and DMA1 staged-output refill across split transfers. Hardware DREQ thresholds/timing remain unverified.
@@ -67,7 +68,8 @@ This roadmap is a sequence of validation gates, not a claim that work is complet
 - [x] Multi-sector ReadN/ReadS pacing and sector-source error termination.
 - [x] Initial CUE-derived absolute-LBA track lookup, including stored INDEX 00 pregaps and multiple BIN files.
 - [ ] Hardware-like sector buffering/overrun behavior, full multi-session TOC/lead-in/lead-out, DMA transfer timing and command/interrupt latency.
-- [ ] BIOS boot path and executable handoff.
+- [x] Load a standard PS-X EXE payload and BSS through the full PsxBus RAM mapping, initialize the CPU entry/GP/stack state, and execute the loaded instructions through the timed bus interpreter. This is direct EXE handoff only; it does not emulate BIOS startup.
+- [ ] BIOS boot path and full executable handoff from disc.
 - [ ] Boot Resident Evil 3 to a reproducible milestone using user-supplied game data.
 - [ ] Validate video, audio, input, saves and transitions independently.
 - [ ] Publish compatibility report and reproducible regression tests.
