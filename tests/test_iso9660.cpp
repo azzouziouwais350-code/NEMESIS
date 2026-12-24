@@ -169,10 +169,21 @@ auto test_iso9660() -> bool {
     std::array<std::uint8_t, 2048U> root_directory{};
     std::array<std::uint8_t, 2048U> nested_directory{};
     make_directory_record_name(root_directory, 30U, 2048U, 0x02U, dir_name);
+    constexpr std::array<std::uint8_t, 12U> system_cnf_name{
+        'S','Y','S','T','E','M','.','C','N','F',';','1'};
+    constexpr char system_cnf_contents[] =
+        "BOOT = cdrom:\\\\DIR\\\\GAME.EXE;1\\r\\n";
+    make_directory_record_name(
+        std::span<std::uint8_t>(root_directory).subspan(64U, 48U),
+        50U, sizeof(system_cnf_contents) - 1U, 0U, system_cnf_name);
     make_directory_record_name(nested_directory, 40U, 64U, 0U, game_name);
     const auto iso_sector_reader = [&](
         std::uint32_t lba, std::span<std::uint8_t, 2048U> bytes) {
         std::fill(bytes.begin(), bytes.end(), 0U);
+        if (lba == 16U) {
+            std::copy(sector.begin(), sector.end(), bytes.begin());
+            return true;
+        }
         if (lba == 20U) {
             std::copy(root_directory.begin(), root_directory.end(), bytes.begin());
             return true;
@@ -183,6 +194,12 @@ auto test_iso9660() -> bool {
         }
         if (lba == 40U) {
             std::fill(bytes.begin(), bytes.end(), 0xA5U);
+            return true;
+        }
+        if (lba == 50U) {
+            std::copy_n(
+                reinterpret_cast<const std::uint8_t*>(system_cnf_contents),
+                sizeof(system_cnf_contents) - 1U, bytes.begin());
             return true;
         }
         return false;
@@ -196,6 +213,22 @@ auto test_iso9660() -> bool {
             iso_sector_reader, boot_file) != Iso9660Error::none ||
         boot_file.extent_lba != 40U || boot_file.data_length != 64U)
         return fail(21);
+
+    // End-to-end filesystem discovery: PVD -> root SYSTEM.CNF -> nested
+    // BOOT path -> executable extent, all through the same sector callback.
+    std::array<std::uint8_t, 64U> boot_executable_bytes{};
+    std::array<std::uint8_t, 64U> system_cnf_scratch{};
+    Iso9660BootExecutableInfo boot_info{};
+    if (read_iso9660_boot_executable(
+            iso_sector_reader, directory_scratch, system_cnf_scratch,
+            boot_executable_bytes, boot_info) != Iso9660Error::none ||
+        boot_info.system_cnf_file.extent_lba != 50U ||
+        boot_info.executable_file.extent_lba != 40U ||
+        boot_info.executable_size != boot_executable_bytes.size() ||
+        boot_executable_bytes.front() != 0xA5U ||
+        boot_executable_bytes.back() != 0xA5U)
+        return fail(24);
+
     std::array<std::uint8_t, 64U> executable_prefix{};
     if (read_iso9660_file(
             descriptor, boot_file, executable_prefix, iso_sector_reader) !=
