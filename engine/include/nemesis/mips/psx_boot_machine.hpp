@@ -36,8 +36,9 @@ public:
 
     [[nodiscard]] auto load_bios_rom(
         std::span<const std::byte> image) noexcept -> bool {
-        bios_loaded_ = bus_.load_bios_rom(image);
-        return bios_loaded_;
+        if (!bus_.load_bios_rom(image)) return false;
+        bios_loaded_ = true;
+        return true;
     }
 
     auto unload_bios_rom() noexcept -> void {
