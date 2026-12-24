@@ -961,3 +961,30 @@ progress before returning failure, that progress must be idempotent or tracked
 so a retry cannot duplicate externally visible effects. Continue by auditing
 sample callback failure and retry semantics separately from successful
 exactly-once sampling.
+
+### Failed memory-sample callback with partial output
+
+[V] Strengthened the internal-memory continuation regression so the read callback
+writes a nonzero sentinel to its output parameter and then reports failure.
+The transaction must remain in the granted phase with no valid sample, and its
+stored sampled value must remain zero; the callback's partial output is not
+published into transaction state.
+
+[V] The same granted transaction is then retried successfully. The fixture
+checks that read-ordering preparation and bus arbitration are not repeated, no
+additional shared clock is advanced, and the successful sample is published
+exactly once. GitHub Actions run 51540920629 passed Ubuntu GCC, Ubuntu Clang,
+and Windows MSVC. All three jobs completed build, test, and production-build
+steps successfully.
+
+[H] This verifies that the current transaction wrapper discards a failed
+callback's partial output parameter. It does not prove that arbitrary device
+read callbacks are free of external side effects when they return failure;
+retry remains safe only where the callback contract guarantees such effects
+are absent, reversible, or explicitly tracked. It also does not qualify
+physical PS1 bus timing.
+
+[R] Preserve this distinction in future device-bus work: output publication
+atomicity and callback side-effect idempotence are separate contracts. Keep
+the interpreter and current continuation path as the reference; do not
+connect the shadow pipeline to live execution based on this regression alone.
