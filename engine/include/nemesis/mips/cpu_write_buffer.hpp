@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nemesis/mips/cpu_shared_clock_scheduler.hpp>
+#include <nemesis/mips/cpu_write_flush_progress.hpp>
 #include <nemesis/mips/cpu_state.hpp>
 #include <nemesis/mips/exception.hpp>
 #include <nemesis/mips/guest_memory.hpp>
@@ -31,18 +32,38 @@ public:
         const auto* pending = state_.write_queue().front();
         if (pending == nullptr) return MemoryAccess::success;
 
-        wait_for_bus(pending->address);
-        if (clock_failed_) return MemoryAccess::unmapped;
-
-        const auto result = bus_.retire_cpu_write(*pending);
-        if (result != MemoryAccess::success) return result;
-
-        CpuWriteQueueEntry retired{};
-        if (!state_.write_queue().pop(retired))
+        // The current interpreter model charges one granted retirement slot.
+        // Keep that policy explicit while making the wait/commit lifecycle
+        // resumable; source-specific multi-cycle profiles remain diagnostic.
+        CpuWriteFlushProgress progress{};
+        if (!progress.request(pending->address, 1U))
             return MemoryAccess::unmapped;
 
-        // Preserve the established ordering: the RAM write becomes visible,
-        // the queue entry is removed, then one bus/peripheral cycle elapses.
+        while (!clock_failed_ &&
+               !bus_.cpu_bus_available_for(progress.active_address(), false)) {
+            advance_shared_cycle();
+            if (clock_failed_) return MemoryAccess::unmapped;
+            if (progress.advance_cycle(false) !=
+                CpuWriteFlushAdvanceResult::waiting_for_bus)
+                return MemoryAccess::unmapped;
+        }
+        if (clock_failed_) return MemoryAccess::unmapped;
+
+        // Preserve the established visibility boundary: commit RAM first.
+        // Only after a successful commit is the granted transfer slot charged.
+        const auto result = bus_.retire_cpu_write(*pending);
+        if (result != MemoryAccess::success) return result;
+        if (progress.advance_cycle(true) !=
+            CpuWriteFlushAdvanceResult::commit_ready)
+            return MemoryAccess::unmapped;
+
+        CpuWriteQueueEntry retired{};
+        if (!state_.write_queue().pop(retired) || !progress.mark_committed())
+            return MemoryAccess::unmapped;
+
+        // Queue retirement and its one-cycle charge remain in their original
+        // order. A scheduler failure is reported after the already-visible
+        // RAM commit, matching the previous adapter's failure boundary.
         advance_shared_cycle();
         return clock_failed_ ? MemoryAccess::unmapped : MemoryAccess::success;
     }
@@ -101,13 +122,6 @@ private:
                 bus_, state_, 1U,
                 [this]() noexcept { synchronize_interrupt_line(); }))
             clock_failed_ = true;
-    }
-
-    auto wait_for_bus(std::uint32_t address) noexcept -> void {
-        if (GuestMemory::is_scratchpad_address(address)) return;
-        while (!clock_failed_ &&
-               !bus_.cpu_bus_available_for(address, false))
-            advance_shared_cycle();
     }
 
     PsxBus& bus_;
