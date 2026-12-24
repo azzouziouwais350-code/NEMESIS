@@ -4,7 +4,7 @@
 
 This document records a source-level audit of the timed interpreter and defines the acceptance contract for suspending and resuming a guest store when the CPU W-buffer cannot accept it immediately.
 
-No guest-store continuation is claimed to be implemented by this audit.
+The captured-snapshot payload derivation is now implemented and unit-tested for all 13 operation/offset cases covering SB, SH, SW, SWL and SWR. This is a preparation primitive only: no guest-store continuation is claimed to be integrated into the live interpreter.
 
 ## Verified implementation boundary
 
@@ -12,11 +12,14 @@ The following observations were verified against the active `feature/r3000a-mult
 
 1. `CpuState` owns a persistent `CpuInstructionContinuation` through `CpuLoadExecutionState::instruction`. The continuation record already has fields for the decoded instruction, instruction PC, next PC, delay-slot state, captured GPR operands, effective address, staged result and staged memory-write effects.
 2. The generic continuation helpers can capture and suspend a memory instruction. The one-shot effect transfer checks that store instructions have a staged `memory_write_valid` effect.
-3. The live `step_instruction(CpuState&, PsxBus&)` path resumes `resume_internal_memory_load()` before fetching another instruction. This is currently a load-specific resume path.
-4. Timed store execution still reaches `execute_instruction_impl()` synchronously. Its memory-operation switch calls the `CpuBusMemory` write methods directly.
-5. `CpuBusMemory::enqueue_store()` loops while the four-entry queue is full and calls synchronous `retire_one()`. It does not return a resumable wait result to the interpreter.
-6. `CpuWriteBuffer::advance_retirement()` provides a bounded one-step adapter and preserves the FIFO head while bus ownership is denied. This API is not yet the instruction executor's continuation driver.
-7. The existing `StepResult::waiting` contract is documented for bus-backed RAM loads; it is not currently emitted for a full-queue guest store.
+3. `stage_cpu_instruction_store_from_snapshot()` derives the lane-positioned bus address, value and byte-enable mask exclusively from the captured instruction/effective-address/RT snapshot. It does not read live GPRs, access the bus, or enqueue a store.
+4. The helper tests cover SB, SH, SW, SWL and SWR, including all four SWL/SWR offsets, and verify staged address/value/mask/operation plus one-shot reset behavior.
+5. The helper and test commits passed GitHub Actions on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC (runs 51611939736 and 51611947155). The roadmap update also passed its workflow (run 51611989144).
+6. The live `step_instruction(CpuState&, PsxBus&)` path resumes `resume_internal_memory_load()` before fetching another instruction. This is currently a load-specific resume path.
+7. Timed store execution still reaches `execute_instruction_impl()` synchronously. Its memory-operation switch calls the `CpuBusMemory` write methods directly.
+8. `CpuBusMemory::enqueue_store()` loops while the four-entry queue is full and calls synchronous `retire_one()`. It does not return a resumable wait result to the interpreter.
+9. `CpuWriteBuffer::advance_retirement()` provides a bounded one-step adapter and preserves the FIFO head while bus ownership is denied. This API is not yet the instruction executor's continuation driver.
+10. The existing `StepResult::waiting` contract is documented for bus-backed RAM loads; it is not currently emitted for a full-queue guest store.
 
 Consequently, a full W-buffer during DMA can block inside the current store execution path. It is not accurate to describe this as guest instruction suspension/resumption.
 
@@ -60,4 +63,4 @@ Tests must cover:
 
 ## Validation boundary
 
-This is a source audit and design contract only. It does not claim physical-console W-buffer timing, autonomous background draining, DMA visibility of pending CPU stores, or completed guest-store suspension. The Sony timing-source discrepancy and the provisional one-clock retirement adapter remain documented in `WRITE_QUEUE_INTEGRATION_AUDIT.md`.
+The payload-staging primitive is validated by cross-platform CI, but this remains a source-level preparation step. It does not claim physical-console W-buffer timing, autonomous background draining, DMA visibility of pending CPU stores, or completed guest-store suspension. The Sony timing-source discrepancy and the provisional one-clock retirement adapter remain documented in `WRITE_QUEUE_INTEGRATION_AUDIT.md`.
