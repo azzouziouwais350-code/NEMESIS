@@ -14,6 +14,7 @@
 #include <memory>
 #include <span>
 #include <utility>
+#include <vector>
 
 namespace {
 constexpr auto i_type(
@@ -4969,6 +4970,31 @@ auto test_mips_bus_execution() -> bool {
         if (writer.advance_retirement() != CpuWriteFlushStepResult::empty ||
             cpu.cpu_write_flush_progress().state() !=
                 CpuWriteFlushProgressState::complete)
+            return fail(__LINE__);
+    }
+
+
+    // Exercise the new BIOS-entry profile through the real instruction-fetch
+    // path: the CPU must fetch from the KSEG1 BIOS alias and retire one opcode.
+    {
+        constexpr std::size_t bios_size = 512U * 1024U;
+        constexpr std::uint32_t first_instruction = i_type(0x09U, 0U, 1U, 42U);
+        std::vector<std::byte> bios(bios_size);
+        bios[0] = static_cast<std::byte>(first_instruction & 0xFFU);
+        bios[1] = static_cast<std::byte>((first_instruction >> 8U) & 0xFFU);
+        bios[2] = static_cast<std::byte>((first_instruction >> 16U) & 0xFFU);
+        bios[3] = static_cast<std::byte>((first_instruction >> 24U) & 0xFFU);
+
+        PsxBus bios_bus{};
+        CpuState bios_cpu{};
+        if (!bios_bus.load_bios_rom(std::span<const std::byte>{bios}))
+            return fail(__LINE__);
+        bios_cpu.reset_to_bios_entry();
+        if (bios_cpu.pc() != CpuState::psx_bios_entry_address ||
+            step_instruction(bios_cpu, bios_bus) != StepResult::executed ||
+            bios_cpu.read_gpr(1U) != 42U ||
+            bios_cpu.pc() != CpuState::psx_bios_entry_address + 4U ||
+            bios_cpu.next_pc() != CpuState::psx_bios_entry_address + 8U)
             return fail(__LINE__);
     }
 
