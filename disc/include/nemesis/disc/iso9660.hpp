@@ -230,9 +230,10 @@ template <typename ReadSector>
 }
 
 // Parses the ISO 9660 Primary Volume Descriptor (type 1, identifier CD001,
-// version 1) from a 2048-byte user-data sector. Multi-extent files, Joliet,
-// supplementary descriptors and directory traversal are intentionally
-// outside this first parser boundary.
+// version 1) from a 2048-byte user-data sector. The current reader supports
+// bounded single-extent files, exact directory identifiers and slash-separated
+// path traversal. Joliet, supplementary descriptors and multi-extent files are
+// intentionally unsupported.
 [[nodiscard]] constexpr auto parse_iso9660_primary_volume_descriptor(
     std::span<const std::uint8_t> sector,
     Iso9660PrimaryVolumeDescriptor& output) noexcept -> Iso9660Error {
