@@ -12,6 +12,8 @@ struct CpuWriteQueueEntry final {
     std::uint32_t address{};
     std::uint32_t value{};
     std::uint8_t byte_enable{0x0FU};
+    // Stable identity lets a suspended CPU store observe its exact FIFO entry.
+    std::uint64_t entry_id{};
 };
 
 // Structural model of the PS1 R3000A's four-entry W-buffer.
@@ -29,13 +31,29 @@ public:
         std::uint32_t physical_address,
         std::uint32_t value,
         std::uint8_t byte_enable = 0x0FU) noexcept -> bool {
+        std::uint64_t ignored_id = 0U;
+        return enqueue_with_id(
+            physical_address, value, byte_enable, ignored_id);
+    }
+
+    // The returned identity travels with the entry through FIFO retirement.
+    // It is independent of the ring slot, which is reused as the queue wraps.
+    [[nodiscard]] auto enqueue_with_id(
+        std::uint32_t physical_address,
+        std::uint32_t value,
+        std::uint8_t byte_enable,
+        std::uint64_t& entry_id) noexcept -> bool {
         if (full() || (byte_enable & 0x0FU) == 0U) return false;
+        auto id = next_entry_id_++;
+        if (id == 0U) id = next_entry_id_++;
         const auto tail = (head_ + size_) % capacity;
         entries_[tail] = CpuWriteQueueEntry{
             physical_address & ~3U,
             value,
-            static_cast<std::uint8_t>(byte_enable & 0x0FU)};
+            static_cast<std::uint8_t>(byte_enable & 0x0FU),
+            id};
         ++size_;
+        entry_id = id;
         return true;
     }
 
@@ -89,6 +107,7 @@ private:
     std::array<CpuWriteQueueEntry, capacity> entries_{};
     std::size_t head_{};
     std::size_t size_{};
+    std::uint64_t next_entry_id_{1U};
 };
 
 } // namespace nemesis::mips
