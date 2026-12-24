@@ -2714,8 +2714,12 @@ auto test_dma_controller() -> bool {
         constexpr std::uint32_t dma_irq = 1U << 3U;
         if (reset_bus.write32(madr, reset_destination) != MemoryAccess::success ||
             reset_bus.write32(bcr, 3U) != MemoryAccess::success ||
-            reset_bus.write32(dpcr, 0x08000000U) != MemoryAccess::success ||
             reset_bus.write32(chcr, 0x11000000U) != MemoryAccess::success)
+            return fail(__LINE__);
+        // Arm OTC while DMA6 is disabled, then enable it. This matches the
+        // established startup sequence and leaves the transfer in progress
+        // after its first granted word.
+        if (reset_bus.write32(dpcr, 0x08000000U) != MemoryAccess::success)
             return fail(__LINE__);
         reset_bus.advance_cpu_cycles(4U);
         if (!reset_bus.dma_bus_owned() || reset_bus.cpu_bus_available() ||
