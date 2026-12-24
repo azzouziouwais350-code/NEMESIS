@@ -33,9 +33,11 @@ it. Detach or replace an attachment before destroying its target.
   CD-ROM XA sink. Use `set_audio_pipeline(pipeline)` when the same object must
   also supply decoded CD PCM to SPU rendering.
 - MDEC and PIO endpoint setters replace the DMA controller's non-owning
-  endpoint pointers directly.
+  endpoint pointers directly. An in-progress transfer uses the endpoint
+  currently installed when its next device access is attempted.
 - CD-ROM sector-source replacement is delegated to
-  `CdromController::set_sector_source()`.
+  `CdromController::set_sector_source()`; an active read stream obtains
+  subsequent sectors from the replacement source.
 
 ## Object graph and copy/move restrictions
 
@@ -48,7 +50,7 @@ For these reasons `PsxBus` is deliberately non-copyable and non-movable. Its
 destructor detaches the GPU callback, but it cannot make an already-destroyed
 external GPU safe: the documented GPU-outlives-bus rule remains mandatory.
 
-## Verified safeguards
+## Verified safeguards and regression coverage
 
 The implementation and tests currently cover:
 
@@ -56,7 +58,23 @@ The implementation and tests currently cover:
 - GPU callback detachment when switching to a generic DMA sink.
 - GPU callback detachment when the bus is destroyed while the GPU remains alive.
 - Compile-time rejection of copying and moving `PsxBus`.
+- Replacing a blocked PIO DMA endpoint during an active DMA5 transfer: the old
+  endpoint receives no data after replacement, the new endpoint receives the
+  pending word, and the channel completes.
+- Replacing a blocked MDEC DMA endpoint during an active DMA0 transfer: the old
+  endpoint receives no data after replacement, the new endpoint receives the
+  pending word, and the channel completes.
+- Replacing the CD-ROM sector source during an active `ReadN` stream: the
+  original source supplies the first sector and the replacement supplies the
+  following sector.
+- Resetting the bus during an active OTC DMA transfer with a pending IRQ:
+  reset releases bus denial, clears DMA busy/interrupt state, and clears the
+  interrupt controller status and mask.
+- Resetting an attached GPU through `PsxBus::reset_devices()`: the GPU's
+  private IRQ latch and the corresponding bus interrupt status are cleared.
 
-These checks do not prove that arbitrary external attachments are kept alive by
-callers. Additional endpoint-specific lifetime tests may be added when those
-attachment paths gain more complex callbacks or ownership behavior.
+These checks validate specific replacement and reset paths; they do not prove
+that arbitrary external attachments are kept alive by callers. Concurrent
+destruction remains outside the contract. The XA sink/audio-pipeline pointer
+replacement path has been reviewed, but no dedicated replacement regression is
+claimed here.
