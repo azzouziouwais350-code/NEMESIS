@@ -12,6 +12,15 @@
 
 namespace nemesis::mips {
 
+// Result of one bounded W-buffer retirement attempt. waiting_for_bus means
+// exactly one shared clock slot was advanced and the FIFO head is unchanged.
+enum class CpuWriteFlushStepResult : std::uint8_t {
+    empty,
+    waiting_for_bus,
+    committed,
+    failed
+};
+
 // Owns the existing CPU W-buffer retirement policy used before CPU reads.
 // The queue itself remains architectural CPU state; this adapter supplies
 // real bus arbitration, RAM retirement, shared-clock progression and IRQ sync.
@@ -28,55 +37,74 @@ public:
             ? drain_all() : drain_through(address);
     }
 
-    [[nodiscard]] auto retire_one() noexcept -> MemoryAccess {
+    // Advance at most one denied-bus wait slot or one granted transfer
+    // slot. The CPU-owned progress record survives this call, allowing a
+    // future instruction executor to yield between attempts.
+    [[nodiscard]] auto advance_retirement() noexcept
+        -> CpuWriteFlushStepResult {
         const auto* pending = state_.write_queue().front();
-        if (pending == nullptr) return MemoryAccess::success;
+        if (pending == nullptr) return CpuWriteFlushStepResult::empty;
 
-        // The current interpreter model charges one granted retirement slot.
-        // Progress lives in CpuState so adapter recreation cannot discard an
-        // in-flight entry. Source-specific multi-cycle profiles remain diagnostic.
         auto& progress = state_.cpu_write_flush_progress();
         const auto progress_state = progress.state();
         if (progress_state == CpuWriteFlushProgressState::idle ||
             progress_state == CpuWriteFlushProgressState::complete) {
             if (!progress.request(pending->address, 1U))
-                return MemoryAccess::unmapped;
+                return CpuWriteFlushStepResult::failed;
         } else if (progress.active_address() != pending->address) {
-            // Never apply a retained transfer to a different FIFO head.
-            return MemoryAccess::unmapped;
+            return CpuWriteFlushStepResult::failed;
         }
 
-        while (!clock_failed_ &&
-               progress.state() == CpuWriteFlushProgressState::waiting_for_bus &&
-               !bus_.cpu_bus_available_for(progress.active_address(), false)) {
-            advance_shared_cycle();
-            if (clock_failed_) return MemoryAccess::unmapped;
-            if (progress.advance_cycle(false) !=
-                CpuWriteFlushAdvanceResult::waiting_for_bus)
-                return MemoryAccess::unmapped;
-        }
-        if (clock_failed_) return MemoryAccess::unmapped;
+        if (progress.state() == CpuWriteFlushProgressState::waiting_for_bus ||
+            progress.state() == CpuWriteFlushProgressState::transferring) {
+            if (!bus_.cpu_bus_available_for(progress.active_address(), false)) {
+                advance_shared_cycle();
+                if (clock_failed_) return CpuWriteFlushStepResult::failed;
+                return progress.advance_cycle(false) ==
+                    CpuWriteFlushAdvanceResult::waiting_for_bus
+                    ? CpuWriteFlushStepResult::waiting_for_bus
+                    : CpuWriteFlushStepResult::failed;
+            }
 
-        // A ready state means RAM was already committed by this operation.
-        // Otherwise preserve the established visibility boundary: commit RAM
-        // first, then charge the granted transfer slot.
-        if (progress.state() != CpuWriteFlushProgressState::commit_ready) {
-            const auto result = bus_.retire_cpu_write(*pending);
-            if (result != MemoryAccess::success) return result;
-            if (progress.advance_cycle(true) !=
-                CpuWriteFlushAdvanceResult::commit_ready)
-                return MemoryAccess::unmapped;
+            // Preserve the established visibility boundary: RAM becomes
+            // visible before the final granted transfer slot is charged.
+            if (progress.remaining_cycles() == 1U) {
+                const auto result = bus_.retire_cpu_write(*pending);
+                if (result != MemoryAccess::success)
+                    return CpuWriteFlushStepResult::failed;
+            }
+            const auto advanced = progress.advance_cycle(true);
+            if (advanced == CpuWriteFlushAdvanceResult::cycle_consumed) {
+                advance_shared_cycle();
+                return clock_failed_ ? CpuWriteFlushStepResult::failed
+                                     : CpuWriteFlushStepResult::waiting_for_bus;
+            }
+            if (advanced != CpuWriteFlushAdvanceResult::commit_ready)
+                return CpuWriteFlushStepResult::failed;
         }
 
+        if (progress.state() != CpuWriteFlushProgressState::commit_ready)
+            return CpuWriteFlushStepResult::failed;
         CpuWriteQueueEntry retired{};
         if (!state_.write_queue().pop(retired) || !progress.mark_committed())
-            return MemoryAccess::unmapped;
+            return CpuWriteFlushStepResult::failed;
 
-        // Queue retirement and its one-cycle charge remain in their original
-        // order. A scheduler failure is reported after the already-visible
-        // RAM commit, matching the previous adapter's failure boundary.
+        // Keep the legacy order: RAM commit and FIFO retirement precede the
+        // final shared-clock advancement.
         advance_shared_cycle();
-        return clock_failed_ ? MemoryAccess::unmapped : MemoryAccess::success;
+        return clock_failed_ ? CpuWriteFlushStepResult::failed
+                             : CpuWriteFlushStepResult::committed;
+    }
+
+    [[nodiscard]] auto retire_one() noexcept -> MemoryAccess {
+        for (;;) {
+            const auto result = advance_retirement();
+            if (result == CpuWriteFlushStepResult::waiting_for_bus) continue;
+            if (result == CpuWriteFlushStepResult::empty ||
+                result == CpuWriteFlushStepResult::committed)
+                return MemoryAccess::success;
+            return MemoryAccess::unmapped;
+        }
     }
 
     [[nodiscard]] auto drain_all() noexcept -> MemoryAccess {
