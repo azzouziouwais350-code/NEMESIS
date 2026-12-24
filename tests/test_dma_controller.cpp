@@ -2174,16 +2174,14 @@ auto test_dma_controller() -> bool {
             word != otc_destination - 4U)
             return fail(__LINE__);
 
-        // Arm SPU after OTC has begun. SPU's documented first-request latency
-        // is 220 clocks, so keep OTC active long enough to contend when DREQ
-        // becomes ready.
+        // Arm SPU after OTC has begun. Its request is immediately eligible;
+        // the 220-clock value models the granted SPU block's bus occupancy.
         if (bus->write32(spu_madr, spu_source) != MemoryAccess::success ||
             bus->write32(spu_bcr, 0x00020001U) != MemoryAccess::success ||
             bus->write32(spu_chcr, 0x01000201U) != MemoryAccess::success)
             return fail(__LINE__);
-        // Let the SPU request timer expire, then snapshot OTC's live
-        // address immediately before the next arbitration decision.
-        bus->advance_cpu_cycles(DmaController::spu_initial_request_cycles);
+        // Snapshot OTC immediately before the next arbitration decision.
+        // Both DMA requests are eligible on the following clock.
         std::uint32_t otc_madr_before = 0U;
         if (bus->read32(otc_madr, otc_madr_before) != MemoryAccess::success)
             return fail(__LINE__);
