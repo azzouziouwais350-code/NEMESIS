@@ -279,6 +279,36 @@ auto check_cue_disc_boot_handoff() -> bool {
                 bios_irq_handler[instruction] >> (lane * 8U));
         }
     }
+    // Second guest program reads the ISO root-directory sector (LBA 20)
+    // through a fresh Setloc/ReadS + DMA3 transaction. Reuse the guest's
+    // CD-ROM and DMA register pointers established by the first program.
+    constexpr std::array<std::uint32_t, 18U> bios_root_directory_program{
+        0x24020000U, // addiu r2, r0, 0 (minute)
+        0xA0220002U, // sb    r2, 2(r1)
+        0x24020002U, // addiu r2, r0, 2 (second)
+        0xA0220002U, // sb    r2, 2(r1)
+        0x24020020U, // addiu r2, r0, 0x20 (ISO root directory LBA 20)
+        0xA0220002U, // sb    r2, 2(r1)
+        0x24020002U, // addiu r2, r0, 2 (Setloc)
+        0xA0220001U, // sb    r2, 1(r1)
+        0x2402001BU, // addiu r2, r0, 0x1B (ReadS)
+        0xA0220001U, // sb    r2, 1(r1)
+        0x24020080U, // addiu r2, r0, 0x80 (enable data request)
+        0xA0220003U, // sb    r2, 3(r1)
+        0x24025000U, // addiu r2, r0, 0x5000 (root directory destination)
+        0xAC820000U, // sw    r2, 0(r4) (DMA3 MADR)
+        0x24020200U, // addiu r2, r0, 512 (DMA3 BCR words)
+        0xAC820004U, // sw    r2, 4(r4)
+        0x3C021100U, // lui   r2, 0x1100 (manual, from RAM, start)
+        0xAC820008U  // sw    r2, 8(r4) (DMA3 CHCR)
+    };
+    for (std::size_t instruction = 0U;
+         instruction < bios_root_directory_program.size(); ++instruction) {
+        for (std::size_t lane = 0U; lane < 4U; ++lane) {
+            bios[instruction * 4U + 52U * 4U + lane] = static_cast<std::byte>(
+                bios_root_directory_program[instruction] >> (lane * 8U));
+        }
+    }
     const std::array<std::byte, 16U> invalid_bios{};
     if (!machine.load_bios_rom(bios) ||
         machine.load_bios_rom(invalid_bios) || !machine.bios_loaded() ||
@@ -388,6 +418,36 @@ auto check_cue_disc_boot_handoff() -> bool {
         (machine.bus().interrupts().status() & (1U << 3U)) != 0U) {
         return false;
     }
+    // Execute the second guest-side sector request. The host only drains
+    // command responses and advances device time; all Setloc, ReadS and DMA3
+    // programming above was performed by the synthetic BIOS guest.
+    for (std::size_t instruction = 0U;
+         instruction < bios_root_directory_program.size(); ++instruction) {
+        if (machine.step() != nemesis::mips::StepResult::executed) return false;
+    }
+    for (std::size_t response = 0U; response < 2U; ++response) {
+        if (machine.bus().read8(cdrom_base + 1U, cdrom_response) !=
+            nemesis::mips::MemoryAccess::success)
+            return false;
+    }
+    machine.bus().advance_cpu_cycles(
+        nemesis::mips::CdromController::normal_sector_period_cycles +
+        512U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
+    for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
+        std::uint32_t actual = 0U;
+        const auto offset = word_index * 4U;
+        const auto& expected = fixture.sectors[20U];
+        const auto expected_word =
+            static_cast<std::uint32_t>(expected[offset]) |
+            (static_cast<std::uint32_t>(expected[offset + 1U]) << 8U) |
+            (static_cast<std::uint32_t>(expected[offset + 2U]) << 16U) |
+            (static_cast<std::uint32_t>(expected[offset + 3U]) << 24U);
+        if (machine.bus().read32(
+                0x00005000U + static_cast<std::uint32_t>(offset), actual) !=
+                nemesis::mips::MemoryAccess::success || actual != expected_word)
+            return false;
+    }
+
     machine.eject_disc();
     if (machine.disc_loaded() ||
         machine.reset_for_bios_boot() !=
