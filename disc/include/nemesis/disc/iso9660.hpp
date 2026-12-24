@@ -21,6 +21,8 @@ enum class Iso9660Error : std::uint8_t {
     output_buffer_too_small,
     unsupported_multi_extent,
     sector_read_failed,
+    volume_descriptor_read_failed,
+    primary_volume_descriptor_not_found,
 };
 
 struct Iso9660DirectoryRecord final {
