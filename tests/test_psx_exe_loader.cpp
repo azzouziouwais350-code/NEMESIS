@@ -38,7 +38,7 @@ auto make_executable() -> std::vector<std::byte> {
     write_u32(file, 0x14U, 0x12345678U);
     write_u32(file, 0x18U, 0x80010000U);
     write_u32(file, 0x1CU, 0x800U);
-    write_u32(file, 0x28U, 0x80010800U);
+    write_u32(file, 0x28U, 0x80011000U);
     write_u32(file, 0x2CU, 4U);
     write_u32(file, 0x30U, 0x801F0000U);
     write_u32(file, 0x34U, 0x00001000U);
