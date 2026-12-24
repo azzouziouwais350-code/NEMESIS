@@ -536,5 +536,43 @@ auto test_write_queue() -> bool {
             0x00009000U, 0xCAFEBABEU, true, 3U, 0x13572468U))
         return false;
 
+    // Reject malformed delayed-load snapshots at capture time. A valid
+    // pending load can never target $zero, and an absent pending load must
+    // carry the canonical zero register/value tuple.
+    nemesis::mips::CpuStoreContinuationState invalid_guard_store{};
+    if (!nemesis::mips::begin_cpu_store_continuation(
+            store_instruction, 0x80005000U, 0x80005004U, false,
+            0x0000A000U, 0x0000A000U, 0x12345678U,
+            invalid_guard_store) ||
+        nemesis::mips::capture_cpu_store_architectural_guard(
+            0x80005000U, 0x80005004U, false, true, 0U, 0x12345678U,
+            invalid_guard_store) ||
+        invalid_guard_store.architectural_guard.valid)
+        return false;
+
+    nemesis::mips::CpuStoreContinuationState absent_load_guard_store{};
+    if (!nemesis::mips::begin_cpu_store_continuation(
+            store_instruction, 0x80005000U, 0x80005004U, false,
+            0x0000A000U, 0x0000A000U, 0x12345678U,
+            absent_load_guard_store) ||
+        nemesis::mips::capture_cpu_store_architectural_guard(
+            0x80005000U, 0x80005004U, false, false, 0U, 0x12345678U,
+            absent_load_guard_store) ||
+        absent_load_guard_store.architectural_guard.valid)
+        return false;
+
+    nemesis::mips::CpuStoreContinuationState valid_no_load_guard_store{};
+    if (!nemesis::mips::begin_cpu_store_continuation(
+            store_instruction, 0x80005000U, 0x80005004U, false,
+            0x0000A000U, 0x0000A000U, 0x12345678U,
+            valid_no_load_guard_store) ||
+        !nemesis::mips::capture_cpu_store_architectural_guard(
+            0x80005000U, 0x80005004U, false, false, 0U, 0U,
+            valid_no_load_guard_store) ||
+        !nemesis::mips::cpu_store_architectural_guard_matches(
+            valid_no_load_guard_store, 0x80005000U, 0x80005004U, false,
+            0x0000A000U, 0x12345678U, false, 0U, 0U))
+        return false;
+
     return queue.empty() && queue.size() == 0U && queue.front() == nullptr;
 }
