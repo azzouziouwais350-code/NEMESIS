@@ -65,4 +65,47 @@ auto load_psx_exe(
     return load_psx_exe(file, state, bus.memory());
 }
 
+
+auto load_psx_exe_from_disc(
+    CdromSectorSource& source,
+    std::uint8_t data_track_number,
+    CpuState& state,
+    PsxBus& bus,
+    std::span<std::uint8_t> directory_scratch,
+    std::span<std::uint8_t> system_cnf_scratch,
+    std::span<std::byte> executable_buffer) noexcept -> PsxDiscBootResult {
+    std::uint32_t track_start_lba = 0U;
+    if (!source.get_track_start_lba(data_track_number, track_start_lba))
+        return {PsxDiscBootError::track_not_found};
+
+    const auto executable_bytes = std::span<std::uint8_t>(
+        reinterpret_cast<std::uint8_t*>(executable_buffer.data()),
+        executable_buffer.size());
+    nemesis::disc::Iso9660BootExecutableInfo boot_info{};
+    const auto read_sector = [&source, track_start_lba](
+        std::uint32_t iso_lba,
+        std::span<std::uint8_t, 2048U> destination) noexcept -> bool {
+        if (iso_lba > 0xFFFFFFFFU - track_start_lba) return false;
+        return source.read_user_data_sector(
+            track_start_lba + iso_lba, destination);
+    };
+    const auto iso_error = nemesis::disc::read_iso9660_boot_executable(
+        read_sector, directory_scratch, system_cnf_scratch,
+        executable_bytes, boot_info);
+    if (iso_error != nemesis::disc::Iso9660Error::none)
+        return {PsxDiscBootError::iso_discovery_failed, iso_error, {},
+                boot_info.executable_size};
+
+    const auto exe_file = std::span<const std::byte>(
+        reinterpret_cast<const std::byte*>(executable_buffer.data()),
+        boot_info.executable_size);
+    const auto load_result = load_psx_exe(exe_file, state, bus);
+    if (!load_result)
+        return {PsxDiscBootError::executable_load_failed,
+                nemesis::disc::Iso9660Error::none, load_result,
+                boot_info.executable_size};
+    return {PsxDiscBootError::none, nemesis::disc::Iso9660Error::none,
+            load_result, boot_info.executable_size};
+}
+
 } // namespace nemesis::mips
