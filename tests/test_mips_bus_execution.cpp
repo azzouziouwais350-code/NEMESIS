@@ -4064,7 +4064,7 @@ auto test_mips_bus_execution() -> bool {
     dma_wbuf_cpu.set_next_pc(dma_wbuf_code + 4U);
     // Warm both instruction-cache lines, then empty the queue before DMA4.
     for (std::uint32_t i = 0U; i < 6U; ++i) {
-        if (step_instruction(dma_wbuf_cpu, dma_wbuf_bus) != StepResult::executed)
+        if (step_until_complete(dma_wbuf_cpu, dma_wbuf_bus) != StepResult::executed)
             return fail(__LINE__);
     }
     if (!dma_wbuf_cpu.write_queue().empty()) return fail(__LINE__);
