@@ -2730,6 +2730,7 @@ auto test_dma_controller() -> bool {
             (word & (1U << 24U)) == 0U)
             return fail(__LINE__);
 
+        reset_bus.interrupts().write_mask(dma_irq);
         reset_bus.interrupts().request(dma_irq);
         if (!reset_bus.interrupts().pending()) return fail(__LINE__);
         reset_bus.reset_devices();
