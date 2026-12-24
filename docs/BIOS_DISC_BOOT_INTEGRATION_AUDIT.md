@@ -10,6 +10,7 @@ This is a source-level integration audit and implementation plan. It does not cl
 - `DiscImageTrackSource` adapts a `DiscImage` to the `CdromSectorSource` interface. It can select tracks by absolute LBA, extract supported 2048-byte user-data sectors, expose selected sector headers, and provide basic TOC metadata.
 - `PsxBus::set_cdrom_sector_source()` attaches a non-owning sector source to the CD-ROM controller. The source must outlive CD-ROM operations.
 - `CdromController` implements a subset of command handling, including Getstat, Setloc, ReadN/ReadS, Init, GetlocL, GetTN and GetTD, sector delivery, response/data FIFOs and interrupt signaling.
+- The controller retains up to two unrequested 2048-byte sectors in a bounded decoder queue. If more sectors arrive before BFRD service, it discards the oldest unrequested entry without raising a synthetic overrun interrupt; a sector already promoted into the BFRD data FIFO remains stable. This is an explicit software approximation, not a measured physical buffer size.
 - CD-ROM DMA data is exposed through the controller's data FIFO and integrated with the DMA controller.
 
 ## Regression evidence on the current branch
