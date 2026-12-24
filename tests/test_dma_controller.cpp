@@ -2181,21 +2181,28 @@ auto test_dma_controller() -> bool {
             bus->write32(spu_bcr, 0x00020001U) != MemoryAccess::success ||
             bus->write32(spu_chcr, 0x01000201U) != MemoryAccess::success)
             return fail(__LINE__);
-        // The 220th tick expires SPU's request timer; arbitration occurs
-        // on the following tick while OTC is still transferring.
-        bus->advance_cpu_cycles(DmaController::spu_initial_request_cycles + 1U);
+        // Let the SPU request timer expire, then snapshot OTC's live
+        // address immediately before the next arbitration decision.
+        bus->advance_cpu_cycles(DmaController::spu_initial_request_cycles);
+        std::uint32_t otc_madr_before = 0U;
+        if (bus->read32(otc_madr, otc_madr_before) != MemoryAccess::success)
+            return fail(__LINE__);
+
+        // The next tick arbitrates with both requests eligible.
+        bus->advance_cpu_cycles(1U);
+        std::uint32_t otc_madr_after = 0U;
+        if (bus->read32(otc_madr, otc_madr_after) != MemoryAccess::success)
+            return fail(__LINE__);
 
         const bool spu_has_priority = ((dpcr_value >> 16U) & 0x7U) == 0U;
-        if (bus->read32(otc_destination - 4U, word) != MemoryAccess::success)
-            return fail(__LINE__);
         if (spu_has_priority) {
-            // SPU owns the full block; OTC's next word must remain untouched.
-            if (word != otc_destination - 4U || !bus->dma_bus_owned() ||
+            // SPU wins the boundary and owns its block; OTC's address stalls.
+            if (otc_madr_after != otc_madr_before || !bus->dma_bus_owned() ||
                 bus->spu_ram().read16(16U) != 0U)
                 return fail(__LINE__);
         } else {
-            // OTC wins the next word boundary and releases the bus immediately.
-            if (word != otc_destination - 8U || bus->dma_bus_owned() ||
+            // OTC wins one more word boundary before releasing the bus.
+            if (otc_madr_after != otc_madr_before - 4U || bus->dma_bus_owned() ||
                 bus->spu_ram().read16(16U) != 0U)
                 return fail(__LINE__);
         }
