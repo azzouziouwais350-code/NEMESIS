@@ -859,6 +859,35 @@ auto test_cpu_state() -> bool {
         {Operation::sb,   0x1003U, 0x000000D4U, 0x08U},
         {Operation::sh,   0x1000U, 0x0000C3D4U, 0x03U}
     }};
+    // Exercise the newer store-continuation lifecycle against the same
+    // complete lane matrix. This verifies that its payload staging agrees
+    // with the established instruction-continuation path for every offset.
+    for (const auto& test_case : store_cases) {
+        DecodedInstruction store_instruction{};
+        store_instruction.raw = 0xA0000000U;
+        store_instruction.operation = test_case.operation;
+        store_instruction.rs = 1U;
+        store_instruction.rt = 2U;
+        CpuStoreContinuationState staged_store{};
+        if (!begin_cpu_store_continuation(
+                store_instruction, 0x80017000U, 0x80017004U, false,
+                test_case.address, 0x12340000U, 0xA1B2C3D4U, staged_store) ||
+            !validate_cpu_store_continuation(staged_store) ||
+            !stage_cpu_store_continuation_payload(staged_store))
+            return false;
+        const auto expected_address =
+            (test_case.operation == Operation::swl ||
+             test_case.operation == Operation::swr)
+                ? (test_case.address & ~3U) : test_case.address;
+        if (staged_store.bus_address != expected_address ||
+            staged_store.bus_value != test_case.bus_value ||
+            staged_store.byte_enable != test_case.byte_enable ||
+            staged_store.phase != CpuStoreContinuationPhase::payload_staged ||
+            !cancel_unpublished_cpu_store_continuation(staged_store) ||
+            staged_store.phase != CpuStoreContinuationPhase::idle)
+            return false;
+    }
+
     for (const auto& test_case : store_cases) {
         DecodedInstruction store_instruction{};
         store_instruction.raw = 0xA0000000U;
