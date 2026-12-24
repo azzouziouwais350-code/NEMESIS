@@ -8,6 +8,7 @@
 #include <nemesis/mips/pio_dma_endpoint.hpp>
 #include <nemesis/mips/spu_memory_transfer.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -21,6 +22,7 @@ public:
     static constexpr std::uint32_t channel_base = 0x1F801080U;
     static constexpr std::uint32_t dpcr_address = 0x1F8010F0U;
     static constexpr std::uint32_t dicr_address = 0x1F8010F4U;
+    static constexpr std::uint32_t arbitration_state_address = 0x1F8010F8U;
     static constexpr std::uint32_t irq_line = 1U << 3U;
 
     // Defensive host-side limits; these are not PS1 hardware timing values.
@@ -68,9 +70,18 @@ public:
     // higher channel number wins, except that the channel served at the
     // preceding arbitration boundary sits out this pick when an equal-priority
     // peer is also requesting. The hardware exclusion duration is unknown.
+    using ArbitrationRanks = std::array<std::uint8_t, 7U>;
+
+    // Rank 0 is most recently served; rank 6 is oldest. At reset, higher
+    // channel numbers are considered to have waited longest.
+    [[nodiscard]] static constexpr auto reset_arbitration_ranks() noexcept
+        -> ArbitrationRanks {
+        return {0U, 1U, 2U, 3U, 4U, 5U, 6U};
+    }
+
     [[nodiscard]] static constexpr auto select_priority_winner(
         std::uint32_t dpcr, std::uint8_t requesting_mask,
-        int last_served_channel = -1) noexcept -> int {
+        ArbitrationRanks ranks = reset_arbitration_ranks()) noexcept -> int {
         std::uint8_t best_priority = 0xFFU;
         for (std::size_t channel = 0U; channel < 7U; ++channel) {
             const auto bit = static_cast<std::uint8_t>(1U << channel);
@@ -81,36 +92,43 @@ public:
         }
         if (best_priority == 0xFFU) return -1;
 
-        bool last_served_has_equal_peer = false;
-        if (last_served_channel >= 0 && last_served_channel < 7 &&
-            channel_enabled(dpcr, static_cast<std::size_t>(last_served_channel)) &&
-            channel_priority(dpcr, static_cast<std::size_t>(last_served_channel)) ==
-                best_priority &&
-            (requesting_mask & (1U << static_cast<unsigned>(last_served_channel))) != 0U) {
-            for (std::size_t channel = 0U; channel < 7U; ++channel) {
-                if (static_cast<int>(channel) == last_served_channel) continue;
-                const auto bit = static_cast<std::uint8_t>(1U << channel);
-                if ((requesting_mask & bit) != 0U &&
-                    channel_enabled(dpcr, channel) &&
-                    channel_priority(dpcr, channel) == best_priority) {
-                    last_served_has_equal_peer = true;
-                    break;
-                }
-            }
-        }
-
         int winner = -1;
+        std::uint8_t oldest_rank = 0U;
         for (std::size_t channel = 0U; channel < 7U; ++channel) {
             const auto bit = static_cast<std::uint8_t>(1U << channel);
             if ((requesting_mask & bit) == 0U ||
                 !channel_enabled(dpcr, channel) ||
-                channel_priority(dpcr, channel) != best_priority ||
-                (last_served_has_equal_peer &&
-                    static_cast<int>(channel) == last_served_channel)) continue;
-            if (winner < 0 || channel > static_cast<std::size_t>(winner))
+                channel_priority(dpcr, channel) != best_priority) continue;
+            if (winner < 0 || ranks[channel] > oldest_rank ||
+                (ranks[channel] == oldest_rank &&
+                    channel > static_cast<std::size_t>(winner))) {
                 winner = static_cast<int>(channel);
+                oldest_rank = ranks[channel];
+            }
         }
         return winner;
+    }
+
+    // Move the granted channel to rank 0 and age every channel that was
+    // more recently served than it. Transfers from all channels count,
+    // even when they are not currently requesting.
+    static constexpr auto record_arbitration_grant(
+        ArbitrationRanks& ranks, std::size_t served_channel) noexcept -> void {
+        if (served_channel >= ranks.size()) return;
+        const auto previous_rank = ranks[served_channel];
+        for (std::size_t channel = 0U; channel < ranks.size(); ++channel) {
+            if (channel != served_channel && ranks[channel] < previous_rank)
+                ++ranks[channel];
+        }
+        ranks[served_channel] = 0U;
+    }
+
+    [[nodiscard]] auto arbitration_state() const noexcept -> std::uint32_t {
+        std::uint32_t value = 0U;
+        for (std::size_t channel = 0U; channel < arbitration_ranks_.size(); ++channel)
+            value |= static_cast<std::uint32_t>(arbitration_ranks_[channel])
+                << (channel * 3U);
+        return value;
     }
 
     auto set_gpu_sink(GpuDmaSink* sink) noexcept -> void { gpu_sink_ = sink; }
@@ -240,6 +258,10 @@ public:
             value = dicr_value();
             return MemoryAccess::success;
         }
+        if (address == arbitration_state_address) {
+            value = arbitration_state();
+            return MemoryAccess::success;
+        }
         return MemoryAccess::unmapped;
     }
 
@@ -312,6 +334,7 @@ public:
             run_spu_dma_if_ready(memory, interrupts, spu);
             return MemoryAccess::success;
         }
+        if (address == arbitration_state_address) return MemoryAccess::success;
         if (address == dicr_address) {
             const auto old_master = master_irq();
             constexpr std::uint32_t control_mask = 0x00FF003FU; // DICR bit 6 is hardwired to zero (DMA6 has no slices).
@@ -467,7 +490,7 @@ public:
                 requesting_mask |= static_cast<std::uint8_t>(1U << 2U);
 
             if (dma_bus_owner_ < 0)
-                dma_bus_owner_ = select_priority_winner(dpcr_, requesting_mask, last_served_channel_);
+                dma_bus_owner_ = select_priority_winner(dpcr_, requesting_mask, arbitration_ranks_);
             const auto winner = dma_bus_owner_;
             if (winner == 5) {
                 advance_pio_dma_word(memory, interrupts);
@@ -554,10 +577,12 @@ public:
                     }
                 }
             }
-            // Every released grant marks the channel just served. The next
-            // arbitration pick can then give an equal-priority peer a turn.
+            // Every completed grant updates the global age order. The next
+            // pick among equal-priority requests goes to the longest-waiting
+            // channel, including channels served in earlier transfers.
             if (winner >= 0 && dma_bus_owner_ != winner)
-                last_served_channel_ = winner;
+                record_arbitration_grant(arbitration_ranks_,
+                    static_cast<std::size_t>(winner));
         }
     }
 
@@ -596,7 +621,7 @@ public:
         gpu_dma_cpu_gap_cycles_remaining_ = 0U;
         gpu_dma_node_loaded_ = false;
         dma_bus_owner_ = -1;
-        last_served_channel_ = -1;
+        arbitration_ranks_ = reset_arbitration_ranks();
         cdrom_dma_address_ = 0U;
         cdrom_dma_words_remaining_ = 0U;
         cdrom_dma_cycles_until_word_ = 0U;
@@ -1189,7 +1214,7 @@ private:
     std::uint32_t dicr_flags_{};
     bool dicr_bus_error_{};
     int dma_bus_owner_{-1};
-    int last_served_channel_{-1};
+    ArbitrationRanks arbitration_ranks_{reset_arbitration_ranks()};
     bool otc_dma_active_{};
     std::uint32_t otc_dma_startup_cycles_remaining_{};
     std::uint32_t otc_dma_address_{};
