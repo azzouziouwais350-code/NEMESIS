@@ -538,6 +538,29 @@ auto test_psx_bus() -> bool {
             5U, nemesis::mips::VideoTimingEventKind::vblank_exit}))
         return false;
 
+    // A bus/device reset must also reset an attached GPU's private IRQ latch,
+    // not only the CPU-visible I_STAT register.
+    nemesis::mips::PsxGpu gpu_device{};
+    PsxBus gpu_reset_bus{&gpu_device};
+    constexpr std::uint32_t gpu_irq_line = 1U << 1U;
+    gpu_reset_bus.interrupts().write_mask(gpu_irq_line);
+    if (gpu_reset_bus.write32(0x1F801810U, 0x1F000000U) !=
+            MemoryAccess::success)
+        return false;
+    std::uint32_t gpu_status = 0U;
+    if (gpu_reset_bus.read32(0x1F801814U, gpu_status) != MemoryAccess::success ||
+        (gpu_status & (1U << 24U)) == 0U ||
+        gpu_reset_bus.read32(0x1F801070U, word) != MemoryAccess::success ||
+        (word & gpu_irq_line) == 0U)
+        return false;
+    gpu_reset_bus.reset_devices();
+    if (gpu_reset_bus.read32(0x1F801814U, gpu_status) != MemoryAccess::success ||
+        (gpu_status & (1U << 24U)) != 0U ||
+        (gpu_status & (1U << 23U)) == 0U ||
+        gpu_reset_bus.read32(0x1F801070U, word) != MemoryAccess::success ||
+        (word & gpu_irq_line) != 0U)
+        return false;
+
     bus.reset_devices();
     return bus.read16(0x1F801070U, half) == MemoryAccess::success &&
         half == 0U && !bus.interrupts().pending();
