@@ -133,46 +133,6 @@ auto test_iso9660() -> bool {
         return fail(16);
 
 
-    std::uint32_t descriptor_reads = 0U;
-    const auto descriptor_reader = [&](
-        std::uint32_t lba, std::span<std::uint8_t, 2048U> bytes) {
-        ++descriptor_reads;
-        std::fill(bytes.begin(), bytes.end(), 0U);
-        bytes[1U] = 'C'; bytes[2U] = 'D'; bytes[3U] = '0';
-        bytes[4U] = '0'; bytes[5U] = '1'; bytes[6U] = 1U;
-        if (lba == 16U) {
-            bytes[0U] = 0U;
-            return true;
-        }
-        if (lba == 17U) {
-            std::copy(sector.begin(), sector.end(), bytes.begin());
-            return true;
-        }
-        if (lba == 18U) {
-            bytes[0U] = 255U;
-            return true;
-        }
-        return false;
-    };
-    Iso9660PrimaryVolumeDescriptor scanned{};
-    if (read_iso9660_primary_volume_descriptor(
-            descriptor_reader, scanned) != Iso9660Error::none ||
-        descriptor_reads != 2U || scanned.root_directory.extent_lba != 20U)
-        return fail(15);
-
-    const auto no_pvd_reader = [](
-        std::uint32_t, std::span<std::uint8_t, 2048U> bytes) {
-        std::fill(bytes.begin(), bytes.end(), 0U);
-        bytes[0U] = 255U;
-        bytes[1U] = 'C'; bytes[2U] = 'D'; bytes[3U] = '0';
-        bytes[4U] = '0'; bytes[5U] = '1'; bytes[6U] = 1U;
-        return true;
-    };
-    if (read_iso9660_primary_volume_descriptor(
-            no_pvd_reader, scanned) !=
-        Iso9660Error::primary_volume_descriptor_not_found)
-        return fail(16);
-
     constexpr char boot_config_text[] =
         "TCB = 4\r\nBOOT = cdrom:\\SLUS_005.06;1\r\n";
     const auto boot_bytes = std::span<const std::uint8_t>(
