@@ -2,11 +2,17 @@
 #include <nemesis/mips/interpreter.hpp>
 #include <nemesis/mips/psx_bus.hpp>
 #include <nemesis/mips/cdrom_sector_source.hpp>
+#include <nemesis/disc/disc_image_track_source.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <system_error>
 #include <cstring>
 #include <vector>
 
@@ -132,6 +138,65 @@ auto populate_synthetic_boot_disc(
             std::to_integer<std::uint8_t>(executable[offset]);
     }
     return true;
+}
+
+
+auto check_cue_disc_boot_handoff() -> bool {
+    const auto unique = std::to_string(
+        std::chrono::steady_clock::now().time_since_epoch().count());
+    const auto root = std::filesystem::temp_directory_path() /
+        ("nemesis-psx-boot-" + unique);
+    std::error_code ec;
+    std::filesystem::create_directories(root, ec);
+    if (ec) return false;
+    struct Cleanup final {
+        std::filesystem::path path;
+        ~Cleanup() {
+            std::error_code ignored;
+            std::filesystem::remove_all(path, ignored);
+        }
+    } cleanup{root};
+
+    SyntheticBootDisc fixture{};
+    const auto executable = make_executable();
+    if (!populate_synthetic_boot_disc(fixture, executable)) return false;
+    const auto bin_path = root / "boot.bin";
+    const auto cue_path = root / "boot.cue";
+    {
+        std::ofstream bin(bin_path, std::ios::binary);
+        if (!bin) return false;
+        for (const auto& sector : fixture.sectors) {
+            bin.write(reinterpret_cast<const char*>(sector.data()),
+                      static_cast<std::streamsize>(sector.size()));
+        }
+        if (!bin) return false;
+    }
+    {
+        std::ofstream cue(cue_path, std::ios::binary);
+        if (!cue) return false;
+        cue << "FILE \\"boot.bin\\" BINARY\\n"
+               "TRACK 01 MODE1/2048\\n"
+               "INDEX 01 00:00:00\\n";
+        if (!cue) return false;
+    }
+
+    auto opened = nemesis::disc::DiscImage::open(cue_path);
+    if (!opened) return false;
+    nemesis::disc::DiscImageTrackSource source(opened.image);
+    nemesis::mips::PsxBus bus{};
+    nemesis::mips::CpuState state{};
+    std::array<std::uint8_t, 2048U> directory_scratch{};
+    std::array<std::uint8_t, 128U> config_scratch{};
+    std::array<std::byte, 4096U> executable_scratch{};
+    const auto result = nemesis::mips::load_psx_exe_from_disc(
+        source, 1U, state, bus, directory_scratch, config_scratch,
+        executable_scratch);
+    return result && result.executable_size == executable.size() &&
+        state.pc() == 0x80010000U &&
+        state.read_gpr(28U) == 0x12345678U &&
+        nemesis::mips::step_instruction(state, bus) ==
+            nemesis::mips::StepResult::executed &&
+        state.read_gpr(8U) == 42U;
 }
 
 } // namespace
@@ -302,6 +367,8 @@ auto test_psx_exe_loader() -> bool {
             nemesis::disc::Iso9660Error::output_buffer_too_small ||
         boot_state.pc() != committed_pc)
         return false;
+
+    if (!check_cue_disc_boot_handoff()) return false;
 
     return true;
 }
