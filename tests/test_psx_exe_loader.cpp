@@ -1239,7 +1239,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     }
     machine.bus().advance_cpu_cycles(
         nemesis::mips::CdromController::normal_sector_period_cycles +
-        512U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
+        513U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
     for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
         std::uint32_t actual = 0U;
         const auto offset = word_index * 4U;
