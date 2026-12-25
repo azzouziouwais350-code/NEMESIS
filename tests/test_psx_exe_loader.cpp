@@ -54,7 +54,7 @@ auto make_executable() -> std::vector<std::byte> {
 class SyntheticBootDisc final : public nemesis::mips::CdromSectorSource {
 public:
     std::vector<std::array<std::uint8_t, 2048U>> sectors =
-        std::vector<std::array<std::uint8_t, 2048U>>(64U);
+        std::vector<std::array<std::uint8_t, 2048U>>(256U);
 
     auto read_user_data_sector(
         std::uint32_t absolute_lba,
@@ -114,17 +114,22 @@ auto make_iso_record(
 
 auto populate_synthetic_boot_disc(
     SyntheticBootDisc& disc, std::span<const std::byte> executable,
-    bool config_spans_sectors = false, bool nested_executable = false) -> bool {
+    bool config_spans_sectors = false, bool nested_executable = false,
+    std::uint32_t root_directory_lba = 20U) -> bool {
+    const auto config_lba = root_directory_lba + 1U;
+    const auto nested_directory_lba = root_directory_lba + 4U;
+    const auto executable_lba = nested_executable ? root_directory_lba + 5U :
+        (config_spans_sectors ? root_directory_lba + 3U : root_directory_lba + 2U);
     auto pvd = std::span<std::uint8_t>(disc.sectors[16U]);
     pvd[0U] = 1U;
     pvd[1U] = 'C'; pvd[2U] = 'D'; pvd[3U] = '0';
     pvd[4U] = '0'; pvd[5U] = '1'; pvd[6U] = 1U;
-    put_both32(pvd, 80U, 64U);
+    put_both32(pvd, 80U, static_cast<std::uint32_t>(disc.sectors.size()));
     put_both16(pvd, 120U, 1U);
     put_both16(pvd, 124U, 1U);
     put_both16(pvd, 128U, 2048U);
     constexpr std::array<std::uint8_t, 1U> root_id{0U};
-    make_iso_record(pvd.subspan(156U, 34U), 20U, 2048U, 0x02U, root_id);
+    make_iso_record(pvd.subspan(156U, 34U), root_directory_lba, 2048U, 0x02U, root_id);
 
     constexpr std::array<std::uint8_t, 12U> config_id{
         'S','Y','S','T','E','M','.','C','N','F',';','1'};
@@ -143,15 +148,13 @@ auto populate_synthetic_boot_disc(
     std::copy_n(reinterpret_cast<const std::uint8_t*>(config),
                 config_size, config_bytes.begin() +
                     static_cast<std::ptrdiff_t>(config_offset));
-    const auto executable_lba = nested_executable ? 25U :
-        (config_spans_sectors ? 23U : 22U);
-    auto root = std::span<std::uint8_t>(disc.sectors[20U]);
+    auto root = std::span<std::uint8_t>(disc.sectors[root_directory_lba]);
     const auto first_length = make_iso_record(
-        root, 21U, static_cast<std::uint32_t>(config_bytes.size()),
+        root, config_lba, static_cast<std::uint32_t>(config_bytes.size()),
         0U, config_id);
     const auto second_length = make_iso_record(
         root.subspan(first_length),
-        nested_executable ? 24U : executable_lba,
+        nested_executable ? nested_directory_lba : executable_lba,
         nested_executable ? 2048U :
             static_cast<std::uint32_t>(executable.size()),
         nested_executable ? 0x02U : 0U,
@@ -159,12 +162,12 @@ auto populate_synthetic_boot_disc(
             ? std::span<const std::uint8_t>(directory_id)
             : std::span<const std::uint8_t>(executable_id));
     if (nested_executable) {
-        make_iso_record(std::span<std::uint8_t>(disc.sectors[24U]),
+        make_iso_record(std::span<std::uint8_t>(disc.sectors[nested_directory_lba]),
                         executable_lba, static_cast<std::uint32_t>(
                             executable.size()), 0U, executable_id);
     }
     for (std::size_t offset = 0U; offset < config_bytes.size(); ++offset) {
-        const auto sector = 21U + offset / 2048U;
+        const auto sector = config_lba + static_cast<std::uint32_t>(offset / 2048U);
         const auto lane = offset % 2048U;
         disc.sectors[sector][lane] = config_bytes[offset];
     }
@@ -235,9 +238,9 @@ auto check_cue_disc_boot_handoff() -> bool {
             nemesis::mips::PsxBootMachineMediaError::bios_not_loaded)
         return fail(__LINE__);
     std::vector<std::byte> bios(nemesis::mips::PsxBus::bios_rom_size);
-    // Guest lookup table: ISO LBAs 0-74 map to the BCD CD-ROM frame field
-    // because this fixture's root extent remains in the first 75 data blocks.
-    for (std::uint32_t lba = 0U; lba < 75U; ++lba) {
+    // BIOS helper table converts minute/second/frame values to BCD after
+    // guest code performs the full LBA-to-MSF divisions.
+    for (std::uint32_t value = 0U; value < 100U; ++value) {
         const auto bcd = static_cast<std::uint8_t>(
             ((lba / 10U) << 4U) | (lba % 10U));
         bios[0x1000U + lba] = static_cast<std::byte>(bcd);
@@ -246,7 +249,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // enables the CD-ROM data request, and programs DMA3 (DPCR, DICR, MADR,
     // BCR and CHCR). The host advances the shared hardware clock; it does not
     // write the DMA registers or copy sector bytes into RAM.
-    constexpr std::array<std::uint32_t, 58U> bios_program{
+    constexpr std::array<std::uint32_t, 70U> bios_program{
         0x3C011F80U, // lui   r1, 0x1F80
         0x34211800U, // ori   r1, r1, 0x1800
         0xA0200000U, // sb    r0, 0(r1)   (select CD-ROM index 0)
@@ -299,12 +302,24 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x8CE90000U, // lw    r9, 0(r7) (read back I_STAT)
         0x00000000U, // nop   (R3000A load delay)
         0xAD49500CU, // sw    r9, 0x500C(r10) (save status uncached)
-        // Guest-side PVD root-record extraction after the PVD DMA completes.
+        // Guest-side full 32-bit PVD root-record extent extraction.
         0x3C068000U, // lui   r6, 0x8000 (cached PVD buffer)
         0x34C64000U, // ori   r6, r6, 0x4000
-        0x90C7009EU, // lbu   r7, 0x009E(r6) (root extent LBA low byte)
-        0x00000000U, // nop (R3000A load delay)
-        0x3C09A000U, // lui   r9, 0xA000 (uncached result)
+        0x90C7009EU, // lbu   r7, 0x009E(r6) (extent byte 0)
+        0x00000000U, // nop
+        0x90C3009FU, // lbu   r3, 0x009F(r6) (extent byte 1)
+        0x00000000U, // nop
+        0x00031A00U, // sll   r3, r3, 8
+        0x00E33825U, // or    r7, r7, r3
+        0x90C300A0U, // lbu   r3, 0x00A0(r6) (extent byte 2)
+        0x00000000U, // nop
+        0x00031C00U, // sll   r3, r3, 16
+        0x00E33825U, // or    r7, r7, r3
+        0x90C300A1U, // lbu   r3, 0x00A1(r6) (extent byte 3)
+        0x00000000U, // nop
+        0x00031E00U, // sll   r3, r3, 24
+        0x00E33825U, // or    r7, r7, r3
+        0x3C09A000U, // lui   r9, 0xA000
         0xAD275018U  // sw    r7, 0x5018(r9)
     };
     for (std::size_t instruction = 0U;
@@ -340,21 +355,15 @@ auto check_cue_disc_boot_handoff() -> bool {
     // Second guest program reads the ISO root-directory sector using the
     // root extent extracted by the first guest program from the PVD. It
     // reuses the guest's CD-ROM and DMA register pointers.
-    constexpr std::array<std::uint32_t, 24U> bios_root_directory_program{
-        0x24020000U, // addiu r2, r0, 0 (minute)
-        0xA0220002U, // sb    r2, 2(r1)
-        0x24020002U, // addiu r2, r0, 2 (second; root LBA is below 75)
-        0xA0220002U, // sb    r2, 2(r1)
-        // Read the root LBA extracted by guest code from the PVD and map it
-        // to the CD-ROM's BCD frame field using a small BIOS-resident table.
+    constexpr std::array<std::uint32_t, 20U> bios_root_directory_program{
         0x3C09A000U, // lui   r9, 0xA000
         0x8D225018U, // lw    r2, 0x5018(r9) (discovered root LBA)
-        0x3C06BFC0U, // lui   r6, 0xBFC0 (BIOS table base)
-        0x34C61000U, // ori   r6, r6, 0x1000
-        0x00C23021U, // addu  r6, r6, r2
-        0x90C20000U, // lbu   r2, 0(r6) (BCD frame)
         0x00000000U, // nop (R3000A load delay)
-        0xA0220002U, // sb    r2, 2(r1)
+        0x0FF00190U, // jal   0xBFC00640 (full LBA-to-MSF helper)
+        0x00000000U, // nop (call delay slot)
+        0xA0260002U, // sb    r6, 2(r1) (minute BCD)
+        0xA0270002U, // sb    r7, 2(r1) (second BCD)
+        0xA0280002U, // sb    r8, 2(r1) (frame BCD)
         0x24020002U, // addiu r2, r0, 2 (Setloc)
         0xA0220001U, // sb    r2, 1(r1)
         0x2402001BU, // addiu r2, r0, 0x1B (ReadS)
@@ -396,7 +405,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // Third guest program reads the first root record's SYSTEM.CNF extent
     // through CD-ROM ReadS and DMA3. It is placed after the fixed IRQ vector.
     constexpr std::size_t bios_system_cnf_program_offset = 108U;
-    constexpr std::array<std::uint32_t, 42U> bios_system_cnf_program{
+    constexpr std::array<std::uint32_t, 38U> bios_system_cnf_program{
         // Parse the first root-directory record's both-endian extent field.
         // This fixture places SYSTEM.CNF;1 in that first record; name matching
         // and general directory iteration remain a later firmware milestone.
@@ -418,19 +427,13 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x00431025U, // or    r2, r2, r3
         0x3C09A000U, // lui   r9, 0xA000
         0xAD22501CU, // sw    r2, 0x501C(r9) (discovered SYSTEM.CNF LBA)
-        0x24020000U, // addiu r2, r0, 0 (minute)
-        0xA0220002U, // sb    r2, 2(r1)
-        0x24020002U, // addiu r2, r0, 2 (second; LBA below 75)
-        0xA0220002U, // sb    r2, 2(r1)
-        // Convert the guest-discovered LBA to the BCD CD-ROM frame field.
-        0x3C09A000U, // lui   r9, 0xA000
         0x8D22501CU, // lw    r2, 0x501C(r9)
-        0x3C06BFC0U, // lui   r6, 0xBFC0 (BIOS BCD table)
-        0x34C61000U, // ori   r6, r6, 0x1000
-        0x00C23021U, // addu  r6, r6, r2
-        0x90C20000U, // lbu   r2, 0(r6)
         0x00000000U, // nop (R3000A load delay)
-        0xA0220002U, // sb    r2, 2(r1)
+        0x0FF00190U, // jal   0xBFC00640 (full LBA-to-MSF helper)
+        0x00000000U, // nop (call delay slot)
+        0xA0260002U, // sb    r6, 2(r1) (minute BCD)
+        0xA0270002U, // sb    r7, 2(r1) (second BCD)
+        0xA0280002U  // sb    r8, 2(r1) (frame BCD)
         0x24020002U, // addiu r2, r0, 2 (Setloc)
         0xA0220001U, // sb    r2, 1(r1)
         0x2402001BU, // addiu r2, r0, 0x1B (ReadS)
@@ -454,9 +457,9 @@ auto check_cue_disc_boot_handoff() -> bool {
     }
     // After SYSTEM.CNF, jump around the fixed BIOS exception vector at
     // 0xBFC00180. The handler occupies instruction slots 96-106; the target
-    // program starts at slot 170 (0xBFC002A8).
+    // program starts at slot 166 (0xBFC00298).
     constexpr std::array<std::uint32_t, 2U> bios_executable_jump_stub{
-        0x0BF000AAU, // j 0xBFC002A8 (guest EXE request program)
+        0x0BF000A6U, // j 0xBFC00298 (guest EXE request program)
         0x00000000U  // nop (jump delay slot)
     };
     constexpr std::size_t bios_executable_jump_offset =
@@ -903,8 +906,8 @@ auto check_cue_disc_boot_handoff() -> bool {
             return fail(__LINE__);
         }
     }
-    if (machine.cpu().pc() != 0xBFC002A8U) {
-        std::fprintf(stderr, "[BOOT] jump target pc=%08X expected=BFC002A8\\n",
+    if (machine.cpu().pc() != 0xBFC00298U) {
+        std::fprintf(stderr, "[BOOT] jump target pc=%08X expected=BFC00298\\n",
             machine.cpu().pc());
         return fail(__LINE__);
     }
