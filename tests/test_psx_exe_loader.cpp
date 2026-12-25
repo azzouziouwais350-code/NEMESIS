@@ -329,12 +329,22 @@ auto check_cue_disc_boot_handoff() -> bool {
     // Second guest program reads the ISO root-directory sector (LBA 20)
     // through a fresh Setloc/ReadS + DMA3 transaction. Reuse the guest's
     // CD-ROM and DMA register pointers established by the first program.
-    constexpr std::array<std::uint32_t, 18U> bios_root_directory_program{
+    constexpr std::array<std::uint32_t, 25U> bios_root_directory_program{
         0x24020000U, // addiu r2, r0, 0 (minute)
         0xA0220002U, // sb    r2, 2(r1)
-        0x24020002U, // addiu r2, r0, 2 (second)
+        0x24020002U, // addiu r2, r0, 2 (second; PVD root lies in first 75 blocks)
         0xA0220002U, // sb    r2, 2(r1)
-        0x24020020U, // addiu r2, r0, 0x20 (ISO root directory LBA 20)
+        // Convert the guest-discovered root LBA to the BCD frame field.
+        // For this bounded fixture the root extent is below LBA 75, so the
+        // 150-frame lead-in leaves the MSF second field at 2.
+        0x3C09A000U, // lui   r9, 0xA000 (uncached PVD result)
+        0x8D225018U, // lw    r2, 0x5018(r9) (root extent LBA)
+        0x2403000AU, // addiu r3, r0, 10
+        0x0043001BU, // divu  r2, r3
+        0x00001012U, // mflo  r2 (decimal tens)
+        0x00021100U, // sll   r2, r2, 4
+        0x00001810U, // mfhi  r3 (decimal ones)
+        0x00431025U, // or    r2, r2, r3 (BCD frame)
         0xA0220002U, // sb    r2, 2(r1)
         0x24020002U, // addiu r2, r0, 2 (Setloc)
         0xA0220001U, // sb    r2, 1(r1)
