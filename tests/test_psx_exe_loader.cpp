@@ -117,7 +117,8 @@ auto populate_synthetic_boot_disc(
     bool config_spans_sectors = false, bool nested_executable = false,
     std::uint32_t root_directory_lba = 20U,
     bool reverse_root_entries = false,
-    bool root_spans_sectors = false) -> bool {
+    bool root_spans_sectors = false,
+    bool insert_unrelated_entry = false) -> bool {
     const auto config_lba = root_directory_lba + (root_spans_sectors ? 2U : 1U);
     const auto nested_directory_lba = root_directory_lba + (root_spans_sectors ? 5U : 4U);
     const auto executable_lba = nested_executable
@@ -157,8 +158,15 @@ auto populate_synthetic_boot_disc(
     const auto first_length = make_iso_record(
         root, config_lba, static_cast<std::uint32_t>(config_bytes.size()),
         0U, config_id);
+    constexpr std::array<std::uint8_t, 12U> unrelated_id{
+        'R','E','A','D','M','E','.','T','X','T',';','1'};
+    const auto unrelated_length = insert_unrelated_entry
+        ? make_iso_record(root.subspan(first_length), 60U, 1U, 0U,
+                          unrelated_id)
+        : 0U;
+    const auto executable_record_offset = first_length + unrelated_length;
     const auto second_length = make_iso_record(
-        root.subspan(first_length),
+        root.subspan(executable_record_offset),
         nested_executable ? nested_directory_lba : executable_lba,
         nested_executable ? 2048U :
             static_cast<std::uint32_t>(executable.size()),
@@ -166,7 +174,7 @@ auto populate_synthetic_boot_disc(
         nested_executable
             ? std::span<const std::uint8_t>(directory_id)
             : std::span<const std::uint8_t>(executable_id));
-    if (reverse_root_entries) {
+    if (reverse_root_entries && !insert_unrelated_entry) {
         std::array<std::uint8_t, 255U> config_record{};
         std::array<std::uint8_t, 255U> second_record{};
         std::copy_n(root.begin(), first_length, config_record.begin());
@@ -506,12 +514,135 @@ auto check_cue_disc_boot_handoff() -> bool {
         }
     }
 
-    // Fourth guest program advances by the first directory record length,
-    // extracts the following record's extent (GAME.EXE in this fixture), and
-    // uses that discovered LBA for the first executable-sector request.
-    constexpr std::array<std::uint32_t, 98U> bios_executable_program{
-        // Compare the ten-byte filename in the fixture's BOOT assignment
-        // (SYSTEM.CNF offset 14) with the second root record's identifier.
+    // Fourth guest program searches root-directory records for the exact
+    // ten-byte filename from SYSTEM.CNF, instead of assuming GAME.EXE is
+    // always the second record. The scan is bounded by the one-sector guest
+    // directory buffer used by this synthetic firmware fixture.
+    std::vector<std::uint32_t> bios_executable_program;
+    const auto emit_guest = [&](std::uint32_t instruction) {
+        bios_executable_program.push_back(instruction);
+    };
+    const auto emit_branch = [&](std::uint32_t opcode) {
+        const auto index = bios_executable_program.size();
+        emit_guest(opcode);
+        return index;
+    };
+    const auto patch_guest_branch = [&](std::size_t index, std::size_t target) {
+        const auto displacement = static_cast<std::int32_t>(target) -
+            static_cast<std::int32_t>(index + 1U);
+        bios_executable_program[index] =
+            (bios_executable_program[index] & 0xFFFF0000U) |
+            static_cast<std::uint16_t>(displacement);
+    };
+    constexpr auto guest_lbu = [](std::uint32_t rt, std::uint32_t rs,
+                                   std::uint16_t offset) {
+        return 0x90000000U | (rs << 21U) | (rt << 16U) | offset;
+    };
+    constexpr auto guest_addiu = [](std::uint32_t rt, std::uint32_t rs,
+                                     std::uint16_t immediate) {
+        return 0x24000000U | (rs << 21U) | (rt << 16U) | immediate;
+    };
+    constexpr auto guest_addu = [](std::uint32_t rd, std::uint32_t rs,
+                                    std::uint32_t rt) {
+        return 0x00000021U | (rs << 21U) | (rt << 16U) | (rd << 11U);
+    };
+    constexpr auto guest_branch = [](std::uint32_t opcode, std::uint32_t rs,
+                                      std::uint32_t rt) {
+        return opcode | (rs << 21U) | (rt << 16U);
+    };
+    constexpr std::uint32_t guest_nop = 0U;
+
+    emit_guest(0x3C068000U); // lui r6, 0x8000 (root directory)
+    emit_guest(0x34C65000U); // ori r6, r6, 0x5000
+    emit_guest(0x3C078000U); // lui r7, 0x8000 (BOOT filename)
+    emit_guest(0x34E7600EU); // ori r7, r7, 0x600E
+    const auto search_loop = bios_executable_program.size();
+    emit_guest(guest_lbu(2U, 6U, 0U)); // current directory record length
+    emit_guest(guest_nop);
+    const auto empty_directory = emit_branch(
+        guest_branch(0x10000000U, 2U, 0U)); // beq r2, r0, failure
+    emit_guest(guest_nop);
+    emit_guest(guest_lbu(3U, 6U, 32U)); // identifier length
+    emit_guest(guest_nop);
+    emit_guest(guest_addiu(4U, 0U, 10U));
+    const auto wrong_identifier_length = emit_branch(
+        guest_branch(0x14000000U, 3U, 4U)); // bne r3, r4, advance
+    emit_guest(guest_nop);
+    emit_guest(guest_addiu(9U, 0U, 0U)); // comparison index
+    const auto compare_loop = bios_executable_program.size();
+    emit_guest(guest_addu(10U, 6U, 9U));
+    emit_guest(guest_addiu(10U, 10U, 33U));
+    emit_guest(guest_addu(11U, 7U, 9U));
+    emit_guest(guest_lbu(2U, 10U, 0U));
+    emit_guest(guest_lbu(3U, 11U, 0U));
+    emit_guest(guest_nop);
+    const auto different_name = emit_branch(
+        guest_branch(0x14000000U, 2U, 3U)); // bne r2, r3, advance
+    emit_guest(guest_nop);
+    emit_guest(guest_addiu(9U, 9U, 1U));
+    emit_guest(0x2922000AU); // slti r2, r9, 10
+    const auto compare_again = emit_branch(
+        guest_branch(0x14000000U, 2U, 0U)); // bne r2, r0, compare
+    emit_guest(guest_nop);
+
+    // Matching record: decode the little-endian extent and publish its LBA.
+    emit_guest(guest_lbu(2U, 6U, 2U)); emit_guest(guest_nop);
+    emit_guest(guest_lbu(3U, 6U, 3U)); emit_guest(guest_nop);
+    emit_guest(0x00031A00U); // sll r3, r3, 8
+    emit_guest(0x00431025U); // or r2, r2, r3
+    emit_guest(guest_lbu(3U, 6U, 4U)); emit_guest(guest_nop);
+    emit_guest(0x00031C00U); // sll r3, r3, 16
+    emit_guest(0x00431025U);
+    emit_guest(guest_lbu(3U, 6U, 5U)); emit_guest(guest_nop);
+    emit_guest(0x00031E00U); // sll r3, r3, 24
+    emit_guest(0x00431025U);
+    emit_guest(0x3C09A000U); // lui r9, 0xA000
+    emit_guest(0xAD225020U); // sw r2, 0x5020(r9)
+    emit_guest(0x8D225020U); // lw r2, 0x5020(r9)
+    emit_guest(guest_nop);
+    emit_guest(0x0FF00190U); // jal 0xBFC00640 (LBA-to-MSF)
+    emit_guest(guest_nop);
+    emit_guest(0xA0260002U); // minute BCD
+    emit_guest(0xA0270002U); // second BCD
+    emit_guest(0xA0280002U); // frame BCD
+    emit_guest(guest_addiu(2U, 0U, 2U)); // Setloc
+    emit_guest(0xA0220001U);
+    emit_guest(guest_addiu(2U, 0U, 0x1BU)); // ReadS
+    emit_guest(0xA0220001U);
+    emit_guest(guest_addiu(2U, 0U, 0x80U));
+    emit_guest(0xA0220003U);
+    emit_guest(guest_addiu(2U, 0U, 0x7000U)); // DMA3 destination
+    emit_guest(0xAC820000U);
+    emit_guest(guest_addiu(2U, 0U, 512U));
+    emit_guest(0xAC820004U);
+    emit_guest(0x3C021100U);
+    emit_guest(0xAC820008U);
+
+    const auto advance_record = bios_executable_program.size();
+    emit_guest(guest_lbu(2U, 6U, 0U));
+    emit_guest(guest_nop);
+    emit_guest(guest_addu(6U, 6U, 2U));
+    const auto restart_search = bios_executable_program.size();
+    emit_guest(0x08000000U); // j patched below
+    emit_guest(guest_nop);
+    bios_executable_program.back() = 0U;
+    bios_executable_program[restart_search] =
+        0x08000000U | (static_cast<std::uint32_t>(
+            (0xBFC00294U + static_cast<std::uint32_t>(search_loop * 4U)) >> 2U) &
+            0x03FFFFFFU);
+    const auto failure_loop = bios_executable_program.size();
+    emit_guest(guest_branch(0x10000000U, 0U, 0U)); // beq r0, r0, failure
+    emit_guest(0xFFFFU); // patched below
+    const auto failure_displacement =
+        static_cast<std::int32_t>(failure_loop) -
+        static_cast<std::int32_t>(failure_loop + 1U);
+    bios_executable_program.back() =
+        static_cast<std::uint16_t>(failure_displacement);
+
+    patch_guest_branch(empty_directory, failure_loop);
+    patch_guest_branch(wrong_identifier_length, advance_record);
+    patch_guest_branch(different_name, advance_record);
+    patch_guest_branch(compare_again, compare_loop);
         // This is intentionally a bounded fixture parser, not a general
         // SYSTEM.CNF line scanner or directory-name search.
         0x3C068000U, // lui   r6, 0x8000
