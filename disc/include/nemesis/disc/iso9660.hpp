@@ -122,7 +122,8 @@ namespace detail {
     return Iso9660Error::none;
 }
 
-// Finds an exact ISO 9660 identifier in a directory's raw data. Zero-length
+// Finds an ASCII case-insensitive ISO 9660 identifier in raw directory data.
+// Zero-length
 // bytes terminate records until the next 2048-byte logical-block boundary.
 // Directory records are required to remain within one logical block.
 [[nodiscard]] constexpr auto find_iso9660_directory_entry(
@@ -152,9 +153,18 @@ namespace detail {
         if (error != Iso9660Error::none)
             return Iso9660Error::invalid_directory_data;
         if (record.identifier_length == identifier.size()) {
+            const auto ascii_upper = [](std::uint8_t value) constexpr {
+                return value >= static_cast<std::uint8_t>('a') &&
+                       value <= static_cast<std::uint8_t>('z')
+                    ? static_cast<std::uint8_t>(
+                        value - static_cast<std::uint8_t>('a') +
+                        static_cast<std::uint8_t>('A'))
+                    : value;
+            };
             bool equal = true;
             for (std::size_t i = 0U; i < identifier.size(); ++i)
-                if (record.identifier[i] != identifier[i]) {
+                if (ascii_upper(record.identifier[i]) !=
+                    ascii_upper(identifier[i])) {
                     equal = false;
                     break;
                 }

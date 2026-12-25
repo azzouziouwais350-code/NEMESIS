@@ -315,6 +315,46 @@ auto test_iso9660() -> bool {
         boot_file.extent_lba != 40U || boot_file.data_length != 64U)
         return fail(30);
 
+    // Some discs and mastering tools preserve lowercase identifiers.
+    // Verify that directory lookup is case-insensitive at every path level.
+    const auto lowercase_identifier_reader = [&](
+        std::uint32_t lba, std::span<std::uint8_t, 2048U> bytes) {
+        if (!iso_sector_reader(lba, bytes)) return false;
+        if (lba == 20U || lba == 30U) {
+            std::size_t offset = 0U;
+            while (offset < bytes.size() && bytes[offset] != 0U) {
+                const auto record_length =
+                    static_cast<std::size_t>(bytes[offset]);
+                if (record_length < 34U ||
+                    record_length > bytes.size() - offset)
+                    return false;
+                const auto identifier_length =
+                    static_cast<std::size_t>(bytes[offset + 32U]);
+                if (33U + identifier_length > record_length)
+                    return false;
+                for (std::size_t i = 0U; i < identifier_length; ++i) {
+                    auto& character = bytes[offset + 33U + i];
+                    if (character >= static_cast<std::uint8_t>('A') &&
+                        character <= static_cast<std::uint8_t>('Z'))
+                        character = static_cast<std::uint8_t>(
+                            character - static_cast<std::uint8_t>('A') +
+                            static_cast<std::uint8_t>('a'));
+                }
+                offset += record_length;
+            }
+        }
+        return true;
+    };
+    constexpr char mixed_case_boot_path[] = "Dir/Game.Exe;1";
+    if (resolve_iso9660_path(
+            descriptor,
+            std::span<const char>(mixed_case_boot_path,
+                                  sizeof(mixed_case_boot_path) - 1U),
+            directory_scratch, lowercase_identifier_reader, boot_file) !=
+            Iso9660Error::none ||
+        boot_file.extent_lba != 40U || boot_file.data_length != 64U)
+        return fail(31);
+
     constexpr char repeated_separator[] = "DIR//GAME.EXE;1";
     if (resolve_iso9660_path(
             descriptor,

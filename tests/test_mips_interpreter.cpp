@@ -1378,6 +1378,31 @@ auto test_mips_interpreter() -> bool {
             "ADD signed maximum boundary does not overflow"))
         return false;
 
+    // Unsigned arithmetic is modulo 2^32 and must not raise the
+    // signed-overflow result used by ADD/SUB/ADDI.
+    state.write_gpr(1U, 0x7FFFFFFFU);
+    state.write_gpr(2U, 1U);
+    if (!require(execute_instruction(state, decode(0x00221821U)) ==
+            StepResult::executed &&
+            state.read_gpr(3U) == 0x80000000U,
+            "ADDU wraps across the signed boundary"))
+        return false;
+
+    state.write_gpr(1U, 0x80000000U);
+    state.write_gpr(2U, 1U);
+    if (!require(execute_instruction(state, decode(0x00221823U)) ==
+            StepResult::executed &&
+            state.read_gpr(3U) == 0x7FFFFFFFU,
+            "SUBU wraps across the signed boundary"))
+        return false;
+
+    state.write_gpr(1U, 0xFFFFFFFFU);
+    if (!require(execute_instruction(state, decode(0x24230001U)) ==
+            StepResult::executed &&
+            state.read_gpr(3U) == 0U,
+            "ADDIU wraps at the unsigned boundary"))
+        return false;
+
     const auto unsupported_pc = state.pc();
     const auto unsupported_next_pc = state.next_pc();
     if (!require(execute_instruction(state, decode(0x8FA80010U)) ==
