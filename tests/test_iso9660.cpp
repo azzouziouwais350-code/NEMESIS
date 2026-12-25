@@ -233,6 +233,16 @@ auto test_iso9660() -> bool {
         boot_file.extent_lba != 40U || boot_file.data_length != 64U)
         return fail(21);
 
+    // Some SYSTEM.CNF files omit the ISO 9660 ;1 version suffix. The
+    // resolver should still find the conventional versioned directory entry.
+    constexpr std::array<char, 18U> boot_path_without_version{
+        'S','U','B','D','I','R','/','G','A','M','E','.','E','X','E'};
+    if (resolve_iso9660_path(
+            descriptor, boot_path_without_version, directory_scratch,
+            iso_sector_reader, boot_file) != Iso9660Error::none ||
+        boot_file.extent_lba != 40U || boot_file.data_length != 64U)
+        return fail(22);
+
     // End-to-end filesystem discovery: PVD -> root SYSTEM.CNF -> nested
     // BOOT path -> executable extent, all through the same sector callback.
     std::array<std::uint8_t, 64U> boot_executable_bytes{};
