@@ -23,6 +23,11 @@ enum class CpuStoreContinuationPhase : std::uint8_t {
 // for a W-buffer slot. This is deliberately separate from the queue entry:
 // it guards the not-yet-published guest instruction, not the lifetime of RAM
 // retirement after publication.
+// Only Status bits that change store execution semantics are guarded. Interrupt
+// enable/mask and unrelated status bits may legitimately change while waiting.
+inline constexpr std::uint32_t cpu_store_architectural_status_mask =
+    (1U << 16U) | (1U << 1U); // IsC and current privilege mode (KUc).
+
 struct CpuStoreArchitecturalGuard final {
     std::uint32_t pc{};
     std::uint32_t next_pc{};
