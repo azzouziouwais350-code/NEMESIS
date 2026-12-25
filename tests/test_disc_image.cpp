@@ -226,6 +226,36 @@ auto test_disc_image() -> bool {
         return false;
     }
 
+    const auto misaligned_bin_path = root / "misaligned.bin";
+    {
+        std::ofstream bin(misaligned_bin_path, std::ios::binary);
+        if (!bin) { cleanup(); return false; }
+        std::array<char, 2049U> bytes{};
+        bin.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    }
+    {
+        std::ofstream cue(cue_path, std::ios::binary | std::ios::trunc);
+        if (!cue) { cleanup(); return false; }
+        cue << "FILE \"misaligned.bin\" BINARY\n"
+               "TRACK 01 MODE1/2048\nINDEX 01 00:00:00\n";
+    }
+    opened = DiscImage::open(cue_path);
+    if (opened.error != DiscImageError::invalid_image_size) {
+        cleanup();
+        return false;
+    }
+    {
+        std::ofstream cue(cue_path, std::ios::binary | std::ios::trunc);
+        if (!cue) { cleanup(); return false; }
+        cue << "FILE \"tiny.bin\" BINARY\n"
+               "TRACK 01 MODE1/2048\nINDEX 01 00:00:04\n";
+    }
+    opened = DiscImage::open(cue_path);
+    if (opened.error != DiscImageError::index_out_of_range) {
+        cleanup();
+        return false;
+    }
+
     {
         std::ofstream cue(cue_path, std::ios::binary | std::ios::trunc);
         if (!cue) { cleanup(); return false; }
