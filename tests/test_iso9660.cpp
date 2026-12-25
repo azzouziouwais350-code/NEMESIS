@@ -235,8 +235,8 @@ auto test_iso9660() -> bool {
     constexpr std::array<std::uint8_t, 10U> game_name{
         'G','A','M','E','.','E','X','E',';','1'};
     std::array<std::uint8_t, 2048U> root_directory{};
-    std::array<std::uint8_t, 2048U> nested_directory{};
-    make_directory_record_name(root_directory, 30U, 2048U, 0x02U, dir_name);
+    std::array<std::uint8_t, 4096U> nested_directory{};
+    make_directory_record_name(root_directory, 30U, 4096U, 0x02U, dir_name);
     constexpr std::array<std::uint8_t, 12U> system_cnf_name{
         'S','Y','S','T','E','M','.','C','N','F',';','1'};
     constexpr char system_cnf_contents[] =
@@ -244,7 +244,7 @@ auto test_iso9660() -> bool {
     make_directory_record_name(
         std::span<std::uint8_t>(root_directory).subspan(38U, 48U),
         50U, sizeof(system_cnf_contents) - 1U, 0U, system_cnf_name);
-    make_directory_record_name(nested_directory, 40U, 64U, 0U, game_name);
+    make_directory_record_name(\n        std::span<std::uint8_t>(nested_directory).subspan(2048U),\n        40U, 64U, 0U, game_name);
     const auto iso_sector_reader = [&](
         std::uint32_t lba, std::span<std::uint8_t, 2048U> bytes) {
         std::fill(bytes.begin(), bytes.end(), 0U);
@@ -257,7 +257,11 @@ auto test_iso9660() -> bool {
             return true;
         }
         if (lba == 30U) {
-            std::copy(nested_directory.begin(), nested_directory.end(), bytes.begin());
+            std::copy_n(nested_directory.begin(), 2048U, bytes.begin());
+            return true;
+        }
+        if (lba == 31U) {
+            std::copy_n(nested_directory.begin() + 2048U, 2048U, bytes.begin());
             return true;
         }
         if (lba == 40U) {
