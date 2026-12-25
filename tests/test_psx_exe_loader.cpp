@@ -1254,7 +1254,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
         std::uint32_t actual = 0U;
         const auto offset = word_index * 4U;
-        const auto& expected = fixture.sectors[4203U];
+        const auto& expected = fixture.sectors[4202U];
         const auto expected_word =
             static_cast<std::uint32_t>(expected[offset]) |
             (static_cast<std::uint32_t>(expected[offset + 1U]) << 8U) |
@@ -1295,7 +1295,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
         std::uint32_t actual = 0U;
         const auto offset = word_index * 4U;
-        const auto& expected = fixture.sectors[4204U];
+        const auto& expected = fixture.sectors[4203U];
         const auto expected_word =
             static_cast<std::uint32_t>(expected[offset]) |
             (static_cast<std::uint32_t>(expected[offset + 1U]) << 8U) |
@@ -1356,7 +1356,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
         std::uint32_t actual = 0U;
         const auto offset = word_index * 4U;
-        const auto& expected = fixture.sectors[4207U];
+        const auto& expected = fixture.sectors[4204U];
         const auto expected_word =
             static_cast<std::uint32_t>(expected[offset]) |
             (static_cast<std::uint32_t>(expected[offset + 1U]) << 8U) |
@@ -1393,7 +1393,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
         std::uint32_t actual = 0U;
         const auto offset = word_index * 4U;
-        const auto& expected = fixture.sectors[4207U];
+        const auto& expected = fixture.sectors[4205U];
         const auto expected_word =
             static_cast<std::uint32_t>(expected[offset]) |
             (static_cast<std::uint32_t>(expected[offset + 1U]) << 8U) |
@@ -1429,7 +1429,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
         std::uint32_t actual = 0U;
         const auto offset = word_index * 4U;
-        const auto& expected = fixture.sectors[4207U];
+        const auto& expected = fixture.sectors[4206U];
         const auto expected_word =
             static_cast<std::uint32_t>(expected[offset]) |
             (static_cast<std::uint32_t>(expected[offset + 1U]) << 8U) |
