@@ -801,7 +801,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // sector; the payload sectors are staged contiguously at 0x7800 and
     // 0x8000 by the guest's preceding CD-ROM/DMA3 requests. Copy the complete
     // header-declared payload instead of a fixture-sized handful of words.
-    constexpr std::array<std::uint32_t, 42U> bios_executable_handoff_program{
+    constexpr std::array<std::uint32_t, 46U> bios_executable_handoff_program{
         0x3C068000U, // lui   r6, 0x8000 (cached alias of EXE header buffer)
         0x34C67000U, // ori   r6, r6, 0x7000
         0x8CDC0014U, // lw    r28, 0x14(r6) (GP)
@@ -842,6 +842,11 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x25CEFFFFU, // addiu r14, r14, -1
         0x15C0FFF7U, // bne   r14, r0, payload copy loop
         0x00000000U, // nop (branch delay slot)
+        // Let the final queued CPU store retire before jumping to the payload.
+        0x00000000U, // nop (write-buffer drain window)
+        0x00000000U, // nop
+        0x00000000U, // nop
+        0x00000000U, // nop
         0x8CCA0010U, // lw    r10, 0x10(r6) (entry point)
         0x00000000U, // nop (load delay)
         0x01400008U, // jr    r10
