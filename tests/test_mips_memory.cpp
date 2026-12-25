@@ -153,8 +153,8 @@ auto test_mips_memory() -> bool {
     // The canonical little-endian unaligned-word sequence issues LWL and
     // LWR back-to-back. The second merge must use the first load's pending
     // value, not the stale architectural GPR value.
-    if (memory.write32(base + 4U, 0x55667788U) != MemoryAccess::success ||
-        memory.write32(base + 8U, 0x11223344U) != MemoryAccess::success)
+    if (memory.write32(base, 0x44332211U) != MemoryAccess::success ||
+        memory.write32(base + 4U, 0x88776655U) != MemoryAccess::success)
         return fail(__LINE__);
     state.write_gpr(1U, base);
     state.write_gpr(2U, 0xAABBCCDDU);
@@ -162,20 +162,20 @@ auto test_mips_memory() -> bool {
             StepResult::executed ||
         !state.has_pending_load() ||
         state.pending_load_register() != 2U ||
-        state.pending_load_value() != 0x88667788U ||
+        state.pending_load_value() != 0x55BBCCDDU ||
         state.read_gpr(2U) != 0xAABBCCDDU)
         return fail(__LINE__);
     if (execute_instruction(state, decode(0x98220001U), memory) !=
             StepResult::executed ||
         !state.has_pending_load() ||
         state.pending_load_register() != 2U ||
-        state.pending_load_value() != 0x88112233U ||
-        state.read_gpr(2U) != 0x88667788U)
+        state.pending_load_value() != 0x55443322U ||
+        state.read_gpr(2U) != 0x55BBCCDDU)
         return fail(__LINE__);
     if (execute_instruction(state, decode(0x00000000U), memory) !=
             StepResult::executed ||
         state.has_pending_load() ||
-        state.read_gpr(2U) != 0x88112233U)
+        state.read_gpr(2U) != 0x55443322U)
         return fail(__LINE__);
 
     // Alignment faults and unmapped BIOS/MMIO accesses are reported, not silently emulated.
