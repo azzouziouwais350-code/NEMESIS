@@ -1116,8 +1116,12 @@ auto check_cue_disc_boot_handoff() -> bool {
     }
 
     machine.eject_disc();
+    std::array<std::uint8_t, 2048U> ejected_directory_scratch{};
+    std::array<std::uint8_t, 128U> ejected_config_scratch{};
+    std::array<std::byte, 8192U> ejected_executable_scratch{};
     if (machine.load_disc_executable(
-            1U, directory_scratch, config_scratch, executable_scratch).error !=
+            1U, ejected_directory_scratch, ejected_config_scratch,
+            ejected_executable_scratch).error !=
             nemesis::mips::PsxDiscBootError::disc_not_loaded)
         return fail(__LINE__);
     if (machine.disc_loaded() ||
