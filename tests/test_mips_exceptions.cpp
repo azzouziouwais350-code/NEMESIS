@@ -198,6 +198,27 @@ auto test_mips_exceptions() -> bool {
         state.pc() != bev_vector)
         return fail(__LINE__);
 
+    // BREAK in a taken branch delay slot is a general breakpoint
+    // exception (not a debug-vector breakpoint) and retains BD/BT/TAR.
+    state.reset();
+    state.set_pc(pc_branch_address);
+    state.set_next_pc(pc_branch_address + 4U);
+    state.write_cop0(cop0_status, cop0_status_bev);
+    if (memory.write32(pc_branch_address, 0x10000002U) !=
+            MemoryAccess::success ||
+        memory.write32(pc_branch_address + 4U, 0x0000000DU) !=
+            MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::executed ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.read_cop0(cop0_epc) != pc_branch_address ||
+        (state.read_cop0(cop0_cause) & 0x7CU) !=
+            (static_cast<std::uint32_t>(ExceptionCode::breakpoint) << 2U) ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) == 0U ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_taken) == 0U ||
+        state.read_cop0(cop0_tar) != pc_branch_address + 12U ||
+        state.pc() != bev_vector)
+        return fail(__LINE__);
+
     // BLTZAL publishes its link before the delay slot. If that delay
     // slot traps, the link remains architecturally visible to the handler.
     state.reset();
