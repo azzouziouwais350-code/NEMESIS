@@ -15,7 +15,12 @@ auto load_psx_exe(
     }
 
     const auto& header = parsed.image.header;
-    if ((header.entry_point & 3U) != 0U) {
+    const auto load_begin = static_cast<std::uint64_t>(header.load_address);
+    const auto load_end = load_begin +
+        static_cast<std::uint64_t>(parsed.image.payload.size());
+    if ((header.entry_point & 3U) != 0U ||
+        static_cast<std::uint64_t>(header.entry_point) < load_begin ||
+        static_cast<std::uint64_t>(header.entry_point) >= load_end) {
         return {PsxExeLoadError::invalid_entry_point, PsxExeError::none};
     }
 
