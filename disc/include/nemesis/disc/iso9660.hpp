@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <new>
+#include <vector>
 
 namespace nemesis::disc {
 
@@ -202,6 +204,14 @@ template <typename ReadSector>
         sector_count > volume.volume_space_size - entry.extent_lba)
         return Iso9660Error::invalid_file_record;
 
+    // Stage the complete extent so a later-sector I/O failure cannot leave
+    // the caller's destination partially updated.
+    std::vector<std::uint8_t> staged;
+    try {
+        staged.resize(entry.data_length);
+    } catch (const std::bad_alloc&) {
+        return Iso9660Error::output_buffer_too_small;
+    }
     std::array<std::uint8_t, 2048U> sector{};
     std::size_t copied = 0U;
     for (std::uint64_t index = 0U; index < sector_count; ++index) {
@@ -212,10 +222,11 @@ template <typename ReadSector>
         const auto remaining =
             static_cast<std::size_t>(entry.data_length) - copied;
         const auto amount = std::min(remaining, sector.size());
-        std::copy_n(sector.begin(), amount, output.begin() +
+        std::copy_n(sector.begin(), amount, staged.begin() +
                     static_cast<std::ptrdiff_t>(copied));
         copied += amount;
     }
+    std::copy(staged.begin(), staged.end(), output.begin());
     return Iso9660Error::none;
 }
 
