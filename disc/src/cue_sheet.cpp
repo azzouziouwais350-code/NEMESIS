@@ -108,7 +108,9 @@ auto parse_cue_sheet(std::string_view text) -> CueParseResult {
                 [n](const CueIndex& i){return i.number==n;})){
                 out.error=CueError::duplicate_index;out.line=line_no;return out;
             }
-            if(!track->indices.empty()&&n<=track->indices.back().number){
+            if(!track->indices.empty()&&
+               (n<=track->indices.back().number||
+                frame<track->indices.back().frame)){
                 out.error=CueError::invalid_index;out.line=line_no;return out;
             }
             track->indices.push_back({static_cast<std::uint8_t>(n),frame});
