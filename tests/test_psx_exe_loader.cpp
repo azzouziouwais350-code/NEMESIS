@@ -222,6 +222,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     executable.resize(nemesis::psx_exe_header_size + 0x1000U);
     write_u32(executable, 0x1CU, 0x1000U);
     write_u32(executable, 0x28U, 0x80011000U);
+    write_u32(executable, 0x2CU, 6U);
     write_u32(executable, nemesis::psx_exe_header_size + 0xFFCU,
               0xC0DEC0DEU);
     if (!populate_synthetic_boot_disc(fixture, executable, false, false, 4580U)) return fail(__LINE__);
@@ -673,16 +674,16 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x03ABE821U, // addu  r29, r29, r11 (initial SP)
         0x03A0F021U, // addu  r30, r29, r0 (initial FP)
         // Clear the PS-X EXE BSS range using the header fields, not a
-        // fixture-specific address. The loop handles a word-aligned size.
+        // fixture-specific address. A byte loop also handles an unaligned size.
         0x8CCE0028U, // lw    r14, 0x28(r6) (BSS address)
         0x00000000U, // nop (R3000A load delay)
         0x8CCF002CU, // lw    r15, 0x2C(r6) (BSS size)
         0x00000000U, // nop
         0x11E00005U, // beq   r15, r0, skip BSS loop
         0x00000000U, // nop (branch delay slot)
-        0xADC00000U, // sw    r0, 0(r14)
-        0x25CE0004U, // addiu r14, r14, 4
-        0x25EFFFFCU, // addiu r15, r15, -4
+        0xA1C00000U, // sb    r0, 0(r14)
+        0x25CE0001U, // addiu r14, r14, 1
+        0x25EFFFFFU, // addiu r15, r15, -1
         0x15E0FFFCU, // bne   r15, r0, BSS loop
         0x00000000U, // nop (branch delay slot)
         0x3C0D8000U, // lui   r13, 0x8000 (payload-sector alias)
@@ -1057,13 +1058,16 @@ auto check_cue_disc_boot_handoff() -> bool {
     // Poison the advertised BSS range before guest firmware processes the
     // EXE header. A successful handoff must clear it from the header fields.
     if (machine.bus().write32(0x80011000U, 0xDEADBEEFU) !=
-        nemesis::mips::MemoryAccess::success)
+            nemesis::mips::MemoryAccess::success ||
+        machine.bus().write32(0x80011004U, 0xDEADBEEFU) !=
+            nemesis::mips::MemoryAccess::success)
         return fail(__LINE__);
 
     // Execute the synthetic firmware's guest-side EXE setup, BSS clearing,
     // payload copy and jump. The host does not call the host EXE loader.
     for (std::size_t instruction = 0U;
-         instruction < bios_executable_handoff_program.size(); ++instruction) {
+         instruction < bios_executable_handoff_program.size() + 16U &&
+             machine.cpu().pc() != 0x80010000U; ++instruction) {
         const auto result = machine.step();
         if (result != nemesis::mips::StepResult::executed) {
             std::fprintf(stderr,
@@ -1073,8 +1077,12 @@ auto check_cue_disc_boot_handoff() -> bool {
         }
     }
     std::uint32_t guest_bss_after_handoff = 0xFFFFFFFFU;
+    std::uint32_t guest_bss_tail_after_handoff = 0xFFFFFFFFU;
     if (machine.bus().read32(0x80011000U, guest_bss_after_handoff) !=
             nemesis::mips::MemoryAccess::success || guest_bss_after_handoff != 0U ||
+        machine.bus().read32(0x80011004U, guest_bss_tail_after_handoff) !=
+            nemesis::mips::MemoryAccess::success ||
+        guest_bss_tail_after_handoff != 0xDEAD0000U ||
         machine.cpu().pc() != 0x80010000U ||
         machine.cpu().read_gpr(28U) != 0x12345678U ||
         machine.cpu().read_gpr(29U) != 0x801F1000U ||
