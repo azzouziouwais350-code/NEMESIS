@@ -291,7 +291,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         // Guest-side PVD root-record extraction after the PVD DMA completes.
         0x3C068000U, // lui   r6, 0x8000 (cached PVD buffer)
         0x34C64000U, // ori   r6, r6, 0x4000
-        0x90C7409EU, // lbu   r7, 0x409E(r6) (root extent LBA low byte)
+        0x90C7009EU, // lbu   r7, 0x009E(r6) (root extent LBA low byte)
         0x00000000U, // nop (R3000A load delay)
         0x3C09A000U, // lui   r9, 0xA000 (uncached result)
         0xAD275018U  // sw    r7, 0x5018(r9)
@@ -389,7 +389,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     }
     // After SYSTEM.CNF, jump around the fixed BIOS exception vector at
     // 0xBFC00180. The handler occupies instruction slots 96-106; the target
-    // program starts at slot 108 (0xBFC001B0).
+    // program starts at slot 114 (0xBFC001C8).
     constexpr std::array<std::uint32_t, 2U> bios_executable_jump_stub{
         0x0BF00072U, // j 0xBFC001C8 (guest EXE request program)
         0x00000000U  // nop (jump delay slot)
