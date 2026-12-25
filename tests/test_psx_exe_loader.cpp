@@ -1385,8 +1385,24 @@ auto test_psx_exe_loader() -> bool {
     const auto entry_result = load_psx_exe(bad_entry, state, memory);
     if (entry_result.error != PsxExeLoadError::invalid_entry_point) return false;
 
-    // An aligned entry point outside the loaded payload is also invalid.
+    // The final aligned word inside the payload is a valid entry point.
+    auto last_payload_entry = file;
+    write_u32(last_payload_entry, 0x10U, 0x800107FCU);
+    const auto last_payload_result = load_psx_exe(
+        last_payload_entry, state, memory);
+    if (!last_payload_result || state.pc() != 0x800107FCU ||
+        state.next_pc() != 0x80010800U)
+        return false;
+
+    // Aligned entry points before or after the loaded payload are invalid.
     // Rejection must happen before the loader publishes payload or CPU state.
+    auto before_payload_entry = file;
+    write_u32(before_payload_entry, 0x10U, 0x8000FFFCU);
+    const auto before_payload_result = load_psx_exe(
+        before_payload_entry, state, memory);
+    if (before_payload_result.error != PsxExeLoadError::invalid_entry_point)
+        return false;
+
     auto out_of_range_entry = file;
     write_u32(out_of_range_entry, 0x10U, 0x80020000U);
     if (memory.write32(0x80010000U, 0xA55AA55AU) !=
