@@ -717,7 +717,12 @@ auto check_cue_disc_boot_handoff() -> bool {
     // the host ISO parser to choose or copy the sector.
     for (std::size_t instruction = 0U;
          instruction < bios_system_cnf_program.size(); ++instruction) {
-        if (machine.step() != nemesis::mips::StepResult::executed) return false;
+        const auto result = machine.step();
+        if (result != nemesis::mips::StepResult::executed) {
+            std::fprintf(stderr, "[BOOT] SYSTEM.CNF guest step %zu result=%u pc=%08X\\n",
+                instruction, static_cast<unsigned>(result), machine.cpu().pc());
+            return false;
+        }
     }
     std::uint32_t guest_system_cnf_lba = 0U;
     if (machine.bus().read32(0x0000501CU, guest_system_cnf_lba) !=
@@ -729,8 +734,10 @@ auto check_cue_disc_boot_handoff() -> bool {
     }
     for (std::size_t response = 0U; response < 2U; ++response) {
         if (machine.bus().read8(cdrom_base + 1U, cdrom_response) !=
-            nemesis::mips::MemoryAccess::success)
+            nemesis::mips::MemoryAccess::success) {
+            std::fprintf(stderr, "[BOOT] SYSTEM.CNF response read %zu failed\\n", response);
             return false;
+        }
     }
     machine.bus().advance_cpu_cycles(
         nemesis::mips::CdromController::normal_sector_period_cycles +
@@ -746,16 +753,28 @@ auto check_cue_disc_boot_handoff() -> bool {
             (static_cast<std::uint32_t>(expected[offset + 3U]) << 24U);
         if (machine.bus().read32(
                 0x00006000U + static_cast<std::uint32_t>(offset), actual) !=
-                nemesis::mips::MemoryAccess::success || actual != expected_word)
+                nemesis::mips::MemoryAccess::success || actual != expected_word) {
+            std::fprintf(stderr, "[BOOT] SYSTEM.CNF DMA mismatch word=%zu actual=%08X expected=%08X\\n",
+                word_index, actual, expected_word);
             return false;
+        }
     }
 
     // Follow the guest jump around the BIOS exception-vector handler.
     for (std::size_t instruction = 0U;
          instruction < bios_executable_jump_stub.size(); ++instruction) {
-        if (machine.step() != nemesis::mips::StepResult::executed) return false;
+        const auto result = machine.step();
+        if (result != nemesis::mips::StepResult::executed) {
+            std::fprintf(stderr, "[BOOT] jump stub step %zu result=%u pc=%08X\\n",
+                instruction, static_cast<unsigned>(result), machine.cpu().pc());
+            return false;
+        }
     }
-    if (machine.cpu().pc() != 0xBFC00240U) return false;
+    if (machine.cpu().pc() != 0xBFC00240U) {
+        std::fprintf(stderr, "[BOOT] jump target pc=%08X expected=BFC00240\\n",
+            machine.cpu().pc());
+        return false;
+    }
     for (std::size_t instruction = 0U;
          instruction < bios_executable_program.size(); ++instruction) {
         if (machine.step() != nemesis::mips::StepResult::executed) return false;
