@@ -1300,6 +1300,7 @@ auto test_mips_interpreter() -> bool {
             state.lo() == 1U, "MULTU maximum operands"))
         return false;
 
+    state.write_gpr(8U, 0xFFFFFFF9U); // Restore -7 after boundary cases.
     state.write_gpr(9U, 0U);
     if (!require(execute_instruction(state, decode(0x0109001AU)) ==
             StepResult::executed && state.hi() == 0xFFFFFFF9U &&
