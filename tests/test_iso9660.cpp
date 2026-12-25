@@ -148,7 +148,7 @@ auto test_iso9660() -> bool {
         boot_config.boot_path_length != 13U ||
         std::string_view(boot_config.boot_path.data(),
                          boot_config.boot_path_length) != "SLUS_005.06;1") {
-        std::fprintf(stderr, "[ISO9660] boot error=%u length=%u path='%.*s'\\n",
+        std::fprintf(stderr, "[ISO9660] boot error=%u length=%u path='%.*s'\n",
             static_cast<unsigned>(boot_error),
             static_cast<unsigned>(boot_config.boot_path_length),
             static_cast<int>(boot_config.boot_path_length),
@@ -243,7 +243,7 @@ auto test_iso9660() -> bool {
     if (version_fallback_error != Iso9660Error::none ||
         boot_file.extent_lba != 40U || boot_file.data_length != 64U) {
         std::fprintf(stderr,
-            "[ISO9660] version fallback error=%u extent=%u length=%u\\n",
+            "[ISO9660] version fallback error=%u extent=%u length=%u\n",
             static_cast<unsigned>(version_fallback_error),
             boot_file.extent_lba, boot_file.data_length);
         return fail(22);
@@ -278,7 +278,7 @@ auto test_iso9660() -> bool {
         boot_executable_bytes.front() != 0xA5U ||
         boot_executable_bytes.back() != 0xA5U) {
         std::fprintf(stderr,
-            "[ISO9660] boot pipeline error=%u system=%u executable=%u size=%u\\n",
+            "[ISO9660] boot pipeline error=%u system=%u executable=%u size=%u\n",
             static_cast<unsigned>(boot_executable_error),
             boot_info.system_cnf_file.extent_lba,
             boot_info.executable_file.extent_lba,
