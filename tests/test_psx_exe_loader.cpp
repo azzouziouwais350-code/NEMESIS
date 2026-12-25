@@ -1116,6 +1116,10 @@ auto check_cue_disc_boot_handoff() -> bool {
     }
 
     machine.eject_disc();
+    if (machine.load_disc_executable(
+            1U, directory_scratch, config_scratch, executable_scratch).error !=
+            nemesis::mips::PsxDiscBootError::disc_not_loaded)
+        return fail(__LINE__);
     if (machine.disc_loaded() ||
         machine.reset_for_bios_boot() !=
             nemesis::mips::PsxBootMachineMediaError::none) {
@@ -1193,6 +1197,16 @@ auto check_cue_disc_boot_handoff() -> bool {
             nemesis::mips::PsxDiscBootError::disc_not_loaded ||
         nested_machine.insert_disc(nested_cue_path) !=
             nemesis::mips::PsxBootMachineMediaError::none)
+        return fail(__LINE__);
+    const auto invalid_cue_path = root / "invalid.cue";
+    {
+        std::ofstream invalid_cue(invalid_cue_path, std::ios::binary);
+        if (!invalid_cue) return fail(__LINE__);
+        invalid_cue << "this is not a valid CUE sheet\\n";
+    }
+    if (nested_machine.insert_disc(invalid_cue_path) !=
+            nemesis::mips::PsxBootMachineMediaError::cue_open_failed ||
+        !nested_machine.disc_loaded())
         return fail(__LINE__);
     const auto nested_result = nested_machine.load_disc_executable(
         1U, nested_directory_scratch, nested_config_scratch,
