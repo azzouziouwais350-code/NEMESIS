@@ -270,9 +270,15 @@ auto test_disc_image() -> bool {
     {
         std::ofstream bin(bin_path, std::ios::binary | std::ios::trunc);
         if (!bin) { cleanup(); return false; }
+        std::array<char, 17U> partial{};
+        partial.fill(static_cast<char>(0x7BU));
+        bin.write(partial.data(), static_cast<std::streamsize>(partial.size()));
     }
+    sector.fill(std::byte{0xA5U});
     if (opened.image.read_sector(1U, 0, sector) !=
-            DiscImageError::sector_read_failed) {
+            DiscImageError::sector_read_failed ||
+        sector.front() != std::byte{0xA5U} ||
+        sector.back() != std::byte{0xA5U}) {
         cleanup();
         return false;
     }
