@@ -1319,6 +1319,8 @@ auto check_cue_disc_boot_handoff() -> bool {
             bss_first_debug, bss_tail_debug);
         return fail(__LINE__);
     }
+    std::array<nemesis::mips::StepResult, 6U> entry_results{};
+    for (auto& result : entry_results) result = machine.step();
     std::uint32_t loaded_payload_tail_marker = 0U;
     if (machine.bus().read32(0x00010FFCU, loaded_payload_tail_marker) !=
             nemesis::mips::MemoryAccess::success ||
@@ -1359,8 +1361,6 @@ auto check_cue_disc_boot_handoff() -> bool {
             extra_payload_words[0], extra_payload_words[1], extra_payload_words[2]);
         return fail(__LINE__);
     }
-    std::array<nemesis::mips::StepResult, 6U> entry_results{};
-    for (auto& result : entry_results) result = machine.step();
     std::uint32_t completion_marker = 0U;
     if (std::any_of(entry_results.begin(), entry_results.end(),
             [](auto result) { return result != nemesis::mips::StepResult::executed; }) ||
