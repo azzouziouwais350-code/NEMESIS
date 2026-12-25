@@ -1392,6 +1392,17 @@ auto test_psx_exe_loader() -> bool {
         state.read_gpr(8U) != 0x13579BDFU)
         return false;
 
+    // A stack pointer may be one-past the mapped RAM window: the final
+    // word below SP is still writable through the KSEG0 RAM alias.
+    auto boundary_stack = file;
+    write_u32(boundary_stack, 0x30U, 0xA0000000U);
+    write_u32(boundary_stack, 0x34U, 0U);
+    const auto boundary_stack_result = load_psx_exe(
+        boundary_stack, state, memory);
+    if (!boundary_stack_result || state.read_gpr(29U) != 0xA0000000U ||
+        state.read_gpr(30U) != 0xA0000000U)
+        return false;
+
     // A zero stack base means the caller's SP/FP are retained.
     auto no_stack = file;
     write_u32(no_stack, 0x30U, 0U);
