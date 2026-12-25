@@ -29,6 +29,8 @@ struct CpuStoreArchitecturalGuard final {
     std::uint32_t pending_load_value{};
     std::uint8_t pending_load_register{};
     bool in_delay_slot{};
+    bool delay_slot_branch_taken{};
+    std::uint32_t delay_slot_target_address{};
     bool pending_load_valid{};
     bool valid{};
 };
@@ -164,6 +166,8 @@ struct CpuStoreContinuationState final {
     std::uint32_t pc,
     std::uint32_t next_pc,
     bool in_delay_slot,
+    bool delay_slot_branch_taken,
+    std::uint32_t delay_slot_target_address,
     bool pending_load_valid,
     std::uint8_t pending_load_register,
     std::uint32_t pending_load_value,
@@ -181,7 +185,8 @@ struct CpuStoreContinuationState final {
         return false;
     state.architectural_guard = CpuStoreArchitecturalGuard{
         pc, next_pc, pending_load_value, pending_load_register,
-        in_delay_slot, pending_load_valid, true};
+        in_delay_slot, delay_slot_branch_taken, delay_slot_target_address,
+        pending_load_valid, true};
     return true;
 }
 
@@ -193,6 +198,8 @@ struct CpuStoreContinuationState final {
     std::uint32_t pc,
     std::uint32_t next_pc,
     bool in_delay_slot,
+    bool delay_slot_branch_taken,
+    std::uint32_t delay_slot_target_address,
     std::uint32_t rs_value,
     std::uint32_t rt_value,
     bool pending_load_valid,
@@ -205,6 +212,8 @@ struct CpuStoreContinuationState final {
          state.phase == CpuStoreContinuationPhase::payload_staged) &&
         pc == guard.pc && next_pc == guard.next_pc &&
         in_delay_slot == guard.in_delay_slot &&
+        delay_slot_branch_taken == guard.delay_slot_branch_taken &&
+        delay_slot_target_address == guard.delay_slot_target_address &&
         rs_value == state.rs_value && rt_value == state.rt_value &&
         pending_load_valid == guard.pending_load_valid &&
         pending_load_register == guard.pending_load_register &&
