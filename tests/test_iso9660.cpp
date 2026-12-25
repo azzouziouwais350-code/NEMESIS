@@ -253,6 +253,7 @@ auto test_iso9660() -> bool {
     // back to ;1. Failed resolution must also preserve the caller's record.
     constexpr std::array<char, 14U> unavailable_file_version{
         'D','I','R','/','G','A','M','E','.','E','X','E',';','2'};
+    const auto resolved_boot_file = boot_file;
     boot_file.extent_lba = 0x12345678U;
     if (resolve_iso9660_path(
             descriptor, unavailable_file_version, directory_scratch,
@@ -260,6 +261,7 @@ auto test_iso9660() -> bool {
             Iso9660Error::directory_entry_not_found ||
         boot_file.extent_lba != 0x12345678U)
         return fail(23);
+    boot_file = resolved_boot_file;
 
     // End-to-end filesystem discovery: PVD -> root SYSTEM.CNF -> nested
     // BOOT path -> executable extent, all through the same sector callback.
