@@ -476,7 +476,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // Fourth guest program advances by the first directory record length,
     // extracts the following record's extent (GAME.EXE in this fixture), and
     // uses that discovered LBA for the first executable-sector request.
-    constexpr std::array<std::uint32_t, 102U> bios_executable_program{
+    constexpr std::array<std::uint32_t, 98U> bios_executable_program{
         // Compare the ten-byte filename in the fixture's BOOT assignment
         // (SYSTEM.CNF offset 14) with the second root record's identifier.
         // This is intentionally a bounded fixture parser, not a general
@@ -560,19 +560,14 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x00431025U, // or    r2, r2, r3
         0x3C09A000U, // lui   r9, 0xA000
         0xAD225020U, // sw    r2, 0x5020(r9) (discovered GAME.EXE LBA)
-        0x24020000U, // addiu r2, r0, 0 (minute)
-        0xA0220002U, // sb    r2, 2(r1)
-        0x24020002U, // addiu r2, r0, 2 (second; LBA below 75)
-        0xA0220002U, // sb    r2, 2(r1)
-        // Convert the guest-discovered LBA to the BCD CD-ROM frame field.
         0x3C09A000U, // lui   r9, 0xA000
-        0x8D225020U, // lw    r2, 0x5020(r9)
-        0x3C06BFC0U, // lui   r6, 0xBFC0 (BIOS BCD table)
-        0x34C61000U, // ori   r6, r6, 0x1000
-        0x00C23021U, // addu  r6, r6, r2
-        0x90C20000U, // lbu   r2, 0(r6)
+        0x8D225020U, // lw    r2, 0x5020(r9) (discovered GAME.EXE LBA)
         0x00000000U, // nop (R3000A load delay)
-        0xA0220002U, // sb    r2, 2(r1)
+        0x0FF00190U, // jal   0xBFC00640 (full LBA-to-MSF helper)
+        0x00000000U, // nop (call delay slot)
+        0xA0260002U, // sb    r6, 2(r1) (minute BCD)
+        0xA0270002U, // sb    r7, 2(r1) (second BCD)
+        0xA0280002U, // sb    r8, 2(r1) (frame BCD)
         0x24020002U, // addiu r2, r0, 2 (Setloc)
         0xA0220001U, // sb    r2, 1(r1)
         0x2402001BU, // addiu r2, r0, 0x1B (ReadS)
@@ -599,23 +594,17 @@ auto check_cue_disc_boot_handoff() -> bool {
 
     // The EXE payload starts at file offset 0x800, i.e. the next sector.
     // Read that sector through a second guest Setloc/ReadS + DMA3 transaction.
-    constexpr std::array<std::uint32_t, 26U> bios_executable_payload_program{
-        0x24020000U, // minute
-        0xA0220002U,
-        0x24020002U, // second; executable extent is in the first 75 blocks
-        0xA0220002U,
-        // The PS-X EXE payload begins in the sector immediately after its
-        // header sector. Derive that sector from the guest-discovered extent.
+    constexpr std::array<std::uint32_t, 21U> bios_executable_payload_program{
+        // Derive the payload sector as the executable extent plus one.
         0x3C09A000U, // lui   r9, 0xA000
-        0x8D225020U, // lw    r2, 0x5020(r9) (GAME.EXE extent)
+        0x8D225020U, // lw    r2, 0x5020(r9)
         0x00000000U, // nop (R3000A load delay)
         0x24420001U, // addiu r2, r2, 1 (payload sector)
-        0x3C06BFC0U, // lui   r6, 0xBFC0 (BIOS BCD table)
-        0x34C61000U, // ori   r6, r6, 0x1000
-        0x00C23021U, // addu  r6, r6, r2
-        0x90C20000U, // lbu   r2, 0(r6)
-        0x00000000U, // nop (R3000A load delay)
-        0xA0220002U, // sb    r2, 2(r1)
+        0x0FF00190U, // jal   0xBFC00640 (full LBA-to-MSF helper)
+        0x00000000U, // nop (call delay slot)
+        0xA0260002U, // sb    r6, 2(r1) (minute BCD)
+        0xA0270002U, // sb    r7, 2(r1) (second BCD)
+        0xA0280002U, // sb    r8, 2(r1) (frame BCD)
         0x24020002U, // Setloc
         0xA0220001U,
         0x2402001BU, // ReadS
@@ -683,6 +672,40 @@ auto check_cue_disc_boot_handoff() -> bool {
             bios[(bios_executable_handoff_offset + instruction) * 4U + lane] =
                 static_cast<std::byte>(
                     bios_executable_handoff_program[instruction] >> (lane * 8U));
+        }
+    }
+
+    // Shared guest BIOS routine: convert an ISO LBA to BCD minute/second/
+    // frame for CD-ROM Setloc. Two R3000A DIVU operations each receive 40
+    // guest NOP cycles before MFLO/MFHI consume their results.
+    constexpr std::size_t bios_lba_to_msf_offset = 400U;
+    std::vector<std::uint32_t> bios_lba_to_msf_subroutine{
+        0x24420096U, // addiu r2, r2, 150 (CD lead-in)
+        0x2403004BU, // addiu r3, r0, 75 (frames per second)
+        0x0043001BU  // divu  r2, r3
+    };
+    for (std::size_t cycle = 0U; cycle < 40U; ++cycle)
+        bios_lba_to_msf_subroutine.push_back(0x00000000U);
+    bios_lba_to_msf_subroutine.push_back(0x00001012U); // mflo r2 (total seconds)
+    bios_lba_to_msf_subroutine.push_back(0x00004010U); // mfhi r8 (frame)
+    bios_lba_to_msf_subroutine.push_back(0x2403003CU); // addiu r3, r0, 60
+    bios_lba_to_msf_subroutine.push_back(0x0043001BU); // divu r2, r3
+    for (std::size_t cycle = 0U; cycle < 40U; ++cycle)
+        bios_lba_to_msf_subroutine.push_back(0x00000000U);
+    bios_lba_to_msf_subroutine.push_back(0x00003012U); // mflo r6 (minute)
+    bios_lba_to_msf_subroutine.push_back(0x00003810U); // mfhi r7 (second)
+    bios_lba_to_msf_subroutine.insert(bios_lba_to_msf_subroutine.end(), {
+        0x3C09BFC0U, 0x35291000U, 0x01264821U, 0x91260000U, 0x00000000U,
+        0x3C09BFC0U, 0x35291000U, 0x01274821U, 0x91270000U, 0x00000000U,
+        0x3C09BFC0U, 0x35291000U, 0x01284821U, 0x91280000U, 0x00000000U,
+        0x03E00008U, 0x00000000U
+    });
+    for (std::size_t instruction = 0U;
+         instruction < bios_lba_to_msf_subroutine.size(); ++instruction) {
+        for (std::size_t lane = 0U; lane < 4U; ++lane) {
+            bios[(bios_lba_to_msf_offset + instruction) * 4U + lane] =
+                static_cast<std::byte>(
+                    bios_lba_to_msf_subroutine[instruction] >> (lane * 8U));
         }
     }
 
