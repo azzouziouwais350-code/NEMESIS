@@ -573,7 +573,6 @@ auto check_cue_disc_boot_handoff() -> bool {
     emit_system_guest(system_lbu(2U, 6U, 0U));
     emit_system_guest(0U);
     emit_system_guest(0x00C23021U); // addu r6, r6, r2
-    const auto system_restart_search = bios_system_cnf_program.size();
     const auto system_search_address = 0xBFC00000U +
         static_cast<std::uint32_t>(
             (bios_system_cnf_program_offset + system_search_loop) * 4U);
