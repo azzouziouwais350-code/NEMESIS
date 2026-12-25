@@ -233,7 +233,8 @@ struct CpuStoreContinuationState final {
         in_delay_slot == guard.in_delay_slot &&
         delay_slot_branch_taken == guard.delay_slot_branch_taken &&
         delay_slot_target_address == guard.delay_slot_target_address &&
-        cop0_status == guard.cop0_status &&
+        (cop0_status & cpu_store_architectural_status_mask) ==
+            (guard.cop0_status & cpu_store_architectural_status_mask) &&
         rs_value == state.rs_value && rt_value == state.rt_value &&
         pending_load_valid == guard.pending_load_valid &&
         pending_load_register == guard.pending_load_register &&
