@@ -169,4 +169,5 @@ A milestone is complete only when acceptance criteria, test evidence and known l
 - [x] Complete the boot-session media lifecycle regression: a failed replacement CUE leaves the previous disc mounted and usable, and loading after ejection returns `disc_not_loaded`. The follow-up buffer-scope correction passed all CI jobs in workflow `51790793984` (Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC).
 
 - [x] Verify failed PS-X EXE loading is transactional: a malformed executable discovered through a valid ISO returns `invalid_executable` without changing the CPU entry state or overwriting a pre-existing RAM marker. Workflow `51793050774` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
+- [x] Verify ISO boot discovery preserves caller-owned output state on preflight failures: undersized `SYSTEM.CNF` and executable buffers leave the output metadata and destination bytes unchanged. Workflow `51793580001` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
 
