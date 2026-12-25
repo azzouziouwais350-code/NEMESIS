@@ -2904,7 +2904,7 @@ auto test_mips_bus_execution() -> bool {
             !cpu.in_delay_slot() ||
             cpu.cpu_store_continuation().phase !=
                 CpuStoreContinuationPhase::payload_staged ||
-            !cpu.cpu_store_continuation().delay_slot ||
+            !cpu.cpu_store_continuation().in_delay_slot ||
             cpu.pc() != code + 8U ||
             cpu.write_queue().size() != CpuWriteQueue::capacity)
             return fail(__LINE__);
