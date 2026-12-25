@@ -69,6 +69,9 @@ auto test_cdrom_sector_stream() -> bool {
         dma_bus.write8(dma_cdrom_base + 2U, 0x00U) != MemoryAccess::success ||
         dma_bus.write8(dma_cdrom_base + 1U, CdromController::command_setloc) != MemoryAccess::success ||
         dma_bus.write8(dma_cdrom_base, 1U) != MemoryAccess::success ||
+        dma_bus.write8(dma_cdrom_base + 3U, 0x04U) != MemoryAccess::success ||
+        dma_bus.write8(dma_cdrom_base, 0U) != MemoryAccess::success ||
+        dma_bus.write8(dma_cdrom_base, 1U) != MemoryAccess::success ||
         dma_bus.write8(dma_cdrom_base + 3U, 0x1FU) != MemoryAccess::success ||
         dma_bus.write8(dma_cdrom_base, 0U) != MemoryAccess::success ||
         dma_bus.write8(dma_cdrom_base + 1U, CdromController::command_read_n) != MemoryAccess::success ||
@@ -153,7 +156,10 @@ auto test_cdrom_sector_stream() -> bool {
         bus.write8(base + 2U, 0x02U) != MemoryAccess::success ||
         bus.write8(base + 2U, 0x00U) != MemoryAccess::success ||
         bus.write8(base + 1U, CdromController::command_setloc) != MemoryAccess::success ||
-        bus.read8(base + 1U, value) != MemoryAccess::success || value != 0U)
+        bus.read8(base + 1U, value) != MemoryAccess::success || value != 0U ||
+        bus.write8(base, 1U) != MemoryAccess::success ||
+        bus.write8(base + 3U, 0x04U) != MemoryAccess::success ||
+        bus.write8(base, 0U) != MemoryAccess::success)
         return fail();
     if (bus.write8(base, 1U) != MemoryAccess::success ||
         bus.write8(base + 3U, 0x1FU) != MemoryAccess::success ||
@@ -234,9 +240,13 @@ auto test_cdrom_sector_stream() -> bool {
         !write_cd(2U, 0x02U) || !write_cd(2U, 0x00U) ||
         !write_cd(1U, CdromController::command_setloc) ||
         !write_cd(0U, 1U) || !write_cd(3U, 0x04U) ||
-        !write_cd(3U, 0x1FU) || !write_cd(0U, 0U) ||
+        !write_cd(0U, 0U) ||
+        !write_cd(0U, 1U) || !write_cd(3U, 0x1FU) ||
+        !write_cd(0U, 0U) ||
         !write_cd(2U, 0x80U) ||
         !write_cd(1U, CdromController::command_setmode) ||
+        !write_cd(0U, 1U) || !write_cd(3U, 0x04U) ||
+        !write_cd(0U, 0U) ||
         !write_cd(1U, CdromController::command_read_s))
         return fail();
     if (!write_cd(0U, 1U) ||
