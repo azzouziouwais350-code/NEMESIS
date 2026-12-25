@@ -286,3 +286,10 @@ The synthetic BIOS guest program no longer assumes the executable is the second 
 Workflow `51825073052` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests and tests-disabled production builds.
 
 **Scope boundary:** this validates root-entry iteration and filename matching in the synthetic guest firmware for a one-sector root-directory buffer. SYSTEM.CNF is still assumed to be the first root entry, its BOOT text offset is fixed, the compared filename length is fixed at ten bytes, and nested paths, general SYSTEM.CNF parsing, arbitrary multi-sector EXE loading and the complete guest PS-X EXE handoff remain unfinished.
+
+
+## Guest BIOS lookup of SYSTEM.CNF by root identifier
+
+The synthetic BIOS guest no longer assumes that SYSTEM.CNF is the first root-directory record. It walks the already DMA-loaded root-directory sector, compares each record identifier with `SYSTEM.CNF;1`, and uses the discovered extent for the subsequent guest-issued ReadS + DMA3 transaction. The fixture order is deliberately `NOPE.EXE;1`, `GAME.EXE;1`, then `SYSTEM.CNF;1`; the guest separately scans the root records for the BOOT executable identifier. Workflow `51825652502` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
+
+**Scope boundary:** the root directory is still limited to the single sector currently loaded by the guest. The BOOT text parser still relies on the fixture's fixed text offset and ten-byte executable identifier; nested path traversal, general SYSTEM.CNF parsing, arbitrary multi-sector executable loading, guest-side PS-X EXE header handling and complete entry-point handoff remain open. This is synthetic firmware integration, not proof of retail BIOS or Resident Evil 3 boot compatibility.
