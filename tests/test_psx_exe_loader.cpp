@@ -374,12 +374,40 @@ auto check_cue_disc_boot_handoff() -> bool {
     // Third guest program reads SYSTEM.CNF (ISO LBA 21) through CD-ROM
     // ReadS and DMA3. CPU interrupts remain disabled here; this isolates
     // sector delivery from the separate IRQ2 handler regression above.
-    constexpr std::array<std::uint32_t, 18U> bios_system_cnf_program{
+    constexpr std::array<std::uint32_t, 42U> bios_system_cnf_program{
+        // Parse the first root-directory record's both-endian extent field.
+        // This fixture places SYSTEM.CNF;1 in that first record; name matching
+        // and general directory iteration remain a later firmware milestone.
+        0x3C068000U, // lui   r6, 0x8000
+        0x34C65000U, // ori   r6, r6, 0x5000 (DMA'd root directory)
+        0x90C20002U, // lbu   r2, 2(r6) (extent byte 0)
+        0x00000000U, // nop (R3000A load delay)
+        0x90C30003U, // lbu   r3, 3(r6) (extent byte 1)
+        0x00000000U, // nop (R3000A load delay)
+        0x00031A00U, // sll   r3, r3, 8
+        0x00431025U, // or    r2, r2, r3
+        0x90C30004U, // lbu   r3, 4(r6) (extent byte 2)
+        0x00000000U, // nop (R3000A load delay)
+        0x00031C00U, // sll   r3, r3, 16
+        0x00431025U, // or    r2, r2, r3
+        0x90C30005U, // lbu   r3, 5(r6) (extent byte 3)
+        0x00000000U, // nop (R3000A load delay)
+        0x00031E00U, // sll   r3, r3, 24
+        0x00431025U, // or    r2, r2, r3
+        0x3C09A000U, // lui   r9, 0xA000
+        0xAD22501CU, // sw    r2, 0x501C(r9) (discovered SYSTEM.CNF LBA)
         0x24020000U, // addiu r2, r0, 0 (minute)
         0xA0220002U, // sb    r2, 2(r1)
-        0x24020002U, // addiu r2, r0, 2 (second)
+        0x24020002U, // addiu r2, r0, 2 (second; LBA below 75)
         0xA0220002U, // sb    r2, 2(r1)
-        0x24020021U, // addiu r2, r0, 0x21 (SYSTEM.CNF ISO LBA 21)
+        // Convert the guest-discovered LBA to the BCD CD-ROM frame field.
+        0x3C09A000U, // lui   r9, 0xA000
+        0x8D22501CU, // lw    r2, 0x501C(r9)
+        0x3C06BFC0U, // lui   r6, 0xBFC0 (BIOS BCD table)
+        0x34C61000U, // ori   r6, r6, 0x1000
+        0x00C23021U, // addu  r6, r6, r2
+        0x90C20000U, // lbu   r2, 0(r6)
+        0x00000000U, // nop (R3000A load delay)
         0xA0220002U, // sb    r2, 2(r1)
         0x24020002U, // addiu r2, r0, 2 (Setloc)
         0xA0220001U, // sb    r2, 1(r1)
@@ -406,7 +434,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // 0xBFC00180. The handler occupies instruction slots 96-106; the target
     // program starts at slot 114 (0xBFC001C8).
     constexpr std::array<std::uint32_t, 2U> bios_executable_jump_stub{
-        0x0BF00078U, // j 0xBFC001E0 (guest EXE request program)
+        0x0BF00090U, // j 0xBFC00240 (guest EXE request program)
         0x00000000U  // nop (jump delay slot)
     };
     constexpr std::size_t bios_executable_jump_offset = bios_program.size() + bios_root_directory_program.size() + bios_system_cnf_program.size();
@@ -691,6 +719,14 @@ auto check_cue_disc_boot_handoff() -> bool {
          instruction < bios_system_cnf_program.size(); ++instruction) {
         if (machine.step() != nemesis::mips::StepResult::executed) return false;
     }
+    std::uint32_t guest_system_cnf_lba = 0U;
+    if (machine.bus().read32(0x0000501CU, guest_system_cnf_lba) !=
+            nemesis::mips::MemoryAccess::success ||
+        guest_system_cnf_lba != 21U) {
+        std::fprintf(stderr, "[BOOT] guest SYSTEM.CNF LBA=%u\\n",
+            guest_system_cnf_lba);
+        return false;
+    }
     for (std::size_t response = 0U; response < 2U; ++response) {
         if (machine.bus().read8(cdrom_base + 1U, cdrom_response) !=
             nemesis::mips::MemoryAccess::success)
@@ -719,7 +755,7 @@ auto check_cue_disc_boot_handoff() -> bool {
          instruction < bios_executable_jump_stub.size(); ++instruction) {
         if (machine.step() != nemesis::mips::StepResult::executed) return false;
     }
-    if (machine.cpu().pc() != 0xBFC001E0U) return false;
+    if (machine.cpu().pc() != 0xBFC00240U) return false;
     for (std::size_t instruction = 0U;
          instruction < bios_executable_program.size(); ++instruction) {
         if (machine.step() != nemesis::mips::StepResult::executed) return false;
