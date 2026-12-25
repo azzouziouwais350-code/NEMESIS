@@ -156,6 +156,21 @@ auto test_iso9660() -> bool {
         return fail(17);
     }
 
+    std::array<std::uint8_t, 300U> oversized_boot_config{};
+    oversized_boot_config.fill(static_cast<std::uint8_t>('A'));
+    constexpr char oversized_boot_prefix[] = "BOOT = cdrom:\\";
+    for (std::size_t i = 0U; i < sizeof(oversized_boot_prefix) - 1U; ++i)
+        oversized_boot_config[i] = static_cast<std::uint8_t>(
+            oversized_boot_prefix[i]);
+    boot_config.boot_path.fill('\0');
+    boot_config.boot_path[0U] = 'Z';
+    boot_config.boot_path_length = 7U;
+    if (parse_iso9660_system_cnf(oversized_boot_config, boot_config) !=
+            Iso9660Error::boot_path_too_long ||
+        boot_config.boot_path_length != 7U ||
+        boot_config.boot_path[0U] != 'Z')
+        return fail(19);
+
     constexpr char nested_boot_text[] = "boot = CDROM:/DIR/GAME.EXE;1\n";
     const auto nested_boot_bytes = std::span<const std::uint8_t>(
         reinterpret_cast<const std::uint8_t*>(nested_boot_text),
