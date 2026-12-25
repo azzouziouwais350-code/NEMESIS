@@ -27,10 +27,10 @@ auto test_cue_sheet() -> bool {
        reused.sheet.tracks[0].file_index!=reused.sheet.tracks[2].file_index||
        reused.sheet.tracks[2].file_index!=0U)return false;
     const auto mixed_case=parse_cue_sheet(
-        "file \"Case Sensitive.bin\" binary\\n"
-        "track 01 mode2/2352\\nindex 01 00:00:00\\n"
-        "track 02 audio\\npregap 00:00:02\\n"
-        "index 01 00:02:00\\n");
+        "file \"Case Sensitive.bin\" binary\n"
+        "track 01 mode2/2352\nindex 01 00:00:00\n"
+        "track 02 audio\npregap 00:00:02\n"
+        "index 01 00:02:00\n");
     if(!mixed_case||mixed_case.sheet.files.size()!=1||
        mixed_case.sheet.files[0].name!="Case Sensitive.bin"||
        mixed_case.sheet.tracks.size()!=2||
