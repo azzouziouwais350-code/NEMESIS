@@ -235,7 +235,9 @@ auto check_cue_disc_boot_handoff() -> bool {
               0xC0DEC0DEU);
     // Keep the guest-visible root extent away from the previous fixture LBA:
     // the BIOS guest must consume the PVD extent instead of relying on 4580.
-    if (!populate_synthetic_boot_disc(fixture, executable, false, false, 4200U)) return fail(__LINE__);
+    if (!populate_synthetic_boot_disc(
+            fixture, executable, false, false, 4200U, false, false, true))
+        return fail(__LINE__);
     const auto bin_path = root / "boot.bin";
     const auto cue_path = root / "boot.cue";
     {
@@ -631,13 +633,8 @@ auto check_cue_disc_boot_handoff() -> bool {
             (0xBFC00294U + static_cast<std::uint32_t>(search_loop * 4U)) >> 2U) &
             0x03FFFFFFU);
     const auto failure_loop = bios_executable_program.size();
-    emit_guest(guest_branch(0x10000000U, 0U, 0U)); // beq r0, r0, failure
-    emit_guest(0xFFFFU); // patched below
-    const auto failure_displacement =
-        static_cast<std::int32_t>(failure_loop) -
-        static_cast<std::int32_t>(failure_loop + 1U);
-    bios_executable_program.back() =
-        static_cast<std::uint16_t>(failure_displacement);
+    emit_guest(0x1000FFFFU); // beq r0, r0, failure
+    emit_guest(guest_nop);
 
     patch_guest_branch(empty_directory, failure_loop);
     patch_guest_branch(wrong_identifier_length, advance_record);
