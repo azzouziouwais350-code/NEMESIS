@@ -237,11 +237,17 @@ auto test_iso9660() -> bool {
     // resolver should still find the conventional versioned directory entry.
     constexpr std::array<char, 12U> boot_path_without_version{
         'D','I','R','/','G','A','M','E','.','E','X','E'};
-    if (resolve_iso9660_path(
-            descriptor, boot_path_without_version, directory_scratch,
-            iso_sector_reader, boot_file) != Iso9660Error::none ||
-        boot_file.extent_lba != 40U || boot_file.data_length != 64U)
+    const auto version_fallback_error = resolve_iso9660_path(
+        descriptor, boot_path_without_version, directory_scratch,
+        iso_sector_reader, boot_file);
+    if (version_fallback_error != Iso9660Error::none ||
+        boot_file.extent_lba != 40U || boot_file.data_length != 64U) {
+        std::fprintf(stderr,
+            "[ISO9660] version fallback error=%u extent=%u length=%u\\n",
+            static_cast<unsigned>(version_fallback_error),
+            boot_file.extent_lba, boot_file.data_length);
         return fail(22);
+    }
 
     // An explicitly requested non-default version must not silently fall
     // back to ;1. Failed resolution must also preserve the caller's record.
