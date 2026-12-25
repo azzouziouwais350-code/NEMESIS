@@ -399,6 +399,19 @@ auto test_external_bus_transaction() -> bool {
         spu_read_timing.inter_strobe_gap_cycles != 7U)
         return false;
 
+    // Maximum decoded COM0 + COM2 phase values must remain representable
+    // in the compact uint8_t waveform fields (15 + 15 + one setup gap).
+    constexpr auto maximum_phase_profile = decode_external_bus_timing_profile(
+        0x000005F0U, 0x00000F0FU);
+    ExternalBusStrobeTiming maximum_phase_timing{};
+    if (!make_external_bus_strobe_timing(
+            maximum_phase_profile, ExternalBusDirection::read,
+            maximum_phase_timing) ||
+        maximum_phase_timing.strobe_active_cycles != 16U ||
+        maximum_phase_timing.post_strobe_release_cycles != 15U ||
+        maximum_phase_timing.inter_strobe_gap_cycles != 31U)
+        return false;
+
     // Pre-strobe delays the active edge and shortens the pulse, but
     // never reduces the active strobe below one cycle.
     ExternalBusStrobeTiming pre_strobe_timing{};
