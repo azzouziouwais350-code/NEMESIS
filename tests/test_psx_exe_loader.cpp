@@ -829,7 +829,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         source, 1U, state, bus, directory_scratch, config_scratch,
         executable_scratch);
     std::uint32_t final_payload_word = 0U;
-    return result && result.executable_size == executable.size() &&
+    if (!(result && result.executable_size == executable.size() &&
         state.pc() == 0x80010000U &&
         state.read_gpr(28U) == 0x12345678U &&
         bus.read32(0x80010FFCU, final_payload_word) ==
@@ -837,7 +837,65 @@ auto check_cue_disc_boot_handoff() -> bool {
         final_payload_word == 0xC0DEC0DEU &&
         nemesis::mips::step_instruction(state, bus) ==
             nemesis::mips::StepResult::executed &&
-        state.read_gpr(8U) == 42U;
+        state.read_gpr(8U) == 42U))
+        return false;
+
+    // Exercise the real CUE/BIN adapter with both a multi-sector SYSTEM.CNF
+    // and a nested BOOT executable. Unlike the synthetic sector-source test,
+    // this validates the complete host discovery path through DiscImage,
+    // track-relative LBA translation, ISO traversal and PS-X EXE loading.
+    auto nested_executable = make_executable();
+    nested_executable.resize(nemesis::psx_exe_header_size + 0x1000U);
+    write_u32(nested_executable, 0x1CU, 0x1000U);
+    write_u32(nested_executable, 0x28U, 0x80011000U);
+    write_u32(nested_executable,
+        nemesis::psx_exe_header_size + 0xFFCU, 0xFACEB00CU);
+    SyntheticBootDisc nested_fixture{};
+    if (!populate_synthetic_boot_disc(
+            nested_fixture, nested_executable, true, true))
+        return false;
+    const auto nested_bin_path = root / "nested.bin";
+    const auto nested_cue_path = root / "nested.cue";
+    {
+        std::ofstream bin(nested_bin_path, std::ios::binary);
+        if (!bin) return false;
+        for (const auto& sector : nested_fixture.sectors)
+            bin.write(reinterpret_cast<const char*>(sector.data()),
+                      static_cast<std::streamsize>(sector.size()));
+        if (!bin) return false;
+    }
+    {
+        std::ofstream cue(nested_cue_path, std::ios::binary);
+        if (!cue) return false;
+        cue << "FILE \\"nested.bin\\" BINARY\\n"
+               "TRACK 01 MODE1/2048\\n"
+               "INDEX 01 00:00:00\\n";
+        if (!cue) return false;
+    }
+    auto nested_opened = nemesis::disc::DiscImage::open(nested_cue_path);
+    if (!nested_opened) return false;
+    nemesis::disc::DiscImageTrackSource nested_source(nested_opened.image);
+    nemesis::mips::PsxBus nested_bus{};
+    nemesis::mips::CpuState nested_state{};
+    std::array<std::uint8_t, 2048U> nested_directory_scratch{};
+    std::array<std::uint8_t, 4096U> nested_config_scratch{};
+    std::array<std::byte, 8192U> nested_executable_scratch{};
+    const auto nested_result = nemesis::mips::load_psx_exe_from_disc(
+        nested_source, 1U, nested_state, nested_bus,
+        nested_directory_scratch, nested_config_scratch,
+        nested_executable_scratch);
+    std::uint32_t nested_payload_tail = 0U;
+    if (!nested_result ||
+        nested_result.executable_size != nested_executable.size() ||
+        nested_state.pc() != 0x80010000U ||
+        nested_bus.read32(0x80010FFCU, nested_payload_tail) !=
+            nemesis::mips::MemoryAccess::success ||
+        nested_payload_tail != 0xFACEB00CU ||
+        nemesis::mips::step_instruction(nested_state, nested_bus) !=
+            nemesis::mips::StepResult::executed ||
+        nested_state.read_gpr(8U) != 42U)
+        return false;
+    return true;
 }
 
 } // namespace
