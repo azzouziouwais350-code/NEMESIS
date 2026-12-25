@@ -291,6 +291,41 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+    // COP0 Status.IsC redirects CPU data stores into the I-cache SRAM
+    // when BCC.IS1 is enabled. Verify the interpreter/bus integration, not
+    // only the isolated_read/isolated_write helper in isolation.
+    {
+        PsxBus cache_bus{};
+        CpuState cache_cpu{};
+        constexpr std::uint32_t cache_store_pc = code + 0xB00U;
+        constexpr std::uint32_t cache_address = 0x00003000U;
+        constexpr std::uint32_t backing_value = 0x11223344U;
+        constexpr std::uint32_t isolated_value = 0xA1B2C3D4U;
+        if (cache_bus.write32(cache_address, backing_value) !=
+                MemoryAccess::success ||
+            cache_bus.write32(cache_store_pc,
+                i_type(0x2BU, 1U, 2U, 0U)) != MemoryAccess::success)
+            return fail(__LINE__);
+        cache_cpu.set_pc(cache_store_pc);
+        cache_cpu.set_next_pc(cache_store_pc + 4U);
+        cache_cpu.write_gpr(1U, cache_address);
+        cache_cpu.write_gpr(2U, isolated_value);
+        cache_cpu.write_cop0(cop0_status, 1U << 16U); // Status.IsC
+        cache_cpu.instruction_cache().invalidate(cache_store_pc);
+        if (step_instruction(cache_cpu, cache_bus) != StepResult::executed)
+            return fail(__LINE__);
+        std::uint32_t observed_backing = 0U;
+        std::uint32_t observed_cache = 0U;
+        if (cache_bus.read32(cache_address, observed_backing) !=
+                MemoryAccess::success ||
+            observed_backing != backing_value ||
+            !cache_cpu.instruction_cache().isolated_read(
+                cache_address, false, observed_cache) ||
+            observed_cache != isolated_value ||
+            !cache_cpu.write_queue().empty())
+            return fail(__LINE__);
+    }
+
     // Differential scheduler/device clock oracle: compare every cycle,
     // including the exact boundary where Timer 0 asserts its IRQ. The callback
     // mirrors the live interrupt-controller level into COP0 Cause.IP2.
