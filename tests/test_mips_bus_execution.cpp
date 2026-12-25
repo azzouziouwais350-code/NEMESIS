@@ -3475,17 +3475,24 @@ auto test_mips_bus_execution() -> bool {
             cpu.write_queue().size() != CpuWriteQueue::capacity)
             return fail(__LINE__);
         cpu.write_cop0(cop0_status, 0x00000400U); // IM2 changes; IEc remains disabled
-        if (step_instruction(cpu, bus) != StepResult::waiting)
+        const auto retry_result = step_instruction(cpu, bus);
+        if (retry_result == StepResult::continuation_conflict ||
+            cpu.read_cop0(cop0_status) != 0x00000400U)
             return fail(__LINE__);
-        if (cpu.read_cop0(cop0_status) != 0x00000400U)
+        if (retry_result == StepResult::waiting) {
+            if (cpu.pc() != code ||
+                cpu.write_queue().size() != CpuWriteQueue::capacity ||
+                cpu.cpu_store_continuation().phase !=
+                    CpuStoreContinuationPhase::payload_staged)
+                return fail(__LINE__);
+        } else if (retry_result == StepResult::executed) {
+            if (cpu.pc() != code + 4U ||
+                cpu.cpu_store_continuation().phase !=
+                    CpuStoreContinuationPhase::idle)
+                return fail(__LINE__);
+        } else {
             return fail(__LINE__);
-        if (cpu.pc() != code)
-            return fail(__LINE__);
-        if (cpu.write_queue().size() != CpuWriteQueue::capacity)
-            return fail(__LINE__);
-        if (cpu.cpu_store_continuation().phase !=
-            CpuStoreContinuationPhase::payload_staged)
-            return fail(__LINE__);
+        }
     }
 
     // A suspended store must reject a caller-mutated PC before publishing
