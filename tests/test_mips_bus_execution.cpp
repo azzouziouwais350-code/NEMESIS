@@ -291,6 +291,52 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+    // An IRQ asserted while a CPU store is suspended must not discard
+    // or replay that instruction. The continuation publishes exactly once;
+    // the interrupt is accepted at the next architectural boundary.
+    {
+        PsxBus irq_store_bus{};
+        CpuState irq_store_cpu{};
+        constexpr std::uint32_t irq_store_pc = code + 0xA80U;
+        constexpr std::uint32_t irq_store_target = 0x0001A000U;
+        constexpr std::uint32_t irq_store_value = 0x13579BDFU;
+        if (irq_store_bus.write32(irq_store_pc,
+                i_type(0x2BU, 1U, 2U, 0U)) != MemoryAccess::success)
+            return fail(__LINE__);
+        irq_store_cpu.set_pc(irq_store_pc);
+        irq_store_cpu.set_next_pc(irq_store_pc + 4U);
+        irq_store_cpu.write_gpr(1U, irq_store_target);
+        irq_store_cpu.write_gpr(2U, irq_store_value);
+        for (std::uint32_t entry = 0U;
+             entry < CpuWriteQueue::capacity; ++entry) {
+            if (!irq_store_cpu.write_queue().enqueue(
+                    0x00003000U + entry * 4U, 0x66000000U + entry))
+                return fail(__LINE__);
+        }
+        irq_store_cpu.instruction_cache().invalidate(irq_store_pc);
+        if (step_instruction(irq_store_cpu, irq_store_bus) != StepResult::waiting ||
+            irq_store_cpu.cpu_store_continuation().phase ==
+                CpuStoreContinuationPhase::idle)
+            return fail(__LINE__);
+
+        irq_store_bus.interrupts().request(1U);
+        irq_store_bus.interrupts().write_mask(1U);
+        irq_store_cpu.write_cop0(cop0_status, 1U | (1U << 10U));
+        if (step_instruction(irq_store_cpu, irq_store_bus) !=
+                StepResult::executed ||
+            irq_store_cpu.pc() != irq_store_pc + 4U ||
+            irq_store_cpu.cpu_store_continuation().phase !=
+                CpuStoreContinuationPhase::idle ||
+            irq_store_cpu.write_queue().size() != CpuWriteQueue::capacity)
+            return fail(__LINE__);
+
+        if (step_instruction(irq_store_cpu, irq_store_bus) !=
+                StepResult::exception_taken ||
+            irq_store_cpu.read_cop0(cop0_epc) != irq_store_pc + 4U ||
+            irq_store_cpu.write_queue().size() != CpuWriteQueue::capacity)
+            return fail(__LINE__);
+    }
+
     // COP0 Status.IsC redirects CPU data stores into the I-cache SRAM
     // when BCC.IS1 is enabled. Verify the interpreter/bus integration, not
     // only the isolated_read/isolated_write helper in isolation.
