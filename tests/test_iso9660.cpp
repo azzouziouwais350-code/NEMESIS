@@ -282,10 +282,10 @@ auto test_iso9660() -> bool {
         boot_file.extent_lba != 40U || boot_file.data_length != 64U)
         return fail(21);
 
-    // The default-version fallback is intentionally limited to the final
-    // file component; it must not rewrite a missing directory component.
+    // An explicit non-default directory version must not silently fall
+    // back to ;1. Failed resolution preserves the caller's output record.
     constexpr std::array<char, 14U> unavailable_directory_version{
-        'D','I','R',';','1','/','G','A','M','E','.','E','X','E'};
+        'D','I','R',';','2','/','G','A','M','E','.','E','X','E'};
     boot_file.extent_lba = 0x87654321U;
     if (resolve_iso9660_path(
             descriptor, unavailable_directory_version, directory_scratch,
