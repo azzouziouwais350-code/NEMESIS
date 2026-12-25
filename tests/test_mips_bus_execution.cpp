@@ -2925,6 +2925,89 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+    // Exercise every queueable store opcode through the live full-W-buffer
+    // suspension path while OTC DMA owns the external bus. The queue payload
+    // is inspected after resumption to verify lane masks and merge alignment.
+    {
+        struct SuspendedStoreCase final {
+            std::uint32_t opcode;
+            std::uint32_t offset;
+            std::uint32_t expected_value;
+            std::uint8_t expected_byte_enable;
+        };
+        constexpr std::array<SuspendedStoreCase, 5U> cases{{
+            {0x28U, 1U, 0x0000DD00U, 0x02U}, // SB
+            {0x29U, 2U, 0xCCDD0000U, 0x0CU}, // SH
+            {0x2BU, 0U, 0xAABBCCDDU, 0x0FU}, // SW
+            {0x2AU, 2U, 0x00AABBCCU, 0x07U}, // SWL
+            {0x2EU, 1U, 0xBBCCDD00U, 0x0EU}, // SWR
+        }};
+        constexpr std::uint32_t code = 0x800D1000U;
+        constexpr std::uint32_t uncached_code = 0xA00D1000U;
+        constexpr std::uint32_t data = 0x00002000U;
+        constexpr std::uint32_t otc_destination = 0x00007800U;
+        constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
+        constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
+        constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
+
+        for (const auto& test_case : cases) {
+            auto bus_storage = std::make_unique<PsxBus>();
+            PsxBus& bus = *bus_storage;
+            CpuState cpu{};
+            if (bus.write32(uncached_code, 0U) != MemoryAccess::success ||
+                bus.write32(uncached_code + 4U,
+                    i_type(test_case.opcode, 1U, 2U, test_case.offset)) !=
+                    MemoryAccess::success)
+                return fail(__LINE__);
+
+            cpu.set_pc(code);
+            cpu.set_next_pc(code + 4U);
+            cpu.write_gpr(1U, data);
+            cpu.write_gpr(2U, 0xAABBCCDDU);
+            if (step_instruction(cpu, bus) != StepResult::executed)
+                return fail(__LINE__);
+
+            for (std::uint32_t i = 0U; i < CpuWriteQueue::capacity; ++i) {
+                if (!cpu.write_queue().enqueue(
+                        0x00003000U + i * 4U, 0xB0000000U + i))
+                    return fail(__LINE__);
+            }
+            if (bus.write32(otc_madr, otc_destination) != MemoryAccess::success ||
+                bus.write32(otc_bcr, 16U) != MemoryAccess::success ||
+                bus.write32(otc_chcr, 0x11000000U) != MemoryAccess::success ||
+                bus.write32(DmaController::dpcr_address, 0x08000000U) !=
+                    MemoryAccess::success ||
+                bus.cpu_bus_available())
+                return fail(__LINE__);
+
+            if (step_instruction(cpu, bus) != StepResult::waiting ||
+                cpu.cpu_store_continuation().phase !=
+                    CpuStoreContinuationPhase::payload_staged ||
+                cpu.write_queue().size() != CpuWriteQueue::capacity)
+                return fail(__LINE__);
+            if (step_until_complete(cpu, bus) != StepResult::executed ||
+                cpu.pc() != code + 8U ||
+                cpu.cpu_store_continuation().phase !=
+                    CpuStoreContinuationPhase::idle ||
+                cpu.write_queue().size() != CpuWriteQueue::capacity)
+                return fail(__LINE__);
+
+            auto queue = cpu.write_queue();
+            CpuWriteQueueEntry entry{};
+            for (std::uint32_t i = 0U; i < CpuWriteQueue::capacity - 1U; ++i) {
+                if (!queue.pop(entry) ||
+                    entry.address != 0x00003004U + i * 4U)
+                    return fail(__LINE__);
+            }
+            if (!queue.pop(entry) ||
+                entry.address != data ||
+                entry.value != test_case.expected_value ||
+                entry.byte_enable != test_case.expected_byte_enable ||
+                !queue.empty())
+                return fail(__LINE__);
+        }
+    }
+
     // An uncached KSEG1 instruction fetch is an external-bus access and
     // must wait while OTC DMA6 owns the bus. Unlike a cached KSEG0 hit, it
     // cannot execute from the instruction cache during DMA ownership.
