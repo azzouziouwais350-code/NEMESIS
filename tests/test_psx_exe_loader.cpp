@@ -678,7 +678,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x3C021100U, // manual DMA start
         0xAC820008U
     };
-    constexpr std::size_t bios_executable_payload_offset =
+    const std::size_t bios_executable_payload_offset =
         bios_executable_program_offset + bios_executable_program.size();
     for (std::size_t instruction = 0U;
          instruction < bios_executable_payload_program.size(); ++instruction) {
@@ -737,7 +737,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x01400008U, // jr    r10
         0x00000000U  // nop (jump delay slot)
     };
-    constexpr std::size_t bios_executable_handoff_offset =
+    const std::size_t bios_executable_handoff_offset =
         bios_executable_payload_offset + bios_executable_payload_program.size();
     for (std::size_t instruction = 0U;
          instruction < bios_executable_handoff_program.size(); ++instruction) {
