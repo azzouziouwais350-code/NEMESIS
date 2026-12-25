@@ -131,6 +131,27 @@ auto test_iso9660() -> bool {
         bytes[4U] = '0'; bytes[5U] = '1'; bytes[6U] = 1U;
         return true;
     };
+
+    // A transport failure partway through descriptor discovery must not
+    // publish a partially discovered volume over the caller's prior result.
+    auto descriptor_failure_reader = [](
+        std::uint32_t lba, std::span<std::uint8_t, 2048U> bytes) {
+        if (lba == 17U) return false;
+        std::fill(bytes.begin(), bytes.end(), 0U);
+        bytes[1U] = 'C'; bytes[2U] = 'D'; bytes[3U] = '0';
+        bytes[4U] = '0'; bytes[5U] = '1'; bytes[6U] = 1U;
+        bytes[0U] = lba == 16U ? 0U : 255U;
+        return true;
+    };
+    scanned.volume_space_size = 0xA5A5A5A5U;
+    scanned.root_directory.extent_lba = 0x5A5A5A5AU;
+    if (read_iso9660_primary_volume_descriptor(
+            descriptor_failure_reader, scanned) !=
+            Iso9660Error::volume_descriptor_read_failed ||
+        scanned.volume_space_size != 0xA5A5A5A5U ||
+        scanned.root_directory.extent_lba != 0x5A5A5A5AU)
+        return fail(33);
+
     if (read_iso9660_primary_volume_descriptor(
             no_pvd_reader, scanned) !=
         Iso9660Error::primary_volume_descriptor_not_found)
