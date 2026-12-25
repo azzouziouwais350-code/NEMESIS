@@ -1251,8 +1251,12 @@ auto check_cue_disc_boot_handoff() -> bool {
             (static_cast<std::uint32_t>(expected[offset + 3U]) << 24U);
         if (machine.bus().read32(
                 0x00008000U + static_cast<std::uint32_t>(offset), actual) !=
-                nemesis::mips::MemoryAccess::success || actual != expected_word)
+                nemesis::mips::MemoryAccess::success || actual != expected_word) {
+            std::fprintf(stderr,
+                "[BOOT] EXE payload tail DMA mismatch word=%zu actual=%08X expected=%08X\\n",
+                word_index, actual, expected_word);
             return fail(__LINE__);
+        }
     }
     std::uint32_t guest_tail_marker = 0U;
     if (machine.bus().read32(0x000087FCU, guest_tail_marker) !=
