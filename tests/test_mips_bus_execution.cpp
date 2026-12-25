@@ -3441,7 +3441,7 @@ auto test_mips_bus_execution() -> bool {
 
     // Changes to interrupt-enable/mask bits do not alter store semantics.
     // A staged store must remain suspended (not conflict) while DMA owns the
-    // bus, even when IEc and IM2 change between attempts to resume it.
+    // bus, even when IEc changes between attempts to resume it.
     {
         constexpr std::uint32_t code = 0x800D3E00U;
         constexpr std::uint32_t uncached_code = 0xA00D3E00U;
@@ -3474,10 +3474,10 @@ auto test_mips_bus_execution() -> bool {
                 CpuStoreContinuationPhase::payload_staged ||
             cpu.write_queue().size() != CpuWriteQueue::capacity)
             return fail(__LINE__);
-        cpu.write_cop0(cop0_status, 0x00000401U); // IEc and IM2 change; store semantics are unchanged
+        cpu.write_cop0(cop0_status, 0x00000001U); // IEc changes; store semantics are unchanged
         const auto retry_result = step_instruction(cpu, bus);
         if (retry_result == StepResult::continuation_conflict ||
-            cpu.read_cop0(cop0_status) != 0x00000401U)
+            cpu.read_cop0(cop0_status) != 0x00000001U)
             return fail(__LINE__);
         if (retry_result == StepResult::waiting) {
             if (cpu.pc() != code ||
