@@ -859,7 +859,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x24020002U, 0xA0220001U, // Setloc
         0x2402001BU, 0xA0220001U, // ReadS
         0x24020080U, 0xA0220003U, // data request
-        0x24028000U, 0xAC820000U, // DMA3 destination 0x8000
+        0x34028000U, 0xAC820000U, // ori r2, r0, 0x8000 (DMA3 destination)
         0x24020200U, 0xAC820004U, // 512 words
         0x3C021100U, 0xAC820008U  // start manual DMA3
     };
