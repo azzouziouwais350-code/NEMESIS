@@ -181,6 +181,19 @@ auto test_iso9660() -> bool {
                          boot_config.boot_path_length) != "DIR/GAME.EXE;1")
         return fail(18);
 
+    // Accept common SYSTEM.CNF formatting variations: tabs around the
+    // assignment, mixed-case tokens, CR-only separators and no final newline.
+    constexpr char compact_boot_text[] =
+        "\t bOoT\t=\tCdRoM:\\GAME.EXE;1\rTCB = 4";
+    const auto compact_boot_bytes = std::span<const std::uint8_t>(
+        reinterpret_cast<const std::uint8_t*>(compact_boot_text),
+        sizeof(compact_boot_text) - 1U);
+    if (parse_iso9660_system_cnf(compact_boot_bytes, boot_config) !=
+            Iso9660Error::none ||
+        std::string_view(boot_config.boot_path.data(),
+                         boot_config.boot_path_length) != "GAME.EXE;1")
+        return fail(750);
+
 
     constexpr std::array<std::uint8_t, 3U> dir_name{'D','I','R'};
     constexpr std::array<std::uint8_t, 10U> game_name{
