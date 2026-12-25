@@ -64,6 +64,31 @@ The graphics/timing foundation also now contains a region-aware rational CPU-to-
 
 The required desktop CI matrix currently validates Ubuntu with GCC and Clang, and Windows with MSVC. macOS validation is deferred.
 
+## Boot diagnostic launcher
+
+The `nemesis_boot` executable is a command-line integration harness for the current BIOS/disc boot foundations. It is not yet a graphical game launcher and does not imply that the game is playable.
+
+Build it with the normal CMake configuration:
+
+```sh
+cmake -S . -B build -DNEMESIS_BUILD_TESTS=ON
+cmake --build build --target nemesis_boot
+```
+
+Run the user-supplied BIOS path:
+
+```sh
+./build/nemesis_boot --bios /path/to/ps1-bios.bin --disc /path/to/game.cue --steps 100000
+```
+
+Or exercise the development ISO 9660 / SYSTEM.CNF / PS-X EXE direct-handoff path without BIOS execution:
+
+```sh
+./build/nemesis_boot --direct-exe --disc /path/to/game.cue --steps 100000
+```
+
+The BIOS must be exactly 512 KiB. The direct-EXE mode deliberately bypasses BIOS execution; it is a development diagnostic, not equivalent to a retail boot. The launcher reports the guest PC and stops on unsupported execution results. No BIOS, disc image, executable or copyrighted game asset is bundled.
+
 ## Licensing
 
 Original NEMESIS project contributions are licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE).
