@@ -199,6 +199,32 @@ auto test_mips_exceptions() -> bool {
         state.pc() != bev_vector)
         return fail(__LINE__);
 
+    // An untaken BGEZAL still links, but its delay-slot exception must
+    // retain the not-taken branch outcome and leave TAR untouched.
+    state.reset();
+    state.set_pc(pc_branch_address);
+    state.set_next_pc(pc_branch_address + 4U);
+    state.write_cop0(cop0_status, cop0_status_bev);
+    state.write_cop0(cop0_tar, 0xCAFEBABEU);
+    state.write_gpr(8U, 0xFFFFFFFFU);
+    state.write_gpr(31U, 0xDEADBEEFU);
+    if (memory.write32(pc_branch_address, 0x05110002U) !=
+            MemoryAccess::success || // BGEZAL r8, +2 (not taken)
+        memory.write32(pc_branch_address + 4U, 0x0000000CU) !=
+            MemoryAccess::success || // SYSCALL in delay slot
+        step_instruction(state, memory) != StepResult::executed ||
+        !state.in_delay_slot() ||
+        state.read_gpr(31U) != pc_branch_address + 8U ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.read_gpr(31U) != pc_branch_address + 8U ||
+        state.read_cop0(cop0_epc) != pc_branch_address ||
+        (state.read_cop0(cop0_cause) & 0x7CU) != (8U << 2U) ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) == 0U ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_taken) != 0U ||
+        state.read_cop0(cop0_tar) != 0xCAFEBABEU ||
+        state.pc() != bev_vector)
+        return fail(__LINE__);
+
     // Signed arithmetic overflow in a branch delay slot must enter the
     // ordinary overflow exception path, retain BD/BT/TAR, and not commit rd.
     state.reset();
