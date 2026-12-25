@@ -244,7 +244,9 @@ auto test_iso9660() -> bool {
     make_directory_record_name(
         std::span<std::uint8_t>(root_directory).subspan(38U, 48U),
         50U, sizeof(system_cnf_contents) - 1U, 0U, system_cnf_name);
-    make_directory_record_name(\n        std::span<std::uint8_t>(nested_directory).subspan(2048U),\n        40U, 64U, 0U, game_name);
+    make_directory_record_name(
+        std::span<std::uint8_t>(nested_directory).subspan(2048U),
+        40U, 64U, 0U, game_name);
     const auto iso_sector_reader = [&](
         std::uint32_t lba, std::span<std::uint8_t, 2048U> bytes) {
         std::fill(bytes.begin(), bytes.end(), 0U);
