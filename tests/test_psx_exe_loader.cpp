@@ -138,12 +138,12 @@ auto populate_synthetic_boot_disc(
 
     constexpr std::array<std::uint8_t, 12U> config_id{
         'S','Y','S','T','E','M','.','C','N','F',';','1'};
-    constexpr std::array<std::uint8_t, 10U> executable_id{
-        'G','A','M','E','.','E','X','E',';','1'};
+    constexpr std::array<std::uint8_t, 13U> executable_id{
+        'S','L','U','S','_','0','0','9','.','2','3',';','1'};
     constexpr std::array<std::uint8_t, 6U> directory_id{
         'S','U','B','D','I','R'};
-    constexpr char flat_config[] = "BOOT = cdrom:\\GAME.EXE;1\r\n";
-    constexpr char nested_config[] = "BOOT = cdrom:\\SUBDIR\\GAME.EXE;1\r\n";
+    constexpr char flat_config[] = "BOOT = cdrom:\\SLUS_009.23;1\r\n";
+    constexpr char nested_config[] = "BOOT = cdrom:\\SUBDIR\\SLUS_009.23;1\r\n";
     const auto* config = nested_executable ? nested_config : flat_config;
     const auto config_size = nested_executable
         ? sizeof(nested_config) - 1U : sizeof(flat_config) - 1U;
@@ -620,8 +620,8 @@ auto check_cue_disc_boot_handoff() -> bool {
     }
 
     // Fourth guest program searches root-directory records for the exact
-    // ten-byte filename from SYSTEM.CNF, instead of assuming GAME.EXE is
-    // always the second record. The scan is bounded by the one-sector guest
+    // thirteen-byte filename from SYSTEM.CNF, instead of assuming a fixed
+    // short executable name or root-record position. The scan is bounded by the one-sector guest
     // directory buffer used by this synthetic firmware fixture.
     std::vector<std::uint32_t> bios_executable_program;
     const auto emit_guest = [&](std::uint32_t instruction) {
@@ -669,7 +669,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     emit_guest(guest_nop);
     emit_guest(guest_lbu(3U, 6U, 32U)); // identifier length
     emit_guest(guest_nop);
-    emit_guest(guest_addiu(12U, 0U, 10U));
+    emit_guest(guest_addiu(12U, 0U, 13U));
     const auto wrong_identifier_length = emit_branch(
         guest_branch(0x14000000U, 3U, 12U)); // bne r3, r12, advance
     emit_guest(guest_nop);
@@ -685,7 +685,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         guest_branch(0x14000000U, 2U, 3U)); // bne r2, r3, advance
     emit_guest(guest_nop);
     emit_guest(guest_addiu(9U, 9U, 1U));
-    emit_guest(0x2922000AU); // slti r2, r9, 10
+    emit_guest(0x2922000DU); // slti r2, r9, 13
     const auto compare_again = emit_branch(
         guest_branch(0x14000000U, 2U, 0U)); // bne r2, r0, compare
     emit_guest(guest_nop);
