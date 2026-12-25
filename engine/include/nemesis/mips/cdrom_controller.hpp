@@ -133,10 +133,16 @@ public:
         if (index_ == 1U) {
             interrupt_flags_ = static_cast<std::uint8_t>(
                 interrupt_flags_ & static_cast<std::uint8_t>(~(value & 0x1FU)));
-            if (interrupt_flags_ == 0U)
-                interrupts.write_status(~irq_line);
-            else
+            if (interrupt_flags_ == 0U) {
+                if (pending_data_interrupt_) {
+                    pending_data_interrupt_ = false;
+                    raise_interrupt(1U, interrupts);
+                } else {
+                    interrupts.write_status(~irq_line);
+                }
+            } else {
                 refresh_interrupt(interrupts);
+            }
             return true;
         }
         return true;
@@ -197,7 +203,7 @@ public:
             last_sector_header_valid_ = sector_source_ != nullptr &&
                 sector_source_->read_sector_header(sector_lba, last_sector_header_);
             if (!consumed_as_xa && !suppress_cpu_delivery)
-                raise_interrupt(1U, interrupts);
+                raise_or_defer_data_interrupt(interrupts);
             if (single_sector_read_) {
                 reading_ = false;
                 status_ &= static_cast<std::uint8_t>(~(1U << 5U));
@@ -232,6 +238,7 @@ public:
         request_data_ = false;
         reading_ = false;
         single_sector_read_ = false;
+        pending_data_interrupt_ = false;
         sector_cycle_accumulator_ = 0U;
         target_msf_ = {};
         target_lba_ = 0U;
@@ -330,6 +337,17 @@ private:
         if (code == 0U || code > 5U) return;
         interrupt_flags_ = static_cast<std::uint8_t>(1U << (code - 1U));
         refresh_interrupt(interrupts);
+    }
+
+    auto raise_or_defer_data_interrupt(
+        InterruptController& interrupts) noexcept -> void {
+        if (interrupt_flags_ != 0U) {
+            // The CD-ROM exposes one interrupt type at a time. Keep one
+            // undelivered data-ready event behind the current response.
+            pending_data_interrupt_ = true;
+            return;
+        }
+        raise_interrupt(1U, interrupts);
     }
 
     auto refresh_interrupt(InterruptController& interrupts) noexcept -> void {
@@ -521,9 +539,10 @@ private:
             last_sector_header_ = {};
             last_sector_header_valid_ = false;
             (void)push(response_fifo_, response_head_, response_size_, status_);
-            // The first sector arrives after one sector period, just like
-            // subsequent sectors; software acknowledges each INT1 before
-            // the next sector interval begins.
+            // ReadN/ReadS first acknowledge the command with INT3. The first
+            // sector-ready INT1 is delivered later, after its sector period;
+            // if INT3 is still pending, INT1 is held until it is acknowledged.
+            raise_interrupt(3U, interrupts);
             return;
         default:
             command_error(interrupts);
@@ -562,6 +581,7 @@ private:
     bool request_data_{};
     bool reading_{};
     bool single_sector_read_{};
+    bool pending_data_interrupt_{};
 };
 
 } // namespace nemesis::mips
