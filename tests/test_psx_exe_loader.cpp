@@ -1433,6 +1433,44 @@ auto test_psx_exe_loader() -> bool {
         boot_state.pc() != committed_pc)
         return false;
 
+    // A readable ISO may still contain an invalid PS-X EXE. The disc loader
+    // must report that distinction without resetting CPU state or touching
+    // the executable's destination RAM.
+    auto malformed_executable = make_executable();
+    malformed_executable[0U] = std::byte{0U};
+    SyntheticBootDisc malformed_executable_disc{};
+    if (!populate_synthetic_boot_disc(
+            malformed_executable_disc, malformed_executable))
+        return false;
+    nemesis::mips::PsxBus malformed_executable_bus{};
+    CpuState malformed_executable_state{};
+    malformed_executable_state.set_pc(0x80001234U);
+    malformed_executable_state.write_gpr(8U, 0xA5A55A5AU);
+    const auto malformed_pc = malformed_executable_state.pc();
+    const auto malformed_next_pc = malformed_executable_state.next_pc();
+    constexpr std::uint32_t untouched_ram_marker = 0xC001D00DU;
+    if (malformed_executable_bus.write32(
+            0x80010000U, untouched_ram_marker) !=
+        nemesis::mips::MemoryAccess::success)
+        return false;
+    const auto malformed_result = nemesis::mips::load_psx_exe_from_disc(
+        malformed_executable_disc, 1U, malformed_executable_state,
+        malformed_executable_bus, boot_directory_scratch,
+        boot_config_scratch, boot_executable_buffer);
+    std::uint32_t preserved_ram_marker = 0U;
+    if (malformed_result.error !=
+            nemesis::mips::PsxDiscBootError::executable_load_failed ||
+        malformed_result.executable_result.error !=
+            nemesis::mips::PsxExeLoadError::invalid_executable ||
+        malformed_executable_state.pc() != malformed_pc ||
+        malformed_executable_state.next_pc() != malformed_next_pc ||
+        malformed_executable_state.read_gpr(8U) != 0xA5A55A5AU ||
+        malformed_executable_bus.read32(
+            0x80010000U, preserved_ram_marker) !=
+            nemesis::mips::MemoryAccess::success ||
+        preserved_ram_marker != untouched_ram_marker)
+        return false;
+
     // Keep the synthetic guest BIOS fixture within one payload sector: its
     // hand-written guest program intentionally models only that sector.
     // Exercise a multi-sector SYSTEM.CNF whose BOOT assignment begins in the
