@@ -2851,6 +2851,80 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+    // A branch-delay-slot store must retain its delay-slot identity while
+    // suspended behind a full W-buffer and active OTC DMA. The branch and
+    // delay-slot instruction share a primed I-cache line, so the test isolates
+    // store continuation behavior from instruction-fetch bus contention.
+    {
+        constexpr std::uint32_t code = 0x800D0000U;
+        constexpr std::uint32_t uncached_code = 0xA00D0000U;
+        constexpr std::uint32_t data = 0x0000E800U;
+        constexpr std::uint32_t otc_destination = 0x00007800U;
+        constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
+        constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
+        constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
+        auto bus_storage = std::make_unique<PsxBus>();
+        PsxBus& bus = *bus_storage;
+        CpuState cpu{};
+
+        if (bus.write32(uncached_code, 0U) != MemoryAccess::success ||
+            bus.write32(uncached_code + 4U, 0x10000001U) !=
+                MemoryAccess::success || // BEQ r0,r0,+1
+            bus.write32(uncached_code + 8U, i_type(0x2BU, 1U, 2U, 0U)) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+
+        // Prime the complete instruction line before DMA takes the bus.
+        cpu.set_pc(code);
+        cpu.set_next_pc(code + 4U);
+        if (step_instruction(cpu, bus) != StepResult::executed)
+            return fail(__LINE__);
+        cpu.set_pc(code + 4U);
+        cpu.set_next_pc(code + 8U);
+        cpu.write_gpr(1U, data);
+        cpu.write_gpr(2U, 0xD1A70001U);
+
+        for (std::uint32_t i = 0U; i < CpuWriteQueue::capacity; ++i) {
+            if (!cpu.write_queue().enqueue(data + i * 4U, 0xA5000000U + i))
+                return fail(__LINE__);
+        }
+        if (bus.write32(otc_madr, otc_destination) != MemoryAccess::success ||
+            bus.write32(otc_bcr, 16U) != MemoryAccess::success ||
+            bus.write32(otc_chcr, 0x11000000U) != MemoryAccess::success ||
+            bus.write32(DmaController::dpcr_address, 0x08000000U) !=
+                MemoryAccess::success ||
+            bus.cpu_bus_available())
+            return fail(__LINE__);
+
+        if (step_instruction(cpu, bus) != StepResult::executed ||
+            !cpu.in_delay_slot() || cpu.pc() != code + 8U)
+            return fail(__LINE__);
+
+        if (step_instruction(cpu, bus) != StepResult::waiting ||
+            !cpu.in_delay_slot() ||
+            cpu.cpu_store_continuation().phase !=
+                CpuStoreContinuationPhase::payload_staged ||
+            !cpu.cpu_store_continuation().delay_slot ||
+            cpu.pc() != code + 8U ||
+            cpu.write_queue().size() != CpuWriteQueue::capacity)
+            return fail(__LINE__);
+
+        if (step_until_complete(cpu, bus) != StepResult::executed ||
+            cpu.in_delay_slot() ||
+            cpu.cpu_store_continuation().phase != CpuStoreContinuationPhase::idle ||
+            cpu.pc() != code + 12U ||
+            cpu.next_pc() != code + 16U ||
+            cpu.write_queue().size() != CpuWriteQueue::capacity ||
+            cpu.write_queue().front() == nullptr ||
+            cpu.write_queue().front()->address != data + 4U)
+            return fail(__LINE__);
+
+        std::uint32_t first_committed = 0U;
+        if (bus.read32(data, first_committed) != MemoryAccess::success ||
+            first_committed != 0xA5000000U)
+            return fail(__LINE__);
+    }
+
     // An uncached KSEG1 instruction fetch is an external-bus access and
     // must wait while OTC DMA6 owns the bus. Unlike a cached KSEG0 hit, it
     // cannot execute from the instruction cache during DMA ownership.
