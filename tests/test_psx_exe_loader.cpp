@@ -1384,6 +1384,28 @@ auto test_psx_exe_loader() -> bool {
     const auto entry_result = load_psx_exe(bad_entry, state, memory);
     if (entry_result.error != PsxExeLoadError::invalid_entry_point) return false;
 
+    // An aligned entry point outside the loaded payload is also invalid.
+    // Rejection must happen before the loader publishes payload or CPU state.
+    auto out_of_range_entry = file;
+    write_u32(out_of_range_entry, 0x10U, 0x80020000U);
+    if (memory.write32(0x80010000U, 0xA55AA55AU) !=
+        nemesis::mips::MemoryAccess::success)
+        return false;
+    state.set_pc(0x80001234U);
+    state.set_next_pc(0x80001238U);
+    state.write_gpr(8U, 0x13579BDFU);
+    const auto invalid_range_entry = load_psx_exe(
+        out_of_range_entry, state, memory);
+    std::uint32_t preserved_entry_payload = 0U;
+    if (invalid_range_entry.error != PsxExeLoadError::invalid_entry_point ||
+        memory.read32(0x80010000U, preserved_entry_payload) !=
+            nemesis::mips::MemoryAccess::success ||
+        preserved_entry_payload != 0xA55AA55AU ||
+        state.pc() != 0x80001234U ||
+        state.next_pc() != 0x80001238U ||
+        state.read_gpr(8U) != 0x13579BDFU)
+        return false;
+
     // Full-machine handoff: the same PS-X EXE fixture must load into the
     // RAM owned by PsxBus and execute through the timed CPU/bus path.
     nemesis::mips::PsxBus bus{};
