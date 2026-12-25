@@ -116,11 +116,13 @@ auto populate_synthetic_boot_disc(
     SyntheticBootDisc& disc, std::span<const std::byte> executable,
     bool config_spans_sectors = false, bool nested_executable = false,
     std::uint32_t root_directory_lba = 20U,
-    bool reverse_root_entries = false) -> bool {
-    const auto config_lba = root_directory_lba + 1U;
-    const auto nested_directory_lba = root_directory_lba + 4U;
-    const auto executable_lba = nested_executable ? root_directory_lba + 5U :
-        (config_spans_sectors ? root_directory_lba + 3U : root_directory_lba + 2U);
+    bool reverse_root_entries = false,
+    bool root_spans_sectors = false) -> bool {
+    const auto config_lba = root_directory_lba + (root_spans_sectors ? 2U : 1U);
+    const auto nested_directory_lba = root_directory_lba + (root_spans_sectors ? 5U : 4U);
+    const auto executable_lba = nested_executable
+        ? root_directory_lba + (root_spans_sectors ? 6U : 5U)
+        : config_lba + (config_spans_sectors ? 2U : 1U);
     auto pvd = std::span<std::uint8_t>(disc.sectors[16U]);
     pvd[0U] = 1U;
     pvd[1U] = 'C'; pvd[2U] = 'D'; pvd[3U] = '0';
@@ -130,7 +132,8 @@ auto populate_synthetic_boot_disc(
     put_both16(pvd, 124U, 1U);
     put_both16(pvd, 128U, 2048U);
     constexpr std::array<std::uint8_t, 1U> root_id{0U};
-    make_iso_record(pvd.subspan(156U, 34U), root_directory_lba, 2048U, 0x02U, root_id);
+    make_iso_record(pvd.subspan(156U, 34U), root_directory_lba,
+                    root_spans_sectors ? 4096U : 2048U, 0x02U, root_id);
 
     constexpr std::array<std::uint8_t, 12U> config_id{
         'S','Y','S','T','E','M','.','C','N','F',';','1'};
@@ -149,7 +152,8 @@ auto populate_synthetic_boot_disc(
     std::copy_n(reinterpret_cast<const std::uint8_t*>(config),
                 config_size, config_bytes.begin() +
                     static_cast<std::ptrdiff_t>(config_offset));
-    auto root = std::span<std::uint8_t>(disc.sectors[root_directory_lba]);
+    auto root = std::span<std::uint8_t>(
+        disc.sectors[root_directory_lba + (root_spans_sectors ? 1U : 0U)]);
     const auto first_length = make_iso_record(
         root, config_lba, static_cast<std::uint32_t>(config_bytes.size()),
         0U, config_id);
@@ -1369,6 +1373,25 @@ auto test_psx_exe_loader() -> bool {
     if (!reordered_boot ||
         reordered_boot.executable_size != boot_fixture.size() ||
         reordered_boot_state.pc() != 0x80010000U)
+        return false;
+
+    // The root directory may span multiple logical blocks. Place its
+    // SYSTEM.CNF entry in the second block and ensure the complete disc boot
+    // resolver reads the declared directory extent rather than one sector.
+    SyntheticBootDisc multi_block_root_disc{};
+    if (!populate_synthetic_boot_disc(
+            multi_block_root_disc, boot_fixture, false, false, 20U, true, true))
+        return false;
+    nemesis::mips::PsxBus multi_block_root_bus{};
+    CpuState multi_block_root_state{};
+    std::array<std::uint8_t, 4096U> multi_block_root_directory{};
+    const auto multi_block_root_result = nemesis::mips::load_psx_exe_from_disc(
+        multi_block_root_disc, 1U, multi_block_root_state, multi_block_root_bus,
+        multi_block_root_directory, boot_config_scratch, boot_executable_buffer);
+    if (!multi_block_root_result ||
+        multi_block_root_result.executable_size != boot_fixture.size() ||
+        multi_block_root_state.pc() != 0x80010000U ||
+        multi_block_root_state.read_gpr(28U) != 0x12345678U)
         return false;
 
     // Missing tracks and undersized caller buffers fail before changing CPU
