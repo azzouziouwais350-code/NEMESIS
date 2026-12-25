@@ -459,7 +459,6 @@ template <typename ReadSector>
         // SYSTEM.CNF BOOT paths omit it, so retry the conventional version
         // only when the supplied component has no explicit version.
         if (find_error == Iso9660Error::directory_entry_not_found &&
-            component_end == path.size() &&
             std::find(path.begin() + static_cast<std::ptrdiff_t>(component_start),
                       path.begin() + static_cast<std::ptrdiff_t>(component_end),
                       ';') ==
