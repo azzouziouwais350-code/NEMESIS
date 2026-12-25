@@ -661,7 +661,7 @@ auto check_cue_disc_boot_handoff() -> bool {
 
     // Guest-side PS-X EXE header handoff. Header fields are in the first
     // sector; the five payload words are in the second sector.
-    constexpr std::array<std::uint32_t, 31U> bios_executable_handoff_program{
+    constexpr std::array<std::uint32_t, 42U> bios_executable_handoff_program{
         0x3C068000U, // lui   r6, 0x8000 (cached alias of DMA buffer)
         0x34C67000U, // ori   r6, r6, 0x7000
         0x8CDC0014U, // lw    r28, 0x14(r6) (GP)
@@ -672,6 +672,19 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x00000000U, // nop
         0x03ABE821U, // addu  r29, r29, r11 (initial SP)
         0x03A0F021U, // addu  r30, r29, r0 (initial FP)
+        // Clear the PS-X EXE BSS range using the header fields, not a
+        // fixture-specific address. The loop handles a word-aligned size.
+        0x8CCE0028U, // lw    r14, 0x28(r6) (BSS address)
+        0x00000000U, // nop (R3000A load delay)
+        0x8CCF002CU, // lw    r15, 0x2C(r6) (BSS size)
+        0x00000000U, // nop
+        0x11E00005U, // beq   r15, r0, skip BSS loop
+        0x00000000U, // nop (branch delay slot)
+        0xADC00000U, // sw    r0, 0(r14)
+        0x25CE0004U, // addiu r14, r14, 4
+        0x25EFFFFCU, // addiu r15, r15, -4
+        0x15E0FFFCU, // bne   r15, r0, BSS loop
+        0x00000000U, // nop (branch delay slot)
         0x3C0D8000U, // lui   r13, 0x8000 (payload-sector alias)
         0x35AD7800U, // ori   r13, r13, 0x7800
         0x8DA70000U, // lw    r7, 0(r13) (first payload word)
@@ -1041,8 +1054,14 @@ auto check_cue_disc_boot_handoff() -> bool {
         }
     }
 
-    // Execute the synthetic firmware's guest-side EXE setup, payload copy
-    // and jump. The host does not call the host EXE loader.
+    // Poison the advertised BSS range before guest firmware processes the
+    // EXE header. A successful handoff must clear it from the header fields.
+    if (machine.bus().write32(0x80011000U, 0xDEADBEEFU) !=
+        nemesis::mips::MemoryAccess::success)
+        return fail(__LINE__);
+
+    // Execute the synthetic firmware's guest-side EXE setup, BSS clearing,
+    // payload copy and jump. The host does not call the host EXE loader.
     for (std::size_t instruction = 0U;
          instruction < bios_executable_handoff_program.size(); ++instruction) {
         const auto result = machine.step();
@@ -1053,7 +1072,10 @@ auto check_cue_disc_boot_handoff() -> bool {
             return fail(__LINE__);
         }
     }
-    if (machine.cpu().pc() != 0x80010000U ||
+    std::uint32_t guest_bss_after_handoff = 0xFFFFFFFFU;
+    if (machine.bus().read32(0x80011000U, guest_bss_after_handoff) !=
+            nemesis::mips::MemoryAccess::success || guest_bss_after_handoff != 0U ||
+        machine.cpu().pc() != 0x80010000U ||
         machine.cpu().read_gpr(28U) != 0x12345678U ||
         machine.cpu().read_gpr(29U) != 0x801F1000U ||
         machine.cpu().read_gpr(30U) != 0x801F1000U) {
