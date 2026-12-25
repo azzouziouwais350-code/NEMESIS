@@ -358,3 +358,12 @@ The project now builds a `nemesis_boot` executable. It mounts a user-provided CU
 The CLI validates mutually exclusive modes, positive numeric instruction budgets and required arguments. CTest covers help, missing mode, conflicting modes, and both accepted argument shapes. Workflows `51849678402` and `51849720790` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including production builds with tests disabled.
 
 **Current limitation:** the executable is a diagnostic harness. It does not yet expose a rendered game window, GPU command processor, audio pipeline or player input. A successful CLI build or bounded CPU run is not evidence that Resident Evil 3 reaches gameplay. The synthetic BIOS integration fixture's current root-directory and EXE-sector limitations remain unchanged by this launcher.
+
+
+## Guest root-directory second-block transfer — 2026-12-25
+
+The synthetic guest BIOS test now declares a 4096-byte root directory in the PVD. It first reads the root extent's initial sector, then executes a separate guest MIPS routine that calculates root LBA + 1, converts it to MSF, issues CD-ROM Setloc/ReadS and programs DMA3 to load the second logical block. The fixture places the directory entries for `SYSTEM.CNF;1` and the BOOT executable in that second block; guest-side identifier scans then continue through the existing SYSTEM.CNF and EXE test sequence.
+
+This validates a guest-issued second-block read and subsequent lookup for the tested layout. It does **not** yet implement a loop over all sectors in an arbitrary directory extent: the second block is explicitly requested and replaces the first block in the scratch buffer. The parser still uses a fixture-specific SYSTEM.CNF BOOT offset and fixed-length path component; nested guest path resolution and arbitrary-length guest EXE streaming remain open.
+
+Workflow `51850707726`: Ubuntu/GCC and Ubuntu/Clang tests plus tests-disabled production builds passed; Windows/MSVC was still running when this audit entry was written.
