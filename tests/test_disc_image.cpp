@@ -259,6 +259,27 @@ auto test_disc_image() -> bool {
     {
         std::ofstream cue(cue_path, std::ios::binary | std::ios::trunc);
         if (!cue) { cleanup(); return false; }
+        cue << "FILE \"tiny.bin\" BINARY\n"
+               "TRACK 01 MODE1/2048\nINDEX 01 00:00:00\n";
+    }
+    opened = DiscImage::open(cue_path);
+    if (!opened) {
+        cleanup();
+        return false;
+    }
+    {
+        std::ofstream bin(bin_path, std::ios::binary | std::ios::trunc);
+        if (!bin) { cleanup(); return false; }
+    }
+    if (opened.image.read_sector(1U, 0, sector) !=
+            DiscImageError::sector_read_failed) {
+        cleanup();
+        return false;
+    }
+
+    {
+        std::ofstream cue(cue_path, std::ios::binary | std::ios::trunc);
+        if (!cue) { cleanup(); return false; }
         cue << "FILE \"missing.bin\" BINARY\n"
                "TRACK 01 MODE1/2048\nINDEX 01 00:00:00\n";
     }
