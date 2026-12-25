@@ -174,16 +174,31 @@ auto populate_synthetic_boot_disc(
         nested_executable
             ? std::span<const std::uint8_t>(directory_id)
             : std::span<const std::uint8_t>(executable_id));
-    if (reverse_root_entries && !insert_unrelated_entry) {
+    if (reverse_root_entries) {
         std::array<std::uint8_t, 255U> config_record{};
-        std::array<std::uint8_t, 255U> second_record{};
+        std::array<std::uint8_t, 255U> executable_record{};
+        std::array<std::uint8_t, 255U> unrelated_record{};
         std::copy_n(root.begin(), first_length, config_record.begin());
-        std::copy_n(root.begin() + static_cast<std::ptrdiff_t>(first_length),
-                    second_length, second_record.begin());
+        std::copy_n(root.begin() +
+                        static_cast<std::ptrdiff_t>(executable_record_offset),
+                    second_length, executable_record.begin());
+        if (insert_unrelated_entry)
+            std::copy_n(root.begin() +
+                            static_cast<std::ptrdiff_t>(first_length),
+                        unrelated_length, unrelated_record.begin());
         std::fill(root.begin(), root.end(), 0U);
-        std::copy_n(second_record.begin(), second_length, root.begin());
-        std::copy_n(config_record.begin(), first_length,
-                    root.begin() + static_cast<std::ptrdiff_t>(second_length));
+        if (insert_unrelated_entry) {
+            std::copy_n(unrelated_record.begin(), unrelated_length, root.begin());
+            std::copy_n(executable_record.begin(), second_length,
+                        root.begin() + static_cast<std::ptrdiff_t>(unrelated_length));
+            std::copy_n(config_record.begin(), first_length,
+                root.begin() + static_cast<std::ptrdiff_t>(
+                    unrelated_length + second_length));
+        } else {
+            std::copy_n(executable_record.begin(), second_length, root.begin());
+            std::copy_n(config_record.begin(), first_length,
+                root.begin() + static_cast<std::ptrdiff_t>(second_length));
+        }
     }
     if (nested_executable) {
         make_iso_record(std::span<std::uint8_t>(disc.sectors[nested_directory_lba]),
@@ -236,7 +251,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // Keep the guest-visible root extent away from the previous fixture LBA:
     // the BIOS guest must consume the PVD extent instead of relying on 4580.
     if (!populate_synthetic_boot_disc(
-            fixture, executable, false, false, 4200U, false, false, true))
+            fixture, executable, false, false, 4200U, true, false, true))
         return fail(__LINE__);
     const auto bin_path = root / "boot.bin";
     const auto cue_path = root / "boot.cue";
