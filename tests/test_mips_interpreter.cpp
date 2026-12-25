@@ -1300,6 +1300,36 @@ auto test_mips_interpreter() -> bool {
             state.lo() == 1U, "MULTU maximum operands"))
         return false;
 
+    // Complete the signed DIV sign matrix. The quotient truncates toward
+    // zero and the remainder keeps the dividend's sign on R3000A.
+    state.write_gpr(8U, 0xFFFFFFF9U); // -7
+    state.write_gpr(9U, 0xFFFFFFFDU); // -3
+    if (!require(execute_instruction(state, decode(0x0109001AU)) ==
+            StepResult::executed && state.hi() == 0xFFFFFFFFU &&
+            state.lo() == 2U, "DIV signed negative dividend and divisor"))
+        return false;
+
+    state.write_gpr(8U, 7U);
+    state.write_gpr(9U, 3U);
+    if (!require(execute_instruction(state, decode(0x0109001AU)) ==
+            StepResult::executed && state.hi() == 1U &&
+            state.lo() == 2U, "DIV signed positive dividend and divisor"))
+        return false;
+
+    state.write_gpr(8U, 0U);
+    state.write_gpr(9U, 0xFFFFFFFDU); // -3
+    if (!require(execute_instruction(state, decode(0x0109001AU)) ==
+            StepResult::executed && state.hi() == 0U &&
+            state.lo() == 0U, "DIV signed zero dividend"))
+        return false;
+
+    state.write_gpr(8U, 7U);
+    state.write_gpr(9U, 0U);
+    if (!require(execute_instruction(state, decode(0x0109001AU)) ==
+            StepResult::executed && state.hi() == 7U &&
+            state.lo() == 0xFFFFFFFFU, "DIV signed positive dividend by zero"))
+        return false;
+
     state.write_gpr(8U, 0xFFFFFFF9U); // Restore -7 after boundary cases.
     state.write_gpr(9U, 0U);
     if (!require(execute_instruction(state, decode(0x0109001AU)) ==
