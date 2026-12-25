@@ -332,3 +332,10 @@ GitHub Actions workflow `51845007705` completed successfully on Ubuntu/GCC, Ubun
 The synthetic guest handoff now handles PS-X EXE payload lengths that are not divisible by four. It copies complete words first, then copies the remaining one to three bytes with byte loads/stores. The regression fixture advertises a 0x17FF-byte payload and independently verifies the three trailing destination bytes. The complete validation passed on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC in workflows `51845586782`, `51845590660`, `51845710335` and `51845724995`, including tests-disabled production builds.
 
 **Scope boundary:** this validates exact-length copying after the payload has been staged in guest RAM. The preceding CD-ROM ReadS + DMA3 transactions are still explicitly emitted for three sectors; sector count is not yet derived and iterated from the EXE header. No claim is made for retail BIOS or Resident Evil 3 boot compatibility.
+
+
+## Multi-sector host EXE payload validation — 2026-12-25
+
+The host-side disc boot path now has a regression that loads a PS-X EXE whose payload is 0x17FF bytes long. The ISO file therefore spans the 0x800-byte PS-X EXE header plus three 2048-byte payload sectors. The test checks the final three payload bytes (a partial 32-bit word), the selected entry point, and zero-filled BSS through the normal `load_psx_exe_from_disc()` path. The corrected branch revision passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds, in workflow `51846401947`.
+
+This is stronger evidence for host-side extraction and RAM handoff across multiple sectors, but it does not close the guest BIOS loader gap: the synthetic BIOS program still uses a small fixed sequence of CD-ROM/DMA transactions rather than a guest-side sector loop driven by the PS-X EXE payload size. It also does not establish retail BIOS or Resident Evil 3 compatibility.
