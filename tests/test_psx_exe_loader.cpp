@@ -589,7 +589,10 @@ auto check_cue_disc_boot_handoff() -> bool {
         guest_branch(0x14000000U, 2U, 0U)); // bne r2, r0, compare
     emit_guest(guest_nop);
 
-    // Matching record: decode the little-endian extent and publish its LBA.
+    // Matching record: publish a zero mismatch marker, then decode its
+    // little-endian extent and publish the executable LBA.
+    emit_guest(0x3C09A000U); // lui r9, 0xA000
+    emit_guest(0xAD225024U); // sw r2, 0x5024(r9), r2 is zero after SLTI
     emit_guest(guest_lbu(2U, 6U, 2U)); emit_guest(guest_nop);
     emit_guest(guest_lbu(3U, 6U, 3U)); emit_guest(guest_nop);
     emit_guest(0x00031A00U); // sll r3, r3, 8
