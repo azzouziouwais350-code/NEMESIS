@@ -1310,6 +1310,28 @@ auto test_psx_exe_loader() -> bool {
     const auto unmapped_result = load_psx_exe(unmapped, state, memory);
     if (unmapped_result.error != PsxExeLoadError::memory_unmapped) return false;
 
+    // A valid payload range paired with an unmapped BSS range must fail
+    // before either guest memory or CPU state is changed.
+    auto unmapped_bss = file;
+    write_u32(unmapped_bss, 0x28U, 0xBFC00000U);
+    write_u32(unmapped_bss, 0x2CU, 4U);
+    if (memory.write32(0x80010000U, 0xA55AA55AU) !=
+            nemesis::mips::MemoryAccess::success)
+        return false;
+    state.set_pc(0x80001234U);
+    state.set_next_pc(0x80001238U);
+    state.write_gpr(8U, 0x13579BDFU);
+    const auto rejected_bss = load_psx_exe(unmapped_bss, state, memory);
+    std::uint32_t preserved_payload = 0U;
+    if (rejected_bss.error != PsxExeLoadError::memory_unmapped ||
+        memory.read32(0x80010000U, preserved_payload) !=
+            nemesis::mips::MemoryAccess::success ||
+        preserved_payload != 0xA55AA55AU ||
+        state.pc() != 0x80001234U ||
+        state.next_pc() != 0x80001238U ||
+        state.read_gpr(8U) != 0x13579BDFU)
+        return false;
+
     auto bad_stack = file;
     write_u32(bad_stack, 0x30U, 0xFFFFFFFCU);
     write_u32(bad_stack, 0x34U, 8U);
