@@ -39,8 +39,8 @@ auto test_cue_sheet() -> bool {
        !mixed_case.sheet.tracks[1].has_pregap||
        mixed_case.sheet.tracks[1].pregap_frames!=2U)return false;
     const auto decreasing_index=parse_cue_sheet(
-        "FILE x.bin BINARY\\nTRACK 01 MODE1/2352\\n"
-        "INDEX 00 00:01:00\\nINDEX 01 00:00:59\\n");
+        "FILE x.bin BINARY\nTRACK 01 MODE1/2352\n"
+        "INDEX 00 00:01:00\nINDEX 01 00:00:59\n");
     if(decreasing_index.error!=CueError::invalid_index||
        decreasing_index.line!=4)return false;
     const auto bad=parse_cue_sheet("FILE x.bin BINARY\nTRACK 01 MODE1/2352\nINDEX 01 00:60:00\n");
