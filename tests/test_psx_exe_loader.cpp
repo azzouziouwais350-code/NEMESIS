@@ -337,9 +337,9 @@ auto check_cue_disc_boot_handoff() -> bool {
                 bios_irq_handler[instruction] >> (lane * 8U));
         }
     }
-    // Second guest program reads the ISO root-directory sector (LBA 20)
-    // through a fresh Setloc/ReadS + DMA3 transaction. Reuse the guest's
-    // CD-ROM and DMA register pointers established by the first program.
+    // Second guest program reads the ISO root-directory sector using the
+    // root extent extracted by the first guest program from the PVD. It
+    // reuses the guest's CD-ROM and DMA register pointers.
     constexpr std::array<std::uint32_t, 24U> bios_root_directory_program{
         0x24020000U, // addiu r2, r0, 0 (minute)
         0xA0220002U, // sb    r2, 2(r1)
@@ -454,7 +454,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     }
     // After SYSTEM.CNF, jump around the fixed BIOS exception vector at
     // 0xBFC00180. The handler occupies instruction slots 96-106; the target
-    // program starts at slot 114 (0xBFC001C8).
+    // program starts at slot 170 (0xBFC002A8).
     constexpr std::array<std::uint32_t, 2U> bios_executable_jump_stub{
         0x0BF000AAU, // j 0xBFC002A8 (guest EXE request program)
         0x00000000U  // nop (jump delay slot)
