@@ -370,8 +370,8 @@ auto test_iso9660() -> bool {
     // The root directory itself may span multiple logical blocks. Keep
     // SYSTEM.CNF and its sibling directory in the second block so discovery
     // must read the complete directory extent before matching either entry.
-    auto multi_block_root_descriptor = descriptor;
-    multi_block_root_descriptor.root_directory.data_length = 4096U;
+    auto multi_block_root_pvd = sector;
+    put_both32(multi_block_root_pvd, 156U + 10U, 4096U);
     std::array<std::uint8_t, 2048U> multi_block_root_second{};
     make_directory_record_name(
         multi_block_root_second, 30U, 2048U, 0x02U, dir_name);
@@ -380,6 +380,11 @@ auto test_iso9660() -> bool {
         50U, sizeof(system_cnf_contents) - 1U, 0U, system_cnf_name);
     const auto multi_block_root_reader = [&](
         std::uint32_t lba, std::span<std::uint8_t, 2048U> bytes) {
+        if (lba == 16U) {
+            std::copy(multi_block_root_pvd.begin(),
+                      multi_block_root_pvd.end(), bytes.begin());
+            return true;
+        }
         if (lba == 20U) {
             std::fill(bytes.begin(), bytes.end(), 0U);
             return true;
@@ -398,7 +403,7 @@ auto test_iso9660() -> bool {
     if (read_iso9660_boot_executable(
             multi_block_root_reader, multi_block_directory_scratch,
             multi_block_config_scratch, multi_block_executable_output,
-            multi_block_boot_info, multi_block_root_descriptor) !=
+            multi_block_boot_info) !=
             Iso9660Error::none ||
         multi_block_boot_info.system_cnf_file.extent_lba != 50U ||
         multi_block_boot_info.executable_file.extent_lba != 40U ||
