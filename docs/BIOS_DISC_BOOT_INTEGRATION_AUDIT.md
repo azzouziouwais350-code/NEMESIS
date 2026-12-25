@@ -373,4 +373,9 @@ Workflow `51850707726`: Ubuntu/GCC and Ubuntu/Clang tests plus tests-disabled pr
 
 The controller now raises INT3 when ReadN or ReadS is accepted and schedules the first sector at the existing cycle-paced sector boundary. If the sector becomes ready while the command INT3 is still pending, the model retains one deferred data-ready event; acknowledging INT3 promotes that event to INT1 and refreshes the CD-ROM IRQ line. Init and command-error paths clear the deferred event. Tests exercise delayed command acknowledgement across a sector boundary and explicitly acknowledge ReadN/ReadS command responses before DMA/PIO sector service.
 
-This is a focused event-ordering improvement, not a complete hardware-accurate CD-ROM IRQ queue: the model still has a bounded single deferred data event and approximates spindle/seek latency. Workflow `51851913236` passed GCC and Clang test + production configurations; Windows/MSVC remained in progress at the time of this audit.
+This is a focused event-ordering improvement, not a complete hardware-accurate CD-ROM IRQ queue: the model still has a bounded single deferred data event and approximates spindle/seek latency. Workflow `51851913236` completed successfully on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production configurations.
+
+
+## CD-ROM IRQ ordering cross-compiler completion — 2026-12-25
+
+The follow-up documentation checkpoint records that the ReadN/ReadS command-ACK-before-sector-data change completed the full three-platform CI matrix. Workflow `51852042405` also passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC for the roadmap entry. The controller still models only one deferred data-ready event; this is not a general CD-ROM interrupt FIFO or complete drive timing model.
