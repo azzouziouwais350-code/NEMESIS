@@ -22,6 +22,7 @@ enum class Iso9660Error : std::uint8_t {
     invalid_file_record,
     output_buffer_too_small,
     unsupported_multi_extent,
+    unsupported_interleaving,
     sector_read_failed,
     volume_descriptor_read_failed,
     primary_volume_descriptor_not_found,
@@ -37,6 +38,8 @@ struct Iso9660DirectoryRecord final {
     std::uint32_t data_length{};
     std::uint16_t volume_sequence_number{};
     std::uint8_t flags{};
+    std::uint8_t file_unit_size{};
+    std::uint8_t interleave_gap_size{};
     std::array<std::uint8_t, 255U> identifier{};
     std::uint8_t identifier_length{};
 };
@@ -117,6 +120,8 @@ namespace detail {
     parsed.data_length = size_le;
     parsed.volume_sequence_number = sequence_le;
     parsed.flags = record[25U];
+    parsed.file_unit_size = record[26U];
+    parsed.interleave_gap_size = record[27U];
     parsed.identifier_length = static_cast<std::uint8_t>(identifier_length);
     for (std::size_t i = 0U; i < identifier_length; ++i)
         parsed.identifier[i] = record[33U + i];
@@ -195,6 +200,10 @@ template <typename ReadSector>
         return Iso9660Error::invalid_file_record;
     if ((entry.flags & 0x80U) != 0U)
         return Iso9660Error::unsupported_multi_extent;
+    // Interleaved files place successive file units across non-contiguous
+    // extents. The current reader only supports contiguous sector ranges.
+    if (entry.file_unit_size != 0U || entry.interleave_gap_size != 0U)
+        return Iso9660Error::unsupported_interleaving;
     if (entry.data_length == 0U) return Iso9660Error::none;
     if (output.size() < entry.data_length)
         return Iso9660Error::output_buffer_too_small;

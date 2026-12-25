@@ -620,6 +620,25 @@ auto test_iso9660() -> bool {
         parsed.identifier_length != 1U || parsed.identifier[0U] != 'A')
         return fail(6);
 
+    // Interleaved ISO files must not be interpreted as contiguous extents.
+    record[26U] = 2U;
+    record[27U] = 3U;
+    if (parse_iso9660_directory_record(record, parsed) !=
+            Iso9660Error::none ||
+        parsed.file_unit_size != 2U || parsed.interleave_gap_size != 3U)
+        return fail(31);
+    auto interleaved_file = parsed;
+    interleaved_file.volume_sequence_number = descriptor.volume_sequence_number;
+    std::array<std::uint8_t, 4096U> interleaved_output{};
+    if (read_iso9660_file(
+            descriptor, interleaved_file, interleaved_output,
+            [](std::uint32_t, std::span<std::uint8_t, 2048U>) {
+                return true;
+            }) != Iso9660Error::unsupported_interleaving)
+        return fail(32);
+    record[26U] = 0U;
+    record[27U] = 0U;
+
     std::array<std::uint8_t, 4096U> directory{};
     constexpr std::array<std::uint8_t, 12U> system_cnf{
         'S','Y','S','T','E','M','.','C','N','F',';','1'};
