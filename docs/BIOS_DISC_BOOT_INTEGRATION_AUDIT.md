@@ -339,3 +339,10 @@ The synthetic guest handoff now handles PS-X EXE payload lengths that are not di
 The host-side disc boot path now has a regression that loads a PS-X EXE whose payload is 0x17FF bytes long. The ISO file therefore spans the 0x800-byte PS-X EXE header plus three 2048-byte payload sectors. The test checks the final three payload bytes (a partial 32-bit word), the selected entry point, and zero-filled BSS through the normal `load_psx_exe_from_disc()` path. The corrected branch revision passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds, in workflow `51846401947`.
 
 This is stronger evidence for host-side extraction and RAM handoff across multiple sectors, but it does not close the guest BIOS loader gap: the synthetic BIOS program still uses a small fixed sequence of CD-ROM/DMA transactions rather than a guest-side sector loop driven by the PS-X EXE payload size. It also does not establish retail BIOS or Resident Evil 3 compatibility.
+
+
+## Nine-sector host EXE payload regression — 2026-12-25
+
+The host disc boot regression now loads a PS-X EXE with a 0x4003-byte payload. The ISO file spans the 0x800-byte header plus nine payload sectors, and the test checks the final three payload bytes, entry point and BSS zero-fill through `load_psx_exe_from_disc()`. Workflow `51847193638` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
+
+**Scope boundary:** this validates the host-side disc extraction and EXE handoff for a larger multi-sector payload. The synthetic BIOS guest still issues a fixed set of separate ReadS + DMA3 transactions; it does not yet derive a sector count from the EXE header or iterate a generic CD-ROM loading loop.
