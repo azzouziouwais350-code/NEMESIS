@@ -16,6 +16,17 @@ auto test_mips_memory() -> bool {
     GuestMemory memory;
     constexpr std::uint32_t base = 0x80010000U;
 
+    // Range preflight must preserve the complete RAM mirror window while
+    // rejecting spans that cross into unmapped space or wrap the 32-bit bus.
+    if (!memory.can_write(0x80000000U, 0x00800000U) ||
+        memory.can_write(0x80000000U, 0x00800001U) ||
+        !memory.can_write(0x9F8003FFU, 1U) ||
+        memory.can_write(0x9F8003FFU, 2U) ||
+        memory.can_write(0xBF800000U, 1U) ||
+        memory.can_write(0xFFFFFFFFU, 2U) ||
+        !memory.can_write(0xFFFFFFFFU, 0U))
+        return fail(__LINE__);
+
     if (memory.write32(base, 0x89ABCDEFU) != MemoryAccess::success) return fail(__LINE__);
     std::uint32_t word = 0U;
     if (memory.read32(0x00210000U, word) != MemoryAccess::success ||
