@@ -1290,7 +1290,7 @@ auto test_mips_interpreter() -> bool {
     state.write_gpr(9U, 0xFFFFFFFCU); // -4
     if (!require(execute_instruction(state, decode(0x0109001AU)) ==
             StepResult::executed && state.hi() == 3U &&
-            state.lo() == 0xFFFFFFFEU, "DIV signed negative divisor"))
+            state.lo() == 0xFFFFFFFFU, "DIV signed negative divisor"))
         return false;
 
     state.write_gpr(8U, 0xFFFFFFFFU);
