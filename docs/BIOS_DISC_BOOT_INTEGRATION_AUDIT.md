@@ -312,3 +312,10 @@ The earlier checkpoints above describe intermediate states; several limitations 
 The executable fixture uses `SLUS_009.23;1` as a representative 13-byte PS-X-style identifier; it is not asserted to be the retail Resident Evil 3 executable name. The guest path remains deliberately bounded: PVD is fixed at ISO LBA 16, the root scan covers one 2048-byte sector, BOOT parsing uses a fixed offset and identifier length, and only one payload sector is transferred/copied. General volume-descriptor scanning, multi-sector guest root traversal, nested guest path resolution, arbitrary-length EXE loading, retail BIOS compatibility and Resident Evil 3 boot compatibility remain open. The host-side ISO loader supports broader discovery and remains separate from this synthetic firmware test.
 
 The identifier-length increment passed workflow `51830219863` on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC. This scope correction is documentation-only; its validation is tracked by the documentation commit and its CI workflow.
+
+
+## Guest BIOS second executable payload-sector transfer
+
+The synthetic guest firmware regression now issues a second payload-sector request independently of the first: it reads the executable extent LBA published by the preceding guest scan, advances to the second payload sector, converts the LBA to the CD-ROM address format, issues Setloc and ReadS, and transfers the sector through DMA3. The test checks all 512 words in guest RAM, including the final payload marker. Workflow `51841301192` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
+
+**Scope boundary:** this proves a second payload-sector transaction, not a generic payload-loading loop. The guest still does not iterate over the EXE header's arbitrary payload size; its PVD/root-directory/SYSTEM.CNF limitations and lack of retail BIOS or RE3 boot validation remain as described above.
