@@ -57,14 +57,27 @@ public:
         constexpr std::uint64_t address_space_size = 0x100000000ULL;
         if (static_cast<std::uint64_t>(size) >
             address_space_size - static_cast<std::uint64_t>(address)) return false;
-        for (std::size_t i = 0; i < size; ++i) {
-            std::size_t offset = 0;
-            if (translate(static_cast<std::uint32_t>(
-                    static_cast<std::uint64_t>(address) + i), offset) == Region::unmapped) {
-                return false;
-            }
-        }
-        return true;
+        const auto last_address = static_cast<std::uint32_t>(
+            static_cast<std::uint64_t>(address) +
+            static_cast<std::uint64_t>(size) - 1U);
+        std::uint32_t first_physical = 0U;
+        std::uint32_t last_physical = 0U;
+        if (!physical_address(address, first_physical) ||
+            !physical_address(last_address, last_physical) ||
+            last_physical < first_physical ||
+            static_cast<std::uint64_t>(last_physical) - first_physical + 1U !=
+                static_cast<std::uint64_t>(size))
+            return false;
+
+        if (first_physical < 0x00800000U)
+            return last_physical < 0x00800000U;
+
+        // Scratchpad is a separate 1 KiB region and is not visible through
+        // KSEG1. Checking both endpoints plus the linear physical span proves
+        // that the complete range remains inside this mapped region.
+        return is_scratchpad_address(address) &&
+            is_scratchpad_address(last_address) &&
+            last_physical < 0x1F800400U;
     }
 
     [[nodiscard]] auto write_bytes(
