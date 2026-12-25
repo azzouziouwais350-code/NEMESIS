@@ -256,8 +256,8 @@ auto check_cue_disc_boot_handoff() -> bool {
     // guest code performs the full LBA-to-MSF divisions.
     for (std::uint32_t value = 0U; value < 100U; ++value) {
         const auto bcd = static_cast<std::uint8_t>(
-            ((lba / 10U) << 4U) | (lba % 10U));
-        bios[0x1000U + lba] = static_cast<std::byte>(bcd);
+            ((value / 10U) << 4U) | (value % 10U));
+        bios[0x1000U + value] = static_cast<std::byte>(bcd);
     }
     // Synthetic firmware program: guest MIPS code configures Setloc/ReadS,
     // enables the CD-ROM data request, and programs DMA3 (DPCR, DICR, MADR,
