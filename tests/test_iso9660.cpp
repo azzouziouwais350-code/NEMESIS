@@ -290,6 +290,56 @@ auto test_iso9660() -> bool {
         Iso9660Error::boot_entry_not_found)
         return fail(19);
 
+    // Exercise the complete boot-discovery path when SYSTEM.CNF crosses
+    // a 2048-byte sector boundary. The BOOT entry deliberately begins in
+    // the second sector so the parser cannot pass by reading only the first.
+    constexpr char large_boot_line[] = "BOOT = cdrom:\\GAME.EXE;1\\r\\n";
+    std::array<std::uint8_t, 2075U> large_system_cnf{};
+    std::fill(large_system_cnf.begin(), large_system_cnf.end(),
+              static_cast<std::uint8_t>('X'));
+    large_system_cnf[2046U] = '\\r';
+    large_system_cnf[2047U] = '\\n';
+    std::copy_n(reinterpret_cast<const std::uint8_t*>(large_boot_line),
+                sizeof(large_boot_line) - 1U,
+                large_system_cnf.begin() + 2048);
+    std::array<std::uint8_t, 2048U> large_root_directory{};
+    make_directory_record_name(
+        large_root_directory, 50U,
+        static_cast<std::uint32_t>(large_system_cnf.size()), 0U,
+        system_cnf_versioned);
+    make_directory_record_name(
+        std::span<std::uint8_t>(large_root_directory).subspan(48U, 48U),
+        40U, 64U, 0U, game_name);
+    const auto large_config_reader = [&](
+        std::uint32_t lba, std::span<std::uint8_t, 2048U> bytes) {
+        if (lba == 20U) {
+            std::copy(large_root_directory.begin(),
+                      large_root_directory.end(), bytes.begin());
+            return true;
+        }
+        if (lba == 50U || lba == 51U) {
+            const auto offset = static_cast<std::size_t>(lba - 50U) * 2048U;
+            const auto count = std::min<std::size_t>(
+                2048U, large_system_cnf.size() - offset);
+            std::fill(bytes.begin(), bytes.end(), 0U);
+            std::copy_n(large_system_cnf.begin() +
+                            static_cast<std::ptrdiff_t>(offset),
+                        count, bytes.begin());
+            return true;
+        }
+        return iso_sector_reader(lba, bytes);
+    };
+    std::array<std::uint8_t, 2080U> large_config_scratch{};
+    Iso9660BootExecutableInfo large_boot_info{};
+    if (read_iso9660_boot_executable(
+            large_config_reader, directory_scratch, large_config_scratch,
+            boot_executable_bytes, large_boot_info) != Iso9660Error::none ||
+        large_boot_info.system_cnf_file.data_length !=
+            large_system_cnf.size() ||
+        large_boot_info.executable_file.extent_lba != 40U ||
+        large_boot_info.executable_size != boot_executable_bytes.size())
+        return fail(27);
+
     auto malformed = sector;
     malformed[1U] = 'X';
     if (parse_iso9660_primary_volume_descriptor(malformed, descriptor) !=
