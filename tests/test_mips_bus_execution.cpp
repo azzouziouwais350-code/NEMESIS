@@ -3477,7 +3477,7 @@ auto test_mips_bus_execution() -> bool {
         cpu.write_cop0(cop0_status, 0x00000401U); // IEc and IM2 change; store semantics are unchanged
         const auto retry_result = step_instruction(cpu, bus);
         if (retry_result == StepResult::continuation_conflict ||
-            cpu.read_cop0(cop0_status) != 0x00000400U)
+            cpu.read_cop0(cop0_status) != 0x00000401U)
             return fail(__LINE__);
         if (retry_result == StepResult::waiting) {
             if (cpu.pc() != code ||
