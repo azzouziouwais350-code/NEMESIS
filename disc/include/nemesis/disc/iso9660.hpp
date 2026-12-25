@@ -456,8 +456,8 @@ template <typename ReadSector>
         auto find_error = find_iso9660_directory_entry(
             directory_bytes, component_bytes, found);
         // ISO 9660 identifiers normally carry a ;1 version suffix. Some
-        // SYSTEM.CNF BOOT paths omit it, so retry the conventional version
-        // only when the supplied component has no explicit version.
+        // SYSTEM.CNF BOOT paths may omit it on files or directories, so
+        // retry the conventional version for any component without one.
         if (find_error == Iso9660Error::directory_entry_not_found &&
             std::find(path.begin() + static_cast<std::ptrdiff_t>(component_start),
                       path.begin() + static_cast<std::ptrdiff_t>(component_end),
