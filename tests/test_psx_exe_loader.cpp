@@ -375,9 +375,27 @@ auto check_cue_disc_boot_handoff() -> bool {
                 bios_root_directory_program[instruction] >> (lane * 8U));
         }
     }
-    // Third guest program reads SYSTEM.CNF (ISO LBA 21) through CD-ROM
-    // ReadS and DMA3. CPU interrupts remain disabled here; this isolates
-    // sector delivery from the separate IRQ2 handler regression above.
+    // The root program ends immediately before the BIOS exception vector.
+    // Jump over the reserved vector area before executing the larger guest
+    // directory/config parser.
+    constexpr std::array<std::uint32_t, 2U> bios_root_to_system_jump_stub{
+        0x0BF0006CU, // j 0xBFC001B0 (guest SYSTEM.CNF discovery program)
+        0x00000000U  // nop (jump delay slot)
+    };
+    constexpr std::size_t bios_root_to_system_jump_offset =
+        bios_program.size() + bios_root_directory_program.size();
+    for (std::size_t instruction = 0U;
+         instruction < bios_root_to_system_jump_stub.size(); ++instruction) {
+        for (std::size_t lane = 0U; lane < 4U; ++lane) {
+            bios[(bios_root_to_system_jump_offset + instruction) * 4U + lane] =
+                static_cast<std::byte>(
+                    bios_root_to_system_jump_stub[instruction] >> (lane * 8U));
+        }
+    }
+
+    // Third guest program reads the first root record's SYSTEM.CNF extent
+    // through CD-ROM ReadS and DMA3. It is placed after the fixed IRQ vector.
+    constexpr std::size_t bios_system_cnf_program_offset = 108U;
     constexpr std::array<std::uint32_t, 42U> bios_system_cnf_program{
         // Parse the first root-directory record's both-endian extent field.
         // This fixture places SYSTEM.CNF;1 in that first record; name matching
@@ -429,7 +447,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     for (std::size_t instruction = 0U;
          instruction < bios_system_cnf_program.size(); ++instruction) {
         for (std::size_t lane = 0U; lane < 4U; ++lane) {
-            bios[(bios_program.size() + bios_root_directory_program.size() + instruction) * 4U + lane] =
+            bios[(bios_system_cnf_program_offset + instruction) * 4U + lane] =
                 static_cast<std::byte>(
                     bios_system_cnf_program[instruction] >> (lane * 8U));
         }
@@ -438,10 +456,11 @@ auto check_cue_disc_boot_handoff() -> bool {
     // 0xBFC00180. The handler occupies instruction slots 96-106; the target
     // program starts at slot 114 (0xBFC001C8).
     constexpr std::array<std::uint32_t, 2U> bios_executable_jump_stub{
-        0x0BF00090U, // j 0xBFC00240 (guest EXE request program)
+        0x0BF000AAU, // j 0xBFC002A8 (guest EXE request program)
         0x00000000U  // nop (jump delay slot)
     };
-    constexpr std::size_t bios_executable_jump_offset = bios_program.size() + bios_root_directory_program.size() + bios_system_cnf_program.size();
+    constexpr std::size_t bios_executable_jump_offset =
+        bios_system_cnf_program_offset + bios_system_cnf_program.size();
     for (std::size_t instruction = 0U;
          instruction < bios_executable_jump_stub.size(); ++instruction) {
         for (std::size_t lane = 0U; lane < 4U; ++lane) {
@@ -473,7 +492,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         0xAC820008U  // sw    r2, 8(r4) (DMA3 CHCR)
     };
     constexpr std::size_t bios_executable_program_offset =
-        bios_program.size() + bios_root_directory_program.size() + bios_system_cnf_program.size() + 20U;
+        bios_executable_jump_offset + 20U;
     for (std::size_t instruction = 0U;
          instruction < bios_executable_program.size(); ++instruction) {
         for (std::size_t lane = 0U; lane < 4U; ++lane) {
@@ -716,9 +735,17 @@ auto check_cue_disc_boot_handoff() -> bool {
         }
     }
 
-    // The guest now requests the SYSTEM.CNF sector itself. This advances
-    // firmware-side media discovery beyond the root directory without using
-    // the host ISO parser to choose or copy the sector.
+    // The guest jumps over the fixed BIOS exception vector before parsing
+    // the root directory record and requesting SYSTEM.CNF.
+    for (std::size_t instruction = 0U;
+         instruction < bios_root_to_system_jump_stub.size(); ++instruction) {
+        if (machine.step() != nemesis::mips::StepResult::executed)
+            return fail(__LINE__);
+    }
+    if (machine.cpu().pc() != 0xBFC001B0U) return fail(__LINE__);
+
+    // The guest now requests SYSTEM.CNF using the extent extracted from the
+    // first root-directory record, without host-side LBA selection.
     for (std::size_t instruction = 0U;
          instruction < bios_system_cnf_program.size(); ++instruction) {
         const auto result = machine.step();
@@ -774,8 +801,8 @@ auto check_cue_disc_boot_handoff() -> bool {
             return fail(__LINE__);
         }
     }
-    if (machine.cpu().pc() != 0xBFC00240U) {
-        std::fprintf(stderr, "[BOOT] jump target pc=%08X expected=BFC00240\\n",
+    if (machine.cpu().pc() != 0xBFC002A8U) {
+        std::fprintf(stderr, "[BOOT] jump target pc=%08X expected=BFC002A8\\n",
             machine.cpu().pc());
         return fail(__LINE__);
     }
