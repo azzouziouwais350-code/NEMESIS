@@ -286,7 +286,8 @@ auto test_cdrom_controller() -> bool {
         !write_source_replace(1U, CdromController::command_setloc) ||
         source_replace_bus.read8(base + 1U, value) != MemoryAccess::success ||
         !write_source_replace(1U, CdromController::command_read_n) ||
-        source_replace_bus.read8(base + 1U, value) != MemoryAccess::success)
+        source_replace_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        !acknowledge_cdrom_irq(source_replace_bus, 0x04U))
         return false;
     source_replace_bus.advance_cpu_cycles(sector_period);
     if (first_source.sectors_read != 1U || replacement_source.sectors_read != 0U)
@@ -313,7 +314,8 @@ auto test_cdrom_controller() -> bool {
         !single_read_write(1U, CdromController::command_setloc) ||
         single_read_bus.read8(base + 1U, value) != MemoryAccess::success ||
         !single_read_write(1U, CdromController::command_read_s) ||
-        single_read_bus.read8(base + 1U, value) != MemoryAccess::success)
+        single_read_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        !acknowledge_cdrom_irq(single_read_bus, 0x04U))
         return false;
     single_read_bus.advance_cpu_cycles(sector_period * 3U);
     if (single_read_source.sectors_read != 1U ||
@@ -350,7 +352,8 @@ auto test_cdrom_controller() -> bool {
         !split_clock_write(1U, CdromController::command_setloc) ||
         split_clock_bus.read8(base + 1U, value) != MemoryAccess::success ||
         !split_clock_write(1U, CdromController::command_read_n) ||
-        split_clock_bus.read8(base + 1U, value) != MemoryAccess::success)
+        split_clock_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        !acknowledge_cdrom_irq(split_clock_bus, 0x04U))
         return false;
     split_clock_bus.advance_cpu_cycles(sector_period - 1U);
     if (split_clock_source.sectors_read != 0U) return false;
@@ -458,7 +461,8 @@ auto test_cdrom_controller() -> bool {
         !xa_write(1U, CdromController::command_setloc) ||
         xa_bus.read8(base + 1U, value) != MemoryAccess::success ||
         !xa_write(1U, CdromController::command_read_n) ||
-        xa_bus.read8(base + 1U, value) != MemoryAccess::success)
+        xa_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        !acknowledge_cdrom_irq(xa_bus, 0x04U))
         return false;
     xa_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     if (xa_source.xa_reads != 1U || xa_sink.sectors != 1U ||
@@ -493,7 +497,8 @@ auto test_cdrom_controller() -> bool {
         !filtered_write(2U, 0U) || !filtered_write(1U, CdromController::command_setloc) ||
         filtered_bus.read8(base + 1U, value) != MemoryAccess::success ||
         !filtered_write(1U, CdromController::command_read_s) ||
-        filtered_bus.read8(base + 1U, value) != MemoryAccess::success)
+        filtered_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        !acknowledge_cdrom_irq(filtered_bus, 0x04U))
         return false;
     filtered_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     if (filtered_sink.sectors != 0U || filtered_source.cpu_reads != 0U ||
@@ -519,7 +524,8 @@ auto test_cdrom_controller() -> bool {
         !dma_cd_write(1U, CdromController::command_setloc) ||
         dma_bus.read8(base + 1U, value) != MemoryAccess::success ||
         !dma_cd_write(1U, CdromController::command_read_n) ||
-        dma_bus.read8(base + 1U, value) != MemoryAccess::success)
+        dma_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        !acknowledge_cdrom_irq(dma_bus, 0x04U))
         return false;
     dma_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     if (!dma_cd_write(0U, 0U) || !dma_cd_write(3U, 0x80U) ||
