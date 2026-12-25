@@ -219,6 +219,29 @@ auto test_mips_exceptions() -> bool {
         state.pc() != bev_vector)
         return fail(__LINE__);
 
+    // Unsupported PS1 LWC0 in a taken branch delay slot raises CpU
+    // before effective-address translation and retains branch metadata.
+    state.reset();
+    state.set_pc(pc_branch_address);
+    state.set_next_pc(pc_branch_address + 4U);
+    state.write_cop0(cop0_status, cop0_status_bev);
+    state.write_gpr(1U, 0x80000001U); // Misaligned address must not become AdEL.
+    if (memory.write32(pc_branch_address, 0x10000002U) !=
+            MemoryAccess::success ||
+        memory.write32(pc_branch_address + 4U, 0xC0200000U) !=
+            MemoryAccess::success || // LWC0 r0, 0(r1)
+        step_instruction(state, memory) != StepResult::executed ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.read_cop0(cop0_epc) != pc_branch_address ||
+        (state.read_cop0(cop0_cause) & 0x7CU) !=
+            (static_cast<std::uint32_t>(ExceptionCode::coprocessor_unusable) << 2U) ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) == 0U ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_taken) == 0U ||
+        state.read_cop0(cop0_tar) != pc_branch_address + 12U ||
+        state.read_cop0(cop0_bad_vaddr) != 0U ||
+        state.pc() != bev_vector)
+        return fail(__LINE__);
+
     // BLTZAL publishes its link before the delay slot. If that delay
     // slot traps, the link remains architecturally visible to the handler.
     state.reset();
