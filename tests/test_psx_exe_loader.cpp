@@ -1004,7 +1004,7 @@ auto check_cue_disc_boot_handoff() -> bool {
             machine.cpu().pc());
         return fail(__LINE__);
     }
-    constexpr std::uint32_t bios_executable_program_end_pc =
+    const std::uint32_t bios_executable_program_end_pc =
         0xBFC00000U +
         static_cast<std::uint32_t>(
             (bios_executable_program_offset + bios_executable_program.size()) * 4U);
@@ -1052,7 +1052,7 @@ auto check_cue_disc_boot_handoff() -> bool {
 
     // Request the second EXE sector containing the payload at file offset
     // 0x800. The host only advances device time; the guest programs DMA3.
-    constexpr std::uint32_t bios_executable_payload_program_end_pc =
+    const std::uint32_t bios_executable_payload_program_end_pc =
         0xBFC00000U +
         static_cast<std::uint32_t>(
             (bios_executable_payload_offset +
