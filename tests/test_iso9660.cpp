@@ -243,6 +243,18 @@ auto test_iso9660() -> bool {
         boot_file.extent_lba != 40U || boot_file.data_length != 64U)
         return fail(22);
 
+    // An explicitly requested non-default version must not silently fall
+    // back to ;1. Failed resolution must also preserve the caller's record.
+    constexpr std::array<char, 14U> unavailable_file_version{
+        'D','I','R','/','G','A','M','E','.','E','X','E',';','2'};
+    boot_file.extent_lba = 0x12345678U;
+    if (resolve_iso9660_path(
+            descriptor, unavailable_file_version, directory_scratch,
+            iso_sector_reader, boot_file) !=
+            Iso9660Error::directory_entry_not_found ||
+        boot_file.extent_lba != 0x12345678U)
+        return fail(23);
+
     // End-to-end filesystem discovery: PVD -> root SYSTEM.CNF -> nested
     // BOOT path -> executable extent, all through the same sector callback.
     std::array<std::uint8_t, 64U> boot_executable_bytes{};
