@@ -346,3 +346,15 @@ This is stronger evidence for host-side extraction and RAM handoff across multip
 The host disc boot regression now loads a PS-X EXE with a 0x4003-byte payload. The ISO file spans the 0x800-byte header plus nine payload sectors, and the test checks the final three payload bytes, entry point and BSS zero-fill through `load_psx_exe_from_disc()`. Workflow `51847193638` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
 
 **Scope boundary:** this validates the host-side disc extraction and EXE handoff for a larger multi-sector payload. The synthetic BIOS guest still issues a fixed set of separate ReadS + DMA3 transactions; it does not yet derive a sector count from the EXE header or iterate a generic CD-ROM loading loop.
+
+
+## Command-line boot diagnostic — 2026-12-25
+
+The project now builds a `nemesis_boot` executable. It mounts a user-provided CUE image and supports two explicit paths:
+
+- `--bios bios.bin`: requires a readable 512 KiB BIOS image, maps it through the boot machine, resets to the BIOS entry point and executes up to the requested instruction budget.
+- `--direct-exe`: invokes the development host-side ISO 9660 / SYSTEM.CNF / PS-X EXE loader and then steps the CPU. This path deliberately bypasses BIOS firmware and must not be described as a retail BIOS boot.
+
+The CLI validates mutually exclusive modes, positive numeric instruction budgets and required arguments. CTest covers help, missing mode, conflicting modes, and both accepted argument shapes. Workflows `51849678402` and `51849720790` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including production builds with tests disabled.
+
+**Current limitation:** the executable is a diagnostic harness. It does not yet expose a rendered game window, GPU command processor, audio pipeline or player input. A successful CLI build or bounded CPU run is not evidence that Resident Evil 3 reaches gameplay. The synthetic BIOS integration fixture's current root-directory and EXE-sector limitations remain unchanged by this launcher.
