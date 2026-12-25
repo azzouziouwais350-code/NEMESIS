@@ -119,7 +119,8 @@ auto populate_synthetic_boot_disc(
     bool reverse_root_entries = false,
     bool root_spans_sectors = false,
     bool insert_unrelated_entry = false,
-    bool root_spans_three_blocks = false) -> bool {
+    bool root_spans_three_blocks = false,
+    std::uint32_t root_directory_size_override = 0U) -> bool {
     const auto config_lba = root_directory_lba +
         (root_spans_three_blocks ? 3U : (root_spans_sectors ? 2U : 1U));
     const auto nested_directory_lba = root_directory_lba +
@@ -136,10 +137,12 @@ auto populate_synthetic_boot_disc(
     put_both16(pvd, 124U, 1U);
     put_both16(pvd, 128U, 2048U);
     constexpr std::array<std::uint8_t, 1U> root_id{0U};
+    const auto root_directory_size = root_directory_size_override != 0U
+        ? root_directory_size_override
+        : (root_spans_three_blocks ? 6144U :
+            (root_spans_sectors ? 4096U : 2048U));
     make_iso_record(pvd.subspan(156U, 34U), root_directory_lba,
-                    root_spans_three_blocks ? 6144U :
-                        (root_spans_sectors ? 4096U : 2048U),
-                    0x02U, root_id);
+                    root_directory_size, 0x02U, root_id);
 
     constexpr std::array<std::uint8_t, 12U> config_id{
         'S','Y','S','T','E','M','.','C','N','F',';','1'};
@@ -2065,6 +2068,29 @@ auto test_psx_exe_loader() -> bool {
         step_instruction(three_block_root_state, three_block_root_bus) !=
             StepResult::executed ||
         three_block_root_state.read_gpr(8U) != 42U)
+        return false;
+
+    // ISO directory extents need not end on a 2048-byte boundary. A
+    // 5000-byte root extent occupies three sectors, but only 904 bytes of
+    // the final sector belong to the directory and may be scanned.
+    SyntheticBootDisc partial_final_root_disc{};
+    if (!populate_synthetic_boot_disc(
+            partial_final_root_disc, boot_fixture, false, false, 20U, true,
+            true, false, true, 5000U))
+        return false;
+    nemesis::mips::PsxBus partial_final_root_bus{};
+    CpuState partial_final_root_state{};
+    const auto partial_final_root_result = nemesis::mips::load_psx_exe_from_disc(
+        partial_final_root_disc, 1U, partial_final_root_state,
+        partial_final_root_bus, multi_block_root_directory,
+        boot_config_scratch, boot_executable_buffer);
+    if (!partial_final_root_result ||
+        partial_final_root_result.executable_size != boot_fixture.size() ||
+        partial_final_root_state.pc() != 0x80010000U ||
+        partial_final_root_state.read_gpr(28U) != 0x12345678U ||
+        step_instruction(partial_final_root_state, partial_final_root_bus) !=
+            StepResult::executed ||
+        partial_final_root_state.read_gpr(8U) != 42U)
         return false;
 
     // Missing tracks and undersized caller buffers fail before changing CPU
