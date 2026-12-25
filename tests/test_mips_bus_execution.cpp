@@ -3439,6 +3439,50 @@ auto test_mips_bus_execution() -> bool {
             return fail(__LINE__);
     }
 
+    // Changes to interrupt-enable/mask bits do not alter store semantics.
+    // A staged store must remain suspended (not conflict) while DMA owns the
+    // bus, even when IEc and IM2 change between attempts to resume it.
+    {
+        constexpr std::uint32_t code = 0x800D3E00U;
+        constexpr std::uint32_t uncached_code = 0xA00D3E00U;
+        constexpr std::uint32_t data = 0x00003800U;
+        constexpr std::uint32_t otc_destination = 0x00007D00U;
+        constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
+        constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
+        constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
+        auto bus_storage = std::make_unique<PsxBus>();
+        PsxBus& bus = *bus_storage;
+        CpuState cpu{};
+        if (bus.write32(uncached_code, i_type(0x2BU, 1U, 2U, 0U)) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+        cpu.set_pc(code);
+        cpu.set_next_pc(code + 4U);
+        cpu.write_gpr(1U, data);
+        cpu.write_gpr(2U, 0x2468ACE0U);
+        for (std::uint32_t i = 0U; i < CpuWriteQueue::capacity; ++i)
+            if (!cpu.write_queue().enqueue(0x00004800U + i * 4U, 0xD8000000U + i))
+                return fail(__LINE__);
+        if (bus.write32(otc_madr, otc_destination) != MemoryAccess::success ||
+            bus.write32(otc_bcr, 16U) != MemoryAccess::success ||
+            bus.write32(otc_chcr, 0x11000000U) != MemoryAccess::success ||
+            bus.write32(DmaController::dpcr_address, 0x08000000U) !=
+                MemoryAccess::success || bus.cpu_bus_available())
+            return fail(__LINE__);
+        if (step_instruction(cpu, bus) != StepResult::waiting ||
+            cpu.cpu_store_continuation().phase !=
+                CpuStoreContinuationPhase::payload_staged ||
+            cpu.write_queue().size() != CpuWriteQueue::capacity)
+            return fail(__LINE__);
+        cpu.write_cop0(cop0_status, 0x00000401U); // IEc + IM2 only
+        if (step_instruction(cpu, bus) != StepResult::waiting ||
+            cpu.read_cop0(cop0_status) != 0x00000401U || cpu.pc() != code ||
+            cpu.write_queue().size() != CpuWriteQueue::capacity ||
+            cpu.cpu_store_continuation().phase !=
+                CpuStoreContinuationPhase::payload_staged)
+            return fail(__LINE__);
+    }
+
     // A suspended store must reject a caller-mutated PC before publishing
     // its staged payload, preserving the queue and the caller's CPU state.
     {
