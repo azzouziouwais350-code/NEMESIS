@@ -1312,8 +1312,13 @@ auto check_cue_disc_boot_handoff() -> bool {
     if (machine.bus().read32(0x00010FFCU, loaded_payload_tail_marker) !=
             nemesis::mips::MemoryAccess::success ||
         loaded_payload_tail_marker != 0xC0DEC0DEU) {
-        std::fprintf(stderr, "[BOOT] full guest payload copy marker=%08X\\n",
-            loaded_payload_tail_marker);
+        std::uint32_t staged_payload_tail = 0U;
+        (void)machine.bus().read32(0x000087FCU, staged_payload_tail);
+        std::fprintf(stderr,
+            "[BOOT] full guest payload copy marker=%08X staged=%08X pc=%08X src=%08X dst=%08X count=%08X last=%08X\\n",
+            loaded_payload_tail_marker, staged_payload_tail, machine.cpu().pc(),
+            machine.cpu().read_gpr(13U), machine.cpu().read_gpr(12U),
+            machine.cpu().read_gpr(14U), machine.cpu().read_gpr(7U));
         return fail(__LINE__);
     }
     std::uint32_t loaded_payload_first = 0U;
