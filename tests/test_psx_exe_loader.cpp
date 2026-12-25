@@ -447,7 +447,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x00000000U, // nop (call delay slot)
         0xA0260002U, // sb    r6, 2(r1) (minute BCD)
         0xA0270002U, // sb    r7, 2(r1) (second BCD)
-        0xA0280002U  // sb    r8, 2(r1) (frame BCD)
+        0xA0280002U, // sb    r8, 2(r1) (frame BCD)
         0x24020002U, // addiu r2, r0, 2 (Setloc)
         0xA0220001U, // sb    r2, 1(r1)
         0x2402001BU, // addiu r2, r0, 0x1B (ReadS)
