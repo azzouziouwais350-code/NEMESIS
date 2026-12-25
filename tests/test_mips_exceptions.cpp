@@ -275,6 +275,35 @@ auto test_mips_exceptions() -> bool {
         state.pc() != bev_vector || state.next_pc() != bev_vector + 4U)
         return fail(__LINE__);
 
+    // A misaligned load in a taken branch delay slot must report AdEL,
+    // preserve the branch metadata, and publish the faulting effective address.
+    state.reset();
+    constexpr std::uint32_t delay_address_error_pc = base + 0x2C0U;
+    constexpr std::uint32_t delay_bad_vaddr = 0x80020001U;
+    state.set_pc(delay_address_error_pc);
+    state.set_next_pc(delay_address_error_pc + 4U);
+    state.write_cop0(cop0_status, cop0_status_bev);
+    state.write_cop0(cop0_bad_vaddr, 0xCAFEBABEU);
+    state.write_gpr(1U, delay_bad_vaddr);
+    state.write_gpr(10U, 0xA5A5A5A5U);
+    if (memory.write32(delay_address_error_pc, 0x10000002U) !=
+            MemoryAccess::success ||
+        memory.write32(delay_address_error_pc + 4U, 0x8C2A0000U) !=
+            MemoryAccess::success || // LW r10, 0(r1), misaligned
+        step_instruction(state, memory) != StepResult::executed ||
+        !state.in_delay_slot() ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.read_cop0(cop0_epc) != delay_address_error_pc ||
+        (state.read_cop0(cop0_cause) & 0x7CU) !=
+            (static_cast<std::uint32_t>(ExceptionCode::address_error_load) << 2U) ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) == 0U ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_taken) == 0U ||
+        state.read_cop0(cop0_tar) != delay_address_error_pc + 12U ||
+        state.read_cop0(cop0_bad_vaddr) != delay_bad_vaddr ||
+        state.read_gpr(10U) != 0xA5A5A5A5U ||
+        state.pc() != bev_vector)
+        return fail(__LINE__);
+
     constexpr std::uint32_t simultaneous_watched_address = 0x80020000U;
     // When PC and data breakpoints match the same opcode, PC wins first.
     // Retrying after the handler disables only PCE must then expose the data break.
