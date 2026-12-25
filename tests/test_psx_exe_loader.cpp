@@ -825,7 +825,10 @@ auto check_cue_disc_boot_handoff() -> bool {
     }
     for (std::size_t response = 0U; response < 2U; ++response) {
         if (machine.bus().read8(cdrom_base + 1U, cdrom_response) !=
-            nemesis::mips::MemoryAccess::success) return false;
+            nemesis::mips::MemoryAccess::success) {
+            std::fprintf(stderr, "[BOOT] EXE payload response read %zu failed\\n", response);
+            return false;
+        }
     }
     machine.bus().advance_cpu_cycles(
         nemesis::mips::CdromController::normal_sector_period_cycles +
@@ -841,8 +844,11 @@ auto check_cue_disc_boot_handoff() -> bool {
             (static_cast<std::uint32_t>(expected[offset + 3U]) << 24U);
         if (machine.bus().read32(
                 0x00007800U + static_cast<std::uint32_t>(offset), actual) !=
-                nemesis::mips::MemoryAccess::success || actual != expected_word)
+                nemesis::mips::MemoryAccess::success || actual != expected_word) {
+            std::fprintf(stderr, "[BOOT] EXE payload DMA mismatch word=%zu actual=%08X expected=%08X\\n",
+                word_index, actual, expected_word);
             return false;
+        }
     }
 
     // Execute the synthetic firmware's guest-side EXE setup, payload copy
