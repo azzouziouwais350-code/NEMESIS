@@ -204,6 +204,44 @@ auto test_mips_bus_execution() -> bool {
         if (step_instruction(gpu_cpu, gpu_bus) != StepResult::executed ||
             gpu_sink.count != 1U || gpu_sink.words[0] != store_value)
             return fail(__LINE__);
+
+        // Discarded CPU stores must retire immediately even when the W-buffer
+        // is full: they neither reserve a continuation nor force an older
+        // queue entry to drain. Exercise every ordinary store encoding.
+        constexpr std::array<std::uint32_t, 5U> store_opcodes{
+            0x28U, 0x29U, 0x2BU, 0x2AU, 0x2EU};
+        constexpr std::array<std::uint16_t, 5U> store_offsets{
+            0U, 0U, 0U, 2U, 1U};
+        PsxBus discard_bus{};
+        CpuState discard_cpu{};
+        constexpr std::uint32_t discard_code = store_code + 0x80U;
+        constexpr std::uint32_t discard_target = 0x80020000U;
+        for (std::size_t i = 0U; i < store_opcodes.size(); ++i) {
+            const auto instruction_address = discard_code +
+                static_cast<std::uint32_t>(i * 4U);
+            if (discard_bus.write32(instruction_address,
+                    i_type(store_opcodes[i], 1U, 2U, store_offsets[i])) !=
+                MemoryAccess::success)
+                return fail(__LINE__);
+            discard_cpu.reset();
+            discard_cpu.set_pc(instruction_address);
+            discard_cpu.set_next_pc(instruction_address + 4U);
+            discard_cpu.write_gpr(1U, discard_target);
+            discard_cpu.write_gpr(2U, store_value);
+            discard_cpu.write_cop0(cop0_dcic, 1U << 12U);
+            for (std::uint32_t entry = 0U; entry < CpuWriteQueue::capacity; ++entry) {
+                if (!discard_cpu.write_queue().enqueue(
+                        0x00001000U + entry * 4U, 0xA5000000U + entry))
+                    return fail(__LINE__);
+            }
+            discard_cpu.instruction_cache().invalidate(instruction_address);
+            if (step_instruction(discard_cpu, discard_bus) != StepResult::executed ||
+                discard_cpu.pc() != instruction_address + 4U ||
+                discard_cpu.write_queue().size() != CpuWriteQueue::capacity ||
+                discard_cpu.cpu_store_continuation().phase !=
+                    CpuStoreContinuationPhase::idle)
+                return fail(__LINE__);
+        }
     }
 
     // Differential scheduler/device clock oracle: compare every cycle,
