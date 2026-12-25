@@ -400,7 +400,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x00031E00U, // sll   r3, r3, 24
         0x00E33825U, // or    r7, r7, r3
         0x3C09A000U, // lui   r9, 0xA000
-        0xAD275018U  // sw    r7, 0x5018(r9)
+        0xAD279000U  // sw    r7, 0x9000(r9) (preserve root LBA outside DMA buffer)
     };
     for (std::size_t instruction = 0U;
          instruction < bios_program.size(); ++instruction) {
@@ -437,7 +437,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // reuses the guest's CD-ROM and DMA register pointers.
     constexpr std::array<std::uint32_t, 20U> bios_root_directory_program{
         0x3C09A000U, // lui   r9, 0xA000
-        0x8D225018U, // lw    r2, 0x5018(r9) (discovered root LBA)
+        0x8D229000U, // lw    r2, 0x9000(r9) (discovered root LBA)
         0x00000000U, // nop (R3000A load delay)
         0x0FF00800U, // jal   0xBFC02000 (full LBA-to-MSF helper)
         0x00000000U, // nop (call delay slot)
@@ -489,7 +489,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     constexpr std::size_t bios_root_second_block_program_offset = 108U;
     constexpr std::array<std::uint32_t, 21U> bios_root_second_block_program{
         0x3C09A000U, // lui   r9, 0xA000
-        0x8D225018U, // lw    r2, 0x5018(r9) (root extent LBA)
+        0x8D229000U, // lw    r2, 0x9000(r9) (root extent LBA)
         0x00000000U, // nop (R3000A load delay)
         0x24420001U, // addiu r2, r2, 1 (second directory block)
         0x0FF00800U, // jal   0xBFC02000 (LBA-to-MSF helper)
@@ -1059,7 +1059,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         if (machine.step() != nemesis::mips::StepResult::executed) return fail(__LINE__);
     }
     std::uint32_t guest_root_directory_lba = 0U;
-    if (machine.bus().read32(0x00005018U, guest_root_directory_lba) !=
+    if (machine.bus().read32(0x00009000U, guest_root_directory_lba) !=
             nemesis::mips::MemoryAccess::success ||
         guest_root_directory_lba != 4200U)
         return fail(__LINE__);
