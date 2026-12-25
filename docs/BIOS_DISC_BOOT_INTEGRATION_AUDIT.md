@@ -319,3 +319,11 @@ The identifier-length increment passed workflow `51830219863` on Ubuntu/GCC, Ubu
 The synthetic guest firmware regression now issues a second payload-sector request independently of the first: it reads the executable extent LBA published by the preceding guest scan, advances to the second payload sector, converts the LBA to the CD-ROM address format, issues Setloc and ReadS, and transfers the sector through DMA3. The test checks all 512 words in guest RAM, including the final payload marker. Workflow `51841301192` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
 
 **Scope boundary:** this proves a second payload-sector transaction, not a generic payload-loading loop. The guest still does not iterate over the EXE header's arbitrary payload size; its PVD/root-directory/SYSTEM.CNF limitations and lack of retail BIOS or RE3 boot validation remain as described above.
+
+## Guest BIOS three-sector EXE payload checkpoint — 2026-12-25
+
+The synthetic firmware fixture now exercises a 0x1800-byte PS-X EXE payload. It stages three consecutive 2048-byte payload sectors through distinct guest-issued CD-ROM ReadS + DMA3 sequences, then runs the guest handoff copy into the executable's load address and checks the final payload marker. The third-sector request uses the executable LBA plus three because the EXE header occupies the preceding sector.
+
+GitHub Actions workflow `51845007705` completed successfully on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
+
+**Limitations:** the three sector transactions are still explicitly emitted in the synthetic guest program; the code does not yet calculate a sector count from arbitrary PS-X EXE header lengths or iterate a generic CD-ROM/DMA3 loop. This is a deterministic integration regression, not evidence of retail BIOS compatibility or Resident Evil 3 boot compatibility. The host-side ISO loader and the synthetic guest BIOS path remain separate.
