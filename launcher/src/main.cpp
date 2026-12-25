@@ -111,7 +111,7 @@ auto main(int argc, char** argv) -> int {
         return 2;
     }
 
-    if (disc_path.empty() || (direct_exe == !bios_path.empty())) {
+    if (disc_path.empty() || (direct_exe != bios_path.empty())) {
         print_usage();
         return 2;
     }
