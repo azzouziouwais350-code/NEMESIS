@@ -1370,6 +1370,28 @@ auto test_psx_exe_loader() -> bool {
     const auto stack_result = load_psx_exe(bad_stack, state, memory);
     if (stack_result.error != PsxExeLoadError::stack_overflow) return false;
 
+    // A non-overflowing stack pointer must still resolve to mapped guest
+    // memory. Rejection is transactional for both CPU state and payload RAM.
+    auto unmapped_stack = file;
+    write_u32(unmapped_stack, 0x30U, 0xBFC01000U);
+    write_u32(unmapped_stack, 0x34U, 0U);
+    if (memory.write32(0x80010000U, 0xA55AA55AU) !=
+            nemesis::mips::MemoryAccess::success)
+        return false;
+    state.set_pc(0x80001234U);
+    state.set_next_pc(0x80001238U);
+    state.write_gpr(8U, 0x13579BDFU);
+    const auto rejected_stack = load_psx_exe(unmapped_stack, state, memory);
+    std::uint32_t preserved_stack_payload = 0U;
+    if (rejected_stack.error != PsxExeLoadError::memory_unmapped ||
+        memory.read32(0x80010000U, preserved_stack_payload) !=
+            nemesis::mips::MemoryAccess::success ||
+        preserved_stack_payload != 0xA55AA55AU ||
+        state.pc() != 0x80001234U ||
+        state.next_pc() != 0x80001238U ||
+        state.read_gpr(8U) != 0x13579BDFU)
+        return false;
+
     // A zero stack base means the caller's SP/FP are retained.
     auto no_stack = file;
     write_u32(no_stack, 0x30U, 0U);
