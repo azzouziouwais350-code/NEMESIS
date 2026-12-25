@@ -328,7 +328,8 @@ auto test_cdrom_controller() -> bool {
     if (!single_read_write(0U, 1U) || !single_read_write(3U, 0x01U) ||
         !single_read_write(0U, 0U) ||
         !single_read_write(1U, CdromController::command_read_s) ||
-        single_read_bus.read8(base + 1U, value) != MemoryAccess::success)
+        single_read_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        !acknowledge_cdrom_irq(single_read_bus, 0x04U))
         return false;
     single_read_bus.advance_cpu_cycles(sector_period);
     if (single_read_source.sectors_read != 2U ||
@@ -586,7 +587,8 @@ auto test_cdrom_controller() -> bool {
         !starvation_write(1U, CdromController::command_setloc) ||
         starvation_bus.read8(base + 1U, value) != MemoryAccess::success ||
         !starvation_write(1U, CdromController::command_read_n) ||
-        starvation_bus.read8(base + 1U, value) != MemoryAccess::success)
+        starvation_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        !acknowledge_cdrom_irq(starvation_bus, 0x04U))
         return false;
     starvation_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     if (!starvation_write(0U, 0U) || !starvation_write(3U, 0x80U) ||
@@ -640,7 +642,8 @@ auto test_cdrom_controller() -> bool {
         !game_cd_write(1U, CdromController::command_setloc) ||
         game_dma_bus.read8(base + 1U, value) != MemoryAccess::success ||
         !game_cd_write(1U, CdromController::command_read_n) ||
-        game_dma_bus.read8(base + 1U, value) != MemoryAccess::success)
+        game_dma_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        !acknowledge_cdrom_irq(game_dma_bus, 0x04U))
         return false;
     game_dma_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     if (!game_cd_write(0U, 0U) || !game_cd_write(3U, 0x80U) ||
@@ -804,7 +807,8 @@ auto test_cdrom_controller() -> bool {
         if (!cd_write(0U, 0U) || !cd_write(2U, 0x00U) ||
             !cd_write(2U, 0x02U) || !cd_write(2U, 0x00U) ||
             !cd_write(1U, CdromController::command_setloc) ||
-            !cd_write(1U, CdromController::command_read_n))
+            !cd_write(1U, CdromController::command_read_n) ||
+            !acknowledge_cdrom_irq(dynamic_bus, 0x04U))
             return false;
         dynamic_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
         if (!cd_write(0U, 0U) || !cd_write(3U, 0x80U) ||
@@ -913,7 +917,8 @@ auto test_cdrom_controller() -> bool {
     if (!arbitration_cd_write(0U, 0U) || !arbitration_cd_write(2U, 0x00U) ||
         !arbitration_cd_write(2U, 0x02U) || !arbitration_cd_write(2U, 0x00U) ||
         !arbitration_cd_write(1U, CdromController::command_setloc) ||
-        !arbitration_cd_write(1U, CdromController::command_read_n))
+        !arbitration_cd_write(1U, CdromController::command_read_n) ||
+        !acknowledge_cdrom_irq(arbitration_bus, 0x04U))
         return false;
     arbitration_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     if (!arbitration_cd_write(0U, 0U) || !arbitration_cd_write(3U, 0x80U))
@@ -978,7 +983,8 @@ auto test_cdrom_controller() -> bool {
     if (!reverse_cd_write(0U, 0U) || !reverse_cd_write(2U, 0x00U) ||
         !reverse_cd_write(2U, 0x02U) || !reverse_cd_write(2U, 0x00U) ||
         !reverse_cd_write(1U, CdromController::command_setloc) ||
-        !reverse_cd_write(1U, CdromController::command_read_n))
+        !reverse_cd_write(1U, CdromController::command_read_n) ||
+        !acknowledge_cdrom_irq(reverse_bus, 0x04U))
         return false;
     reverse_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     if (!reverse_cd_write(0U, 0U) || !reverse_cd_write(3U, 0x80U))
@@ -1040,7 +1046,8 @@ auto test_cdrom_controller() -> bool {
         !starvation_arbiter_cd_write(2U, 0x02U) ||
         !starvation_arbiter_cd_write(2U, 0x00U) ||
         !starvation_arbiter_cd_write(1U, CdromController::command_setloc) ||
-        !starvation_arbiter_cd_write(1U, CdromController::command_read_n))
+        !starvation_arbiter_cd_write(1U, CdromController::command_read_n) ||
+        !acknowledge_cdrom_irq(starvation_arbiter_bus, 0x04U))
         return false;
     starvation_arbiter_bus.advance_cpu_cycles(
         CdromController::normal_sector_period_cycles);
@@ -1097,7 +1104,8 @@ auto test_cdrom_controller() -> bool {
     if (!pause_cd_write(0U, 0U) || !pause_cd_write(2U, 0x00U) ||
         !pause_cd_write(2U, 0x02U) || !pause_cd_write(2U, 0x00U) ||
         !pause_cd_write(1U, CdromController::command_setloc) ||
-        !pause_cd_write(1U, CdromController::command_read_n))
+        !pause_cd_write(1U, CdromController::command_read_n) ||
+        !acknowledge_cdrom_irq(pause_bus, 0x04U))
         return false;
     pause_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     if (!pause_cd_write(0U, 0U) || !pause_cd_write(3U, 0x80U) ||
@@ -1177,7 +1185,10 @@ auto test_cdrom_controller() -> bool {
                 target.read8(cdrom_base + 1U, value) == MemoryAccess::success &&
                 target.write8(cdrom_base + 1U, CdromController::command_read_n) ==
                     MemoryAccess::success &&
-                target.read8(cdrom_base + 1U, value) == MemoryAccess::success;
+                target.read8(cdrom_base + 1U, value) == MemoryAccess::success &&
+                target.write8(cdrom_base, 1U) == MemoryAccess::success &&
+                target.write8(cdrom_base + 3U, 0x04U) == MemoryAccess::success &&
+                target.write8(cdrom_base, 0U) == MemoryAccess::success;
         };
         if (!configure_cdrom(direct_bus) || !configure_cdrom(scheduled_bus))
             return false;
