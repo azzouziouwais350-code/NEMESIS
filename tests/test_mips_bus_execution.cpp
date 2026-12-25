@@ -3533,9 +3533,9 @@ auto test_mips_bus_execution() -> bool {
         if (!queue.empty()) return fail(__LINE__);
     }
 
-    // The branch outcome is guarded independently from its target. A
-    // suspended delay-slot store must reject a taken-to-not-taken mutation
-    // even when the target address itself remains identical.
+    // A suspended delay-slot store must reject a taken-to-not-taken mutation.
+    // CpuState canonicalizes the target to zero when the branch is not taken,
+    // so the continuation must reject the changed branch-control snapshot.
     {
         constexpr std::uint32_t code = 0x800D4500U;
         constexpr std::uint32_t uncached_code = 0xA00D4500U;
@@ -3579,7 +3579,7 @@ auto test_mips_bus_execution() -> bool {
         cpu.set_delay_slot_branch(false, code + 0x100U);
         if (step_instruction(cpu, bus) != StepResult::continuation_conflict ||
             !cpu.in_delay_slot() || cpu.delay_slot_branch_taken() ||
-            cpu.delay_slot_target_address() != code + 0x100U ||
+            cpu.delay_slot_target_address() != 0U ||
             cpu.pc() != code || cpu.next_pc() != code + 4U ||
             cpu.write_queue().size() != CpuWriteQueue::capacity ||
             cpu.cpu_store_continuation().phase !=
