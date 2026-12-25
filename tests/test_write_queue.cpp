@@ -606,6 +606,19 @@ auto test_write_queue() -> bool {
             0x00009000U, 0xCAFEBABEU, true, 3U, 0x13572468U))
         return false;
 
+    // The live interpreter masks CP0 Status to the two store-semantic bits
+    // before comparing the guard. Both IsC and KUc mutations must conflict.
+    if (nemesis::mips::cpu_store_architectural_guard_matches(
+            guarded_store, 0x80004000U, 0x80004004U, true, false, 0U,
+            1U << 16U, 0x00009000U, 0xCAFEBABEU, true, 3U, 0x13572468U) ||
+        nemesis::mips::cpu_store_architectural_guard_matches(
+            guarded_store, 0x80004000U, 0x80004004U, true, false, 0U,
+            1U << 1U, 0x00009000U, 0xCAFEBABEU, true, 3U, 0x13572468U) ||
+        !nemesis::mips::cpu_store_architectural_guard_matches(
+            guarded_store, 0x80004000U, 0x80004004U, true, false, 0U,
+            0U, 0x00009000U, 0xCAFEBABEU, true, 3U, 0x13572468U))
+        return false;
+
     // Reject malformed delayed-load snapshots at capture time. A valid
     // pending load can never target $zero, and an absent pending load must
     // carry the canonical zero register/value tuple.
