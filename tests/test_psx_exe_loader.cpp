@@ -208,7 +208,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     write_u32(executable, 0x28U, 0x80011000U);
     write_u32(executable, nemesis::psx_exe_header_size + 0xFFCU,
               0xC0DEC0DEU);
-    if (!populate_synthetic_boot_disc(fixture, executable)) return fail(__LINE__);
+    if (!populate_synthetic_boot_disc(fixture, executable, false, false, 80U)) return fail(__LINE__);
     const auto bin_path = root / "boot.bin";
     const auto cue_path = root / "boot.cue";
     {
@@ -769,7 +769,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     std::uint32_t guest_root_directory_lba = 0U;
     if (machine.bus().read32(0x00005018U, guest_root_directory_lba) !=
             nemesis::mips::MemoryAccess::success ||
-        guest_root_directory_lba != 20U)
+        guest_root_directory_lba != 80U)
         return fail(__LINE__);
     for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
         std::uint32_t actual = 0U;
@@ -848,7 +848,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
         std::uint32_t actual = 0U;
         const auto offset = word_index * 4U;
-        const auto& expected = fixture.sectors[20U];
+        const auto& expected = fixture.sectors[80U];
         const auto expected_word =
             static_cast<std::uint32_t>(expected[offset]) |
             (static_cast<std::uint32_t>(expected[offset + 1U]) << 8U) |
@@ -886,7 +886,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     std::uint32_t guest_system_cnf_lba = 0U;
     if (machine.bus().read32(0x0000501CU, guest_system_cnf_lba) !=
             nemesis::mips::MemoryAccess::success ||
-        guest_system_cnf_lba != 21U) {
+        guest_system_cnf_lba != 81U) {
         std::fprintf(stderr, "[BOOT] guest SYSTEM.CNF LBA=%u\\n",
             guest_system_cnf_lba);
         return fail(__LINE__);
@@ -904,7 +904,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
         std::uint32_t actual = 0U;
         const auto offset = word_index * 4U;
-        const auto& expected = fixture.sectors[21U];
+        const auto& expected = fixture.sectors[81U];
         const auto expected_word =
             static_cast<std::uint32_t>(expected[offset]) |
             (static_cast<std::uint32_t>(expected[offset + 1U]) << 8U) |
@@ -950,7 +950,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         guest_boot_filename_match != 0U ||
         machine.bus().read32(0x00005020U, guest_executable_lba) !=
             nemesis::mips::MemoryAccess::success ||
-        guest_executable_lba != 22U) {
+        guest_executable_lba != 82U) {
         std::fprintf(stderr, "[BOOT] BOOT filename mismatch=%08X EXE LBA=%u\\n",
             guest_boot_filename_match, guest_executable_lba);
         return fail(__LINE__);
@@ -968,7 +968,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
         std::uint32_t actual = 0U;
         const auto offset = word_index * 4U;
-        const auto& expected = fixture.sectors[22U];
+        const auto& expected = fixture.sectors[82U];
         const auto expected_word =
             static_cast<std::uint32_t>(expected[offset]) |
             (static_cast<std::uint32_t>(expected[offset + 1U]) << 8U) |
@@ -1007,7 +1007,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
         std::uint32_t actual = 0U;
         const auto offset = word_index * 4U;
-        const auto& expected = fixture.sectors[23U];
+        const auto& expected = fixture.sectors[83U];
         const auto expected_word =
             static_cast<std::uint32_t>(expected[offset]) |
             (static_cast<std::uint32_t>(expected[offset + 1U]) << 8U) |
