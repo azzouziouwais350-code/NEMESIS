@@ -113,7 +113,8 @@ auto make_iso_record(
 }
 
 auto populate_synthetic_boot_disc(
-    SyntheticBootDisc& disc, std::span<const std::byte> executable) -> bool {
+    SyntheticBootDisc& disc, std::span<const std::byte> executable,
+    bool config_spans_sectors = false) -> bool {
     auto pvd = std::span<std::uint8_t>(disc.sectors[16U]);
     pvd[0U] = 1U;
     pvd[1U] = 'C'; pvd[2U] = 'D'; pvd[3U] = '0';
@@ -130,16 +131,27 @@ auto populate_synthetic_boot_disc(
     constexpr std::array<std::uint8_t, 10U> executable_id{
         'G','A','M','E','.','E','X','E',';','1'};
     constexpr char config[] = "BOOT = cdrom:\\GAME.EXE;1\r\n";
+    std::vector<std::uint8_t> config_bytes(
+        config_spans_sectors ? 2100U : sizeof(config) - 1U, ' ');
+    const auto config_offset = config_spans_sectors ? 2040U : 0U;
+    std::copy_n(reinterpret_cast<const std::uint8_t*>(config),
+                sizeof(config) - 1U, config_bytes.begin() +
+                    static_cast<std::ptrdiff_t>(config_offset));
+    const auto executable_lba = config_spans_sectors ? 23U : 22U;
     auto root = std::span<std::uint8_t>(disc.sectors[20U]);
     const auto first_length = make_iso_record(
-        root, 21U, sizeof(config) - 1U, 0U, config_id);
-    make_iso_record(root.subspan(first_length), 22U,
+        root, 21U, static_cast<std::uint32_t>(config_bytes.size()),
+        0U, config_id);
+    make_iso_record(root.subspan(first_length), executable_lba,
                     static_cast<std::uint32_t>(executable.size()),
                     0U, executable_id);
-    std::copy_n(reinterpret_cast<const std::uint8_t*>(config),
-                sizeof(config) - 1U, disc.sectors[21U].begin());
+    for (std::size_t offset = 0U; offset < config_bytes.size(); ++offset) {
+        const auto sector = 21U + offset / 2048U;
+        const auto lane = offset % 2048U;
+        disc.sectors[sector][lane] = config_bytes[offset];
+    }
     for (std::size_t offset = 0U; offset < executable.size(); ++offset) {
-        const auto sector = 22U + offset / 2048U;
+        const auto sector = executable_lba + offset / 2048U;
         const auto lane = offset % 2048U;
         disc.sectors[sector][lane] =
             std::to_integer<std::uint8_t>(executable[offset]);
@@ -981,8 +993,8 @@ auto test_psx_exe_loader() -> bool {
 
     // Keep the synthetic guest BIOS fixture within one payload sector: its
     // hand-written guest program intentionally models only that sector.
-    // Exercise multi-sector ISO file extraction separately through the host
-    // boot-discovery path, which must read the complete contiguous extent.
+    // Exercise a multi-sector SYSTEM.CNF whose BOOT assignment begins in the
+    // second sector through the host discovery path before loading the EXE.
     auto multi_sector_executable = make_executable();
     multi_sector_executable.resize(
         nemesis::psx_exe_header_size + 0x1000U);
@@ -992,7 +1004,7 @@ auto test_psx_exe_loader() -> bool {
         nemesis::psx_exe_header_size + 0xFFCU, 0xC0DEC0DEU);
     SyntheticBootDisc multi_sector_disc{};
     if (!populate_synthetic_boot_disc(
-            multi_sector_disc, multi_sector_executable))
+            multi_sector_disc, multi_sector_executable, true))
         return false;
     nemesis::mips::PsxBus multi_sector_bus{};
     CpuState multi_sector_state{};
