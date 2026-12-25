@@ -503,7 +503,7 @@ auto test_cdrom_controller() -> bool {
         return false;
     filtered_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     if (filtered_sink.sectors != 0U || filtered_source.cpu_reads != 0U ||
-        filtered_bus.cdrom().interrupt_flags() != 0x04U)
+        filtered_bus.cdrom().interrupt_flags() != 0U)
         return false;
 
     // DMA3 advances progressively at the documented BIOS baseline of 24 clocks/word.
