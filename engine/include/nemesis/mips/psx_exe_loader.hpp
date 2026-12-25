@@ -46,6 +46,7 @@ struct PsxExeLoadResult final {
 
 enum class PsxDiscBootError : unsigned char {
     none,
+    disc_not_loaded,
     track_not_found,
     iso_discovery_failed,
     executable_load_failed
