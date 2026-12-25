@@ -574,9 +574,9 @@ auto check_cue_disc_boot_handoff() -> bool {
     emit_guest(guest_nop);
     emit_guest(guest_lbu(3U, 6U, 32U)); // identifier length
     emit_guest(guest_nop);
-    emit_guest(guest_addiu(4U, 0U, 10U));
+    emit_guest(guest_addiu(12U, 0U, 10U));
     const auto wrong_identifier_length = emit_branch(
-        guest_branch(0x14000000U, 3U, 4U)); // bne r3, r4, advance
+        guest_branch(0x14000000U, 3U, 12U)); // bne r3, r12, advance
     emit_guest(guest_nop);
     emit_guest(guest_addiu(9U, 0U, 0U)); // comparison index
     const auto compare_loop = bios_executable_program.size();
