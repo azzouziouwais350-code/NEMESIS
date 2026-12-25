@@ -104,10 +104,14 @@ auto test_iso9660() -> bool {
             return true;
         }
         if (lba == 17U) {
-            std::copy(sector.begin(), sector.end(), bytes.begin());
+            bytes[0U] = 2U; // Supplementary descriptor: skip until the PVD.
             return true;
         }
         if (lba == 18U) {
+            std::copy(sector.begin(), sector.end(), bytes.begin());
+            return true;
+        }
+        if (lba == 19U) {
             bytes[0U] = 255U;
             return true;
         }
@@ -116,7 +120,7 @@ auto test_iso9660() -> bool {
     Iso9660PrimaryVolumeDescriptor scanned{};
     if (read_iso9660_primary_volume_descriptor(
             descriptor_reader, scanned) != Iso9660Error::none ||
-        descriptor_reads != 2U || scanned.root_directory.extent_lba != 20U)
+        descriptor_reads != 3U || scanned.root_directory.extent_lba != 20U)
         return fail(15);
 
     const auto no_pvd_reader = [](
