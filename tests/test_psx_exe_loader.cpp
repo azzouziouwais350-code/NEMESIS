@@ -486,53 +486,53 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x90C20000U, // lbu r2, 0(r6)
         0x90E30000U, // lbu r3, 0(r7)
         0x00000000U, // nop (R3000A load delay)
-        0x00432026U, // xor r4, r2, r3
-        0x00A42825U, // or r5, r5, r4
+        0x00434026U, // xor r4, r2, r3
+        0x00A82825U, // or r5, r5, r4
         0x90C20001U, // lbu r2, 1(r6)
         0x90E30001U, // lbu r3, 1(r7)
         0x00000000U, // nop (R3000A load delay)
-        0x00432026U, // xor r4, r2, r3
-        0x00A42825U, // or r5, r5, r4
+        0x00434026U, // xor r4, r2, r3
+        0x00A82825U, // or r5, r5, r4
         0x90C20002U, // lbu r2, 2(r6)
         0x90E30002U, // lbu r3, 2(r7)
         0x00000000U, // nop (R3000A load delay)
-        0x00432026U, // xor r4, r2, r3
-        0x00A42825U, // or r5, r5, r4
+        0x00434026U, // xor r4, r2, r3
+        0x00A82825U, // or r5, r5, r4
         0x90C20003U, // lbu r2, 3(r6)
         0x90E30003U, // lbu r3, 3(r7)
         0x00000000U, // nop (R3000A load delay)
-        0x00432026U, // xor r4, r2, r3
-        0x00A42825U, // or r5, r5, r4
+        0x00434026U, // xor r4, r2, r3
+        0x00A82825U, // or r5, r5, r4
         0x90C20004U, // lbu r2, 4(r6)
         0x90E30004U, // lbu r3, 4(r7)
         0x00000000U, // nop (R3000A load delay)
-        0x00432026U, // xor r4, r2, r3
-        0x00A42825U, // or r5, r5, r4
+        0x00434026U, // xor r4, r2, r3
+        0x00A82825U, // or r5, r5, r4
         0x90C20005U, // lbu r2, 5(r6)
         0x90E30005U, // lbu r3, 5(r7)
         0x00000000U, // nop (R3000A load delay)
-        0x00432026U, // xor r4, r2, r3
-        0x00A42825U, // or r5, r5, r4
+        0x00434026U, // xor r4, r2, r3
+        0x00A82825U, // or r5, r5, r4
         0x90C20006U, // lbu r2, 6(r6)
         0x90E30006U, // lbu r3, 6(r7)
         0x00000000U, // nop (R3000A load delay)
-        0x00432026U, // xor r4, r2, r3
-        0x00A42825U, // or r5, r5, r4
+        0x00434026U, // xor r4, r2, r3
+        0x00A82825U, // or r5, r5, r4
         0x90C20007U, // lbu r2, 7(r6)
         0x90E30007U, // lbu r3, 7(r7)
         0x00000000U, // nop (R3000A load delay)
-        0x00432026U, // xor r4, r2, r3
-        0x00A42825U, // or r5, r5, r4
+        0x00434026U, // xor r4, r2, r3
+        0x00A82825U, // or r5, r5, r4
         0x90C20008U, // lbu r2, 8(r6)
         0x90E30008U, // lbu r3, 8(r7)
         0x00000000U, // nop (R3000A load delay)
-        0x00432026U, // xor r4, r2, r3
-        0x00A42825U, // or r5, r5, r4
+        0x00434026U, // xor r4, r2, r3
+        0x00A82825U, // or r5, r5, r4
         0x90C20009U, // lbu r2, 9(r6)
         0x90E30009U, // lbu r3, 9(r7)
         0x00000000U, // nop (R3000A load delay)
-        0x00432026U, // xor r4, r2, r3
-        0x00A42825U, // or r5, r5, r4
+        0x00434026U, // xor r4, r2, r3
+        0x00A82825U, // or r5, r5, r4
         0x3C09A000U, // lui r9, 0xA000
         0xAD255024U, // sw r5, 0x5024(r9) (zero means BOOT name matches)
         // Extract the second root record's extent (GAME.EXE in this fixture).
