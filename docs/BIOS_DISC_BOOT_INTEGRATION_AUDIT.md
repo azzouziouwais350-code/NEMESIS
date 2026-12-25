@@ -327,3 +327,8 @@ The synthetic firmware fixture now exercises a 0x1800-byte PS-X EXE payload. It 
 GitHub Actions workflow `51845007705` completed successfully on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
 
 **Limitations:** the three sector transactions are still explicitly emitted in the synthetic guest program; the code does not yet calculate a sector count from arbitrary PS-X EXE header lengths or iterate a generic CD-ROM/DMA3 loop. This is a deterministic integration regression, not evidence of retail BIOS compatibility or Resident Evil 3 boot compatibility. The host-side ISO loader and the synthetic guest BIOS path remain separate.
+## Guest EXE partial-word payload validation — 2026-12-25
+
+The synthetic guest handoff now handles PS-X EXE payload lengths that are not divisible by four. It copies complete words first, then copies the remaining one to three bytes with byte loads/stores. The regression fixture advertises a 0x17FF-byte payload and independently verifies the three trailing destination bytes. The complete validation passed on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC in workflows `51845586782`, `51845590660`, `51845710335` and `51845724995`, including tests-disabled production builds.
+
+**Scope boundary:** this validates exact-length copying after the payload has been staged in guest RAM. The preceding CD-ROM ReadS + DMA3 transactions are still explicitly emitted for three sectors; sector count is not yet derived and iterated from the EXE header. No claim is made for retail BIOS or Resident Evil 3 boot compatibility.
