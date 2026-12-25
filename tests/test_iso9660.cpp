@@ -276,23 +276,30 @@ auto test_iso9660() -> bool {
     // is copied; a short executable buffer must fail after path discovery but
     // before output metadata is committed.
     std::array<std::uint8_t, 8U> short_config_scratch{};
+    std::array<std::uint8_t, 64U> protected_executable_output{};
+    protected_executable_output.fill(0x5AU);
     Iso9660BootExecutableInfo failed_boot_info{};
     failed_boot_info.executable_size = 0xDEADBEEFU;
     if (read_iso9660_boot_executable(
             iso_sector_reader, directory_scratch, short_config_scratch,
-            boot_executable_bytes, failed_boot_info) !=
+            protected_executable_output, failed_boot_info) !=
             Iso9660Error::output_buffer_too_small ||
-        failed_boot_info.executable_size != 0xDEADBEEFU)
+        failed_boot_info.executable_size != 0xDEADBEEFU ||
+        protected_executable_output.front() != 0x5AU ||
+        protected_executable_output.back() != 0x5AU)
         return fail(25);
 
     std::array<std::uint8_t, 63U> short_executable_output{};
+    short_executable_output.fill(0xA5U);
     failed_boot_info = {};
     failed_boot_info.executable_size = 0xDEADBEEFU;
     if (read_iso9660_boot_executable(
             iso_sector_reader, directory_scratch, system_cnf_scratch,
             short_executable_output, failed_boot_info) !=
             Iso9660Error::output_buffer_too_small ||
-        failed_boot_info.executable_size != 0xDEADBEEFU)
+        failed_boot_info.executable_size != 0xDEADBEEFU ||
+        short_executable_output.front() != 0xA5U ||
+        short_executable_output.back() != 0xA5U)
         return fail(26);
     
     std::array<std::uint8_t, 64U> executable_prefix{};
