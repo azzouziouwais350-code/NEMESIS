@@ -4,6 +4,7 @@
 #include <nemesis/disc/disc_image_track_source.hpp>
 #include <nemesis/mips/interpreter.hpp>
 #include <nemesis/mips/psx_bus.hpp>
+#include <nemesis/mips/psx_exe_loader.hpp>
 
 #include <cstddef>
 #include <filesystem>
@@ -79,6 +80,21 @@ public:
         bus_.set_cdrom_sector_source(disc_loaded_ ? &disc_source_ : nullptr);
         cpu_.reset_to_bios_entry();
         return PsxBootMachineMediaError::none;
+    }
+
+    // Development handoff: discover SYSTEM.CNF and load its PS-X EXE target
+    // directly into guest RAM. This deliberately bypasses BIOS execution.
+    [[nodiscard]] auto load_disc_executable(
+        std::uint8_t data_track_number,
+        std::span<std::uint8_t> directory_scratch,
+        std::span<std::uint8_t> system_cnf_scratch,
+        std::span<std::byte> executable_buffer) noexcept
+        -> PsxDiscBootResult {
+        if (!disc_loaded_)
+            return {PsxDiscBootError::disc_not_loaded};
+        return load_psx_exe_from_disc(
+            disc_source_, data_track_number, cpu_, bus_,
+            directory_scratch, system_cnf_scratch, executable_buffer);
     }
 
     [[nodiscard]] auto step() noexcept -> StepResult {

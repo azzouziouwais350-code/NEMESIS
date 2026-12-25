@@ -1183,28 +1183,29 @@ auto check_cue_disc_boot_handoff() -> bool {
                "INDEX 01 00:00:00\n";
         if (!cue) return fail(__LINE__);
     }
-    auto nested_opened = nemesis::disc::DiscImage::open(nested_cue_path);
-    if (!nested_opened) return fail(__LINE__);
-    nemesis::disc::DiscImageTrackSource nested_source(nested_opened.image);
-    nemesis::mips::PsxBus nested_bus{};
-    nemesis::mips::CpuState nested_state{};
+    nemesis::mips::PsxBootMachine nested_machine{};
     std::array<std::uint8_t, 2048U> nested_directory_scratch{};
     std::array<std::uint8_t, 4096U> nested_config_scratch{};
     std::array<std::byte, 8192U> nested_executable_scratch{};
-    const auto nested_result = nemesis::mips::load_psx_exe_from_disc(
-        nested_source, 1U, nested_state, nested_bus,
-        nested_directory_scratch, nested_config_scratch,
+    if (nested_machine.load_disc_executable(
+            1U, nested_directory_scratch, nested_config_scratch,
+            nested_executable_scratch).error !=
+            nemesis::mips::PsxDiscBootError::disc_not_loaded ||
+        nested_machine.insert_disc(nested_cue_path) !=
+            nemesis::mips::PsxBootMachineMediaError::none)
+        return fail(__LINE__);
+    const auto nested_result = nested_machine.load_disc_executable(
+        1U, nested_directory_scratch, nested_config_scratch,
         nested_executable_scratch);
     std::uint32_t nested_payload_tail = 0U;
     if (!nested_result ||
         nested_result.executable_size != nested_executable.size() ||
-        nested_state.pc() != 0x80010000U ||
-        nested_bus.read32(0x80010FFCU, nested_payload_tail) !=
+        nested_machine.cpu().pc() != 0x80010000U ||
+        nested_machine.bus().read32(0x80010FFCU, nested_payload_tail) !=
             nemesis::mips::MemoryAccess::success ||
         nested_payload_tail != 0xFACEB00CU ||
-        nemesis::mips::step_instruction(nested_state, nested_bus) !=
-            nemesis::mips::StepResult::executed ||
-        nested_state.read_gpr(8U) != 42U)
+        nested_machine.step() != nemesis::mips::StepResult::executed ||
+        nested_machine.cpu().read_gpr(8U) != 42U)
         return fail(__LINE__);
     return true;
 }
