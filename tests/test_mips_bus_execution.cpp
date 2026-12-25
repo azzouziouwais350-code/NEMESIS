@@ -3474,7 +3474,7 @@ auto test_mips_bus_execution() -> bool {
                 CpuStoreContinuationPhase::payload_staged ||
             cpu.write_queue().size() != CpuWriteQueue::capacity)
             return fail(__LINE__);
-        cpu.write_cop0(cop0_status, 0x00000400U); // IM2 changes; IEc remains disabled
+        cpu.write_cop0(cop0_status, 0x00000401U); // IEc and IM2 change; store semantics are unchanged
         const auto retry_result = step_instruction(cpu, bus);
         if (retry_result == StepResult::continuation_conflict ||
             cpu.read_cop0(cop0_status) != 0x00000400U)
