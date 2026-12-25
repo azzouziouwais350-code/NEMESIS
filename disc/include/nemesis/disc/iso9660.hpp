@@ -444,8 +444,32 @@ template <typename ReadSector>
         const auto component_bytes = std::span<const std::uint8_t>(
             normalized_component.data(), component_length);
         Iso9660DirectoryRecord found{};
-        const auto find_error = find_iso9660_directory_entry(
+        auto find_error = find_iso9660_directory_entry(
             directory_bytes, component_bytes, found);
+        // ISO 9660 identifiers normally carry a ;1 version suffix. Some
+        // SYSTEM.CNF BOOT paths omit it, so retry the conventional version
+        // only when the supplied component has no explicit version.
+        if (find_error == Iso9660Error::directory_entry_not_found &&
+            std::find(path.begin() + static_cast<std::ptrdiff_t>(component_start),
+                      path.begin() + static_cast<std::ptrdiff_t>(component_end),
+                      ';') ==
+                path.begin() + static_cast<std::ptrdiff_t>(component_end)) {
+            constexpr std::array<std::uint8_t, 2U> default_version{'；','1'};
+            std::array<std::uint8_t, 257U> versioned_component{};
+            if (component_length + default_version.size() <=
+                versioned_component.size()) {
+                std::copy(component_bytes.begin(), component_bytes.end(),
+                          versioned_component.begin());
+                versioned_component[component_length] = ';';
+                versioned_component[component_length + 1U] = '1';
+                find_error = find_iso9660_directory_entry(
+                    directory_bytes,
+                    std::span<const std::uint8_t>(
+                        versioned_component.data(),
+                        component_length + default_version.size()),
+                    found);
+            }
+        }
         if (find_error != Iso9660Error::none) return find_error;
 
         const bool last_component = component_end == path.size();
