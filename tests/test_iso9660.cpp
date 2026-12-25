@@ -308,7 +308,7 @@ auto test_iso9660() -> bool {
         static_cast<std::uint32_t>(large_system_cnf.size()), 0U,
         system_cnf_name);
     make_directory_record_name(
-        std::span<std::uint8_t>(large_root_directory).subspan(48U, 48U),
+        std::span<std::uint8_t>(large_root_directory).subspan(46U, 48U),
         40U, 64U, 0U, game_name);
     const auto large_config_reader = [&](
         std::uint32_t lba, std::span<std::uint8_t, 2048U> bytes) {
