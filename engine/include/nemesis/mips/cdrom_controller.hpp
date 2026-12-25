@@ -365,6 +365,7 @@ private:
                         std::uint8_t error_code = 0x20U) noexcept -> void {
         reading_ = false;
         single_sector_read_ = false;
+        pending_data_interrupt_ = false;
         sector_cycle_accumulator_ = 0U;
         status_ &= static_cast<std::uint8_t>(~(1U << 5U));
         status_ |= 0x01U;
@@ -489,6 +490,7 @@ private:
             status_ = 0U;
             reading_ = false;
             single_sector_read_ = false;
+            pending_data_interrupt_ = false;
             sector_cycle_accumulator_ = 0U;
             mode_ = 0U;
             xa_audio_muted_ = false;
