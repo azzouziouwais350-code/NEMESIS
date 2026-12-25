@@ -1005,8 +1005,9 @@ static auto execute_instruction_impl(
         } else {
             write_cop0 = true;
             cop0_destination = cop0_status;
-            const auto status = state.read_cop0(cop0_status);
-            cop0_value = (status & ~0x0FU) | ((status >> 2U) & 0x0FU);
+            const auto current_status = state.read_cop0(cop0_status);
+            cop0_value = (current_status & ~0x0FU) |
+                ((current_status >> 2U) & 0x0FU);
         }
         break;
     }
