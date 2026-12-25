@@ -125,7 +125,7 @@ auto populate_synthetic_boot_disc(
     const auto nested_directory_lba = root_directory_lba +
         (root_spans_three_blocks ? 6U : (root_spans_sectors ? 5U : 4U));
     const auto executable_lba = nested_executable
-        ? root_directory_lba + (root_spans_sectors ? 6U : 5U)
+        ? nested_directory_lba + 1U
         : config_lba + (config_spans_sectors ? 2U : 1U);
     auto pvd = std::span<std::uint8_t>(disc.sectors[16U]);
     pvd[0U] = 1U;
