@@ -2045,6 +2045,28 @@ auto test_psx_exe_loader() -> bool {
         multi_block_root_state.read_gpr(28U) != 0x12345678U)
         return false;
 
+    // The host-side ISO scanner must continue across a third logical
+    // block as well, while retaining only a one-sector caller scratch buffer.
+    // SYSTEM.CNF and the executable record are placed only in root block 3.
+    SyntheticBootDisc three_block_root_disc{};
+    if (!populate_synthetic_boot_disc(
+            three_block_root_disc, boot_fixture, false, false, 20U, true,
+            true, false, true))
+        return false;
+    nemesis::mips::PsxBus three_block_root_bus{};
+    CpuState three_block_root_state{};
+    const auto three_block_root_result = nemesis::mips::load_psx_exe_from_disc(
+        three_block_root_disc, 1U, three_block_root_state, three_block_root_bus,
+        multi_block_root_directory, boot_config_scratch, boot_executable_buffer);
+    if (!three_block_root_result ||
+        three_block_root_result.executable_size != boot_fixture.size() ||
+        three_block_root_state.pc() != 0x80010000U ||
+        three_block_root_state.read_gpr(28U) != 0x12345678U ||
+        step_instruction(three_block_root_state, three_block_root_bus) !=
+            StepResult::executed ||
+        three_block_root_state.read_gpr(8U) != 42U)
+        return false;
+
     // Missing tracks and undersized caller buffers fail before changing CPU
     // state or attempting a partial executable load.
     const auto committed_pc = boot_state.pc();
