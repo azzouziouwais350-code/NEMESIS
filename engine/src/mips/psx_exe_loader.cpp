@@ -31,6 +31,15 @@ auto load_psx_exe(
         if (stack_top > 0xFFFFFFFFULL) {
             return {PsxExeLoadError::stack_overflow, PsxExeError::none};
         }
+        // The initial SP is the first address above the stack. Validate the
+        // final word below it so malformed headers cannot publish an
+        // executable with a stack outside guest RAM/scratchpad.
+        if (stack_top < sizeof(std::uint32_t) ||
+            !memory.can_write(
+                static_cast<std::uint32_t>(stack_top - sizeof(std::uint32_t)),
+                sizeof(std::uint32_t))) {
+            return {PsxExeLoadError::memory_unmapped, PsxExeError::none};
+        }
     }
 
     if (!memory.can_write(header.load_address, parsed.image.payload.size()) ||
