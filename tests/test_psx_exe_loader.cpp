@@ -1466,7 +1466,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     if (!(result && result.executable_size == executable.size() &&
         state.pc() == 0x80010000U &&
         state.read_gpr(28U) == 0x12345678U &&
-        bus.read32(0x80010FFCU, final_payload_word) ==
+        bus.read32(0x800117FCU, final_payload_word) ==
             nemesis::mips::MemoryAccess::success &&
         final_payload_word == 0xC0DEC0DEU &&
         nemesis::mips::step_instruction(state, bus) ==
