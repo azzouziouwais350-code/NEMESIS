@@ -263,7 +263,7 @@ The synthetic BIOS guest sequence now performs a fourth ReadS + DMA3 transaction
 
 The synthetic guest now exercises a four-stage sector-delivery path: PVD sector → root-directory sector → SYSTEM.CNF sector → first executable sector. Each transfer is requested by guest MIPS instructions through CD-ROM Setloc/ReadS and DMA3 register programming; the host-side test advances the shared clock and checks the guest RAM payload. The current cross-platform workflow `51818782361` passed GCC, Clang and MSVC, including the production build.
 
-This remains a deterministic fixture path, not general BIOS boot. The guest code still assumes PVD at ISO LBA 16, a fixed root-directory record layout, a fixed BOOT text offset and a fixture-specific executable record/LBA. It does not yet scan volume descriptors, iterate directory records by identifier, parse arbitrary SYSTEM.CNF text, traverse nested BOOT paths, load an arbitrary multi-sector executable, parse its PS-X EXE header in guest firmware, initialize the full execution environment or transfer control to its entry point. The host-side ISO loader is more general but remains a separate development path.
+This remains a deterministic fixture path, not general BIOS boot. The guest code still assumes PVD at ISO LBA 16, SYSTEM.CNF in the first root-directory record, a fixed BOOT text offset and a ten-byte executable identifier. It now iterates the already DMA-loaded one-sector root directory to match that identifier, but it does not yet scan volume descriptors, locate SYSTEM.CNF by name, parse arbitrary SYSTEM.CNF text, traverse nested BOOT paths, load an arbitrary multi-sector executable, parse its PS-X EXE header in guest firmware, initialize the full execution environment or transfer control to its entry point. The host-side ISO loader is more general but remains a separate development path.
 
 ## Guest boot fixture with a relocated root-directory extent
 
@@ -278,3 +278,11 @@ The host-side ISO path resolver now applies the conventional `;1` version fallba
 The regression fixture was updated for the longer `DIR;1` identifier; its following record now begins at the correct ISO directory-record boundary. Commit `298ff264d4bcb60d447494e3731c3b7d6d6d8950` passed workflow `51821977884` on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
 
 **Scope boundary:** this validates the reusable host-side `resolve_iso9660_path()` implementation. The synthetic BIOS guest program still uses a bounded fixture-specific directory parser and does not yet perform general directory iteration or nested BOOT-path traversal.
+
+## Guest BIOS root-directory search for the BOOT executable
+
+The synthetic BIOS guest program no longer assumes the executable is the second root-directory record. After the fixture's SYSTEM.CNF sector has been transferred by guest-issued CD-ROM ReadS + DMA3, the guest compares the ten bytes at the fixture's BOOT filename offset against root-directory identifiers. It advances by each record's declared length, skips nonmatching entries (including a decoy `NOPE.EXE;1` with the same identifier length), and extracts the matching `GAME.EXE;1` extent before issuing the executable-sector request. The regression checks the successful-match marker, discovered executable LBA and resulting DMA payload.
+
+Workflow `51825073052` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests and tests-disabled production builds.
+
+**Scope boundary:** this validates root-entry iteration and filename matching in the synthetic guest firmware for a one-sector root-directory buffer. SYSTEM.CNF is still assumed to be the first root entry, its BOOT text offset is fixed, the compared filename length is fixed at ten bytes, and nested paths, general SYSTEM.CNF parsing, arbitrary multi-sector EXE loading and the complete guest PS-X EXE handoff remain unfinished.
