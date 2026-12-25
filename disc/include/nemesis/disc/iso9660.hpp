@@ -465,7 +465,8 @@ struct Iso9660BootConfig final {
 }
 
 // Resolves a slash-separated ISO 9660 path starting at the PVD root.
-// A caller-owned scratch buffer is reused for each directory level.
+// Each directory level is searched sector-wise; the scratch argument remains
+// for source compatibility with existing callers.
 template <typename ReadSector>
 [[nodiscard]] auto resolve_iso9660_path(
     const Iso9660PrimaryVolumeDescriptor& volume,
