@@ -21,6 +21,8 @@ add_library(nemesis_core STATIC
     disc/src/disc_image.cpp
 )
 add_library(NEMESIS::Core ALIAS nemesis_core)
+add_executable(nemesis_boot launcher/src/main.cpp)
+target_link_libraries(nemesis_boot PRIVATE NEMESIS::Core nemesis_build_options)
 target_include_directories(nemesis_core PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/engine/include>
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/disc/include>
