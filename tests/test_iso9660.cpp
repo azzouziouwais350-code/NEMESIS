@@ -306,7 +306,7 @@ auto test_iso9660() -> bool {
     make_directory_record_name(
         large_root_directory, 50U,
         static_cast<std::uint32_t>(large_system_cnf.size()), 0U,
-        system_cnf_versioned);
+        system_cnf_name);
     make_directory_record_name(
         std::span<std::uint8_t>(large_root_directory).subspan(48U, 48U),
         40U, 64U, 0U, game_name);
