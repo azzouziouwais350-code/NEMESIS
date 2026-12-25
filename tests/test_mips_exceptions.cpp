@@ -500,6 +500,51 @@ auto test_mips_exceptions() -> bool {
         word_value != 0xCAFEBABEU)
         return fail(__LINE__);
 
+    // Alignment faults take precedence over data watchpoints. A watched
+    // misaligned LW must report AdEL, not a debug data-read breakpoint.
+    state.reset();
+    constexpr std::uint32_t watched_misaligned_load = 0x80020001U;
+    constexpr std::uint32_t misaligned_load_pc = base + 0x3A0U;
+    state.set_pc(misaligned_load_pc);
+    state.set_next_pc(misaligned_load_pc + 4U);
+    state.write_gpr(1U, watched_misaligned_load);
+    state.write_cop0(cop0_bda, watched_misaligned_load);
+    state.write_cop0(cop0_bdam, 0xFFFFFFFFU);
+    state.write_cop0(cop0_dcic,
+        cop0_dcic_de | cop0_dcic_dae | cop0_dcic_dr |
+        cop0_dcic_kd | cop0_dcic_tr);
+    if (memory.write32(misaligned_load_pc, 0x8C280000U) !=
+            MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        (state.read_cop0(cop0_cause) & 0x7CU) != (4U << 2U) ||
+        state.read_cop0(cop0_bad_vaddr) != watched_misaligned_load ||
+        (state.read_cop0(cop0_dcic) &
+            (cop0_dcic_db | cop0_dcic_da | cop0_dcic_read)) != 0U)
+        return fail(__LINE__);
+
+    // The corresponding misaligned SW must report AdES before the data-write
+    // comparator can publish DB/DA/WRITE or allow a memory transaction.
+    state.reset();
+    constexpr std::uint32_t watched_misaligned_store = 0x80020002U;
+    constexpr std::uint32_t misaligned_store_pc = base + 0x3C0U;
+    state.set_pc(misaligned_store_pc);
+    state.set_next_pc(misaligned_store_pc + 4U);
+    state.write_gpr(1U, watched_misaligned_store);
+    state.write_gpr(8U, 0xDEADBEEFU);
+    state.write_cop0(cop0_bda, watched_misaligned_store);
+    state.write_cop0(cop0_bdam, 0xFFFFFFFFU);
+    state.write_cop0(cop0_dcic,
+        cop0_dcic_de | cop0_dcic_dae | cop0_dcic_dw |
+        cop0_dcic_kd | cop0_dcic_tr);
+    if (memory.write32(misaligned_store_pc, 0xAC280000U) !=
+            MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        (state.read_cop0(cop0_cause) & 0x7CU) != (5U << 2U) ||
+        state.read_cop0(cop0_bad_vaddr) != watched_misaligned_store ||
+        (state.read_cop0(cop0_dcic) &
+            (cop0_dcic_db | cop0_dcic_da | cop0_dcic_write)) != 0U)
+        return fail(__LINE__);
+
     // A user-mode access to KSEG raises the architectural address error;
     // KD must not convert that privilege fault into a data breakpoint.
     state.reset();
