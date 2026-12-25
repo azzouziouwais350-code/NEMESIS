@@ -1159,7 +1159,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         nemesis::psx_exe_header_size + 0xFFCU, 0xFACEB00CU);
     SyntheticBootDisc nested_fixture{};
     if (!populate_synthetic_boot_disc(
-            nested_fixture, nested_executable, true, true))
+            nested_fixture, nested_executable, true, true, 20U, true))
         return fail(__LINE__);
     const auto nested_bin_path = root / "nested.bin";
     const auto nested_cue_path = root / "nested.cue";
@@ -1404,7 +1404,7 @@ auto test_psx_exe_loader() -> bool {
         nemesis::psx_exe_header_size + 0xFFCU, 0xC0DEC0DEU);
     SyntheticBootDisc multi_sector_disc{};
     if (!populate_synthetic_boot_disc(
-            multi_sector_disc, multi_sector_executable, true, true))
+            multi_sector_disc, multi_sector_executable, true, true, 20U, true))
         return false;
     nemesis::mips::PsxBus multi_sector_bus{};
     CpuState multi_sector_state{};
