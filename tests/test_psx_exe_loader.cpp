@@ -115,7 +115,8 @@ auto make_iso_record(
 auto populate_synthetic_boot_disc(
     SyntheticBootDisc& disc, std::span<const std::byte> executable,
     bool config_spans_sectors = false, bool nested_executable = false,
-    std::uint32_t root_directory_lba = 20U) -> bool {
+    std::uint32_t root_directory_lba = 20U,
+    bool reverse_root_entries = false) -> bool {
     const auto config_lba = root_directory_lba + 1U;
     const auto nested_directory_lba = root_directory_lba + 4U;
     const auto executable_lba = nested_executable ? root_directory_lba + 5U :
@@ -161,6 +162,17 @@ auto populate_synthetic_boot_disc(
         nested_executable
             ? std::span<const std::uint8_t>(directory_id)
             : std::span<const std::uint8_t>(executable_id));
+    if (reverse_root_entries) {
+        std::array<std::uint8_t, 255U> config_record{};
+        std::array<std::uint8_t, 255U> second_record{};
+        std::copy_n(root.begin(), first_length, config_record.begin());
+        std::copy_n(root.begin() + static_cast<std::ptrdiff_t>(first_length),
+                    second_length, second_record.begin());
+        std::fill(root.begin(), root.end(), 0U);
+        std::copy_n(second_record.begin(), second_length, root.begin());
+        std::copy_n(config_record.begin(), first_length,
+                    root.begin() + static_cast<std::ptrdiff_t>(second_length));
+    }
     if (nested_executable) {
         make_iso_record(std::span<std::uint8_t>(disc.sectors[nested_directory_lba]),
                         executable_lba, static_cast<std::uint32_t>(
@@ -1340,6 +1352,23 @@ auto test_psx_exe_loader() -> bool {
         boot_state.read_gpr(28U) != 0x12345678U ||
         step_instruction(boot_state, boot_bus) != StepResult::executed ||
         boot_state.read_gpr(8U) != 42U)
+        return false;
+
+    // SYSTEM.CNF is deliberately placed after the executable directory
+    // entry. Host-side boot discovery must search by identifier, not record
+    // position, before resolving the BOOT path.
+    SyntheticBootDisc reordered_boot_disc{};
+    if (!populate_synthetic_boot_disc(
+            reordered_boot_disc, boot_fixture, false, false, 20U, true))
+        return false;
+    nemesis::mips::PsxBus reordered_boot_bus{};
+    CpuState reordered_boot_state{};
+    const auto reordered_boot = nemesis::mips::load_psx_exe_from_disc(
+        reordered_boot_disc, 1U, reordered_boot_state, reordered_boot_bus,
+        boot_directory_scratch, boot_config_scratch, boot_executable_buffer);
+    if (!reordered_boot ||
+        reordered_boot.executable_size != boot_fixture.size() ||
+        reordered_boot_state.pc() != 0x80010000U)
         return false;
 
     // Missing tracks and undersized caller buffers fail before changing CPU
