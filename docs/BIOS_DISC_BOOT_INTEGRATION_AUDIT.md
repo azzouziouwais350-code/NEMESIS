@@ -367,3 +367,10 @@ The synthetic guest BIOS test now declares a 4096-byte root directory in the PVD
 This validates a guest-issued second-block read and subsequent lookup for the tested layout. It does **not** yet implement a loop over all sectors in an arbitrary directory extent: the second block is explicitly requested and replaces the first block in the scratch buffer. The parser still uses a fixture-specific SYSTEM.CNF BOOT offset and fixed-length path component; nested guest path resolution and arbitrary-length guest EXE streaming remain open.
 
 Workflow `51850707726`: Ubuntu/GCC and Ubuntu/Clang tests plus tests-disabled production builds passed; Windows/MSVC was still running when this audit entry was written.
+
+
+## ReadN/ReadS command acknowledgement before sector data — 2026-12-25
+
+The controller now raises INT3 when ReadN or ReadS is accepted and schedules the first sector at the existing cycle-paced sector boundary. If the sector becomes ready while the command INT3 is still pending, the model retains one deferred data-ready event; acknowledging INT3 promotes that event to INT1 and refreshes the CD-ROM IRQ line. Init and command-error paths clear the deferred event. Tests exercise delayed command acknowledgement across a sector boundary and explicitly acknowledge ReadN/ReadS command responses before DMA/PIO sector service.
+
+This is a focused event-ordering improvement, not a complete hardware-accurate CD-ROM IRQ queue: the model still has a bounded single deferred data event and approximates spindle/seek latency. Workflow `51851913236` passed GCC and Clang test + production configurations; Windows/MSVC remained in progress at the time of this audit.
