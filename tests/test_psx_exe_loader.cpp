@@ -1311,10 +1311,11 @@ auto check_cue_disc_boot_handoff() -> bool {
         (void)machine.bus().read32(0x80011000U, bss_first_debug);
         (void)machine.bus().read32(0x80011004U, bss_tail_debug);
         std::fprintf(stderr,
-            "EXE guest header state: pc=%08X gp=%08X sp=%08X fp=%08X r11=%08X header_sp_offset=%08X bss0=%08X bss1=%08X\\n",
+            "EXE guest header state: pc=%08X gp=%08X sp=%08X fp=%08X r11=%08X header_sp_offset=%08X r14=%08X r15=%08X bss0=%08X bss1=%08X\\n",
             machine.cpu().pc(), machine.cpu().read_gpr(28U),
             machine.cpu().read_gpr(29U), machine.cpu().read_gpr(30U),
             machine.cpu().read_gpr(11U), stack_offset_word,
+            machine.cpu().read_gpr(14U), machine.cpu().read_gpr(15U),
             bss_first_debug, bss_tail_debug);
         return fail(__LINE__);
     }
