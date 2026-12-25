@@ -259,6 +259,56 @@ template <typename ReadSector>
         volume, directory, output, true, read_sector);
 }
 
+ 
+// Searches a directory extent one logical block at a time. This avoids
+// allocating the complete directory merely to locate a single entry and
+// supports root directories larger than the caller's sector scratch buffer.
+template <typename ReadSector>
+[[nodiscard]] auto find_iso9660_directory_entry_in_extent(
+    const Iso9660PrimaryVolumeDescriptor& volume,
+    const Iso9660DirectoryRecord& directory,
+    std::span<const std::uint8_t> identifier,
+    ReadSector&& read_sector,
+    Iso9660DirectoryRecord& output) -> Iso9660Error {
+    if ((directory.flags & 0x02U) == 0U ||
+        directory.volume_sequence_number != volume.volume_sequence_number ||
+        directory.data_length == 0U)
+        return Iso9660Error::invalid_file_record;
+    if ((directory.flags & 0x80U) != 0U)
+        return Iso9660Error::unsupported_multi_extent;
+    if (directory.file_unit_size != 0U ||
+        directory.interleave_gap_size != 0U)
+        return Iso9660Error::unsupported_interleaving;
+    const auto sector_count =
+        (static_cast<std::uint64_t>(directory.data_length) + 2047U) / 2048U;
+    if (directory.extent_lba >= volume.volume_space_size ||
+        sector_count > volume.volume_space_size - directory.extent_lba)
+        return Iso9660Error::invalid_file_record;
+
+    std::array<std::uint8_t, 2048U> sector{};
+    for (std::uint64_t index = 0U; index < sector_count; ++index) {
+        if (!read_sector(
+                directory.extent_lba + static_cast<std::uint32_t>(index),
+                std::span<std::uint8_t, 2048U>(sector)))
+            return Iso9660Error::sector_read_failed;
+        const auto remaining =
+            static_cast<std::size_t>(directory.data_length) -
+            static_cast<std::size_t>(index * 2048U);
+        const auto bytes_in_block = std::min(remaining, sector.size());
+        Iso9660DirectoryRecord candidate{};
+        const auto error = find_iso9660_directory_entry(
+            std::span<const std::uint8_t>(sector).first(bytes_in_block),
+            identifier, candidate);
+        if (error == Iso9660Error::none) {
+            output = candidate;
+            return Iso9660Error::none;
+        }
+        if (error != Iso9660Error::directory_entry_not_found)
+            return error;
+    }
+    return Iso9660Error::directory_entry_not_found;
+}
+
 // Parses the ISO 9660 Primary Volume Descriptor (type 1, identifier CD001,
 // version 1) from a 2048-byte user-data sector. The current reader supports
 // bounded single-extent files, exact directory identifiers and slash-separated
