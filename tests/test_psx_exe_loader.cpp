@@ -798,9 +798,11 @@ auto check_cue_disc_boot_handoff() -> bool {
     }
 
     // Guest-side PS-X EXE header handoff. Header fields are in the first
-    // sector; the five payload words are in the second sector.
+    // sector; the payload sectors are staged contiguously at 0x7800 and
+    // 0x8000 by the guest's preceding CD-ROM/DMA3 requests. Copy the complete
+    // header-declared payload instead of a fixture-sized handful of words.
     constexpr std::array<std::uint32_t, 42U> bios_executable_handoff_program{
-        0x3C068000U, // lui   r6, 0x8000 (cached alias of DMA buffer)
+        0x3C068000U, // lui   r6, 0x8000 (cached alias of EXE header buffer)
         0x34C67000U, // ori   r6, r6, 0x7000
         0x8CDC0014U, // lw    r28, 0x14(r6) (GP)
         0x00000000U, // nop (load delay)
@@ -810,8 +812,8 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x00000000U, // nop
         0x03ABE821U, // addu  r29, r29, r11 (initial SP)
         0x03A0F021U, // addu  r30, r29, r0 (initial FP)
-        // Clear the PS-X EXE BSS range using the header fields, not a
-        // fixture-specific address. A byte loop also handles an unaligned size.
+        // Clear the PS-X EXE BSS range using the header fields, including
+        // sizes that are not word-aligned.
         0x8CCE0028U, // lw    r14, 0x28(r6) (BSS address)
         0x00000000U, // nop (R3000A load delay)
         0x8CCF002CU, // lw    r15, 0x2C(r6) (BSS size)
@@ -823,25 +825,25 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x25EFFFFFU, // addiu r15, r15, -1
         0x15E0FFFCU, // bne   r15, r0, BSS loop
         0x00000000U, // nop (branch delay slot)
-        0x3C0D8000U, // lui   r13, 0x8000 (payload-sector alias)
+        0x3C0D8000U, // lui   r13, 0x8000 (first payload-sector alias)
         0x35AD7800U, // ori   r13, r13, 0x7800
-        0x8DA70000U, // lw    r7, 0(r13) (first payload word)
+        0x8CCC0018U, // lw    r12, 0x18(r6) (payload destination)
         0x00000000U, // nop
-        0x8DA80004U, // lw    r8, 4(r13)
+        0x8CCE001CU, // lw    r14, 0x1C(r6) (payload byte length)
         0x00000000U, // nop
-        0x8DA90008U, // lw    r9, 8(r13)
-        0x00000000U, // nop
-        0x8DAA000CU, // lw    r10, 12(r13)
-        0x00000000U, // nop
-        0x8DAB0010U, // lw    r11, 16(r13)
+        0x000E7082U, // srl   r14, r14, 2 (word count)
+        0x11C00009U, // beq   r14, r0, payload copy complete
+        0x00000000U, // nop (branch delay slot)
+        0x8DA70000U, // lw    r7, 0(r13)
         0x00000000U, // nop (load delay)
-        0x3C0CA001U, // lui   r12, 0xA001 (uncached load-address alias)
         0xAD870000U, // sw    r7, 0(r12)
-        0xAD880004U, // sw    r8, 4(r12)
-        0xAD890008U, // sw    r9, 8(r12)
-        0xAD8A000CU, // sw    r10, 12(r12)
-        0xAD8B0010U, // sw    r11, 16(r12)
-        0x3C0A8001U, // lui   r10, 0x8001 (entry point)
+        0x25AD0004U, // addiu r13, r13, 4
+        0x258C0004U, // addiu r12, r12, 4
+        0x25CEFFFFU, // addiu r14, r14, -1
+        0x15C0FFF7U, // bne   r14, r0, payload copy loop
+        0x00000000U, // nop (branch delay slot)
+        0x8CCA0010U, // lw    r10, 0x10(r6) (entry point)
+        0x00000000U, // nop (load delay)
         0x01400008U, // jr    r10
         0x00000000U  // nop (jump delay slot)
     };
@@ -1275,7 +1277,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // Execute the synthetic firmware's guest-side EXE setup, BSS clearing,
     // payload copy and jump. The host does not call the host EXE loader.
     for (std::size_t instruction = 0U;
-         instruction < bios_executable_handoff_program.size() + 64U &&
+         instruction < bios_executable_handoff_program.size() + 0x1000U * 2U + 128U &&
              machine.cpu().pc() != 0x80010000U; ++instruction) {
         const auto result = machine.step();
         if (result == nemesis::mips::StepResult::waiting) continue;
@@ -1304,6 +1306,14 @@ auto check_cue_disc_boot_handoff() -> bool {
             machine.cpu().pc(), machine.cpu().read_gpr(28U),
             machine.cpu().read_gpr(29U), machine.cpu().read_gpr(30U),
             machine.cpu().read_gpr(11U), stack_offset_word);
+        return fail(__LINE__);
+    }
+    std::uint32_t loaded_payload_tail_marker = 0U;
+    if (machine.bus().read32(0x00010FFCU, loaded_payload_tail_marker) !=
+            nemesis::mips::MemoryAccess::success ||
+        loaded_payload_tail_marker != 0xC0DEC0DEU) {
+        std::fprintf(stderr, "[BOOT] full guest payload copy marker=%08X\\n",
+            loaded_payload_tail_marker);
         return fail(__LINE__);
     }
     std::uint32_t loaded_payload_first = 0U;
