@@ -479,51 +479,116 @@ auto check_cue_disc_boot_handoff() -> bool {
         }
     }
 
-    // Third guest program reads the first root record's SYSTEM.CNF extent
-    // through CD-ROM ReadS and DMA3. It is placed after the fixed IRQ vector.
+    // Third guest program scans root-directory records for SYSTEM.CNF;1.
+    // It uses guest loads and branches rather than assuming the first record
+    // is the configuration file.
     constexpr std::size_t bios_system_cnf_program_offset = 108U;
-    constexpr std::array<std::uint32_t, 37U> bios_system_cnf_program{
-        // Parse the first root-directory record's both-endian extent field.
-        // This fixture places SYSTEM.CNF;1 in that first record; name matching
-        // and general directory iteration remain a later firmware milestone.
-        0x3C068000U, // lui   r6, 0x8000
-        0x34C65000U, // ori   r6, r6, 0x5000 (DMA'd root directory)
-        0x90C20002U, // lbu   r2, 2(r6) (extent byte 0)
-        0x00000000U, // nop (R3000A load delay)
-        0x90C30003U, // lbu   r3, 3(r6) (extent byte 1)
-        0x00000000U, // nop (R3000A load delay)
-        0x00031A00U, // sll   r3, r3, 8
-        0x00431025U, // or    r2, r2, r3
-        0x90C30004U, // lbu   r3, 4(r6) (extent byte 2)
-        0x00000000U, // nop (R3000A load delay)
-        0x00031C00U, // sll   r3, r3, 16
-        0x00431025U, // or    r2, r2, r3
-        0x90C30005U, // lbu   r3, 5(r6) (extent byte 3)
-        0x00000000U, // nop (R3000A load delay)
-        0x00031E00U, // sll   r3, r3, 24
-        0x00431025U, // or    r2, r2, r3
-        0x3C09A000U, // lui   r9, 0xA000
-        0xAD22501CU, // sw    r2, 0x501C(r9) (discovered SYSTEM.CNF LBA)
-        0x8D22501CU, // lw    r2, 0x501C(r9)
-        0x00000000U, // nop (R3000A load delay)
-        0x0FF00190U, // jal   0xBFC00640 (full LBA-to-MSF helper)
-        0x00000000U, // nop (call delay slot)
-        0xA0260002U, // sb    r6, 2(r1) (minute BCD)
-        0xA0270002U, // sb    r7, 2(r1) (second BCD)
-        0xA0280002U, // sb    r8, 2(r1) (frame BCD)
-        0x24020002U, // addiu r2, r0, 2 (Setloc)
-        0xA0220001U, // sb    r2, 1(r1)
-        0x2402001BU, // addiu r2, r0, 0x1B (ReadS)
-        0xA0220001U, // sb    r2, 1(r1)
-        0x24020080U, // addiu r2, r0, 0x80 (enable data request)
-        0xA0220003U, // sb    r2, 3(r1)
-        0x24026000U, // addiu r2, r0, 0x6000 (SYSTEM.CNF destination)
-        0xAC820000U, // sw    r2, 0(r4) (DMA3 MADR)
-        0x24020200U, // addiu r2, r0, 512 (DMA3 BCR words)
-        0xAC820004U, // sw    r2, 4(r4)
-        0x3C021100U, // lui   r2, 0x1100 (manual, from RAM, start)
-        0xAC820008U  // sw    r2, 8(r4) (DMA3 CHCR)
+    std::vector<std::uint32_t> bios_system_cnf_program;
+    const auto emit_system_guest = [&](std::uint32_t instruction) {
+        bios_system_cnf_program.push_back(instruction);
     };
+    const auto emit_system_branch = [&](std::uint32_t opcode) {
+        const auto index = bios_system_cnf_program.size();
+        emit_system_guest(opcode);
+        return index;
+    };
+    const auto patch_system_branch = [&](std::size_t index, std::size_t target) {
+        const auto displacement = static_cast<std::int32_t>(target) -
+            static_cast<std::int32_t>(index + 1U);
+        bios_system_cnf_program[index] =
+            (bios_system_cnf_program[index] & 0xFFFF0000U) |
+            static_cast<std::uint16_t>(displacement);
+    };
+    const auto system_lbu = [](std::uint32_t rt, std::uint32_t rs,
+                                std::uint16_t offset) {
+        return 0x90000000U | (rs << 21U) | (rt << 16U) | offset;
+    };
+    const auto system_addiu = [](std::uint32_t rt, std::uint32_t rs,
+                                  std::uint16_t immediate) {
+        return 0x24000000U | (rs << 21U) | (rt << 16U) | immediate;
+    };
+    constexpr std::array<std::uint8_t, 12U> system_cnf_identifier{
+        'S','Y','S','T','E','M','.','C','N','F',';','1'};
+    emit_system_guest(0x3C068000U); // lui r6, 0x8000 (root directory)
+    emit_system_guest(0x34C65000U); // ori r6, r6, 0x5000
+    const auto system_search_loop = bios_system_cnf_program.size();
+    emit_system_guest(system_lbu(2U, 6U, 0U));
+    emit_system_guest(0U);
+    const auto system_empty_directory = emit_system_branch(0x10400000U);
+    emit_system_guest(0U);
+    emit_system_guest(system_lbu(3U, 6U, 32U));
+    emit_system_guest(0U);
+    emit_system_guest(system_addiu(8U, 0U, 12U));
+    const auto system_wrong_identifier_length =
+        emit_system_branch(0x14680000U); // bne r3, r8, advance
+    emit_system_guest(0U);
+    std::vector<std::size_t> system_name_mismatches;
+    for (std::size_t i = 0U; i < system_cnf_identifier.size(); ++i) {
+        emit_system_guest(system_lbu(2U, 6U,
+            static_cast<std::uint16_t>(33U + i)));
+        emit_system_guest(0U);
+        emit_system_guest(system_addiu(3U, 0U, system_cnf_identifier[i]));
+        system_name_mismatches.push_back(
+            emit_system_branch(0x14430000U)); // bne r2, r3, advance
+        emit_system_guest(0U);
+    }
+
+    // Matching SYSTEM.CNF record: decode its extent and request the sector.
+    emit_system_guest(system_lbu(2U, 6U, 2U)); emit_system_guest(0U);
+    emit_system_guest(system_lbu(3U, 6U, 3U)); emit_system_guest(0U);
+    emit_system_guest(0x00031A00U);
+    emit_system_guest(0x00431025U);
+    emit_system_guest(system_lbu(3U, 6U, 4U)); emit_system_guest(0U);
+    emit_system_guest(0x00031C00U);
+    emit_system_guest(0x00431025U);
+    emit_system_guest(system_lbu(3U, 6U, 5U)); emit_system_guest(0U);
+    emit_system_guest(0x00031E00U);
+    emit_system_guest(0x00431025U);
+    emit_system_guest(0x3C09A000U);
+    emit_system_guest(0xAD22501CU); // save discovered SYSTEM.CNF LBA
+    emit_system_guest(0x8D22501CU);
+    emit_system_guest(0U);
+    emit_system_guest(0x0FF00190U); // jal 0xBFC00640 (LBA-to-MSF)
+    emit_system_guest(0U);
+    emit_system_guest(0xA0260002U);
+    emit_system_guest(0xA0270002U);
+    emit_system_guest(0xA0280002U);
+    emit_system_guest(system_addiu(2U, 0U, 2U)); // Setloc
+    emit_system_guest(0xA0220001U);
+    emit_system_guest(system_addiu(2U, 0U, 0x1BU)); // ReadS
+    emit_system_guest(0xA0220001U);
+    emit_system_guest(system_addiu(2U, 0U, 0x80U));
+    emit_system_guest(0xA0220003U);
+    emit_system_guest(system_addiu(2U, 0U, 0x6000U));
+    emit_system_guest(0xAC820000U);
+    emit_system_guest(system_addiu(2U, 0U, 512U));
+    emit_system_guest(0xAC820004U);
+    emit_system_guest(0x3C021100U);
+    emit_system_guest(0xAC820008U);
+    const auto system_request_done =
+        emit_system_branch(0x10000000U); // beq r0, r0, end
+    emit_system_guest(0U);
+
+    const auto system_advance_record = bios_system_cnf_program.size();
+    emit_system_guest(system_lbu(2U, 6U, 0U));
+    emit_system_guest(0U);
+    emit_system_guest(0x00C23021U); // addu r6, r6, r2
+    const auto system_restart_search = bios_system_cnf_program.size();
+    const auto system_search_address = 0xBFC00000U +
+        static_cast<std::uint32_t>(
+            (bios_system_cnf_program_offset + system_search_loop) * 4U);
+    emit_system_guest(0x08000000U |
+        ((system_search_address >> 2U) & 0x03FFFFFFU));
+    emit_system_guest(0U);
+    const auto system_failure_loop = bios_system_cnf_program.size();
+    emit_system_guest(0x1000FFFFU); // beq r0, r0, failure
+    emit_system_guest(0U);
+
+    patch_system_branch(system_empty_directory, system_failure_loop);
+    patch_system_branch(system_wrong_identifier_length, system_advance_record);
+    for (const auto branch : system_name_mismatches)
+        patch_system_branch(branch, system_advance_record);
+    patch_system_branch(system_request_done, bios_system_cnf_program.size());
     for (std::size_t instruction = 0U;
          instruction < bios_system_cnf_program.size(); ++instruction) {
         for (std::size_t lane = 0U; lane < 4U; ++lane) {
@@ -533,14 +598,19 @@ auto check_cue_disc_boot_handoff() -> bool {
         }
     }
     // After SYSTEM.CNF, jump around the fixed BIOS exception vector at
-    // 0xBFC00180. The handler occupies instruction slots 96-106; the target
-    // program starts at slot 165 (0xBFC00294).
-    constexpr std::array<std::uint32_t, 2U> bios_executable_jump_stub{
-        0x0BF000A5U, // j 0xBFC00294 (guest EXE request program)
-        0x00000000U  // nop (jump delay slot)
-    };
-    constexpr std::size_t bios_executable_jump_offset =
+    // 0xBFC00180. The executable program's address moves with the generated
+    // SYSTEM.CNF scanner, so encode its jump target from the actual offset.
+    const std::size_t bios_executable_jump_offset =
         bios_system_cnf_program_offset + bios_system_cnf_program.size();
+    const std::size_t bios_executable_program_offset =
+        bios_executable_jump_offset + 20U;
+    const std::uint32_t bios_executable_program_address = 0xBFC00000U +
+        static_cast<std::uint32_t>(bios_executable_program_offset * 4U);
+    const std::array<std::uint32_t, 2U> bios_executable_jump_stub{
+        0x08000000U |
+            ((bios_executable_program_address >> 2U) & 0x03FFFFFFU),
+        0x00000000U
+    };
     for (std::size_t instruction = 0U;
          instruction < bios_executable_jump_stub.size(); ++instruction) {
         for (std::size_t lane = 0U; lane < 4U; ++lane) {
@@ -554,8 +624,6 @@ auto check_cue_disc_boot_handoff() -> bool {
     // ten-byte filename from SYSTEM.CNF, instead of assuming GAME.EXE is
     // always the second record. The scan is bounded by the one-sector guest
     // directory buffer used by this synthetic firmware fixture.
-    constexpr std::size_t bios_executable_program_offset =
-        bios_executable_jump_offset + 20U;
     std::vector<std::uint32_t> bios_executable_program;
     const auto emit_guest = [&](std::uint32_t instruction) {
         bios_executable_program.push_back(instruction);
@@ -1037,9 +1105,9 @@ auto check_cue_disc_boot_handoff() -> bool {
             return fail(__LINE__);
         }
     }
-    if (machine.cpu().pc() != 0xBFC00294U) {
-        std::fprintf(stderr, "[BOOT] jump target pc=%08X expected=BFC00294\\n",
-            machine.cpu().pc());
+    if (machine.cpu().pc() != bios_executable_program_address) {
+        std::fprintf(stderr, "[BOOT] jump target pc=%08X expected=%08X\\n",
+            machine.cpu().pc(), bios_executable_program_address);
         return fail(__LINE__);
     }
     const std::uint32_t bios_executable_program_end_pc =
