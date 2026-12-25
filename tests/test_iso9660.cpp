@@ -231,7 +231,7 @@ auto test_iso9660() -> bool {
         return fail(750);
     boot_config = nested_boot_config;
 
-    constexpr std::array<std::uint8_t, 3U> dir_name{'D','I','R'};
+    constexpr std::array<std::uint8_t, 5U> dir_name{'D','I','R',';','1'};
     constexpr std::array<std::uint8_t, 10U> game_name{
         'G','A','M','E','.','E','X','E',';','1'};
     std::array<std::uint8_t, 2048U> root_directory{};
