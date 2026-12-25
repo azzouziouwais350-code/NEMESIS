@@ -26,6 +26,7 @@ enum class CpuStoreContinuationPhase : std::uint8_t {
 struct CpuStoreArchitecturalGuard final {
     std::uint32_t pc{};
     std::uint32_t next_pc{};
+    std::uint32_t cop0_status{};
     std::uint32_t pending_load_value{};
     std::uint8_t pending_load_register{};
     bool in_delay_slot{};
@@ -168,6 +169,7 @@ struct CpuStoreContinuationState final {
     bool in_delay_slot,
     bool delay_slot_branch_taken,
     std::uint32_t delay_slot_target_address,
+    std::uint32_t cop0_status,
     bool pending_load_valid,
     std::uint8_t pending_load_register,
     std::uint32_t pending_load_value,
@@ -184,7 +186,7 @@ struct CpuStoreContinuationState final {
         in_delay_slot != state.in_delay_slot)
         return false;
     state.architectural_guard = CpuStoreArchitecturalGuard{
-        pc, next_pc, pending_load_value, pending_load_register,
+        pc, next_pc, cop0_status, pending_load_value, pending_load_register,
         in_delay_slot, delay_slot_branch_taken, delay_slot_target_address,
         pending_load_valid, true};
     return true;
@@ -197,7 +199,7 @@ struct CpuStoreContinuationState final {
     std::uint32_t pending_load_value,
     CpuStoreContinuationState& state) noexcept -> bool {
     return capture_cpu_store_architectural_guard(
-        pc, next_pc, in_delay_slot, false, 0U, pending_load_valid,
+        pc, next_pc, in_delay_slot, false, 0U, 0U, pending_load_valid,
         pending_load_register, pending_load_value, state);
 }
 
@@ -211,6 +213,7 @@ struct CpuStoreContinuationState final {
     bool in_delay_slot,
     bool delay_slot_branch_taken,
     std::uint32_t delay_slot_target_address,
+    std::uint32_t cop0_status,
     std::uint32_t rs_value,
     std::uint32_t rt_value,
     bool pending_load_valid,
@@ -225,6 +228,7 @@ struct CpuStoreContinuationState final {
         in_delay_slot == guard.in_delay_slot &&
         delay_slot_branch_taken == guard.delay_slot_branch_taken &&
         delay_slot_target_address == guard.delay_slot_target_address &&
+        cop0_status == guard.cop0_status &&
         rs_value == state.rs_value && rt_value == state.rt_value &&
         pending_load_valid == guard.pending_load_valid &&
         pending_load_register == guard.pending_load_register &&
@@ -240,7 +244,8 @@ struct CpuStoreContinuationState final {
     bool pending_load_valid, std::uint8_t pending_load_register,
     std::uint32_t pending_load_value) noexcept -> bool {
     return cpu_store_architectural_guard_matches(
-        state, pc, next_pc, in_delay_slot, false, 0U, rs_value, rt_value,
+        state, pc, next_pc, in_delay_slot, false, 0U,
+        state.architectural_guard.cop0_status, rs_value, rt_value,
         pending_load_valid, pending_load_register, pending_load_value);
 }
 
