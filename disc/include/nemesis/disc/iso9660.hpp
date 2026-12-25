@@ -454,9 +454,9 @@ template <typename ReadSector>
                       path.begin() + static_cast<std::ptrdiff_t>(component_end),
                       ';') ==
                 path.begin() + static_cast<std::ptrdiff_t>(component_end)) {
-            constexpr std::array<std::uint8_t, 2U> default_version{'；','1'};
+            constexpr std::size_t version_suffix_size = 2U;
             std::array<std::uint8_t, 257U> versioned_component{};
-            if (component_length + default_version.size() <=
+            if (component_length + version_suffix_size <=
                 versioned_component.size()) {
                 std::copy(component_bytes.begin(), component_bytes.end(),
                           versioned_component.begin());
@@ -466,7 +466,7 @@ template <typename ReadSector>
                     directory_bytes,
                     std::span<const std::uint8_t>(
                         versioned_component.data(),
-                        component_length + default_version.size()),
+                        component_length + version_suffix_size),
                     found);
             }
         }
