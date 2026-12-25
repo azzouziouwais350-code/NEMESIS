@@ -241,6 +241,36 @@ auto test_iso9660() -> bool {
         return fail(24);
     }
 
+    // Exercise descriptor scanning in the complete boot-discovery path,
+    // not only in the standalone PVD reader. The PVD is deliberately moved
+    // behind a boot record and supplementary descriptor.
+    const auto reordered_descriptor_boot_reader = [&](
+        std::uint32_t lba, std::span<std::uint8_t, 2048U> bytes) {
+        if (lba == 16U || lba == 17U || lba == 19U) {
+            std::fill(bytes.begin(), bytes.end(), 0U);
+            bytes[1U] = 'C'; bytes[2U] = 'D'; bytes[3U] = '0';
+            bytes[4U] = '0'; bytes[5U] = '1'; bytes[6U] = 1U;
+            bytes[0U] = lba == 19U ? 255U : (lba == 16U ? 0U : 2U);
+            return true;
+        }
+        if (lba == 18U) {
+            std::copy(sector.begin(), sector.end(), bytes.begin());
+            return true;
+        }
+        return iso_sector_reader(lba, bytes);
+    };
+    Iso9660BootExecutableInfo reordered_descriptor_boot_info{};
+    std::array<std::uint8_t, 64U> reordered_descriptor_executable{};
+    if (read_iso9660_boot_executable(
+            reordered_descriptor_boot_reader, directory_scratch,
+            system_cnf_scratch, reordered_descriptor_executable,
+            reordered_descriptor_boot_info) != Iso9660Error::none ||
+        reordered_descriptor_boot_info.system_cnf_file.extent_lba != 50U ||
+        reordered_descriptor_boot_info.executable_file.extent_lba != 40U ||
+        reordered_descriptor_executable.front() != 0xA5U ||
+        reordered_descriptor_executable.back() != 0xA5U)
+        return fail(29);
+
     // Both caller-owned output buffers are checked before publishing boot
     // metadata. A short SYSTEM.CNF buffer must fail before any sector payload
     // is copied; a short executable buffer must fail after path discovery but
