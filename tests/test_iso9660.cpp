@@ -602,6 +602,22 @@ auto test_iso9660() -> bool {
         file_bytes[2049U] != 0x12U)
         return fail(11);
 
+    // If a later sector fails, the destination must retain its old contents.
+    std::array<std::uint8_t, 2050U> failed_read_output{};
+    failed_read_output.fill(0xA5U);
+    const auto failing_sector_reader = [](
+        std::uint32_t lba, std::span<std::uint8_t, 2048U> bytes) {
+        if (lba == 101U) return false;
+        std::fill(bytes.begin(), bytes.end(), 0x3CU);
+        return true;
+    };
+    if (read_iso9660_file(
+            descriptor, file, failed_read_output, failing_sector_reader) !=
+            Iso9660Error::sector_read_failed ||
+        failed_read_output.front() != 0xA5U ||
+        failed_read_output.back() != 0xA5U)
+        return fail(21);
+
     std::array<std::uint8_t, 16U> too_small{};
     if (read_iso9660_file(
             descriptor, file, too_small, sector_reader) !=
