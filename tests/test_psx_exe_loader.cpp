@@ -436,7 +436,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x3C09A000U, // lui   r9, 0xA000
         0x8D225018U, // lw    r2, 0x5018(r9) (discovered root LBA)
         0x00000000U, // nop (R3000A load delay)
-        0x0FF00800U, // jal   0xBFC00640 (full LBA-to-MSF helper)
+        0x0FF00800U, // jal   0xBFC02000 (full LBA-to-MSF helper)
         0x00000000U, // nop (call delay slot)
         0xA0260002U, // sb    r6, 2(r1) (minute BCD)
         0xA0270002U, // sb    r7, 2(r1) (second BCD)
@@ -548,7 +548,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     emit_system_guest(0xAD22501CU); // save discovered SYSTEM.CNF LBA
     emit_system_guest(0x8D22501CU);
     emit_system_guest(0U);
-    emit_system_guest(0x0FF00800U); // jal 0xBFC00640 (LBA-to-MSF)
+    emit_system_guest(0x0FF00800U); // jal 0xBFC02000 (LBA-to-MSF)
     emit_system_guest(0U);
     emit_system_guest(0xA0260002U);
     emit_system_guest(0xA0270002U);
@@ -708,7 +708,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     emit_guest(0xAD225020U); // sw r2, 0x5020(r9)
     emit_guest(0x8D225020U); // lw r2, 0x5020(r9)
     emit_guest(guest_nop);
-    emit_guest(0x0FF00800U); // jal 0xBFC00640 (LBA-to-MSF)
+    emit_guest(0x0FF00800U); // jal 0xBFC02000 (LBA-to-MSF)
     emit_guest(guest_nop);
     emit_guest(0xA0260002U); // minute BCD
     emit_guest(0xA0270002U); // second BCD
@@ -768,7 +768,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x8D225020U, // lw    r2, 0x5020(r9)
         0x00000000U, // nop (R3000A load delay)
         0x24420001U, // addiu r2, r2, 1 (payload sector)
-        0x0FF00800U, // jal   0xBFC00640 (full LBA-to-MSF helper)
+        0x0FF00800U, // jal   0xBFC02000 (full LBA-to-MSF helper)
         0x00000000U, // nop (call delay slot)
         0xA0260002U, // sb    r6, 2(r1) (minute BCD)
         0xA0270002U, // sb    r7, 2(r1) (second BCD)
