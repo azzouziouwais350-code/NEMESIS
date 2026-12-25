@@ -1050,9 +1050,9 @@ auto check_cue_disc_boot_handoff() -> bool {
     }
     if (machine.cpu().pc() != 0xBFC001B0U) return fail(__LINE__);
 
-    // The guest now requests SYSTEM.CNF using the extent extracted from the
-    // first root-directory record, without host-side LBA selection.
-    constexpr std::uint32_t bios_system_cnf_program_end_pc =
+    // The guest now finds SYSTEM.CNF by its root-directory identifier and
+    // requests its discovered extent without host-side LBA selection.
+    const std::uint32_t bios_system_cnf_program_end_pc =
         0xBFC00000U +
         static_cast<std::uint32_t>(
             (bios_system_cnf_program_offset + bios_system_cnf_program.size()) * 4U);
