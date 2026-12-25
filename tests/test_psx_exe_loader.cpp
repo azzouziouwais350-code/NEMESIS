@@ -235,7 +235,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // enables the CD-ROM data request, and programs DMA3 (DPCR, DICR, MADR,
     // BCR and CHCR). The host advances the shared hardware clock; it does not
     // write the DMA registers or copy sector bytes into RAM.
-    constexpr std::array<std::uint32_t, 52U> bios_program{
+    constexpr std::array<std::uint32_t, 58U> bios_program{
         0x3C011F80U, // lui   r1, 0x1F80
         0x34211800U, // ori   r1, r1, 0x1800
         0xA0200000U, // sb    r0, 0(r1)   (select CD-ROM index 0)
@@ -287,7 +287,14 @@ auto check_cue_disc_boot_handoff() -> bool {
         0xACE80000U, // sw    r8, 0(r7) (guest acknowledges DMA3 IRQ)
         0x8CE90000U, // lw    r9, 0(r7) (read back I_STAT)
         0x00000000U, // nop   (R3000A load delay)
-        0xAD49500CU  // sw    r9, 0x500C(r10) (save status uncached)
+        0xAD49500CU, // sw    r9, 0x500C(r10) (save status uncached)
+        // Guest-side PVD root-record extraction after the PVD DMA completes.
+        0x3C068000U, // lui   r6, 0x8000 (cached PVD buffer)
+        0x34C64000U, // ori   r6, r6, 0x4000
+        0x90C7409EU, // lbu   r7, 0x409E(r6) (root extent LBA low byte)
+        0x00000000U, // nop (R3000A load delay)
+        0x3C09A000U, // lui   r9, 0xA000 (uncached result)
+        0xAD275018U  // sw    r7, 0x5018(r9)
     };
     for (std::size_t instruction = 0U;
          instruction < bios_program.size(); ++instruction) {
@@ -345,7 +352,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     for (std::size_t instruction = 0U;
          instruction < bios_root_directory_program.size(); ++instruction) {
         for (std::size_t lane = 0U; lane < 4U; ++lane) {
-            bios[instruction * 4U + 52U * 4U + lane] = static_cast<std::byte>(
+            bios[instruction * 4U + bios_program.size() * 4U + lane] = static_cast<std::byte>(
                 bios_root_directory_program[instruction] >> (lane * 8U));
         }
     }
@@ -375,7 +382,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     for (std::size_t instruction = 0U;
          instruction < bios_system_cnf_program.size(); ++instruction) {
         for (std::size_t lane = 0U; lane < 4U; ++lane) {
-            bios[(52U + bios_root_directory_program.size() + instruction) * 4U + lane] =
+            bios[(bios_program.size() + bios_root_directory_program.size() + instruction) * 4U + lane] =
                 static_cast<std::byte>(
                     bios_system_cnf_program[instruction] >> (lane * 8U));
         }
@@ -384,10 +391,10 @@ auto check_cue_disc_boot_handoff() -> bool {
     // 0xBFC00180. The handler occupies instruction slots 96-106; the target
     // program starts at slot 108 (0xBFC001B0).
     constexpr std::array<std::uint32_t, 2U> bios_executable_jump_stub{
-        0x0BF0006CU, // j 0xBFC001B0
+        0x0BF00072U, // j 0xBFC001C8 (guest EXE request program)
         0x00000000U  // nop (jump delay slot)
     };
-    constexpr std::size_t bios_executable_jump_offset = 52U + 18U + 18U;
+    constexpr std::size_t bios_executable_jump_offset = bios_program.size() + bios_root_directory_program.size() + bios_system_cnf_program.size();
     for (std::size_t instruction = 0U;
          instruction < bios_executable_jump_stub.size(); ++instruction) {
         for (std::size_t lane = 0U; lane < 4U; ++lane) {
@@ -419,7 +426,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         0xAC820008U  // sw    r2, 8(r4) (DMA3 CHCR)
     };
     constexpr std::size_t bios_executable_program_offset =
-        52U + 18U + 18U + 20U;
+        bios_program.size() + bios_root_directory_program.size() + bios_system_cnf_program.size() + 20U;
     for (std::size_t instruction = 0U;
          instruction < bios_executable_program.size(); ++instruction) {
         for (std::size_t lane = 0U; lane < 4U; ++lane) {
@@ -565,6 +572,11 @@ auto check_cue_disc_boot_handoff() -> bool {
          instruction < bios_program.size(); ++instruction) {
         if (machine.step() != nemesis::mips::StepResult::executed) return false;
     }
+    std::uint32_t guest_root_directory_lba = 0U;
+    if (machine.bus().read32(0x00005018U, guest_root_directory_lba) !=
+            nemesis::mips::MemoryAccess::success ||
+        guest_root_directory_lba != 20U)
+        return false;
     for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
         std::uint32_t actual = 0U;
         const auto offset = word_index * 4U;
