@@ -689,6 +689,59 @@ auto test_iso9660() -> bool {
         Iso9660Error::directory_entry_not_found)
         return fail(9);
 
+    // The streaming lookup must continue into the second logical block
+    // without requiring a 4096-byte directory allocation.
+    auto streaming_root = descriptor.root_directory;
+    streaming_root.data_length = 4096U;
+    streaming_root.extent_lba = 200U;
+    std::array<std::uint8_t, 2048U> streaming_first{};
+    std::array<std::uint8_t, 2048U> streaming_second{};
+    constexpr std::array<std::uint8_t, 8U> decoy_name{
+        'D','E','C','O','Y',';','1',' '};
+    make_directory_record_name(streaming_first, 70U, 1U, 0U, decoy_name);
+    make_directory_record_name(streaming_second, 90U, 128U, 0U, system_cnf);
+    std::uint32_t streaming_reads = 0U;
+    const auto streaming_reader = [&](std::uint32_t lba,
+        std::span<std::uint8_t, 2048U> bytes) {
+        ++streaming_reads;
+        if (lba == 200U) {
+            std::copy(streaming_first.begin(), streaming_first.end(), bytes.begin());
+            return true;
+        }
+        if (lba == 201U) {
+            std::copy(streaming_second.begin(), streaming_second.end(), bytes.begin());
+            return true;
+        }
+        return false;
+    };
+    found.extent_lba = 0xA5A5A5A5U;
+    if (find_iso9660_directory_entry_in_extent(
+            descriptor, streaming_root, system_cnf, streaming_reader, found) !=
+            Iso9660Error::none ||
+        streaming_reads != 2U || found.extent_lba != 90U ||
+        found.data_length != 128U)
+        return fail(34);
+
+    // A transport failure in a later directory block must not publish a
+    // candidate found nowhere, nor alter the caller's previous result.
+    streaming_reads = 0U;
+    found.extent_lba = 0x5A5A5A5AU;
+    const auto streaming_failure_reader = [&](std::uint32_t lba,
+        std::span<std::uint8_t, 2048U> bytes) {
+        ++streaming_reads;
+        if (lba == 200U) {
+            std::copy(streaming_first.begin(), streaming_first.end(), bytes.begin());
+            return true;
+        }
+        return false;
+    };
+    if (find_iso9660_directory_entry_in_extent(
+            descriptor, streaming_root, system_cnf,
+            streaming_failure_reader, found) !=
+            Iso9660Error::sector_read_failed ||
+        streaming_reads != 2U || found.extent_lba != 0x5A5A5A5AU)
+        return fail(35);
+
     std::array<std::uint8_t, 4096U> crossing{};
     for (std::size_t i = 0U; i < 60U; ++i)
         make_directory_record(
