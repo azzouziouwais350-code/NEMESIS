@@ -235,7 +235,7 @@ auto test_iso9660() -> bool {
 
     // Some SYSTEM.CNF files omit the ISO 9660 ;1 version suffix. The
     // resolver should still find the conventional versioned directory entry.
-    constexpr std::array<char, 18U> boot_path_without_version{
+    constexpr std::array<char, 15U> boot_path_without_version{
         'S','U','B','D','I','R','/','G','A','M','E','.','E','X','E'};
     if (resolve_iso9660_path(
             descriptor, boot_path_without_version, directory_scratch,
