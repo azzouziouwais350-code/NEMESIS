@@ -1284,11 +1284,6 @@ auto check_cue_disc_boot_handoff() -> bool {
             return fail(__LINE__);
         }
     }
-    std::uint32_t guest_tail_marker = 0U;
-    if (machine.bus().read32(0x00008FFCU, guest_tail_marker) !=
-            nemesis::mips::MemoryAccess::success ||
-        guest_tail_marker != 0xC0DEC0DEU)
-        return fail(__LINE__);
     const std::uint32_t bios_executable_payload_final_end_pc =
         0xBFC00000U +
         static_cast<std::uint32_t>(
@@ -1318,6 +1313,12 @@ auto check_cue_disc_boot_handoff() -> bool {
                 nemesis::mips::MemoryAccess::success || actual != expected_word)
             return fail(__LINE__);
     }
+
+    std::uint32_t guest_tail_marker = 0U;
+    if (machine.bus().read32(0x00008FFCU, guest_tail_marker) !=
+            nemesis::mips::MemoryAccess::success ||
+        guest_tail_marker != 0xC0DEC0DEU)
+        return fail(__LINE__);
 
     // Poison the advertised BSS range before guest firmware processes the
     // EXE header. A successful handoff must clear it from the header fields.
