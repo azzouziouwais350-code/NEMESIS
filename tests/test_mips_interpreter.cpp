@@ -4043,7 +4043,7 @@ auto test_mips_interpreter() -> bool {
                     << " opcode=0x" << std::hex << stores[index]
                     << " result=" << static_cast<unsigned>(store_result)
                     << " queue=" << std::dec << discarded.write_queue().size()
-                    << " read=0x" << std::hex << observed << std::dec << '\\n';
+                    << " read=0x" << std::hex << observed << std::dec << '\n';
                 return false;
             }
         }
