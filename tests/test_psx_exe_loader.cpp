@@ -845,8 +845,38 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x01400008U, // jr    r10
         0x00000000U  // nop (jump delay slot)
     };
-    const std::size_t bios_executable_handoff_offset =
+    // Read the following payload sector as a second guest DMA transaction.
+    // The marker at payload offset 0xFFC lives in this sector, so the guest
+    // path must advance beyond the first 2048 payload bytes.
+    constexpr std::array<std::uint32_t, 21U> bios_executable_payload_tail_program{
+        0x3C09A000U, // KSEG1 scratch for discovered executable LBA
+        0x8D225020U, // load executable LBA
+        0x00000000U, // load delay
+        0x24420002U, // second payload sector = executable extent + 2
+        0x0FF00190U, // LBA-to-MSF
+        0x00000000U,
+        0xA0260002U, 0xA0270002U, 0xA0280002U,
+        0x24020002U, 0xA0220001U, // Setloc
+        0x2402001BU, 0xA0220001U, // ReadS
+        0x24020080U, 0xA0220003U, // data request
+        0x24028000U, 0xAC820000U, // DMA3 destination 0x8000
+        0x24020200U, 0xAC820004U, // 512 words
+        0x3C021100U, 0xAC820008U  // start manual DMA3
+    };
+    const std::size_t bios_executable_payload_tail_offset =
         bios_executable_payload_offset + bios_executable_payload_program.size();
+    for (std::size_t instruction = 0U;
+         instruction < bios_executable_payload_tail_program.size(); ++instruction) {
+        for (std::size_t lane = 0U; lane < 4U; ++lane) {
+            bios[(bios_executable_payload_tail_offset + instruction) * 4U + lane] =
+                static_cast<std::byte>(
+                    bios_executable_payload_tail_program[instruction] >> (lane * 8U));
+        }
+    }
+
+    const std::size_t bios_executable_handoff_offset =
+        bios_executable_payload_tail_offset +
+        bios_executable_payload_tail_program.size();
     for (std::size_t instruction = 0U;
          instruction < bios_executable_handoff_program.size(); ++instruction) {
         for (std::size_t lane = 0U; lane < 4U; ++lane) {
@@ -1191,6 +1221,44 @@ auto check_cue_disc_boot_handoff() -> bool {
             return fail(__LINE__);
         }
     }
+
+    // Fetch the next 2048-byte payload block through guest Setloc/ReadS
+    // and DMA3. This contains the fixture's final payload marker.
+    const std::uint32_t bios_executable_payload_tail_end_pc =
+        0xBFC00000U +
+        static_cast<std::uint32_t>(
+            (bios_executable_payload_tail_offset +
+             bios_executable_payload_tail_program.size()) * 4U);
+    if (!run_guest_program_until_pc(
+            bios_executable_payload_tail_end_pc, 512U))
+        return fail(__LINE__);
+    for (std::size_t response = 0U; response < 2U; ++response) {
+        if (machine.bus().read8(cdrom_base + 1U, cdrom_response) !=
+            nemesis::mips::MemoryAccess::success)
+            return fail(__LINE__);
+    }
+    machine.bus().advance_cpu_cycles(
+        nemesis::mips::CdromController::normal_sector_period_cycles +
+        512U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
+    for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
+        std::uint32_t actual = 0U;
+        const auto offset = word_index * 4U;
+        const auto& expected = fixture.sectors[4204U];
+        const auto expected_word =
+            static_cast<std::uint32_t>(expected[offset]) |
+            (static_cast<std::uint32_t>(expected[offset + 1U]) << 8U) |
+            (static_cast<std::uint32_t>(expected[offset + 2U]) << 16U) |
+            (static_cast<std::uint32_t>(expected[offset + 3U]) << 24U);
+        if (machine.bus().read32(
+                0x00008000U + static_cast<std::uint32_t>(offset), actual) !=
+                nemesis::mips::MemoryAccess::success || actual != expected_word)
+            return fail(__LINE__);
+    }
+    std::uint32_t guest_tail_marker = 0U;
+    if (machine.bus().read32(0x000087FCU, guest_tail_marker) !=
+            nemesis::mips::MemoryAccess::success ||
+        guest_tail_marker != 0xC0DEC0DEU)
+        return fail(__LINE__);
 
     // Poison the advertised BSS range before guest firmware processes the
     // EXE header. A successful handoff must clear it from the header fields.
