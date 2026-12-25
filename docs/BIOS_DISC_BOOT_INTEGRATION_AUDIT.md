@@ -379,3 +379,12 @@ This is a focused event-ordering improvement, not a complete hardware-accurate C
 ## CD-ROM IRQ ordering cross-compiler completion — 2026-12-25
 
 The follow-up documentation checkpoint records that the ReadN/ReadS command-ACK-before-sector-data change completed the full three-platform CI matrix. Workflow `51852042405` also passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC for the roadmap entry. The controller still models only one deferred data-ready event; this is not a general CD-ROM interrupt FIFO or complete drive timing model.
+
+
+## Guest BIOS three-block root-directory regression — 2026-12-25
+
+The synthetic BIOS fixture now advertises a 6144-byte root-directory extent. The root extent begins at LBA 4200; the guest reads the first block using the initial guest CD-ROM/DMA3 program, then executes separate guest MIPS routines for root LBA + 1 and root LBA + 2. The fixture leaves the first two blocks without the target records and places `SYSTEM.CNF;1` plus the executable record in the third block. After the third DMA3 transfer, the existing guest identifier scanner finds `SYSTEM.CNF`, reads its fixture-configured sector, resolves the configured executable identifier, and continues the synthetic EXE handoff sequence.
+
+Commit `7b90dfed077a03636b43e00c91bd40c7a1801eb2` passed workflow `51852677941` on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
+
+**Limitations:** the three root blocks are fetched by three explicitly emitted guest programs; the guest does not yet read the root extent's byte length and loop over arbitrary blocks. Each DMA overwrites the same one-sector buffer. PVD discovery is still fixed to LBA 16, `SYSTEM.CNF` parsing is fixture-specific, nested guest path traversal is not implemented, and the guest CD-ROM EXE payload reads are not yet driven by the EXE header's arbitrary payload size. This is a deterministic guest integration test, not retail BIOS or Resident Evil 3 boot validation.
