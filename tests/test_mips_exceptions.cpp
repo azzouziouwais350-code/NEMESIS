@@ -174,6 +174,31 @@ auto test_mips_exceptions() -> bool {
         state.read_cop0(cop0_tar) != pc_branch_address + 12U)
         return fail(__LINE__);
 
+    // BLTZAL publishes its link before the delay slot. If that delay
+    // slot traps, the link remains architecturally visible to the handler.
+    state.reset();
+    state.set_pc(pc_branch_address);
+    state.set_next_pc(pc_branch_address + 4U);
+    state.write_cop0(cop0_status, cop0_status_bev);
+    state.write_gpr(8U, 0xFFFFFFFFU);
+    state.write_gpr(31U, 0xDEADBEEFU);
+    if (memory.write32(pc_branch_address, 0x05100002U) !=
+            MemoryAccess::success || // BLTZAL r8, +2
+        memory.write32(pc_branch_address + 4U, 0x0000000CU) !=
+            MemoryAccess::success || // SYSCALL in delay slot
+        step_instruction(state, memory) != StepResult::executed ||
+        !state.in_delay_slot() ||
+        state.read_gpr(31U) != pc_branch_address + 8U ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.read_gpr(31U) != pc_branch_address + 8U ||
+        state.read_cop0(cop0_epc) != pc_branch_address ||
+        (state.read_cop0(cop0_cause) & 0x7CU) != (8U << 2U) ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) == 0U ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_taken) == 0U ||
+        state.read_cop0(cop0_tar) != pc_branch_address + 12U ||
+        state.pc() != bev_vector)
+        return fail(__LINE__);
+
     // Signed arithmetic overflow in a branch delay slot must enter the
     // ordinary overflow exception path, retain BD/BT/TAR, and not commit rd.
     state.reset();
