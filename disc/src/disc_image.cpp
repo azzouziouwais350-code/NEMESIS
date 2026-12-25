@@ -1,6 +1,7 @@
 #include <nemesis/disc/disc_image.hpp>
 
 #include <fstream>
+#include <array>
 #include <algorithm>
 #include <iterator>
 #include <limits>
@@ -275,10 +276,14 @@ auto DiscImage::read_sector(
     if (!stream) return DiscImageError::sector_read_failed;
     stream.seekg(static_cast<std::streamoff>(byte_offset), std::ios::beg);
     if (!stream) return DiscImageError::sector_read_failed;
-    stream.read(reinterpret_cast<char*>(destination.data()),
+    // Read into bounded staging storage so a short or failed backing-file
+    // read cannot expose a partially overwritten sector to the caller.
+    std::array<std::byte, 2352U> staged_sector{};
+    stream.read(reinterpret_cast<char*>(staged_sector.data()),
                 static_cast<std::streamsize>(destination.size()));
     if (stream.gcount() != static_cast<std::streamsize>(destination.size()))
         return DiscImageError::sector_read_failed;
+    std::copy_n(staged_sector.begin(), destination.size(), destination.begin());
     return DiscImageError::none;
 }
 } // namespace nemesis::disc
