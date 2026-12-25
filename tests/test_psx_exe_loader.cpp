@@ -473,7 +473,69 @@ auto check_cue_disc_boot_handoff() -> bool {
     // Fourth guest program advances by the first directory record length,
     // extracts the following record's extent (GAME.EXE in this fixture), and
     // uses that discovered LBA for the first executable-sector request.
-    constexpr std::array<std::uint32_t, 45U> bios_executable_program{
+    constexpr std::array<std::uint32_t, 102U> bios_executable_program{
+        // Compare the ten-byte filename in the fixture's BOOT assignment
+        // (SYSTEM.CNF offset 14) with the second root record's identifier.
+        // This is intentionally a bounded fixture parser, not a general
+        // SYSTEM.CNF line scanner or directory-name search.
+        0x3C068000U, // lui   r6, 0x8000
+        0x34C6600EU, // ori   r6, r6, 0x600E (BOOT filename)
+        0x3C078000U, // lui   r7, 0x8000
+        0x34E7504FU, // ori   r7, r7, 0x504F (second record identifier)
+        0x00002821U, // addu  r5, r0, r0 (comparison accumulator)
+        0x90C20000U, // lbu r2, 0(r6)
+        0x90E30000U, // lbu r3, 0(r7)
+        0x00000000U, // nop (R3000A load delay)
+        0x00432026U, // xor r4, r2, r3
+        0x00A42825U, // or r5, r5, r4
+        0x90C20001U, // lbu r2, 1(r6)
+        0x90E30001U, // lbu r3, 1(r7)
+        0x00000000U, // nop (R3000A load delay)
+        0x00432026U, // xor r4, r2, r3
+        0x00A42825U, // or r5, r5, r4
+        0x90C20002U, // lbu r2, 2(r6)
+        0x90E30002U, // lbu r3, 2(r7)
+        0x00000000U, // nop (R3000A load delay)
+        0x00432026U, // xor r4, r2, r3
+        0x00A42825U, // or r5, r5, r4
+        0x90C20003U, // lbu r2, 3(r6)
+        0x90E30003U, // lbu r3, 3(r7)
+        0x00000000U, // nop (R3000A load delay)
+        0x00432026U, // xor r4, r2, r3
+        0x00A42825U, // or r5, r5, r4
+        0x90C20004U, // lbu r2, 4(r6)
+        0x90E30004U, // lbu r3, 4(r7)
+        0x00000000U, // nop (R3000A load delay)
+        0x00432026U, // xor r4, r2, r3
+        0x00A42825U, // or r5, r5, r4
+        0x90C20005U, // lbu r2, 5(r6)
+        0x90E30005U, // lbu r3, 5(r7)
+        0x00000000U, // nop (R3000A load delay)
+        0x00432026U, // xor r4, r2, r3
+        0x00A42825U, // or r5, r5, r4
+        0x90C20006U, // lbu r2, 6(r6)
+        0x90E30006U, // lbu r3, 6(r7)
+        0x00000000U, // nop (R3000A load delay)
+        0x00432026U, // xor r4, r2, r3
+        0x00A42825U, // or r5, r5, r4
+        0x90C20007U, // lbu r2, 7(r6)
+        0x90E30007U, // lbu r3, 7(r7)
+        0x00000000U, // nop (R3000A load delay)
+        0x00432026U, // xor r4, r2, r3
+        0x00A42825U, // or r5, r5, r4
+        0x90C20008U, // lbu r2, 8(r6)
+        0x90E30008U, // lbu r3, 8(r7)
+        0x00000000U, // nop (R3000A load delay)
+        0x00432026U, // xor r4, r2, r3
+        0x00A42825U, // or r5, r5, r4
+        0x90C20009U, // lbu r2, 9(r6)
+        0x90E30009U, // lbu r3, 9(r7)
+        0x00000000U, // nop (R3000A load delay)
+        0x00432026U, // xor r4, r2, r3
+        0x00A42825U, // or r5, r5, r4
+        0x3C09A000U, // lui r9, 0xA000
+        0xAD255024U, // sw r5, 0x5024(r9) (zero means BOOT name matches)
+        // Extract the second root record's extent (GAME.EXE in this fixture).
         0x3C068000U, // lui   r6, 0x8000
         0x34C65000U, // ori   r6, r6, 0x5000 (root directory)
         0x90C20000U, // lbu   r2, 0(r6) (first record length)
@@ -855,11 +917,16 @@ auto check_cue_disc_boot_handoff() -> bool {
             return fail(__LINE__);
         }
     }
+    std::uint32_t guest_boot_filename_match = 1U;
     std::uint32_t guest_executable_lba = 0U;
-    if (machine.bus().read32(0x00005020U, guest_executable_lba) !=
+    if (machine.bus().read32(0x00005024U, guest_boot_filename_match) !=
+            nemesis::mips::MemoryAccess::success ||
+        guest_boot_filename_match != 0U ||
+        machine.bus().read32(0x00005020U, guest_executable_lba) !=
             nemesis::mips::MemoryAccess::success ||
         guest_executable_lba != 22U) {
-        std::fprintf(stderr, "[BOOT] guest EXE LBA=%u\\n", guest_executable_lba);
+        std::fprintf(stderr, "[BOOT] BOOT filename mismatch=%08X EXE LBA=%u\\n",
+            guest_boot_filename_match, guest_executable_lba);
         return fail(__LINE__);
     }
     for (std::size_t response = 0U; response < 2U; ++response) {
