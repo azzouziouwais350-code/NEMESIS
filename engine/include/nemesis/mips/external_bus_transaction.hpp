@@ -150,29 +150,33 @@ struct ExternalBusStrobeTiming final {
     const auto phases = select_external_bus_phases(profile, direction);
     const auto access_delay = direction == ExternalBusDirection::read
         ? profile.read_delay_field : profile.write_delay_field;
-    const auto pre_strobe = phases.enabled(ExternalBusComPhase::com3_pre_strobe)
-        ? phases.cycles(ExternalBusComPhase::com3_pre_strobe) : 0U;
+    const auto pre_strobe = static_cast<std::uint8_t>(
+        phases.enabled(ExternalBusComPhase::com3_pre_strobe)
+            ? phases.cycles(ExternalBusComPhase::com3_pre_strobe) : 0U);
     const auto base_strobe_cycles = static_cast<std::uint8_t>(access_delay + 1U);
-    const auto shortened = pre_strobe >= base_strobe_cycles
-        ? 1U : static_cast<std::uint8_t>(base_strobe_cycles - pre_strobe);
+    const auto shortened = static_cast<std::uint8_t>(
+        pre_strobe >= base_strobe_cycles
+            ? 1U : base_strobe_cycles - pre_strobe);
     const auto release_phase = direction == ExternalBusDirection::read
         ? ExternalBusComPhase::com2_floating_release
         : ExternalBusComPhase::com1_hold;
-    const auto release_cycles = phases.enabled(release_phase)
-        ? phases.cycles(release_phase) : 0U;
+    const auto release_cycles = static_cast<std::uint8_t>(
+        phases.enabled(release_phase) ? phases.cycles(release_phase) : 0U);
     const auto recovery_enabled =
         phases.enabled(ExternalBusComPhase::com0_recovery);
-    const auto recovery_cycles = recovery_enabled
-        ? phases.cycles(ExternalBusComPhase::com0_recovery) : 1U;
-    const auto pre_strobe_gap = phases.enabled(ExternalBusComPhase::com3_pre_strobe)
-        ? 1U : 0U;
+    const auto recovery_cycles = static_cast<std::uint8_t>(
+        recovery_enabled
+            ? phases.cycles(ExternalBusComPhase::com0_recovery) : 1U);
+    const auto pre_strobe_gap = static_cast<std::uint8_t>(
+        phases.enabled(ExternalBusComPhase::com3_pre_strobe) ? 1U : 0U);
     // With COM0 enabled, a read floating-release or write hold interval
     // also includes the one-cycle strobe setup gap between device units.
     // Without COM0, the default one-cycle recovery already supplies that
     // gap; COM2/COM1 is simply added to it.
     const auto phase_setup_gap =
         recovery_enabled && release_cycles != 0U &&
-        !phases.enabled(ExternalBusComPhase::com3_pre_strobe) ? 1U : 0U;
+        !phases.enabled(ExternalBusComPhase::com3_pre_strobe)
+            ? std::uint8_t{1U} : std::uint8_t{0U};
 
     ExternalBusStrobeTiming timing{};
     timing.direction = direction;
@@ -183,8 +187,8 @@ struct ExternalBusStrobeTiming final {
     timing.post_strobe_release_cycles = release_cycles;
     timing.inter_strobe_gap_cycles = static_cast<std::uint8_t>(
         recovery_cycles + release_cycles + pre_strobe_gap + phase_setup_gap);
-    timing.post_write_recovery_cycles =
-        direction == ExternalBusDirection::write ? recovery_cycles : 0U;
+    timing.post_write_recovery_cycles = direction == ExternalBusDirection::write
+        ? recovery_cycles : std::uint8_t{0U};
     output = timing;
     return true;
 }
