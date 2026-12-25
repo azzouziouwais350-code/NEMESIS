@@ -243,3 +243,11 @@ A milestone is complete only when acceptance criteria, test evidence and known l
 - [x] Extend the synthetic BIOS guest sequence to issue a second guest-side CD-ROM `Setloc`/`ReadS` + DMA3 request for root-directory LBA + 1. The fixture advertises a 4096-byte root extent, keeps its first logical block separate, and places `SYSTEM.CNF;1` plus the BOOT executable record in the second block. The guest fetches that block into its bounded directory buffer before its identifier scan, then continues with guest-issued SYSTEM.CNF and EXE reads. This is a second-block integration checkpoint, not yet a generic loop across every root-directory sector: the synthetic guest currently fetches one additional block explicitly and scans that buffer. GCC and Clang test suites and tests-disabled production builds passed workflow `51850707726`; Windows/MSVC was still running when this entry was recorded.
 
 **Remaining guest boot gaps:** iterate over arbitrary root-directory extents, preserve/scan records across all blocks rather than replacing the buffer, parse SYSTEM.CNF without a fixture-specific text offset, resolve nested guest paths, and stream an arbitrary EXE payload length with a size-driven CD-ROM/DMA loop. Retail BIOS and Resident Evil 3 boot compatibility remain unverified.
+
+
+## CD-ROM ReadN/ReadS command and data IRQ ordering — 2026-12-25
+
+- [x] Model the ReadN/ReadS command response as INT3 before the first sector-ready INT1. The first sector still arrives on the cycle-paced sector boundary; if INT3 remains pending at that point, the data-ready interrupt is retained and promoted to INT1 after INT3 is acknowledged.
+- [x] Clear a deferred data-ready interrupt when Init resets the drive state or a command error aborts the stream.
+- [x] Add controller regression coverage for a sector arriving while ReadS INT3 remains pending, then verify INT1 is exposed only after the command response is acknowledged. Update sector-stream, DMA, XA-filter, arbitration and ReadS/ReadN tests to acknowledge command responses explicitly.
+- GCC and Clang test suites plus production builds passed workflow `51851913236`; Windows/MSVC was still running when recorded. This change improves the CD-ROM command/sector event sequence but does not model all drive latency, seek, decoder or interrupt edge cases.
