@@ -234,6 +234,20 @@ auto check_cue_disc_boot_handoff() -> bool {
     // program below exercises guest CD-ROM commands and sector delivery; it
     // is not the retail firmware's complete disc-boot sequence.
     nemesis::mips::PsxBootMachine machine{};
+    const auto run_guest_program_until_pc =
+        [&machine](std::uint32_t stop_pc, std::size_t max_steps) -> bool {
+            for (std::size_t step = 0U; step < max_steps; ++step) {
+                if (machine.cpu().pc() == stop_pc) return true;
+                const auto result = machine.step();
+                if (result != nemesis::mips::StepResult::executed) {
+                    std::fprintf(stderr,
+                        "[BOOT] guest routine stopped at pc=%08X result=%u target=%08X\\n",
+                        machine.cpu().pc(), static_cast<unsigned>(result), stop_pc);
+                    return false;
+                }
+            }
+            return machine.cpu().pc() == stop_pc;
+        };
     if (machine.reset_for_bios_boot() !=
             nemesis::mips::PsxBootMachineMediaError::bios_not_loaded)
         return fail(__LINE__);
@@ -826,15 +840,12 @@ auto check_cue_disc_boot_handoff() -> bool {
     // Execute the second guest-side sector request. The host only drains
     // command responses and advances device time; all Setloc, ReadS and DMA3
     // programming above was performed by the synthetic BIOS guest.
-    for (std::size_t instruction = 0U;
-         instruction < bios_root_directory_program.size(); ++instruction) {
-        const auto result = machine.step();
-        if (result != nemesis::mips::StepResult::executed) {
-            std::fprintf(stderr, "[BOOT] root guest step %zu result=%u pc=%08X\\n",
-                instruction, static_cast<unsigned>(result), machine.cpu().pc());
-            return fail(__LINE__);
-        }
-    }
+    constexpr std::uint32_t bios_root_program_end_pc =
+        0xBFC00000U +
+        static_cast<std::uint32_t>(
+            (bios_program.size() + bios_root_directory_program.size()) * 4U);
+    if (!run_guest_program_until_pc(bios_root_program_end_pc, 512U))
+        return fail(__LINE__);
     for (std::size_t response = 0U; response < 2U; ++response) {
         if (machine.bus().read8(cdrom_base + 1U, cdrom_response) !=
             nemesis::mips::MemoryAccess::success) {
@@ -874,15 +885,12 @@ auto check_cue_disc_boot_handoff() -> bool {
 
     // The guest now requests SYSTEM.CNF using the extent extracted from the
     // first root-directory record, without host-side LBA selection.
-    for (std::size_t instruction = 0U;
-         instruction < bios_system_cnf_program.size(); ++instruction) {
-        const auto result = machine.step();
-        if (result != nemesis::mips::StepResult::executed) {
-            std::fprintf(stderr, "[BOOT] SYSTEM.CNF guest step %zu result=%u pc=%08X\\n",
-                instruction, static_cast<unsigned>(result), machine.cpu().pc());
-            return fail(__LINE__);
-        }
-    }
+    constexpr std::uint32_t bios_system_cnf_program_end_pc =
+        0xBFC00000U +
+        static_cast<std::uint32_t>(
+            (bios_system_cnf_program_offset + bios_system_cnf_program.size()) * 4U);
+    if (!run_guest_program_until_pc(bios_system_cnf_program_end_pc, 512U))
+        return fail(__LINE__);
     std::uint32_t guest_system_cnf_lba = 0U;
     if (machine.bus().read32(0x0000501CU, guest_system_cnf_lba) !=
             nemesis::mips::MemoryAccess::success ||
@@ -934,15 +942,12 @@ auto check_cue_disc_boot_handoff() -> bool {
             machine.cpu().pc());
         return fail(__LINE__);
     }
-    for (std::size_t instruction = 0U;
-         instruction < bios_executable_program.size(); ++instruction) {
-        const auto result = machine.step();
-        if (result != nemesis::mips::StepResult::executed) {
-            std::fprintf(stderr, "[BOOT] EXE request guest step %zu result=%u pc=%08X\\n",
-                instruction, static_cast<unsigned>(result), machine.cpu().pc());
-            return fail(__LINE__);
-        }
-    }
+    constexpr std::uint32_t bios_executable_program_end_pc =
+        0xBFC00000U +
+        static_cast<std::uint32_t>(
+            (bios_executable_program_offset + bios_executable_program.size()) * 4U);
+    if (!run_guest_program_until_pc(bios_executable_program_end_pc, 512U))
+        return fail(__LINE__);
     std::uint32_t guest_boot_filename_match = 1U;
     std::uint32_t guest_executable_lba = 0U;
     if (machine.bus().read32(0x00005024U, guest_boot_filename_match) !=
@@ -985,15 +990,13 @@ auto check_cue_disc_boot_handoff() -> bool {
 
     // Request the second EXE sector containing the payload at file offset
     // 0x800. The host only advances device time; the guest programs DMA3.
-    for (std::size_t instruction = 0U;
-         instruction < bios_executable_payload_program.size(); ++instruction) {
-        const auto result = machine.step();
-        if (result != nemesis::mips::StepResult::executed) {
-            std::fprintf(stderr, "[BOOT] EXE payload guest step %zu result=%u pc=%08X\\n",
-                instruction, static_cast<unsigned>(result), machine.cpu().pc());
-            return fail(__LINE__);
-        }
-    }
+    constexpr std::uint32_t bios_executable_payload_program_end_pc =
+        0xBFC00000U +
+        static_cast<std::uint32_t>(
+            (bios_executable_payload_offset +
+             bios_executable_payload_program.size()) * 4U);
+    if (!run_guest_program_until_pc(bios_executable_payload_program_end_pc, 512U))
+        return fail(__LINE__);
     for (std::size_t response = 0U; response < 2U; ++response) {
         if (machine.bus().read8(cdrom_base + 1U, cdrom_response) !=
             nemesis::mips::MemoryAccess::success) {
