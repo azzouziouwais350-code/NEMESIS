@@ -545,6 +545,69 @@ auto test_mips_exceptions() -> bool {
             (cop0_dcic_db | cop0_dcic_da | cop0_dcic_write)) != 0U)
         return fail(__LINE__);
 
+    // The same alignment-before-watchpoint priority must hold in a
+    // taken branch delay slot, without losing BD/BT/TAR exception metadata.
+    state.reset();
+    constexpr std::uint32_t watched_delay_load_pc = base + 0x3E0U;
+    constexpr std::uint32_t watched_delay_load_address = 0x80020001U;
+    state.set_pc(watched_delay_load_pc);
+    state.set_next_pc(watched_delay_load_pc + 4U);
+    state.write_cop0(cop0_status, cop0_status_bev);
+    state.write_gpr(1U, watched_delay_load_address);
+    state.write_cop0(cop0_bda, watched_delay_load_address);
+    state.write_cop0(cop0_bdam, 0xFFFFFFFFU);
+    state.write_cop0(cop0_dcic,
+        cop0_dcic_de | cop0_dcic_dae | cop0_dcic_dr |
+        cop0_dcic_kd | cop0_dcic_tr);
+    if (memory.write32(watched_delay_load_pc, 0x10000002U) !=
+            MemoryAccess::success ||
+        memory.write32(watched_delay_load_pc + 4U, 0x8C280000U) !=
+            MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::executed ||
+        !state.in_delay_slot() ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.read_cop0(cop0_epc) != watched_delay_load_pc ||
+        (state.read_cop0(cop0_cause) & 0x7CU) != (4U << 2U) ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) == 0U ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_taken) == 0U ||
+        state.read_cop0(cop0_tar) != watched_delay_load_pc + 12U ||
+        state.read_cop0(cop0_bad_vaddr) != watched_delay_load_address ||
+        (state.read_cop0(cop0_dcic) &
+            (cop0_dcic_db | cop0_dcic_da | cop0_dcic_read)) != 0U)
+        return fail(__LINE__);
+
+    // A watched misaligned store in the same position must likewise raise
+    // AdES before the comparator can report a data-write breakpoint.
+    state.reset();
+    constexpr std::uint32_t watched_delay_store_pc = base + 0x400U;
+    constexpr std::uint32_t watched_delay_store_address = 0x80020002U;
+    state.set_pc(watched_delay_store_pc);
+    state.set_next_pc(watched_delay_store_pc + 4U);
+    state.write_cop0(cop0_status, cop0_status_bev);
+    state.write_gpr(1U, watched_delay_store_address);
+    state.write_gpr(8U, 0xDEADBEEFU);
+    state.write_cop0(cop0_bda, watched_delay_store_address);
+    state.write_cop0(cop0_bdam, 0xFFFFFFFFU);
+    state.write_cop0(cop0_dcic,
+        cop0_dcic_de | cop0_dcic_dae | cop0_dcic_dw |
+        cop0_dcic_kd | cop0_dcic_tr);
+    if (memory.write32(watched_delay_store_pc, 0x10000002U) !=
+            MemoryAccess::success ||
+        memory.write32(watched_delay_store_pc + 4U, 0xAC280000U) !=
+            MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::executed ||
+        !state.in_delay_slot() ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.read_cop0(cop0_epc) != watched_delay_store_pc ||
+        (state.read_cop0(cop0_cause) & 0x7CU) != (5U << 2U) ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) == 0U ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_taken) == 0U ||
+        state.read_cop0(cop0_tar) != watched_delay_store_pc + 12U ||
+        state.read_cop0(cop0_bad_vaddr) != watched_delay_store_address ||
+        (state.read_cop0(cop0_dcic) &
+            (cop0_dcic_db | cop0_dcic_da | cop0_dcic_write)) != 0U)
+        return fail(__LINE__);
+
     // A user-mode access to KSEG raises the architectural address error;
     // KD must not convert that privilege fault into a data breakpoint.
     state.reset();
