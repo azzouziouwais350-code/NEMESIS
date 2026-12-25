@@ -1802,7 +1802,7 @@ auto test_psx_exe_loader() -> bool {
     CpuState boot_state{};
     std::array<std::uint8_t, 2048U> boot_directory_scratch{};
     std::array<std::uint8_t, 128U> boot_config_scratch{};
-    std::array<std::byte, 8192U> boot_executable_buffer{};
+    std::array<std::byte, 0x5000U> boot_executable_buffer{};
     const auto disc_boot = nemesis::mips::load_psx_exe_from_disc(
         boot_disc, 1U, boot_state, boot_bus, boot_directory_scratch,
         boot_config_scratch, boot_executable_buffer);
@@ -1814,22 +1814,22 @@ auto test_psx_exe_loader() -> bool {
         return false;
 
     // Exercise the real host disc-to-RAM path with an EXE whose payload
-    // spans three sectors and ends with a partial word. The ISO file itself
-    // therefore spans four sectors including the 0x800-byte EXE header.
+    // spans nine sectors and ends with a partial word. The ISO file itself
+    // therefore spans ten sectors including the 0x800-byte EXE header.
     auto long_payload_executable = make_executable();
     long_payload_executable.resize(
-        nemesis::psx_exe_header_size + 0x17FFU);
-    write_u32(long_payload_executable, 0x1CU, 0x17FFU);
+        nemesis::psx_exe_header_size + 0x4003U);
+    write_u32(long_payload_executable, 0x1CU, 0x4003U);
     write_u32(long_payload_executable, 0x28U, 0x80012000U);
     write_u32(long_payload_executable, 0x2CU, 6U);
-    for (std::size_t offset = 0x800U; offset < 0x17FCU; ++offset)
+    for (std::size_t offset = 0x800U; offset < 0x4000U; ++offset)
         long_payload_executable[nemesis::psx_exe_header_size + offset] =
             static_cast<std::byte>((offset * 37U + 11U) & 0xFFU);
-    long_payload_executable[nemesis::psx_exe_header_size + 0x17FCU] =
+    long_payload_executable[nemesis::psx_exe_header_size + 0x4000U] =
         std::byte{0xA1U};
-    long_payload_executable[nemesis::psx_exe_header_size + 0x17FDU] =
+    long_payload_executable[nemesis::psx_exe_header_size + 0x4001U] =
         std::byte{0xB2U};
-    long_payload_executable[nemesis::psx_exe_header_size + 0x17FEU] =
+    long_payload_executable[nemesis::psx_exe_header_size + 0x4002U] =
         std::byte{0xC3U};
     SyntheticBootDisc long_payload_executable_disc{};
     if (!populate_synthetic_boot_disc(
@@ -1848,7 +1848,7 @@ auto test_psx_exe_loader() -> bool {
             long_payload_executable.size() ||
         long_payload_executable_state.pc() != 0x80010000U)
         return false;
-    for (std::size_t offset : {0x17FCU, 0x17FDU, 0x17FEU}) {
+    for (std::size_t offset : {0x4000U, 0x4001U, 0x4002U}) {
         std::uint8_t actual = 0U;
         const auto expected = std::to_integer<std::uint8_t>(
             long_payload_executable[
