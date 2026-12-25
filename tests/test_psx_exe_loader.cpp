@@ -892,11 +892,17 @@ auto check_cue_disc_boot_handoff() -> bool {
     for (std::size_t word = 0U; word < extra_payload_words.size(); ++word) {
         if (machine.bus().read32(0x00010008U +
                 static_cast<std::uint32_t>(word * 4U), extra_payload_words[word]) !=
-                nemesis::mips::MemoryAccess::success)
+                nemesis::mips::MemoryAccess::success) {
+            std::fprintf(stderr, "[BOOT] extra payload read failed word=%zu\\n", word);
             return false;
+        }
     }
     if (extra_payload_words != std::array<std::uint32_t, 3U>{
-            0x3C0AA002U, 0x240B5A5AU, 0xAD4B0000U}) return false;
+            0x3C0AA002U, 0x240B5A5AU, 0xAD4B0000U}) {
+        std::fprintf(stderr, "[BOOT] extra payload mismatch=%08X,%08X,%08X\\n",
+            extra_payload_words[0], extra_payload_words[1], extra_payload_words[2]);
+        return false;
+    }
     std::array<nemesis::mips::StepResult, 6U> entry_results{};
     for (auto& result : entry_results) result = machine.step();
     std::uint32_t completion_marker = 0U;
@@ -922,8 +928,10 @@ auto check_cue_disc_boot_handoff() -> bool {
     machine.eject_disc();
     if (machine.disc_loaded() ||
         machine.reset_for_bios_boot() !=
-            nemesis::mips::PsxBootMachineMediaError::none)
+            nemesis::mips::PsxBootMachineMediaError::none) {
+        std::fprintf(stderr, "[BOOT] eject/reset transaction failed\\n");
         return false;
+    }
     machine.unload_bios_rom();
     if (machine.bios_loaded() ||
         machine.reset_for_bios_boot() !=
