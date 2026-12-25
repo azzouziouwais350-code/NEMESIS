@@ -282,6 +282,16 @@ auto test_iso9660() -> bool {
         boot_file.extent_lba != 40U || boot_file.data_length != 64U)
         return fail(21);
 
+    // An explicitly requested ;1 directory version is accepted without
+    // relying on the implicit fallback path.
+    constexpr std::array<char, 14U> explicit_directory_version{
+        'D','I','R',';','1','/','G','A','M','E','.','E','X','E'};
+    if (resolve_iso9660_path(
+            descriptor, explicit_directory_version, directory_scratch,
+            iso_sector_reader, boot_file) != Iso9660Error::none ||
+        boot_file.extent_lba != 40U || boot_file.data_length != 64U)
+        return fail(33);
+
     // An explicit non-default directory version must not silently fall
     // back to ;1. Failed resolution preserves the caller's output record.
     constexpr std::array<char, 14U> unavailable_directory_version{
