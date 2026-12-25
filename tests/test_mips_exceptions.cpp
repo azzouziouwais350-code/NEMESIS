@@ -174,6 +174,30 @@ auto test_mips_exceptions() -> bool {
         state.read_cop0(cop0_tar) != pc_branch_address + 12U)
         return fail(__LINE__);
 
+    // A reserved instruction in a taken branch delay slot must use
+    // the RI exception code and preserve the branch-delay metadata.
+    state.reset();
+    state.set_pc(pc_branch_address);
+    state.set_next_pc(pc_branch_address + 4U);
+    state.write_cop0(cop0_status, cop0_status_bev);
+    state.write_gpr(10U, 0xA5A5A5A5U);
+    if (memory.write32(pc_branch_address, 0x10000002U) !=
+            MemoryAccess::success ||
+        memory.write32(pc_branch_address + 4U, 0xFFFFFFFFU) !=
+            MemoryAccess::success || // Reserved R3000A instruction
+        step_instruction(state, memory) != StepResult::executed ||
+        !state.in_delay_slot() ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.read_cop0(cop0_epc) != pc_branch_address ||
+        (state.read_cop0(cop0_cause) & 0x7CU) !=
+            (static_cast<std::uint32_t>(ExceptionCode::reserved_instruction) << 2U) ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) == 0U ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_taken) == 0U ||
+        state.read_cop0(cop0_tar) != pc_branch_address + 12U ||
+        state.read_gpr(10U) != 0xA5A5A5A5U ||
+        state.pc() != bev_vector)
+        return fail(__LINE__);
+
     // BLTZAL publishes its link before the delay slot. If that delay
     // slot traps, the link remains architecturally visible to the handler.
     state.reset();
