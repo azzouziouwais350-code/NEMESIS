@@ -1262,6 +1262,44 @@ auto test_mips_interpreter() -> bool {
             StepResult::executed && state.hi() == 0U &&
             state.lo() == 0x55555553U, "DIVU unsigned")) return false;
 
+    // Exercise signed-product boundaries and quotient/remainder sign rules.
+    // These cases protect the 64-bit intermediate and truncation-toward-zero
+    // behavior independently of the multiply/divide timing model.
+    state.write_gpr(8U, 0x80000000U); // INT32_MIN
+    state.write_gpr(9U, 0xFFFFFFFFU); // -1
+    if (!require(execute_instruction(state, decode(0x01090018U)) ==
+            StepResult::executed && state.hi() == 0U &&
+            state.lo() == 0x80000000U, "MULT signed minimum times negative one"))
+        return false;
+
+    state.write_gpr(8U, 0x80000000U);
+    state.write_gpr(9U, 0x80000000U);
+    if (!require(execute_instruction(state, decode(0x01090018U)) ==
+            StepResult::executed && state.hi() == 0x40000000U &&
+            state.lo() == 0U, "MULT signed minimum squared"))
+        return false;
+
+    state.write_gpr(8U, 0xFFFFFFF9U); // -7
+    state.write_gpr(9U, 3U);
+    if (!require(execute_instruction(state, decode(0x0109001AU)) ==
+            StepResult::executed && state.hi() == 0xFFFFFFFFU &&
+            state.lo() == 0xFFFFFFFEU, "DIV signed negative dividend"))
+        return false;
+
+    state.write_gpr(8U, 7U);
+    state.write_gpr(9U, 0xFFFFFFFCU); // -4
+    if (!require(execute_instruction(state, decode(0x0109001AU)) ==
+            StepResult::executed && state.hi() == 3U &&
+            state.lo() == 0xFFFFFFFEU, "DIV signed negative divisor"))
+        return false;
+
+    state.write_gpr(8U, 0xFFFFFFFFU);
+    state.write_gpr(9U, 0xFFFFFFFFU);
+    if (!require(execute_instruction(state, decode(0x01090019U)) ==
+            StepResult::executed && state.hi() == 0xFFFFFFFEU &&
+            state.lo() == 1U, "MULTU maximum operands"))
+        return false;
+
     state.write_gpr(9U, 0U);
     if (!require(execute_instruction(state, decode(0x0109001AU)) ==
             StepResult::executed && state.hi() == 0xFFFFFFF9U &&
