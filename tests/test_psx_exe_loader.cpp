@@ -643,6 +643,9 @@ auto check_cue_disc_boot_handoff() -> bool {
     emit_guest(0xAC820004U);
     emit_guest(0x3C021100U);
     emit_guest(0xAC820008U);
+    const auto successful_request_done = emit_branch(
+        guest_branch(0x10000000U, 0U, 0U)); // beq r0, r0, program end
+    emit_guest(guest_nop);
 
     const auto advance_record = bios_executable_program.size();
     emit_guest(guest_lbu(2U, 6U, 0U));
@@ -665,6 +668,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     patch_guest_branch(wrong_identifier_length, advance_record);
     patch_guest_branch(different_name, advance_record);
     patch_guest_branch(compare_again, compare_loop);
+    patch_guest_branch(successful_request_done, bios_executable_program.size());
     for (std::size_t instruction = 0U;
          instruction < bios_executable_program.size(); ++instruction) {
         for (std::size_t lane = 0U; lane < 4U; ++lane) {
