@@ -419,7 +419,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // Third guest program reads the first root record's SYSTEM.CNF extent
     // through CD-ROM ReadS and DMA3. It is placed after the fixed IRQ vector.
     constexpr std::size_t bios_system_cnf_program_offset = 108U;
-    constexpr std::array<std::uint32_t, 38U> bios_system_cnf_program{
+    constexpr std::array<std::uint32_t, 37U> bios_system_cnf_program{
         // Parse the first root-directory record's both-endian extent field.
         // This fixture places SYSTEM.CNF;1 in that first record; name matching
         // and general directory iteration remain a later firmware milestone.
@@ -471,9 +471,9 @@ auto check_cue_disc_boot_handoff() -> bool {
     }
     // After SYSTEM.CNF, jump around the fixed BIOS exception vector at
     // 0xBFC00180. The handler occupies instruction slots 96-106; the target
-    // program starts at slot 166 (0xBFC00298).
+    // program starts at slot 165 (0xBFC00294).
     constexpr std::array<std::uint32_t, 2U> bios_executable_jump_stub{
-        0x0BF000A6U, // j 0xBFC00298 (guest EXE request program)
+        0x0BF000A5U, // j 0xBFC00294 (guest EXE request program)
         0x00000000U  // nop (jump delay slot)
     };
     constexpr std::size_t bios_executable_jump_offset =
@@ -937,8 +937,8 @@ auto check_cue_disc_boot_handoff() -> bool {
             return fail(__LINE__);
         }
     }
-    if (machine.cpu().pc() != 0xBFC00298U) {
-        std::fprintf(stderr, "[BOOT] jump target pc=%08X expected=BFC00298\\n",
+    if (machine.cpu().pc() != 0xBFC00294U) {
+        std::fprintf(stderr, "[BOOT] jump target pc=%08X expected=BFC00294\\n",
             machine.cpu().pc());
         return fail(__LINE__);
     }
