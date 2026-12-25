@@ -273,6 +273,33 @@ auto test_iso9660() -> bool {
         executable_prefix.back() != 0xA5U)
         return fail(22);
 
+    constexpr char repeated_separator[] = "DIR//GAME.EXE;1";
+    if (resolve_iso9660_path(
+            descriptor,
+            std::span<const char>(repeated_separator,
+                                  sizeof(repeated_separator) - 1U),
+            directory_scratch, iso_sector_reader, boot_file) !=
+        Iso9660Error::invalid_iso_path)
+        return fail(25);
+
+    constexpr char trailing_separator[] = "DIR/";
+    if (resolve_iso9660_path(
+            descriptor,
+            std::span<const char>(trailing_separator,
+                                  sizeof(trailing_separator) - 1U),
+            directory_scratch, iso_sector_reader, boot_file) !=
+        Iso9660Error::invalid_iso_path)
+        return fail(26);
+
+    constexpr char directory_as_file[] = "DIR";
+    if (resolve_iso9660_path(
+            descriptor,
+            std::span<const char>(directory_as_file,
+                                  sizeof(directory_as_file) - 1U),
+            directory_scratch, iso_sector_reader, boot_file) !=
+        Iso9660Error::invalid_file_record)
+        return fail(27);
+
     constexpr char file_as_directory[] = "DIR/GAME.EXE;1/CHILD";
     if (resolve_iso9660_path(
             descriptor,
