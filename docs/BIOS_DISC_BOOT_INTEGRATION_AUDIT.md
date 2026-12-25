@@ -388,3 +388,12 @@ The synthetic BIOS fixture now advertises a 6144-byte root-directory extent. The
 Commit `7b90dfed077a03636b43e00c91bd40c7a1801eb2` passed workflow `51852677941` on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
 
 **Limitations:** the three root blocks are fetched by three explicitly emitted guest programs; the guest does not yet read the root extent's byte length and loop over arbitrary blocks. Each DMA overwrites the same one-sector buffer. PVD discovery is still fixed to LBA 16, `SYSTEM.CNF` parsing is fixture-specific, nested guest path traversal is not implemented, and the guest CD-ROM EXE payload reads are not yet driven by the EXE header's arbitrary payload size. This is a deterministic guest integration test, not retail BIOS or Resident Evil 3 boot validation.
+
+
+## Host-side partial final root-directory block — 2026-12-25
+
+The host ISO boot-discovery regression now also covers a 5000-byte root-directory extent. Its third logical block contains only 904 valid bytes; `SYSTEM.CNF;1` and the executable directory record are located there. The host loader is given only a 2048-byte directory scratch buffer and must still discover and load the expected PS-X EXE, preserving its declared size, entry point and GP setup.
+
+Workflow `51853634400` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
+
+This closes a host-side ISO directory boundary case. It does not change the guest BIOS limitations above: its three-block traversal remains explicitly emitted rather than extent-size-driven, and its guest-side SYSTEM.CNF parser, nested path traversal and arbitrary-length CD-ROM/DMA3 payload loop remain incomplete.
