@@ -1009,7 +1009,7 @@ auto test_psx_exe_loader() -> bool {
     nemesis::mips::PsxBus multi_sector_bus{};
     CpuState multi_sector_state{};
     std::array<std::uint8_t, 2048U> multi_sector_directory{};
-    std::array<std::uint8_t, 128U> multi_sector_config{};
+    std::array<std::uint8_t, 4096U> multi_sector_config{};
     std::array<std::byte, 8192U> multi_sector_buffer{};
     const auto multi_sector_result = nemesis::mips::load_psx_exe_from_disc(
         multi_sector_disc, 1U, multi_sector_state, multi_sector_bus,
