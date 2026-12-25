@@ -840,7 +840,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x25AD0004U, // addiu r13, r13, 4
         0x258C0004U, // addiu r12, r12, 4
         0x25CEFFFFU, // addiu r14, r14, -1
-        0x15C0FFF7U, // bne   r14, r0, payload copy loop
+        0x15C0FFF9U, // bne   r14, r0, payload copy loop
         0x00000000U, // nop (branch delay slot)
         // Let the final queued CPU store retire before jumping to the payload.
         0x00000000U, // nop (write-buffer drain window)
