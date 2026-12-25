@@ -181,7 +181,7 @@ auto populate_synthetic_boot_disc(
 auto check_cue_disc_boot_handoff() -> bool {
     const auto fail = [](int line) noexcept {
         std::fprintf(stderr, "[BOOT] failure at line %d\\n", line);
-        return fail(__LINE__);
+        return false;
     };
     const auto unique = std::to_string(
         std::chrono::steady_clock::now().time_since_epoch().count());
