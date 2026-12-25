@@ -34,8 +34,8 @@ auto read_file(const std::filesystem::path& path, std::vector<std::byte>& bytes)
         input.read(reinterpret_cast<char*>(bytes.data()),
                    static_cast<std::streamsize>(bytes.size()));
     }
-    return input.good() || input.eof() && input.gcount() ==
-        static_cast<std::streamsize>(bytes.size());
+    return input.good() || (input.eof() && input.gcount() ==
+        static_cast<std::streamsize>(bytes.size()));
 }
 
 auto parse_steps(std::string_view text, std::uint64_t& value) -> bool {
