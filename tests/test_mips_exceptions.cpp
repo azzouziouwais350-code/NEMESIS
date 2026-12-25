@@ -304,6 +304,38 @@ auto test_mips_exceptions() -> bool {
         state.pc() != bev_vector)
         return fail(__LINE__);
 
+    // A misaligned store in a taken branch delay slot raises AdES before
+    // publishing any memory write, while retaining BD/BT/TAR and BadVAddr.
+    state.reset();
+    constexpr std::uint32_t delay_store_error_pc = base + 0x2D0U;
+    constexpr std::uint32_t delay_store_bad_vaddr = 0x80020002U;
+    constexpr std::uint32_t delay_store_target = 0x80020000U;
+    state.set_pc(delay_store_error_pc);
+    state.set_next_pc(delay_store_error_pc + 4U);
+    state.write_cop0(cop0_status, cop0_status_bev);
+    state.write_cop0(cop0_bad_vaddr, 0xCAFEBABEU);
+    state.write_gpr(1U, delay_store_bad_vaddr);
+    state.write_gpr(10U, 0xDEADBEEFU);
+    if (memory.write32(delay_store_error_pc, 0x10000002U) !=
+            MemoryAccess::success ||
+        memory.write32(delay_store_error_pc + 4U, 0xAC2A0000U) !=
+            MemoryAccess::success || // SW r10, 0(r1), misaligned
+        memory.write32(delay_store_target, 0x12345678U) !=
+            MemoryAccess::success ||
+        step_instruction(state, memory) != StepResult::executed ||
+        !state.in_delay_slot() ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.read_cop0(cop0_epc) != delay_store_error_pc ||
+        (state.read_cop0(cop0_cause) & 0x7CU) !=
+            (static_cast<std::uint32_t>(ExceptionCode::address_error_store) << 2U) ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) == 0U ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_taken) == 0U ||
+        state.read_cop0(cop0_tar) != delay_store_error_pc + 12U ||
+        state.read_cop0(cop0_bad_vaddr) != delay_store_bad_vaddr ||
+        memory.read32(delay_store_target, word_value) != MemoryAccess::success ||
+        word_value != 0x12345678U || state.pc() != bev_vector)
+        return fail(__LINE__);
+
     constexpr std::uint32_t simultaneous_watched_address = 0x80020000U;
     // When PC and data breakpoints match the same opcode, PC wins first.
     // Retrying after the handler disables only PCE must then expose the data break.
