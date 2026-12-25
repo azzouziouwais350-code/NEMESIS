@@ -254,7 +254,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // Keep the guest-visible root extent away from the previous fixture LBA:
     // the BIOS guest must consume the PVD extent instead of relying on 4580.
     if (!populate_synthetic_boot_disc(
-            fixture, executable, false, false, 4200U, true, false, true))
+            fixture, executable, false, false, 4200U, true, true, true))
         return fail(__LINE__);
     const auto bin_path = root / "boot.bin";
     const auto cue_path = root / "boot.cue";
@@ -482,10 +482,48 @@ auto check_cue_disc_boot_handoff() -> bool {
         }
     }
 
+    // Read the next logical block of the root directory into the same
+    // bounded guest buffer. The fixture places its directory records in this
+    // second block, so the guest must follow the PVD extent beyond its first
+    // 2048-byte sector before searching for SYSTEM.CNF.
+    constexpr std::size_t bios_root_second_block_program_offset = 108U;
+    constexpr std::array<std::uint32_t, 21U> bios_root_second_block_program{
+        0x3C09A000U, // lui   r9, 0xA000
+        0x8D225018U, // lw    r2, 0x5018(r9) (root extent LBA)
+        0x00000000U, // nop (R3000A load delay)
+        0x24420001U, // addiu r2, r2, 1 (second directory block)
+        0x0FF00800U, // jal   0xBFC02000 (LBA-to-MSF helper)
+        0x00000000U, // nop (call delay slot)
+        0xA0260002U, // sb    r6, 2(r1) (minute BCD)
+        0xA0270002U, // sb    r7, 2(r1) (second BCD)
+        0xA0280002U, // sb    r8, 2(r1) (frame BCD)
+        0x24020002U, // Setloc
+        0xA0220001U,
+        0x2402001BU, // ReadS
+        0xA0220001U,
+        0x24020080U, // enable data request
+        0xA0220003U,
+        0x24025000U, // DMA3 destination (replace first root block)
+        0xAC820000U,
+        0x24020200U, // 512 words
+        0xAC820004U,
+        0x3C021100U, // manual DMA start
+        0xAC820008U
+    };
+    for (std::size_t instruction = 0U;
+         instruction < bios_root_second_block_program.size(); ++instruction) {
+        for (std::size_t lane = 0U; lane < 4U; ++lane) {
+            bios[(bios_root_second_block_program_offset + instruction) * 4U + lane] =
+                static_cast<std::byte>(
+                    bios_root_second_block_program[instruction] >> (lane * 8U));
+        }
+    }
+
     // Third guest program scans root-directory records for SYSTEM.CNF;1.
     // It uses guest loads and branches rather than assuming the first record
     // is the configuration file.
-    constexpr std::size_t bios_system_cnf_program_offset = 108U;
+    constexpr std::size_t bios_system_cnf_program_offset =
+        bios_root_second_block_program_offset + bios_root_second_block_program.size();
     std::vector<std::uint32_t> bios_system_cnf_program;
     const auto emit_system_guest = [&](std::uint32_t instruction) {
         bios_system_cnf_program.push_back(instruction);
@@ -1123,6 +1161,37 @@ auto check_cue_disc_boot_handoff() -> bool {
     }
     if (machine.cpu().pc() != 0xBFC001B0U) return fail(__LINE__);
 
+    // Fetch and validate the second root-directory logical block using only
+    // guest-issued Setloc/ReadS and DMA3 register writes.
+    const std::uint32_t bios_root_second_block_end_pc =
+        0xBFC00000U + static_cast<std::uint32_t>(
+            (bios_root_second_block_program_offset +
+             bios_root_second_block_program.size()) * 4U);
+    if (!run_guest_program_until_pc(bios_root_second_block_end_pc, 512U))
+        return fail(__LINE__);
+    for (std::size_t response = 0U; response < 2U; ++response) {
+        if (machine.bus().read8(cdrom_base + 1U, cdrom_response) !=
+            nemesis::mips::MemoryAccess::success)
+            return fail(__LINE__);
+    }
+    machine.bus().advance_cpu_cycles(
+        nemesis::mips::CdromController::normal_sector_period_cycles +
+        512U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
+    for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
+        std::uint32_t actual = 0U;
+        const auto offset = word_index * 4U;
+        const auto& expected = fixture.sectors[4202U];
+        const auto expected_word =
+            static_cast<std::uint32_t>(expected[offset]) |
+            (static_cast<std::uint32_t>(expected[offset + 1U]) << 8U) |
+            (static_cast<std::uint32_t>(expected[offset + 2U]) << 16U) |
+            (static_cast<std::uint32_t>(expected[offset + 3U]) << 24U);
+        if (machine.bus().read32(
+                0x00005000U + static_cast<std::uint32_t>(offset), actual) !=
+                nemesis::mips::MemoryAccess::success || actual != expected_word)
+            return fail(__LINE__);
+    }
+
     // The guest now finds SYSTEM.CNF by its root-directory identifier and
     // requests its discovered extent without host-side LBA selection.
     const std::uint32_t bios_system_cnf_program_end_pc =
@@ -1134,7 +1203,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     std::uint32_t guest_system_cnf_lba = 0U;
     if (machine.bus().read32(0x0000501CU, guest_system_cnf_lba) !=
             nemesis::mips::MemoryAccess::success ||
-        guest_system_cnf_lba != 4201U) {
+        guest_system_cnf_lba != 4202U) {
         std::fprintf(stderr, "[BOOT] guest SYSTEM.CNF LBA=%u\\n",
             guest_system_cnf_lba);
         return fail(__LINE__);
@@ -1195,7 +1264,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         guest_boot_filename_match != 0U ||
         machine.bus().read32(0x00005020U, guest_executable_lba) !=
             nemesis::mips::MemoryAccess::success ||
-        guest_executable_lba != 4202U) {
+        guest_executable_lba != 4203U) {
         std::fprintf(stderr, "[BOOT] BOOT filename mismatch=%08X EXE LBA=%u\\n",
             guest_boot_filename_match, guest_executable_lba);
         return fail(__LINE__);
@@ -1213,7 +1282,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
         std::uint32_t actual = 0U;
         const auto offset = word_index * 4U;
-        const auto& expected = fixture.sectors[4202U];
+        const auto& expected = fixture.sectors[4203U];
         const auto expected_word =
             static_cast<std::uint32_t>(expected[offset]) |
             (static_cast<std::uint32_t>(expected[offset + 1U]) << 8U) |
@@ -1250,7 +1319,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
         std::uint32_t actual = 0U;
         const auto offset = word_index * 4U;
-        const auto& expected = fixture.sectors[4203U];
+        const auto& expected = fixture.sectors[4204U];
         const auto expected_word =
             static_cast<std::uint32_t>(expected[offset]) |
             (static_cast<std::uint32_t>(expected[offset + 1U]) << 8U) |
@@ -1286,7 +1355,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
         std::uint32_t actual = 0U;
         const auto offset = word_index * 4U;
-        const auto& expected = fixture.sectors[4204U];
+        const auto& expected = fixture.sectors[4205U];
         const auto expected_word =
             static_cast<std::uint32_t>(expected[offset]) |
             (static_cast<std::uint32_t>(expected[offset + 1U]) << 8U) |
@@ -1319,7 +1388,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
         std::uint32_t actual = 0U;
         const auto offset = word_index * 4U;
-        const auto& expected = fixture.sectors[4205U];
+        const auto& expected = fixture.sectors[4206U];
         const auto expected_word =
             static_cast<std::uint32_t>(expected[offset]) |
             (static_cast<std::uint32_t>(expected[offset + 1U]) << 8U) |
