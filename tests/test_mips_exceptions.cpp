@@ -174,6 +174,32 @@ auto test_mips_exceptions() -> bool {
         state.read_cop0(cop0_tar) != pc_branch_address + 12U)
         return fail(__LINE__);
 
+    // Signed arithmetic overflow in a branch delay slot must enter the
+    // ordinary overflow exception path, retain BD/BT/TAR, and not commit rd.
+    state.reset();
+    state.set_pc(pc_branch_address);
+    state.set_next_pc(pc_branch_address + 4U);
+    state.write_cop0(cop0_status, cop0_status_bev);
+    state.write_gpr(8U, 0x7FFFFFFFU);
+    state.write_gpr(9U, 1U);
+    state.write_gpr(10U, 0xA5A5A5A5U);
+    if (memory.write32(pc_branch_address, 0x10000002U) !=
+            MemoryAccess::success ||
+        memory.write32(pc_branch_address + 4U, 0x01095020U) !=
+            MemoryAccess::success || // ADD r10, r8, r9 (signed overflow)
+        step_instruction(state, memory) != StepResult::executed ||
+        !state.in_delay_slot() ||
+        step_instruction(state, memory) != StepResult::exception_taken ||
+        state.read_cop0(cop0_epc) != pc_branch_address ||
+        (state.read_cop0(cop0_cause) & 0x7CU) !=
+            (static_cast<std::uint32_t>(ExceptionCode::overflow) << 2U) ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_delay) == 0U ||
+        (state.read_cop0(cop0_cause) & cop0_cause_branch_taken) == 0U ||
+        state.read_cop0(cop0_tar) != pc_branch_address + 12U ||
+        state.read_gpr(10U) != 0xA5A5A5A5U ||
+        state.pc() != bev_vector || state.next_pc() != bev_vector + 4U)
+        return fail(__LINE__);
+
     constexpr std::uint32_t simultaneous_watched_address = 0x80020000U;
     // When PC and data breakpoints match the same opcode, PC wins first.
     // Retrying after the handler disables only PCE must then expose the data break.
