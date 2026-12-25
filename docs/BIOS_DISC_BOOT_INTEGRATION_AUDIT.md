@@ -270,3 +270,11 @@ This remains a deterministic fixture path, not general BIOS boot. The guest code
 The synthetic CUE boot fixture now places its ISO root directory at LBA 4200 rather than the earlier fixed fixture location 4580. The guest still reads the PVD and extracts the root-directory extent from its directory record; the test checks the value reported by guest code and verifies the full DMA3 sector against LBA 4200. The same relocation propagates to the SYSTEM.CNF and executable sectors, so the existing guest sequence must consume the updated root extent rather than rely on the previous LBA constants. Commit `18e9fd20528fcd487fe07f7d6f89f1d92b9e43bc`; workflow `51819543525` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
 
 **Boundary:** this proves the guest uses the PVD's root extent for this fixture. It does not yet prove descriptor scanning or directory-record iteration; the PVD remains at LBA 16 and the fixture's directory layout and BOOT parsing assumptions remain fixed.
+
+## Versioned identifiers in nested ISO boot paths
+
+The host-side ISO path resolver now applies the conventional `;1` version fallback to every path component that omits an explicit version, not only to the final executable filename. This allows a path such as `DIR/GAME.EXE;1` to traverse a directory record stored as `DIR;1`. An explicit version remains authoritative: requesting `DIR;2` does not fall back to `DIR;1`, and the caller's output record remains unchanged on failure.
+
+The regression fixture was updated for the longer `DIR;1` identifier; its following record now begins at the correct ISO directory-record boundary. Commit `298ff264d4bcb60d447494e3731c3b7d6d6d8950` passed workflow `51821977884` on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
+
+**Scope boundary:** this validates the reusable host-side `resolve_iso9660_path()` implementation. The synthetic BIOS guest program still uses a bounded fixture-specific directory parser and does not yet perform general directory iteration or nested BOOT-path traversal.
