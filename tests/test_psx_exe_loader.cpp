@@ -1400,6 +1400,16 @@ auto check_cue_disc_boot_handoff() -> bool {
             machine.cpu().read_gpr(14U), machine.cpu().read_gpr(7U));
         return fail(__LINE__);
     }
+    constexpr std::array<std::uint8_t, 3U> expected_payload_tail_bytes{
+        0xA1U, 0xB2U, 0xC3U};
+    for (std::size_t i = 0U; i < expected_payload_tail_bytes.size(); ++i) {
+        std::uint8_t actual = 0U;
+        if (machine.bus().read8(
+                0x000117FCU + static_cast<std::uint32_t>(i), actual) !=
+                nemesis::mips::MemoryAccess::success ||
+            actual != expected_payload_tail_bytes[i])
+            return fail(__LINE__);
+    }
     std::uint32_t loaded_payload_first = 0U;
     std::uint32_t loaded_payload_second = 0U;
     if (machine.bus().read32(0x00010000U, loaded_payload_first) !=
