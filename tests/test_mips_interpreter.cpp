@@ -1544,6 +1544,29 @@ auto test_mips_interpreter() -> bool {
         "timed signed divide overflow result"))
         return false;
 
+    // Mixed-sign signed division must publish both quotient and
+    // remainder through the timed HI/LO interlock.
+    timed_state.reset();
+    timed_state.write_gpr(8U, 7U);
+    timed_state.write_gpr(9U, 0xFFFFFFFCU); // -4
+    if (!require(put_instruction(0U, 0x0109001AU) &&
+        put_instruction(4U, 0x00005010U) && // MFHI r10
+        put_instruction(8U, 0x00005812U),   // MFLO r11
+        "timed signed division program setup")) return false;
+    timed_state.set_pc(timed_code);
+    timed_state.set_next_pc(timed_code + 4U);
+    if (!require(nemesis::mips::step_instruction(timed_state, timed_memory) ==
+            StepResult::executed && timed_state.hilo_busy_cycles() == 36U,
+            "timed signed division starts")) return false;
+    if (!require(nemesis::mips::step_instruction(timed_state, timed_memory) ==
+            StepResult::executed && timed_state.hilo_busy_cycles() == 0U &&
+            timed_state.read_gpr(10U) == 3U,
+            "timed signed division remainder")) return false;
+    if (!require(nemesis::mips::step_instruction(timed_state, timed_memory) ==
+            StepResult::executed &&
+            timed_state.read_gpr(11U) == 0xFFFFFFFFU,
+            "timed signed division quotient")) return false;
+
     timed_state.reset();
     timed_state.write_gpr(8U, 100U);
     timed_state.write_gpr(9U, 7U);
