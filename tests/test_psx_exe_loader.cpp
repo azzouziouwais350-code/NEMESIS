@@ -1337,6 +1337,7 @@ auto test_psx_exe_loader() -> bool {
         invalid.parse_error != nemesis::PsxExeError::invalid_magic) return false;
 
     auto unmapped = file;
+    write_u32(unmapped, 0x10U, 0xBFC00000U);
     write_u32(unmapped, 0x18U, 0xBFC00000U);
     const auto unmapped_result = load_psx_exe(unmapped, state, memory);
     if (unmapped_result.error != PsxExeLoadError::memory_unmapped) return false;
