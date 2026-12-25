@@ -130,7 +130,7 @@ auto populate_synthetic_boot_disc(
         'S','Y','S','T','E','M','.','C','N','F',';','1'};
     constexpr std::array<std::uint8_t, 10U> executable_id{
         'G','A','M','E','.','E','X','E',';','1'};
-    constexpr std::array<std::uint8_t, 9U> directory_id{
+    constexpr std::array<std::uint8_t, 8U> directory_id{
         'S','U','B','D','I','R',';','1'};
     constexpr char flat_config[] = "BOOT = cdrom:\\GAME.EXE;1\r\n";
     constexpr char nested_config[] = "BOOT = cdrom:\\SUBDIR\\GAME.EXE;1\r\n";
@@ -159,10 +159,6 @@ auto populate_synthetic_boot_disc(
             ? std::span<const std::uint8_t>(directory_id)
             : std::span<const std::uint8_t>(executable_id));
     if (nested_executable) {
-        make_iso_record(root.subspan(first_length + second_length),
-                        executable_lba,
-                        static_cast<std::uint32_t>(executable.size()),
-                        0U, executable_id);
         make_iso_record(std::span<std::uint8_t>(disc.sectors[24U]),
                         executable_lba, static_cast<std::uint32_t>(
                             executable.size()), 0U, executable_id);
