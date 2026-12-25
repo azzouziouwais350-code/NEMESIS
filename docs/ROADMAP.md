@@ -185,3 +185,5 @@ A milestone is complete only when acceptance criteria, test evidence and known l
 - [x] Extend `SYSTEM.CNF` parser coverage for tab-separated assignments, mixed-case `BOOT`/`cdrom:` tokens, CR-only line separation and a final line without a newline. This validates host-side text parsing only; the synthetic BIOS guest parser remains deliberately narrower.
 
 - [x] Optimize `GuestMemory::can_write()` range preflight from a per-byte translation walk to checked 64-bit endpoint/segment validation. Preserve the full 8 MiB RAM mirror window, reject RAM/scratchpad boundary crossings, reject the KSEG1 scratchpad alias and 32-bit address wrap; add explicit range-boundary regressions. CI validation is tracked on the current Phase D/E branch checkpoint.
+
+- [x] Parse ISO 9660 directory-record interleaving metadata (`file_unit_size` and `interleave_gap_size`) and reject non-zero values explicitly in the contiguous-extent reader instead of silently reading incorrect sectors. Regression verifies both metadata fields and the `unsupported_interleaving` error. Workflow `51814487778` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including the production configuration.
