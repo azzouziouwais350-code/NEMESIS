@@ -391,6 +391,7 @@ public:
             !stage_cpu_store_continuation_payload(continuation) ||
             !capture_cpu_store_architectural_guard(
                 state_.pc(), state_.next_pc(), state_.in_delay_slot(),
+                state_.delay_slot_branch_taken(), state_.delay_slot_target_address(),
                 state_.has_pending_load(), state_.pending_load_register(),
                 state_.pending_load_value(), continuation)) {
             if (continuation.phase == CpuStoreContinuationPhase::captured ||
@@ -408,6 +409,7 @@ public:
         if (continuation.phase != CpuStoreContinuationPhase::payload_staged ||
             !cpu_store_architectural_guard_matches(
                 continuation, cpu.pc(), cpu.next_pc(), cpu.in_delay_slot(),
+                cpu.delay_slot_branch_taken(), cpu.delay_slot_target_address(),
                 cpu.read_gpr(continuation.instruction.rs),
                 cpu.read_gpr(continuation.instruction.rt),
                 cpu.has_pending_load(), cpu.pending_load_register(),
