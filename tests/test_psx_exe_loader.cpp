@@ -269,9 +269,15 @@ auto check_cue_disc_boot_handoff() -> bool {
                 if (machine.cpu().pc() == stop_pc) return true;
                 const auto result = machine.step();
                 if (result != nemesis::mips::StepResult::executed) {
+                    std::uint32_t fault_instruction = 0U;
+                    const auto epc = machine.cpu().read_cop0(
+                        nemesis::mips::cop0_epc);
+                    (void)machine.bus().read32(epc, fault_instruction);
                     std::fprintf(stderr,
-                        "[BOOT] guest routine stopped at pc=%08X result=%u target=%08X\\n",
-                        machine.cpu().pc(), static_cast<unsigned>(result), stop_pc);
+                        "[BOOT] guest routine stopped at pc=%08X result=%u target=%08X EPC=%08X Cause=%08X instruction=%08X\\n",
+                        machine.cpu().pc(), static_cast<unsigned>(result), stop_pc,
+                        epc, machine.cpu().read_cop0(nemesis::mips::cop0_cause),
+                        fault_instruction);
                     return false;
                 }
             }
