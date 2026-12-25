@@ -231,6 +231,13 @@ auto check_cue_disc_boot_handoff() -> bool {
             nemesis::mips::PsxBootMachineMediaError::bios_not_loaded)
         return false;
     std::vector<std::byte> bios(nemesis::mips::PsxBus::bios_rom_size);
+    // Guest lookup table: ISO LBAs 0-74 map to the BCD CD-ROM frame field
+    // because this fixture's root extent remains in the first 75 data blocks.
+    for (std::uint32_t lba = 0U; lba < 75U; ++lba) {
+        const auto bcd = static_cast<std::uint8_t>(
+            ((lba / 10U) << 4U) | (lba % 10U));
+        bios[0x1000U + lba] = static_cast<std::byte>(bcd);
+    }
     // Synthetic firmware program: guest MIPS code configures Setloc/ReadS,
     // enables the CD-ROM data request, and programs DMA3 (DPCR, DICR, MADR,
     // BCR and CHCR). The host advances the shared hardware clock; it does not
@@ -329,58 +336,20 @@ auto check_cue_disc_boot_handoff() -> bool {
     // Second guest program reads the ISO root-directory sector (LBA 20)
     // through a fresh Setloc/ReadS + DMA3 transaction. Reuse the guest's
     // CD-ROM and DMA register pointers established by the first program.
-    constexpr std::array<std::uint32_t, 61U> bios_root_directory_program{
+    constexpr std::array<std::uint32_t, 24U> bios_root_directory_program{
         0x24020000U, // addiu r2, r0, 0 (minute)
         0xA0220002U, // sb    r2, 2(r1)
-        0x24020002U, // addiu r2, r0, 2 (second; PVD root lies in first 75 blocks)
+        0x24020002U, // addiu r2, r0, 2 (second; root LBA is below 75)
         0xA0220002U, // sb    r2, 2(r1)
-        // Convert the guest-discovered root LBA to the BCD frame field.
-        // For this bounded fixture the root extent is below LBA 75, so the
-        // 150-frame lead-in leaves the MSF second field at 2.
-        0x3C09A000U, // lui   r9, 0xA000 (uncached PVD result)
-        0x8D225018U, // lw    r2, 0x5018(r9) (root extent LBA)
-        0x2403000AU, // addiu r3, r0, 10
-        0x0043001BU, // divu  r2, r3
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00000000U, // nop (R3000A DIVU latency)
-        0x00001012U, // mflo  r2 (decimal tens)
-        0x00021100U, // sll   r2, r2, 4
-        0x00001810U, // mfhi  r3 (decimal ones)
-        0x00431025U, // or    r2, r2, r3 (BCD frame)
+        // Read the root LBA extracted by guest code from the PVD and map it
+        // to the CD-ROM's BCD frame field using a small BIOS-resident table.
+        0x3C09A000U, // lui   r9, 0xA000
+        0x8D225018U, // lw    r2, 0x5018(r9) (discovered root LBA)
+        0x3C06BFC0U, // lui   r6, 0xBFC0 (BIOS table base)
+        0x34C61000U, // ori   r6, r6, 0x1000
+        0x00C23021U, // addu  r6, r6, r2
+        0x90C20000U, // lbu   r2, 0(r6) (BCD frame)
+        0x00000000U, // nop (R3000A load delay)
         0xA0220002U, // sb    r2, 2(r1)
         0x24020002U, // addiu r2, r0, 2 (Setloc)
         0xA0220001U, // sb    r2, 1(r1)
@@ -437,7 +406,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // 0xBFC00180. The handler occupies instruction slots 96-106; the target
     // program starts at slot 114 (0xBFC001C8).
     constexpr std::array<std::uint32_t, 2U> bios_executable_jump_stub{
-        0x0BF0009DU, // j 0xBFC00274 (guest EXE request program)
+        0x0BF00078U, // j 0xBFC001E0 (guest EXE request program)
         0x00000000U  // nop (jump delay slot)
     };
     constexpr std::size_t bios_executable_jump_offset = bios_program.size() + bios_root_directory_program.size() + bios_system_cnf_program.size();
