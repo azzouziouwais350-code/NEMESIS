@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <span>
 
 class TestCdromSectorSource final : public nemesis::mips::CdromSectorSource {
@@ -108,6 +109,11 @@ public:
     bool muted{};
 };
 
+auto cdrom_test_fail(int line) noexcept -> bool {
+    std::fprintf(stderr, "CD-ROM controller regression failed at line %d\n", line);
+    return false;
+}
+
 auto test_cdrom_controller() -> bool {
     using nemesis::mips::CdromController;
     using nemesis::mips::MemoryAccess;
@@ -128,31 +134,31 @@ auto test_cdrom_controller() -> bool {
         bus.write8(base + 2U, 0x04U) != MemoryAccess::success ||
         bus.write8(base, 0x00U) != MemoryAccess::success ||
         bus.write8(base + 1U, CdromController::command_getstat) != MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
     if ((bus.interrupts().status() & irq) == 0U ||
         bus.read8(base + 1U, value) != MemoryAccess::success || value != 0U)
-        return false;
+        return cdrom_test_fail(__LINE__);
     if (bus.write8(base, 0x01U) != MemoryAccess::success ||
         bus.write8(base + 3U, 0x04U) != MemoryAccess::success ||
         (bus.interrupts().status() & irq) != 0U)
-        return false;
+        return cdrom_test_fail(__LINE__);
 
     // SetMode consumes one parameter. Drain its response before GetParam.
     if (bus.write8(base, 0U) != MemoryAccess::success ||
         bus.write8(base + 2U, 0x20U) != MemoryAccess::success ||
         bus.write8(base + 1U, CdromController::command_setmode) != MemoryAccess::success ||
         bus.read8(base + 1U, value) != MemoryAccess::success || value != 0U)
-        return false;
+        return cdrom_test_fail(__LINE__);
     if (bus.write8(base + 1U, CdromController::command_getparam) != MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
     constexpr std::uint8_t expected[] = {0U, 0x20U, 0U, 0U};
     for (const auto expected_value : expected) {
         if (bus.read8(base + 1U, value) != MemoryAccess::success ||
-            value != expected_value) return false;
+            value != expected_value) return cdrom_test_fail(__LINE__);
     }
     if (bus.write8(base, 0x01U) != MemoryAccess::success ||
         bus.write8(base + 3U, 0x04U) != MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
 
     // BCD MSF location is validated and retained without converting to absolute LBA.
     if (bus.write8(base, 0U) != MemoryAccess::success ||
@@ -161,13 +167,13 @@ auto test_cdrom_controller() -> bool {
         bus.write8(base + 2U, 0x56U) != MemoryAccess::success ||
         bus.write8(base + 1U, CdromController::command_setloc) != MemoryAccess::success ||
         bus.read8(base + 1U, value) != MemoryAccess::success || value != 0U)
-        return false;
+        return cdrom_test_fail(__LINE__);
     if (bus.write8(base, 0x01U) != MemoryAccess::success ||
         bus.write8(base + 3U, 0x04U) != MemoryAccess::success ||
         bus.write8(base, 0x02U) != MemoryAccess::success ||
         bus.read8(base + 3U, value) != MemoryAccess::success || value != 0x04U ||
         bus.write8(base, 0x00U) != MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
 
     // Invalid BCD generates INT5, sets the error bit and clears stale parameters.
     if (bus.write8(base, 0U) != MemoryAccess::success ||
@@ -177,17 +183,17 @@ auto test_cdrom_controller() -> bool {
         bus.write8(base + 1U, CdromController::command_setloc) != MemoryAccess::success ||
         bus.write8(base, 0x01U) != MemoryAccess::success ||
         bus.read8(base + 3U, value) != MemoryAccess::success || value != 0x10U)
-        return false;
+        return cdrom_test_fail(__LINE__);
     if (bus.read8(base + 1U, value) != MemoryAccess::success || value != 0x01U ||
         bus.read8(base + 1U, value) != MemoryAccess::success || value != 0x20U)
-        return false;
+        return cdrom_test_fail(__LINE__);
 
     // ReadN requires a configured sector source and a cycle tick before INT1.
     if (bus.write8(base, 0x00U) != MemoryAccess::success ||
         bus.write8(base + 1U, CdromController::command_read_n) != MemoryAccess::success ||
         bus.write8(base, 0x01U) != MemoryAccess::success ||
         bus.read8(base + 3U, value) != MemoryAccess::success || value != 0x10U)
-        return false;
+        return cdrom_test_fail(__LINE__);
 
     // ReadS produces INT3 for command acknowledgement before the sector's
     // INT1 data-ready event. If the sector arrives before INT3 is acknowledged,
@@ -212,7 +218,7 @@ auto test_cdrom_controller() -> bool {
         !irq_order_write(1U, CdromController::command_read_s) ||
         irq_order_bus.read8(base + 1U, value) != MemoryAccess::success ||
         irq_order_bus.cdrom().interrupt_flags() != 0x04U)
-        return false;
+        return cdrom_test_fail(__LINE__);
     irq_order_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     if (irq_order_source.sectors_read != 1U ||
         irq_order_bus.cdrom().interrupt_flags() != 0x04U ||
@@ -224,11 +230,11 @@ auto test_cdrom_controller() -> bool {
         !acknowledge_cdrom_irq(irq_order_bus, 0x01U) ||
         irq_order_bus.cdrom().interrupt_flags() != 0U ||
         (irq_order_bus.interrupts().status() & irq) != 0U)
-        return false;
+        return cdrom_test_fail(__LINE__);
     std::uint32_t irq_order_word = 0U;
     if (!irq_order_bus.cdrom().read_dma_word(irq_order_word) ||
         irq_order_word != 0x96969696U)
-        return false;
+        return cdrom_test_fail(__LINE__);
 
     // Decoder-clock regression: arrivals continue while INT1/BFRD service is delayed.
     // The two-entry unrequested queue keeps the newest sectors; a BFRD-promoted
@@ -246,28 +252,28 @@ auto test_cdrom_controller() -> bool {
         !write_cd(1U, CdromController::command_setloc) ||
         buffered_bus.read8(base + 1U, value) != MemoryAccess::success ||
         !write_cd(1U, CdromController::command_read_n))
-        return false;
-    if (!acknowledge_cdrom_irq(buffered_bus, 0x04U)) return false;
+        return cdrom_test_fail(__LINE__);
+    if (!acknowledge_cdrom_irq(buffered_bus, 0x04U)) return cdrom_test_fail(__LINE__);
     buffered_bus.advance_cpu_cycles(sector_period * 3U);
     if (buffered_source.sectors_read != 3U ||
         !write_cd(0U, 1U) ||
         buffered_bus.read8(base + 3U, value) != MemoryAccess::success ||
         value != 0x01U || !write_cd(0U, 0U) || !write_cd(3U, 0x80U))
-        return false;
+        return cdrom_test_fail(__LINE__);
     // The oldest of the two queued sectors (LBA 151) is now BFRD-locked.
     if (buffered_bus.read8(base + 2U, value) != MemoryAccess::success || value != 151U)
-        return false;
+        return cdrom_test_fail(__LINE__);
     buffered_bus.advance_cpu_cycles(sector_period * 2U);
-    if (buffered_source.sectors_read != 5U) return false;
+    if (buffered_source.sectors_read != 5U) return cdrom_test_fail(__LINE__);
     for (unsigned i = 1U; i < 2048U; ++i) {
         if (buffered_bus.read8(base + 2U, value) != MemoryAccess::success ||
-            value != 151U) return false;
+            value != 151U) return cdrom_test_fail(__LINE__);
     }
     // The queue overflow discarded stale unrequested LBA 152; LBA 153 is next.
     if (!write_cd(3U, 0U) || !write_cd(3U, 0x80U) ||
         buffered_bus.read8(base + 2U, value) != MemoryAccess::success ||
         value != 153U)
-        return false;
+        return cdrom_test_fail(__LINE__);
 
     // Replacing a sector source during an active ReadN stream takes effect
     // at the next sector boundary; the completed sector remains accounted to
@@ -288,14 +294,14 @@ auto test_cdrom_controller() -> bool {
         !write_source_replace(1U, CdromController::command_read_n) ||
         source_replace_bus.read8(base + 1U, value) != MemoryAccess::success ||
         !acknowledge_cdrom_irq(source_replace_bus, 0x04U))
-        return false;
+        return cdrom_test_fail(__LINE__);
     source_replace_bus.advance_cpu_cycles(sector_period);
     if (first_source.sectors_read != 1U || replacement_source.sectors_read != 0U)
-        return false;
+        return cdrom_test_fail(__LINE__);
     source_replace_bus.set_cdrom_sector_source(&replacement_source);
     source_replace_bus.advance_cpu_cycles(sector_period);
     if (first_source.sectors_read != 1U || replacement_source.sectors_read != 1U)
-        return false;
+        return cdrom_test_fail(__LINE__);
 
     // ReadS is a one-sector command even when the host advances several
     // sector periods at once. The unused elapsed time must not leak into the
@@ -316,27 +322,27 @@ auto test_cdrom_controller() -> bool {
         !single_read_write(1U, CdromController::command_read_s) ||
         single_read_bus.read8(base + 1U, value) != MemoryAccess::success ||
         !acknowledge_cdrom_irq(single_read_bus, 0x04U))
-        return false;
+        return cdrom_test_fail(__LINE__);
     single_read_bus.advance_cpu_cycles(sector_period * 3U);
     if (single_read_source.sectors_read != 1U ||
         !single_read_write(3U, 0x80U))
-        return false;
+        return cdrom_test_fail(__LINE__);
     for (unsigned i = 0U; i < 2048U; ++i) {
         if (single_read_bus.read8(base + 2U, value) != MemoryAccess::success ||
-            value != 150U) return false;
+            value != 150U) return cdrom_test_fail(__LINE__);
     }
     if (!single_read_write(0U, 1U) || !single_read_write(3U, 0x01U) ||
         !single_read_write(0U, 0U) ||
         !single_read_write(1U, CdromController::command_read_s) ||
         single_read_bus.read8(base + 1U, value) != MemoryAccess::success ||
         !acknowledge_cdrom_irq(single_read_bus, 0x04U))
-        return false;
+        return cdrom_test_fail(__LINE__);
     single_read_bus.advance_cpu_cycles(sector_period);
     if (single_read_source.sectors_read != 2U ||
         !single_read_write(3U, 0x80U) ||
         single_read_bus.read8(base + 2U, value) != MemoryAccess::success ||
         value != 151U)
-        return false;
+        return cdrom_test_fail(__LINE__);
 
     // Sector cadence is invariant to how the shared clock batches cycles:
     // a split advance must preserve the fractional sector accumulator exactly.
@@ -355,15 +361,15 @@ auto test_cdrom_controller() -> bool {
         !split_clock_write(1U, CdromController::command_read_n) ||
         split_clock_bus.read8(base + 1U, value) != MemoryAccess::success ||
         !acknowledge_cdrom_irq(split_clock_bus, 0x04U))
-        return false;
+        return cdrom_test_fail(__LINE__);
     split_clock_bus.advance_cpu_cycles(sector_period - 1U);
-    if (split_clock_source.sectors_read != 0U) return false;
+    if (split_clock_source.sectors_read != 0U) return cdrom_test_fail(__LINE__);
     split_clock_bus.advance_cpu_cycles(1U);
-    if (split_clock_source.sectors_read != 1U) return false;
+    if (split_clock_source.sectors_read != 1U) return cdrom_test_fail(__LINE__);
     split_clock_bus.advance_cpu_cycles(sector_period / 3U);
-    if (split_clock_source.sectors_read != 1U) return false;
+    if (split_clock_source.sectors_read != 1U) return cdrom_test_fail(__LINE__);
     split_clock_bus.advance_cpu_cycles(sector_period - sector_period / 3U);
-    if (split_clock_source.sectors_read != 2U) return false;
+    if (split_clock_source.sectors_read != 2U) return cdrom_test_fail(__LINE__);
 
     // GetTN/GetTD read the optional TOC metadata from the configured source.
     PsxBus toc_bus{};
@@ -371,27 +377,27 @@ auto test_cdrom_controller() -> bool {
     toc_bus.set_cdrom_sector_source(&toc_source);
     if (toc_bus.write8(base, 0U) != MemoryAccess::success ||
         toc_bus.write8(base + 1U, CdromController::command_gettn) != MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
     constexpr std::uint8_t track_numbers[] = {0U, 0x01U, 0x02U};
     for (const auto expected_value : track_numbers) {
         if (toc_bus.read8(base + 1U, value) != MemoryAccess::success ||
-            value != expected_value) return false;
+            value != expected_value) return cdrom_test_fail(__LINE__);
     }
     if (toc_bus.write8(base + 2U, 0x02U) != MemoryAccess::success ||
         toc_bus.write8(base + 1U, CdromController::command_gettd) != MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
     constexpr std::uint8_t track_two_time[] = {0U, 0x00U, 0x04U};
     for (const auto expected_value : track_two_time) {
         if (toc_bus.read8(base + 1U, value) != MemoryAccess::success ||
-            value != expected_value) return false;
+            value != expected_value) return cdrom_test_fail(__LINE__);
     }
     if (toc_bus.write8(base + 2U, 0x00U) != MemoryAccess::success ||
         toc_bus.write8(base + 1U, CdromController::command_gettd) != MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
     constexpr std::uint8_t lead_out_time[] = {0U, 0x00U, 0x06U};
     for (const auto expected_value : lead_out_time) {
         if (toc_bus.read8(base + 1U, value) != MemoryAccess::success ||
-            value != expected_value) return false;
+            value != expected_value) return cdrom_test_fail(__LINE__);
     }
 
     // GetlocL reports error 80h when no sector header is available yet.
@@ -403,7 +409,7 @@ auto test_cdrom_controller() -> bool {
         value != 0x01U ||
         empty_location_bus.read8(base + 1U, value) != MemoryAccess::success ||
         value != 0x80U)
-        return false;
+        return cdrom_test_fail(__LINE__);
 
     // GetlocL returns the eight-byte header/subheader for the most recent sector.
     PsxBus location_bus{};
@@ -418,20 +424,20 @@ auto test_cdrom_controller() -> bool {
         location_bus.write8(base + 1U, CdromController::command_read_s) != MemoryAccess::success ||
         location_bus.read8(base + 1U, value) != MemoryAccess::success ||
         !acknowledge_cdrom_irq(location_bus, 0x04U))
-        return false;
+        return cdrom_test_fail(__LINE__);
     location_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     // Acknowledge the sector-ready INT1 before requesting the INT3 GetlocL response.
     if (location_bus.write8(base, 1U) != MemoryAccess::success ||
         location_bus.write8(base + 3U, 0x01U) != MemoryAccess::success ||
         location_bus.write8(base, 0U) != MemoryAccess::success ||
         location_bus.write8(base + 1U, CdromController::command_getlocl) != MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
     constexpr std::uint8_t expected_location[] = {
         0x00U, 0x02U, 0x00U, 0x01U, 0xA1U, 0xB2U, 0xC3U, 0xD4U
     };
     for (const auto expected_value : expected_location) {
         if (location_bus.read8(base + 1U, value) != MemoryAccess::success ||
-            value != expected_value) return false;
+            value != expected_value) return cdrom_test_fail(__LINE__);
     }
 
 
@@ -451,7 +457,7 @@ auto test_cdrom_controller() -> bool {
         xa_bus.read8(base + 1U, value) != MemoryAccess::success || !xa_sink.muted ||
         !xa_write(1U, CdromController::command_demute) ||
         xa_bus.read8(base + 1U, value) != MemoryAccess::success || xa_sink.muted)
-        return false;
+        return cdrom_test_fail(__LINE__);
     if (!xa_write(0U, 0U) || !xa_write(2U, 0x48U) ||
         !xa_write(1U, CdromController::command_setmode) ||
         xa_bus.read8(base + 1U, value) != MemoryAccess::success ||
@@ -464,18 +470,18 @@ auto test_cdrom_controller() -> bool {
         !xa_write(1U, CdromController::command_read_n) ||
         xa_bus.read8(base + 1U, value) != MemoryAccess::success ||
         !acknowledge_cdrom_irq(xa_bus, 0x04U))
-        return false;
+        return cdrom_test_fail(__LINE__);
     xa_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     if (xa_source.xa_reads != 1U || xa_sink.sectors != 1U ||
         xa_sink.last_lba != 150U || xa_sink.last_info.file_number != 2U ||
         xa_sink.last_info.channel_number != 3U || xa_sink.payload_marker != 0xA5U ||
         xa_source.cpu_reads != 0U)
-        return false;
+        return cdrom_test_fail(__LINE__);
     xa_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
-    if (xa_source.cpu_reads != 1U) return false;
+    if (xa_source.cpu_reads != 1U) return cdrom_test_fail(__LINE__);
     if (!xa_write(0U, 0U) || !xa_write(3U, 0x80U) ||
         xa_bus.read8(base + 2U, value) != MemoryAccess::success || value != 0x5AU)
-        return false;
+        return cdrom_test_fail(__LINE__);
 
     // A file/channel mismatch with XA filtering enabled is neither submitted
     // to the sink nor exposed as a CPU data sector.
@@ -500,11 +506,11 @@ auto test_cdrom_controller() -> bool {
         !filtered_write(1U, CdromController::command_read_s) ||
         filtered_bus.read8(base + 1U, value) != MemoryAccess::success ||
         !acknowledge_cdrom_irq(filtered_bus, 0x04U))
-        return false;
+        return cdrom_test_fail(__LINE__);
     filtered_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     if (filtered_sink.sectors != 0U || filtered_source.cpu_reads != 0U ||
         filtered_bus.cdrom().interrupt_flags() != 0U)
-        return false;
+        return cdrom_test_fail(__LINE__);
 
     // DMA3 advances progressively at the documented BIOS baseline of 24 clocks/word.
     PsxBus dma_bus{};
@@ -527,7 +533,7 @@ auto test_cdrom_controller() -> bool {
         !dma_cd_write(1U, CdromController::command_read_n) ||
         dma_bus.read8(base + 1U, value) != MemoryAccess::success ||
         !acknowledge_cdrom_irq(dma_bus, 0x04U))
-        return false;
+        return cdrom_test_fail(__LINE__);
     dma_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     if (!dma_cd_write(0U, 0U) || !dma_cd_write(3U, 0x80U) ||
         dma_bus.write32(dma_destination, 0xDEADBEEFU) != MemoryAccess::success ||
@@ -537,18 +543,18 @@ auto test_cdrom_controller() -> bool {
         dma_bus.write32(dma_madr, dma_destination) != MemoryAccess::success ||
         dma_bus.write32(dma_bcr, 2U) != MemoryAccess::success ||
         dma_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
     std::uint32_t dma_word = 0U;
     if (dma_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
         (dma_word & (1U << 24U)) == 0U)
-        return false;
+        return cdrom_test_fail(__LINE__);
     dma_bus.advance_cpu_cycles(
         nemesis::mips::DmaController::cdrom_dma_cycles_per_word - 1U);
     if (dma_bus.read32(dma_destination, dma_word) != MemoryAccess::success ||
         dma_word != 0xDEADBEEFU ||
         dma_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
         (dma_word & (1U << 24U)) == 0U)
-        return false;
+        return cdrom_test_fail(__LINE__);
     dma_bus.advance_cpu_cycles(1U);
     if (dma_bus.read32(dma_destination, dma_word) != MemoryAccess::success ||
         dma_word != 0x96969696U ||
@@ -558,7 +564,7 @@ auto test_cdrom_controller() -> bool {
         (dma_word & (1U << 24U)) == 0U ||
         dma_bus.read32(dma_dicr, dma_word) != MemoryAccess::success ||
         (dma_word & (1U << 27U)) != 0U)
-        return false;
+        return cdrom_test_fail(__LINE__);
     dma_bus.advance_cpu_cycles(
         nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
     if (dma_bus.read32(dma_destination + 4U, dma_word) != MemoryAccess::success ||
@@ -569,7 +575,7 @@ auto test_cdrom_controller() -> bool {
         (dma_word & ((1U << 27U) | (1U << 31U))) !=
             ((1U << 27U) | (1U << 31U)) ||
         (dma_bus.interrupts().status() & (1U << 3U)) == 0U)
-        return false;
+        return cdrom_test_fail(__LINE__);
 
     // A transfer longer than one sector pauses on an empty BFRD FIFO and resumes
     // when software requests the next sector; the remaining word count is retained.
@@ -589,7 +595,7 @@ auto test_cdrom_controller() -> bool {
         !starvation_write(1U, CdromController::command_read_n) ||
         starvation_bus.read8(base + 1U, value) != MemoryAccess::success ||
         !acknowledge_cdrom_irq(starvation_bus, 0x04U))
-        return false;
+        return cdrom_test_fail(__LINE__);
     starvation_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     if (!starvation_write(0U, 0U) || !starvation_write(3U, 0x80U) ||
         starvation_bus.write32(starvation_destination + 512U * 4U,
@@ -598,7 +604,7 @@ auto test_cdrom_controller() -> bool {
         starvation_bus.write32(dma_madr, starvation_destination) != MemoryAccess::success ||
         starvation_bus.write32(dma_bcr, 513U) != MemoryAccess::success ||
         starvation_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
     starvation_bus.advance_cpu_cycles(
         512U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
     if (starvation_bus.read32(starvation_destination + 511U * 4U, dma_word) !=
@@ -607,24 +613,24 @@ auto test_cdrom_controller() -> bool {
             MemoryAccess::success || dma_word != 0xA5A5A5A5U ||
         starvation_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
         (dma_word & (1U << 24U)) == 0U)
-        return false;
+        return cdrom_test_fail(__LINE__);
     // The next sector arrives while BFRD is disabled and remains queued.
     starvation_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     if (!starvation_write(3U, 0U) || !starvation_write(3U, 0x80U))
-        return false;
+        return cdrom_test_fail(__LINE__);
     starvation_bus.advance_cpu_cycles(
         nemesis::mips::DmaController::cdrom_dma_cycles_per_word - 1U);
     if (starvation_bus.read32(starvation_destination + 512U * 4U, dma_word) !=
             MemoryAccess::success || dma_word != 0xA5A5A5A5U ||
         starvation_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
         (dma_word & (1U << 24U)) == 0U)
-        return false;
+        return cdrom_test_fail(__LINE__);
     starvation_bus.advance_cpu_cycles(1U);
     if (starvation_bus.read32(starvation_destination + 512U * 4U, dma_word) !=
             MemoryAccess::success || dma_word != 0x97979797U ||
         starvation_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
         (dma_word & (1U << 24U)) != 0U)
-        return false;
+        return cdrom_test_fail(__LINE__);
 
     // DEV5_DELAY game profile (00020943h) uses the documented 40-clock
     // DMA3 cadence rather than the BIOS profile's 24 clocks per word.
@@ -644,7 +650,7 @@ auto test_cdrom_controller() -> bool {
         !game_cd_write(1U, CdromController::command_read_n) ||
         game_dma_bus.read8(base + 1U, value) != MemoryAccess::success ||
         !acknowledge_cdrom_irq(game_dma_bus, 0x04U))
-        return false;
+        return cdrom_test_fail(__LINE__);
     game_dma_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     if (!game_cd_write(0U, 0U) || !game_cd_write(3U, 0x80U) ||
         game_dma_bus.write32(0x1F801018U,
@@ -657,17 +663,17 @@ auto test_cdrom_controller() -> bool {
         game_dma_bus.write32(dma_madr, game_dma_destination) != MemoryAccess::success ||
         game_dma_bus.write32(dma_bcr, 1U) != MemoryAccess::success ||
         game_dma_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
     if (game_dma_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
         (dma_word & (1U << 24U)) == 0U)
-        return false;
+        return cdrom_test_fail(__LINE__);
     game_dma_bus.advance_cpu_cycles(
         nemesis::mips::DmaController::cdrom_dma_game_cycles_per_word - 1U);
     if (game_dma_bus.read32(game_dma_destination, dma_word) !=
             MemoryAccess::success || dma_word != 0xA5A5A5A5U ||
         game_dma_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
         (dma_word & (1U << 24U)) == 0U)
-        return false;
+        return cdrom_test_fail(__LINE__);
     game_dma_bus.advance_cpu_cycles(1U);
     if (game_dma_bus.read32(game_dma_destination, dma_word) !=
             MemoryAccess::success || dma_word != 0x96969696U ||
@@ -676,7 +682,7 @@ auto test_cdrom_controller() -> bool {
         game_dma_bus.read32(dma_dicr, dma_word) != MemoryAccess::success ||
         (dma_word & ((1U << 27U) | (1U << 31U))) !=
             ((1U << 27U) | (1U << 31U)))
-        return false;
+        return cdrom_test_fail(__LINE__);
 
     // DEV5 DMA override: N=2 gives 15 clocks for a 32-bit word on
     // the 8-bit bus, and 7 clocks on the 16-bit bus.
@@ -688,15 +694,15 @@ auto test_cdrom_controller() -> bool {
         game_dma_bus.write32(dma_madr, override_destination) != MemoryAccess::success ||
         game_dma_bus.write32(dma_bcr, 1U) != MemoryAccess::success ||
         game_dma_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
     game_dma_bus.advance_cpu_cycles(14U);
     if (game_dma_bus.read32(override_destination, dma_word) != MemoryAccess::success ||
         dma_word != 0xA5A5A5A5U)
-        return false;
+        return cdrom_test_fail(__LINE__);
     game_dma_bus.advance_cpu_cycles(1U);
     if (game_dma_bus.read32(override_destination, dma_word) != MemoryAccess::success ||
         dma_word != 0x96969696U)
-        return false;
+        return cdrom_test_fail(__LINE__);
 
     if (game_dma_bus.write32(dma_dicr, 1U << 27U) != MemoryAccess::success ||
         game_dma_bus.write32(0x1F801018U, 0x22001000U) != MemoryAccess::success ||
@@ -705,15 +711,15 @@ auto test_cdrom_controller() -> bool {
         game_dma_bus.write32(dma_madr, override_destination) != MemoryAccess::success ||
         game_dma_bus.write32(dma_bcr, 1U) != MemoryAccess::success ||
         game_dma_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
     game_dma_bus.advance_cpu_cycles(6U);
     if (game_dma_bus.read32(override_destination, dma_word) != MemoryAccess::success ||
         dma_word != 0xB6B6B6B6U)
-        return false;
+        return cdrom_test_fail(__LINE__);
     game_dma_bus.advance_cpu_cycles(1U);
     if (game_dma_bus.read32(override_destination, dma_word) != MemoryAccess::success ||
         dma_word != 0x96969696U)
-        return false;
+        return cdrom_test_fail(__LINE__);
 
     // DPCR disable pauses an active DMA3 without consuming its pending word time.
     if (game_dma_bus.write32(dma_dicr, 1U << 27U) != MemoryAccess::success ||
@@ -723,25 +729,25 @@ auto test_cdrom_controller() -> bool {
         game_dma_bus.write32(dma_madr, override_destination) != MemoryAccess::success ||
         game_dma_bus.write32(dma_bcr, 1U) != MemoryAccess::success ||
         game_dma_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
     game_dma_bus.advance_cpu_cycles(5U);
     if (game_dma_bus.write32(dma_dpcr, 0x07654321U) != MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
     game_dma_bus.advance_cpu_cycles(100U);
     if (game_dma_bus.read32(override_destination, dma_word) != MemoryAccess::success ||
         dma_word != 0xC7C7C7C7U ||
         game_dma_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
         (dma_word & (1U << 24U)) == 0U ||
         game_dma_bus.write32(dma_dpcr, 0x0765C321U) != MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
     game_dma_bus.advance_cpu_cycles(9U);
     if (game_dma_bus.read32(override_destination, dma_word) != MemoryAccess::success ||
         dma_word != 0xC7C7C7C7U)
-        return false;
+        return cdrom_test_fail(__LINE__);
     game_dma_bus.advance_cpu_cycles(1U);
     if (game_dma_bus.read32(override_destination, dma_word) != MemoryAccess::success ||
         dma_word != 0x96969696U)
-        return false;
+        return cdrom_test_fail(__LINE__);
 
     // Clearing CHCR cancels the in-flight transfer; reset also clears its state.
     if (game_dma_bus.write32(dma_dicr, 1U << 27U) != MemoryAccess::success ||
@@ -750,10 +756,10 @@ auto test_cdrom_controller() -> bool {
         game_dma_bus.write32(dma_madr, override_destination) != MemoryAccess::success ||
         game_dma_bus.write32(dma_bcr, 2U) != MemoryAccess::success ||
         game_dma_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
     game_dma_bus.advance_cpu_cycles(5U);
     if (game_dma_bus.write32(dma_chcr, 0U) != MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
     game_dma_bus.advance_cpu_cycles(100U);
     if (game_dma_bus.read32(override_destination, dma_word) != MemoryAccess::success ||
         dma_word != 0xD8D8D8D8U ||
@@ -761,12 +767,12 @@ auto test_cdrom_controller() -> bool {
         (dma_word & (1U << 24U)) != 0U ||
         game_dma_bus.read32(dma_dicr, dma_word) != MemoryAccess::success ||
         (dma_word & (1U << 27U)) != 0U)
-        return false;
+        return cdrom_test_fail(__LINE__);
 
     if (game_dma_bus.write32(dma_madr, override_destination) != MemoryAccess::success ||
         game_dma_bus.write32(dma_bcr, 1U) != MemoryAccess::success ||
         game_dma_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
     game_dma_bus.advance_cpu_cycles(5U);
     game_dma_bus.reset_devices();
     if (game_dma_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
@@ -775,11 +781,11 @@ auto test_cdrom_controller() -> bool {
         dma_word != nemesis::mips::DmaController::cdrom_dev5_bios ||
         game_dma_bus.read32(override_destination, dma_word) != MemoryAccess::success ||
         dma_word != 0xD8D8D8D8U)
-        return false;
+        return cdrom_test_fail(__LINE__);
 
     if (bus.write8(base + 4U, 0U) != MemoryAccess::unmapped ||
         bus.read8(base + 4U, value) != MemoryAccess::unmapped)
-        return false;
+        return cdrom_test_fail(__LINE__);
     // Runtime DPCR rewrites during an active CD-ROM transfer. DMA3 wins
     // its first ready word, PIO5 takes the next arbitration boundary, then
     // DMA3 reclaims the bus when both requests become ready together.
@@ -809,7 +815,7 @@ auto test_cdrom_controller() -> bool {
             !cd_write(1U, CdromController::command_setloc) ||
             !cd_write(1U, CdromController::command_read_n) ||
             !acknowledge_cdrom_irq(dynamic_bus, 0x04U))
-            return false;
+            return cdrom_test_fail(__LINE__);
         dynamic_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
         if (!cd_write(0U, 0U) || !cd_write(3U, 0x80U) ||
             dynamic_bus.write32(0x1F801018U, 0x22000000U) !=
@@ -830,29 +836,29 @@ auto test_cdrom_controller() -> bool {
             dynamic_bus.write32(dma5_madr, pio_destination) != MemoryAccess::success ||
             dynamic_bus.write32(dma5_bcr, 2U) != MemoryAccess::success ||
             dynamic_bus.write32(dma_dpcr, dpcr_dma3_first) != MemoryAccess::success)
-            return false;
+            return cdrom_test_fail(__LINE__);
 
         // Leave one clock on DMA3's 15-clock DEV5 interval, then make PIO
         // pending. Both requests are eligible at the following arbitration.
         dynamic_bus.advance_cpu_cycles(14U);
         if (dynamic_bus.write32(dma5_chcr, 0x11000000U) !=
                 MemoryAccess::success)
-            return false;
+            return cdrom_test_fail(__LINE__);
         dynamic_bus.advance_cpu_cycles(1U);
         if (dynamic_bus.read32(cd_destination, dma_word) !=
                 MemoryAccess::success || dma_word != 0x96969696U ||
             dynamic_bus.read32(pio_destination, dma_word) !=
                 MemoryAccess::success || dma_word != 0xDEADC0DEU)
-            return false;
+            return cdrom_test_fail(__LINE__);
 
         // Reverse priority: PIO5 receives the next available grant.
         if (dynamic_bus.write32(dma_dpcr, dpcr_dma5_first) != MemoryAccess::success)
-            return false;
+            return cdrom_test_fail(__LINE__);
         dynamic_bus.advance_cpu_cycles(1U);
         if (dynamic_pio.output_index != 1U ||
             dynamic_bus.read32(pio_destination, dma_word) !=
                 MemoryAccess::success || dma_word != 0xA1B2C3D4U)
-            return false;
+            return cdrom_test_fail(__LINE__);
 
         // Hold PIO's second request while DMA3's next word timer matures.
         dynamic_pio.output_ready = false;
@@ -860,20 +866,20 @@ auto test_cdrom_controller() -> bool {
         if (dynamic_bus.read32(cd_destination + 4U, dma_word) !=
                 MemoryAccess::success || dma_word != 0xDEADC0DEU ||
             dynamic_pio.output_index != 1U)
-            return false;
+            return cdrom_test_fail(__LINE__);
 
         // Restore DMA3 priority just before both requests are ready. The CD
         // word must win this boundary; PIO resumes on the following clock.
         dynamic_pio.output_ready = true;
         if (dynamic_bus.write32(dma_dpcr, dpcr_dma3_first) != MemoryAccess::success)
-            return false;
+            return cdrom_test_fail(__LINE__);
         dynamic_bus.advance_cpu_cycles(1U);
         if (dynamic_bus.read32(cd_destination + 4U, dma_word) !=
                 MemoryAccess::success || dma_word != 0x96969696U ||
             dynamic_pio.output_index != 1U ||
             dynamic_bus.read32(pio_destination + 4U, dma_word) !=
                 MemoryAccess::success || dma_word != 0xDEADC0DEU)
-            return false;
+            return cdrom_test_fail(__LINE__);
 
         // DMA3 is still active with a third word queued. At the next boundary
         // it must beat the pending PIO word under the restored priority.
@@ -883,7 +889,7 @@ auto test_cdrom_controller() -> bool {
             dynamic_pio.output_index != 1U ||
             dynamic_bus.read32(pio_destination + 4U, dma_word) !=
                 MemoryAccess::success || dma_word != 0xDEADC0DEU)
-            return false;
+            return cdrom_test_fail(__LINE__);
         dynamic_bus.advance_cpu_cycles(1U);
         if (dynamic_pio.output_index != 2U ||
             dynamic_bus.read32(pio_destination + 4U, dma_word) !=
@@ -892,7 +898,7 @@ auto test_cdrom_controller() -> bool {
             (dma_word & (1U << 24U)) != 0U ||
             dynamic_bus.read32(dma5_chcr, dma_word) != MemoryAccess::success ||
             (dma_word & (1U << 24U)) != 0U)
-            return false;
+            return cdrom_test_fail(__LINE__);
     }
 
     // Shared-bus arbitration: DMA4 has higher DPCR priority than DMA3.
@@ -919,14 +925,14 @@ auto test_cdrom_controller() -> bool {
         !arbitration_cd_write(1U, CdromController::command_setloc) ||
         !arbitration_cd_write(1U, CdromController::command_read_n) ||
         !acknowledge_cdrom_irq(arbitration_bus, 0x04U))
-        return false;
+        return cdrom_test_fail(__LINE__);
     arbitration_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     if (!arbitration_cd_write(0U, 0U) || !arbitration_cd_write(3U, 0x80U))
-        return false;
+        return cdrom_test_fail(__LINE__);
     for (std::uint32_t i = 0U; i < 32U; ++i) {
         if (arbitration_bus.write32(arbitration_source_ram + i * 4U,
                 0x5A000000U + i) != MemoryAccess::success)
-            return false;
+            return cdrom_test_fail(__LINE__);
     }
     if (arbitration_bus.write16(0x1F801DA6U, 2U) != MemoryAccess::success ||
         arbitration_bus.write16(0x1F801DACU, 0x0004U) != MemoryAccess::success ||
@@ -944,7 +950,7 @@ auto test_cdrom_controller() -> bool {
             MemoryAccess::success ||
         arbitration_bus.write32(arbitration_dma4_chcr, 0x01000201U) !=
             MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
     arbitration_bus.advance_cpu_cycles(220U);
     if (arbitration_bus.read32(arbitration_destination, dma_word) !=
             MemoryAccess::success || dma_word != 0U ||
@@ -952,7 +958,7 @@ auto test_cdrom_controller() -> bool {
             MemoryAccess::success || dma_word != arbitration_source_ram + 64U ||
         arbitration_bus.read32(arbitration_dma4_bcr, dma_word) !=
             MemoryAccess::success || dma_word != 0x00010010U)
-        return false;
+        return cdrom_test_fail(__LINE__);
     // The lower-priority CD-ROM request is granted during the SPU inter-block wait.
     arbitration_bus.advance_cpu_cycles(
         nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
@@ -960,7 +966,7 @@ auto test_cdrom_controller() -> bool {
             MemoryAccess::success || dma_word != 0x96969696U ||
         arbitration_bus.read32(arbitration_dma4_madr, dma_word) !=
             MemoryAccess::success || dma_word != arbitration_source_ram + 64U)
-        return false;
+        return cdrom_test_fail(__LINE__);
     // The SPU request matures while DMA3 is using the bus; DMA4 then wins again.
     arbitration_bus.advance_cpu_cycles(1160U);
     if (arbitration_bus.read32(arbitration_dma4_madr, dma_word) !=
@@ -969,7 +975,7 @@ auto test_cdrom_controller() -> bool {
             MemoryAccess::success || (dma_word & (1U << 24U)) != 0U ||
         arbitration_bus.read32(arbitration_dma3_chcr, dma_word) !=
             MemoryAccess::success || (dma_word & (1U << 24U)) != 0U)
-        return false;
+        return cdrom_test_fail(__LINE__);
 
     // Reverse priority order: DMA3 outranks DMA4 and receives its word grant first.
     PsxBus reverse_bus{};
@@ -985,14 +991,14 @@ auto test_cdrom_controller() -> bool {
         !reverse_cd_write(1U, CdromController::command_setloc) ||
         !reverse_cd_write(1U, CdromController::command_read_n) ||
         !acknowledge_cdrom_irq(reverse_bus, 0x04U))
-        return false;
+        return cdrom_test_fail(__LINE__);
     reverse_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     if (!reverse_cd_write(0U, 0U) || !reverse_cd_write(3U, 0x80U))
-        return false;
+        return cdrom_test_fail(__LINE__);
     for (std::uint32_t i = 0U; i < 32U; ++i) {
         if (reverse_bus.write32(arbitration_source_ram + i * 4U,
                 0x6B000000U + i) != MemoryAccess::success)
-            return false;
+            return cdrom_test_fail(__LINE__);
     }
     if (reverse_bus.write16(0x1F801DA6U, 2U) != MemoryAccess::success ||
         reverse_bus.write16(0x1F801DACU, 0x0004U) != MemoryAccess::success ||
@@ -1010,7 +1016,7 @@ auto test_cdrom_controller() -> bool {
             MemoryAccess::success ||
         reverse_bus.write32(arbitration_dma4_chcr, 0x01000201U) !=
             MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
     reverse_bus.advance_cpu_cycles(
         nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
     if (reverse_bus.read32(arbitration_destination, dma_word) !=
@@ -1019,17 +1025,17 @@ auto test_cdrom_controller() -> bool {
             MemoryAccess::success || (dma_word & (1U << 24U)) != 0U ||
         reverse_bus.read32(arbitration_dma4_madr, dma_word) !=
             MemoryAccess::success || dma_word != arbitration_source_ram)
-        return false;
+        return cdrom_test_fail(__LINE__);
     reverse_bus.advance_cpu_cycles(196U);
     if (reverse_bus.read32(arbitration_dma4_madr, dma_word) !=
             MemoryAccess::success || dma_word != arbitration_source_ram)
-        return false;
+        return cdrom_test_fail(__LINE__);
     reverse_bus.advance_cpu_cycles(24U);
     if (reverse_bus.read32(arbitration_dma4_madr, dma_word) !=
             MemoryAccess::success || dma_word != arbitration_source_ram + 64U ||
         reverse_bus.read32(arbitration_dma4_bcr, dma_word) !=
             MemoryAccess::success || dma_word != 0x00010010U)
-        return false;
+        return cdrom_test_fail(__LINE__);
 
     // DMA3 FIFO starvation must release its bus grant. DMA3 is higher
     // priority, but after its 512-word FIFO empties, DMA4 can complete a block.
@@ -1048,16 +1054,16 @@ auto test_cdrom_controller() -> bool {
         !starvation_arbiter_cd_write(1U, CdromController::command_setloc) ||
         !starvation_arbiter_cd_write(1U, CdromController::command_read_n) ||
         !acknowledge_cdrom_irq(starvation_arbiter_bus, 0x04U))
-        return false;
+        return cdrom_test_fail(__LINE__);
     starvation_arbiter_bus.advance_cpu_cycles(
         CdromController::normal_sector_period_cycles);
     if (!starvation_arbiter_cd_write(0U, 0U) ||
         !starvation_arbiter_cd_write(3U, 0x80U))
-        return false;
+        return cdrom_test_fail(__LINE__);
     for (std::uint32_t i = 0U; i < 32U; ++i) {
         if (starvation_arbiter_bus.write32(arbitration_source_ram + i * 4U,
                 0x7C000000U + i) != MemoryAccess::success)
-            return false;
+            return cdrom_test_fail(__LINE__);
     }
     if (starvation_arbiter_bus.write16(0x1F801DA6U, 2U) != MemoryAccess::success ||
         starvation_arbiter_bus.write16(0x1F801DACU, 0x0004U) != MemoryAccess::success ||
@@ -1075,20 +1081,20 @@ auto test_cdrom_controller() -> bool {
             MemoryAccess::success ||
         starvation_arbiter_bus.write32(arbitration_dma4_chcr, 0x01000201U) !=
             MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
     starvation_arbiter_bus.advance_cpu_cycles(
         512U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
     if (starvation_arbiter_bus.read32(arbitration_dma3_chcr, dma_word) !=
             MemoryAccess::success || (dma_word & (1U << 24U)) == 0U ||
         starvation_arbiter_bus.read32(arbitration_dma4_madr, dma_word) !=
             MemoryAccess::success || dma_word != arbitration_source_ram)
-        return false;
+        return cdrom_test_fail(__LINE__);
     starvation_arbiter_bus.advance_cpu_cycles(220U);
     if (starvation_arbiter_bus.read32(arbitration_dma3_chcr, dma_word) !=
             MemoryAccess::success || (dma_word & (1U << 24U)) == 0U ||
         starvation_arbiter_bus.read32(arbitration_dma4_madr, dma_word) !=
             MemoryAccess::success || dma_word != arbitration_source_ram + 64U)
-        return false;
+        return cdrom_test_fail(__LINE__);
 
     // Clearing DPCR while DMA3 owns a partial word releases the bus;
     // re-enabling it resumes the same word without restarting its transfer.
@@ -1106,7 +1112,7 @@ auto test_cdrom_controller() -> bool {
         !pause_cd_write(1U, CdromController::command_setloc) ||
         !pause_cd_write(1U, CdromController::command_read_n) ||
         !acknowledge_cdrom_irq(pause_bus, 0x04U))
-        return false;
+        return cdrom_test_fail(__LINE__);
     pause_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     if (!pause_cd_write(0U, 0U) || !pause_cd_write(3U, 0x80U) ||
         pause_bus.write32(dma_dpcr, 1U << 15U) != MemoryAccess::success ||
@@ -1115,29 +1121,29 @@ auto test_cdrom_controller() -> bool {
         pause_bus.write32(arbitration_dma3_bcr, 1U) != MemoryAccess::success ||
         pause_bus.write32(arbitration_dma3_chcr, 0x11000000U) !=
             MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
     pause_bus.advance_cpu_cycles(12U);
     if (pause_bus.read32(pause_destination, dma_word) != MemoryAccess::success ||
         dma_word != 0U)
-        return false;
+        return cdrom_test_fail(__LINE__);
     if (pause_bus.write32(dma_dpcr, 0U) != MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
     pause_bus.advance_cpu_cycles(100U);
     if (pause_bus.read32(pause_destination, dma_word) != MemoryAccess::success ||
         dma_word != 0U ||
         pause_bus.read32(arbitration_dma3_chcr, dma_word) != MemoryAccess::success ||
         (dma_word & (1U << 24U)) == 0U)
-        return false;
+        return cdrom_test_fail(__LINE__);
     if (pause_bus.write32(dma_dpcr, 1U << 15U) != MemoryAccess::success)
-        return false;
+        return cdrom_test_fail(__LINE__);
     pause_bus.advance_cpu_cycles(11U);
     if (pause_bus.read32(pause_destination, dma_word) != MemoryAccess::success ||
         dma_word != 0U)
-        return false;
+        return cdrom_test_fail(__LINE__);
     pause_bus.advance_cpu_cycles(1U);
     if (pause_bus.read32(pause_destination, dma_word) != MemoryAccess::success ||
         dma_word != 0x96969696U)
-        return false;
+        return cdrom_test_fail(__LINE__);
 
     // DMA3/CD-ROM transfer clock differential: a direct-bus reference and
     // the shared scheduler advance independent but identical sector/DMA
@@ -1191,14 +1197,14 @@ auto test_cdrom_controller() -> bool {
                 target.write8(cdrom_base, 0U) == MemoryAccess::success;
         };
         if (!configure_cdrom(direct_bus) || !configure_cdrom(scheduled_bus))
-            return false;
+            return cdrom_test_fail(__LINE__);
 
         direct_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
         scheduled_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
         if (direct_source.sectors_read != 1U || scheduled_source.sectors_read != 1U ||
             direct_bus.cdrom().dma_data_available() != 0U ||
             scheduled_bus.cdrom().dma_data_available() != 0U)
-            return false;
+            return cdrom_test_fail(__LINE__);
 
         const auto arm_dma_and_timers = [&](PsxBus& target) {
             if (target.write8(cdrom_base, 0U) != MemoryAccess::success ||
@@ -1210,18 +1216,18 @@ auto test_cdrom_controller() -> bool {
                     MemoryAccess::success ||
                 target.write32(dma3_madr, destination) != MemoryAccess::success ||
                 target.write32(dma3_bcr, 2U) != MemoryAccess::success)
-                return false;
+                return cdrom_test_fail(__LINE__);
             target.interrupts().write_mask(timer_irq_mask);
             for (const auto timer_base : timer_bases) {
                 if (target.write16(timer_base + 4U, timer_irq_mode) !=
                         MemoryAccess::success ||
                     target.write16(timer_base + 8U, 10U) != MemoryAccess::success)
-                    return false;
+                    return cdrom_test_fail(__LINE__);
             }
             return target.write32(dma3_chcr, 0x11000000U) == MemoryAccess::success;
         };
         if (!arm_dma_and_timers(direct_bus) || !arm_dma_and_timers(scheduled_bus))
-            return false;
+            return cdrom_test_fail(__LINE__);
 
         constexpr std::uint32_t cause_ip2 = 1U << 10U;
         const auto synchronize_direct_irq = [&]() noexcept {
@@ -1268,7 +1274,7 @@ auto test_cdrom_controller() -> bool {
                 direct_bus.cpu_bus_available() != scheduled_bus.cpu_bus_available() ||
                 (scheduled_cpu.read_cop0(13U) & cause_ip2) !=
                     (direct_cpu.read_cop0(13U) & cause_ip2))
-                return false;
+                return cdrom_test_fail(__LINE__);
             for (const auto timer_base : timer_bases) {
                 std::uint16_t direct_counter = 0U, scheduled_counter = 0U;
                 std::uint16_t direct_mode = 0U, scheduled_mode = 0U;
@@ -1281,7 +1287,7 @@ auto test_cdrom_controller() -> bool {
                     scheduled_bus.timers().read16(timer_base + 4U, scheduled_mode) !=
                         MemoryAccess::success ||
                     direct_counter != scheduled_counter || direct_mode != scheduled_mode)
-                    return false;
+                    return cdrom_test_fail(__LINE__);
             }
             return true;
         };
@@ -1295,7 +1301,7 @@ auto test_cdrom_controller() -> bool {
             if (!scheduler.advance_cycles(
                     scheduled_bus, scheduled_cpu, 1U, synchronize_scheduled_irq) ||
                 !states_match())
-                return false;
+                return cdrom_test_fail(__LINE__);
         }
         std::uint32_t final_chcr = 0U;
         std::uint32_t final_dicr = 0U;
@@ -1319,7 +1325,7 @@ auto test_cdrom_controller() -> bool {
             scheduler.ledger().bus_cycles != scheduler.ledger().total_cycles ||
             scheduler.ledger().hilo_cycles != scheduler.ledger().total_cycles ||
             scheduler.ledger().irq_sync_points != scheduler.ledger().total_cycles)
-            return false;
+            return cdrom_test_fail(__LINE__);
     }
 
     bus.reset_devices();
