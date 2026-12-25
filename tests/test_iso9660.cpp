@@ -182,6 +182,20 @@ auto test_iso9660() -> bool {
         return fail(18);
     const auto nested_boot_config = boot_config;
 
+    // A malformed BOOT assignment must not partially replace a previously
+    // parsed configuration. The separator after cdrom: is mandatory.
+    constexpr char malformed_boot_text[] =
+        "BOOT = cdrom:GAME.EXE;1\\r\\n";
+    const auto malformed_boot_bytes = std::span<const std::uint8_t>(
+        reinterpret_cast<const std::uint8_t*>(malformed_boot_text),
+        sizeof(malformed_boot_text) - 1U);
+    if (parse_iso9660_system_cnf(malformed_boot_bytes, boot_config) !=
+            Iso9660Error::invalid_boot_config ||
+        boot_config.boot_path_length != nested_boot_config.boot_path_length ||
+        std::string_view(boot_config.boot_path.data(),
+                         boot_config.boot_path_length) != "DIR/GAME.EXE;1")
+        return fail(751);
+
     // Accept common SYSTEM.CNF formatting variations: tabs around the
     // assignment, mixed-case tokens, CR-only separators and no final newline.
     constexpr char compact_boot_text[] =
