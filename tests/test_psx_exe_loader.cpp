@@ -470,13 +470,43 @@ auto check_cue_disc_boot_handoff() -> bool {
         }
     }
 
-    // Fourth guest program requests the first GAME.EXE sector (ISO LBA 22).
-    constexpr std::array<std::uint32_t, 18U> bios_executable_program{
+    // Fourth guest program advances by the first directory record length,
+    // extracts the following record's extent (GAME.EXE in this fixture), and
+    // uses that discovered LBA for the first executable-sector request.
+    constexpr std::array<std::uint32_t, 45U> bios_executable_program{
+        0x3C068000U, // lui   r6, 0x8000
+        0x34C65000U, // ori   r6, r6, 0x5000 (root directory)
+        0x90C20000U, // lbu   r2, 0(r6) (first record length)
+        0x00000000U, // nop (R3000A load delay)
+        0x00C23021U, // addu  r6, r6, r2 (second directory record)
+        0x90C20002U, // lbu   r2, 2(r6) (extent byte 0)
+        0x00000000U, // nop
+        0x90C30003U, // lbu   r3, 3(r6) (extent byte 1)
+        0x00000000U, // nop
+        0x00031A00U, // sll   r3, r3, 8
+        0x00431025U, // or    r2, r2, r3
+        0x90C30004U, // lbu   r3, 4(r6) (extent byte 2)
+        0x00000000U, // nop
+        0x00031C00U, // sll   r3, r3, 16
+        0x00431025U, // or    r2, r2, r3
+        0x90C30005U, // lbu   r3, 5(r6) (extent byte 3)
+        0x00000000U, // nop
+        0x00031E00U, // sll   r3, r3, 24
+        0x00431025U, // or    r2, r2, r3
+        0x3C09A000U, // lui   r9, 0xA000
+        0xAD225020U, // sw    r2, 0x5020(r9) (discovered GAME.EXE LBA)
         0x24020000U, // addiu r2, r0, 0 (minute)
         0xA0220002U, // sb    r2, 2(r1)
-        0x24020002U, // addiu r2, r0, 2 (second)
+        0x24020002U, // addiu r2, r0, 2 (second; LBA below 75)
         0xA0220002U, // sb    r2, 2(r1)
-        0x24020022U, // addiu r2, r0, 0x22 (GAME.EXE ISO LBA 22)
+        // Convert the guest-discovered LBA to the BCD CD-ROM frame field.
+        0x3C09A000U, // lui   r9, 0xA000
+        0x8D225020U, // lw    r2, 0x5020(r9)
+        0x3C06BFC0U, // lui   r6, 0xBFC0 (BIOS BCD table)
+        0x34C61000U, // ori   r6, r6, 0x1000
+        0x00C23021U, // addu  r6, r6, r2
+        0x90C20000U, // lbu   r2, 0(r6)
+        0x00000000U, // nop (R3000A load delay)
         0xA0220002U, // sb    r2, 2(r1)
         0x24020002U, // addiu r2, r0, 2 (Setloc)
         0xA0220001U, // sb    r2, 1(r1)
@@ -484,7 +514,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         0xA0220001U, // sb    r2, 1(r1)
         0x24020080U, // addiu r2, r0, 0x80 (enable data request)
         0xA0220003U, // sb    r2, 3(r1)
-        0x24027000U, // addiu r2, r0, 0x7000 (GAME.EXE sector destination)
+        0x24027000U, // addiu r2, r0, 0x7000 (EXE sector destination)
         0xAC820000U, // sw    r2, 0(r4) (DMA3 MADR)
         0x24020200U, // addiu r2, r0, 512 (DMA3 BCR words)
         0xAC820004U, // sw    r2, 4(r4)
@@ -814,6 +844,13 @@ auto check_cue_disc_boot_handoff() -> bool {
                 instruction, static_cast<unsigned>(result), machine.cpu().pc());
             return fail(__LINE__);
         }
+    }
+    std::uint32_t guest_executable_lba = 0U;
+    if (machine.bus().read32(0x00005020U, guest_executable_lba) !=
+            nemesis::mips::MemoryAccess::success ||
+        guest_executable_lba != 22U) {
+        std::fprintf(stderr, "[BOOT] guest EXE LBA=%u\\n", guest_executable_lba);
+        return fail(__LINE__);
     }
     for (std::size_t response = 0U; response < 2U; ++response) {
         if (machine.bus().read8(cdrom_base + 1U, cdrom_response) !=
