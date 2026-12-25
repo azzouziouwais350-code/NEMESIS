@@ -1665,7 +1665,7 @@ auto test_psx_exe_loader() -> bool {
         return false;
     nemesis::mips::PsxBus multi_block_root_bus{};
     CpuState multi_block_root_state{};
-    std::array<std::uint8_t, 4096U> multi_block_root_directory{};
+    std::array<std::uint8_t, 2048U> multi_block_root_directory{};
     const auto multi_block_root_result = nemesis::mips::load_psx_exe_from_disc(
         multi_block_root_disc, 1U, multi_block_root_state, multi_block_root_bus,
         multi_block_root_directory, boot_config_scratch, boot_executable_buffer);
