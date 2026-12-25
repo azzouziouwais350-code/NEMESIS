@@ -520,6 +520,8 @@ auto check_cue_disc_boot_handoff() -> bool {
     // ten-byte filename from SYSTEM.CNF, instead of assuming GAME.EXE is
     // always the second record. The scan is bounded by the one-sector guest
     // directory buffer used by this synthetic firmware fixture.
+    constexpr std::size_t bios_executable_program_offset =
+        bios_executable_jump_offset + 20U;
     std::vector<std::uint32_t> bios_executable_program;
     const auto emit_guest = [&](std::uint32_t instruction) {
         bios_executable_program.push_back(instruction);
@@ -628,10 +630,11 @@ auto check_cue_disc_boot_handoff() -> bool {
     emit_guest(0x08000000U); // j patched below
     emit_guest(guest_nop);
     bios_executable_program.back() = 0U;
+    const auto search_address = 0xBFC00000U +
+        static_cast<std::uint32_t>(
+            (bios_executable_program_offset + search_loop) * 4U);
     bios_executable_program[restart_search] =
-        0x08000000U | (static_cast<std::uint32_t>(
-            (0xBFC00294U + static_cast<std::uint32_t>(search_loop * 4U)) >> 2U) &
-            0x03FFFFFFU);
+        0x08000000U | ((search_address >> 2U) & 0x03FFFFFFU);
     const auto failure_loop = bios_executable_program.size();
     emit_guest(0x1000FFFFU); // beq r0, r0, failure
     emit_guest(guest_nop);
@@ -640,8 +643,6 @@ auto check_cue_disc_boot_handoff() -> bool {
     patch_guest_branch(wrong_identifier_length, advance_record);
     patch_guest_branch(different_name, advance_record);
     patch_guest_branch(compare_again, compare_loop);
-    constexpr std::size_t bios_executable_program_offset =
-        bios_executable_jump_offset + 20U;
     for (std::size_t instruction = 0U;
          instruction < bios_executable_program.size(); ++instruction) {
         for (std::size_t lane = 0U; lane < 4U; ++lane) {
