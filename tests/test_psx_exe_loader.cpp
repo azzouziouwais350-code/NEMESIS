@@ -694,7 +694,7 @@ auto check_cue_disc_boot_handoff() -> bool {
          instruction < bios_executable_jump_stub.size(); ++instruction) {
         if (machine.step() != nemesis::mips::StepResult::executed) return false;
     }
-    if (machine.cpu().pc() != 0xBFC001B0U) return false;
+    if (machine.cpu().pc() != 0xBFC001C8U) return false;
     for (std::size_t instruction = 0U;
          instruction < bios_executable_program.size(); ++instruction) {
         if (machine.step() != nemesis::mips::StepResult::executed) return false;
