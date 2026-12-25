@@ -158,8 +158,8 @@ auto populate_synthetic_boot_disc(
     const auto first_length = make_iso_record(
         root, config_lba, static_cast<std::uint32_t>(config_bytes.size()),
         0U, config_id);
-    constexpr std::array<std::uint8_t, 12U> unrelated_id{
-        'R','E','A','D','M','E','.','T','X','T',';','1'};
+    constexpr std::array<std::uint8_t, 10U> unrelated_id{
+        'N','O','P','E','.','E','X','E',';','1'};
     const auto unrelated_length = insert_unrelated_entry
         ? make_iso_record(root.subspan(first_length), 60U, 1U, 0U,
                           unrelated_id)
