@@ -1315,6 +1315,69 @@ auto test_mips_interpreter() -> bool {
             StepResult::executed && state.hi() == 0U &&
             state.lo() == 0x80000000U, "DIV signed overflow")) return false;
 
+    // Signed ADD/ADDI/SUB must trap on both positive and negative
+    // overflow boundaries, while leaving the destination and PC untouched.
+    state.set_pc(0x80040100U);
+    state.set_next_pc(0x80040104U);
+    state.write_gpr(1U, 0x7FFFFFFFU);
+    state.write_gpr(2U, 1U);
+    state.write_gpr(3U, 0xA5A5A5A5U);
+    if (!require(execute_instruction(state, decode(0x00221820U)) ==
+            StepResult::arithmetic_overflow &&
+            state.read_gpr(3U) == 0xA5A5A5A5U &&
+            state.pc() == 0x80040100U &&
+            state.next_pc() == 0x80040104U,
+            "ADD positive signed overflow is non-committing"))
+        return false;
+
+    state.write_gpr(1U, 0x80000000U);
+    state.write_gpr(2U, 0xFFFFFFFFU);
+    if (!require(execute_instruction(state, decode(0x00221820U)) ==
+            StepResult::arithmetic_overflow &&
+            state.read_gpr(3U) == 0xA5A5A5A5U,
+            "ADD negative signed overflow is non-committing"))
+        return false;
+
+    state.write_gpr(1U, 0x80000000U);
+    state.write_gpr(2U, 1U);
+    if (!require(execute_instruction(state, decode(0x00221822U)) ==
+            StepResult::arithmetic_overflow &&
+            state.read_gpr(3U) == 0xA5A5A5A5U,
+            "SUB negative signed overflow is non-committing"))
+        return false;
+
+    state.write_gpr(1U, 0x7FFFFFFFU);
+    state.write_gpr(2U, 0xFFFFFFFFU);
+    if (!require(execute_instruction(state, decode(0x00221822U)) ==
+            StepResult::arithmetic_overflow &&
+            state.read_gpr(3U) == 0xA5A5A5A5U,
+            "SUB positive signed overflow is non-committing"))
+        return false;
+
+    state.write_gpr(1U, 0x7FFFFFFFU);
+    if (!require(execute_instruction(state, decode(0x20230001U)) ==
+            StepResult::arithmetic_overflow &&
+            state.read_gpr(3U) == 0xA5A5A5A5U &&
+            state.pc() == 0x80040100U &&
+            state.next_pc() == 0x80040104U,
+            "ADDI positive signed overflow is non-committing"))
+        return false;
+
+    state.write_gpr(1U, 0x80000000U);
+    if (!require(execute_instruction(state, decode(0x2023FFFFU)) ==
+            StepResult::arithmetic_overflow &&
+            state.read_gpr(3U) == 0xA5A5A5A5U,
+            "ADDI negative signed overflow is non-committing"))
+        return false;
+
+    state.write_gpr(1U, 0x7FFFFFFFU);
+    state.write_gpr(2U, 0U);
+    if (!require(execute_instruction(state, decode(0x00221820U)) ==
+            StepResult::executed &&
+            state.read_gpr(3U) == 0x7FFFFFFFU,
+            "ADD signed maximum boundary does not overflow"))
+        return false;
+
     const auto unsupported_pc = state.pc();
     const auto unsupported_next_pc = state.next_pc();
     if (!require(execute_instruction(state, decode(0x8FA80010U)) ==
