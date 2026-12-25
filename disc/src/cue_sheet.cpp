@@ -5,6 +5,18 @@
 #include <string_view>
 namespace nemesis::disc {
 namespace {
+auto equals_ascii_case_insensitive(std::string_view left,
+                                   std::string_view right) noexcept -> bool {
+    if (left.size() != right.size()) return false;
+    for (std::size_t i = 0U; i < left.size(); ++i) {
+        const auto upper = [](char value) noexcept {
+            return value >= 'a' && value <= 'z'
+                ? static_cast<char>(value - 'a' + 'A') : value;
+        };
+        if (upper(left[i]) != upper(right[i])) return false;
+    }
+    return true;
+}
 auto trim(std::string_view v) noexcept -> std::string_view {
     const auto a=v.find_first_not_of(" \t\r");
     if(a==std::string_view::npos)return {};
@@ -32,12 +44,12 @@ auto timestamp(std::string_view v,std::uint64_t& frames) noexcept -> bool {
 }
 auto mode_info(std::string_view m,std::uint16_t& size,bool& audio,
                CueTrackMode& mode) noexcept -> bool {
-    audio=m=="AUDIO";
+    audio=equals_ascii_case_insensitive(m, "AUDIO");
     if(audio){size=2352;mode=CueTrackMode::audio;return true;}
-    if(m=="MODE1/2048"){size=2048;mode=CueTrackMode::mode1_2048;return true;}
-    if(m=="MODE1/2352"){size=2352;mode=CueTrackMode::mode1_2352;return true;}
-    if(m=="MODE2/2352"){size=2352;mode=CueTrackMode::mode2_2352;return true;}
-    if(m=="MODE2/2336"){size=2336;mode=CueTrackMode::mode2_2336;return true;}
+    if(equals_ascii_case_insensitive(m,"MODE1/2048")){size=2048;mode=CueTrackMode::mode1_2048;return true;}
+    if(equals_ascii_case_insensitive(m,"MODE1/2352")){size=2352;mode=CueTrackMode::mode1_2352;return true;}
+    if(equals_ascii_case_insensitive(m,"MODE2/2352")){size=2352;mode=CueTrackMode::mode2_2352;return true;}
+    if(equals_ascii_case_insensitive(m,"MODE2/2336")){size=2336;mode=CueTrackMode::mode2_2336;return true;}
     return false;
 }
 }
@@ -51,7 +63,7 @@ auto parse_cue_sheet(std::string_view text) -> CueParseResult {
         text=nl==text.npos?std::string_view{}:text.substr(nl+1);
         if(line.empty()||line.front()==';')continue;
         const auto cmd=token(line);
-        if(cmd=="FILE"){
+        if(equals_ascii_case_insensitive(cmd,"FILE")){
             track=nullptr; line=trim(line); std::string_view name;
             if(!line.empty()&&line.front()=='"'){
                 const auto end=line.find('"',1);
@@ -59,7 +71,7 @@ auto parse_cue_sheet(std::string_view text) -> CueParseResult {
                 name=line.substr(1,end-1);line.remove_prefix(end+1);
             }else name=token(line);
             const auto type=token(line);
-            if(name.empty()||type!="BINARY"||!trim(line).empty()){
+            if(name.empty()||!equals_ascii_case_insensitive(type,"BINARY")||!trim(line).empty()){
                 out.error=CueError::unsupported_file_type;out.line=line_no;return out;
             }
             const auto existing = std::find_if(
@@ -75,7 +87,7 @@ auto parse_cue_sheet(std::string_view text) -> CueParseResult {
                     std::distance(out.sheet.files.begin(), existing));
             }
             have_file=true;
-        }else if(cmd=="TRACK"){
+        }else if(equals_ascii_case_insensitive(cmd,"TRACK")){
             if(!have_file){out.error=CueError::track_without_file;out.line=line_no;return out;}
             unsigned n=0;const auto nt=token(line);const auto mt=token(line);
             std::uint16_t size=0;bool audio=false;CueTrackMode mode{};
@@ -86,7 +98,7 @@ auto parse_cue_sheet(std::string_view text) -> CueParseResult {
             if(out.error!=CueError::none){out.line=line_no;return out;}
             out.sheet.tracks.push_back({static_cast<std::uint8_t>(n),file,size,audio,{},0});
             track=&out.sheet.tracks.back();track->mode=mode;
-        }else if(cmd=="INDEX"){
+        }else if(equals_ascii_case_insensitive(cmd,"INDEX")){
             if(!track){out.error=CueError::invalid_index;out.line=line_no;return out;}
             unsigned n=0;std::uint64_t frame=0;
             if(!number(token(line),n)||n>99||!timestamp(token(line),frame)||!trim(line).empty()){
@@ -100,7 +112,7 @@ auto parse_cue_sheet(std::string_view text) -> CueParseResult {
                 out.error=CueError::invalid_index;out.line=line_no;return out;
             }
             track->indices.push_back({static_cast<std::uint8_t>(n),frame});
-        }else if(cmd=="PREGAP"){
+        }else if(equals_ascii_case_insensitive(cmd,"PREGAP")){
             std::uint64_t frame=0;
             if(!track||!timestamp(token(line),frame)||!trim(line).empty()){
                 out.error=CueError::invalid_timestamp;out.line=line_no;return out;
@@ -110,8 +122,8 @@ auto parse_cue_sheet(std::string_view text) -> CueParseResult {
             }
             track->has_pregap=true;
             track->pregap_frames=frame;
-        }else if(cmd=="REM"||cmd=="TITLE"||cmd=="PERFORMER"||cmd=="SONGWRITER"||
-                 cmd=="CATALOG"||cmd=="FLAGS"||cmd=="ISRC"||cmd=="CDTEXTFILE"){
+        }else if(equals_ascii_case_insensitive(cmd,"REM")||equals_ascii_case_insensitive(cmd,"TITLE")||equals_ascii_case_insensitive(cmd,"PERFORMER")||equals_ascii_case_insensitive(cmd,"SONGWRITER")||
+                 equals_ascii_case_insensitive(cmd,"CATALOG")||equals_ascii_case_insensitive(cmd,"FLAGS")||equals_ascii_case_insensitive(cmd,"ISRC")||equals_ascii_case_insensitive(cmd,"CDTEXTFILE")){
             continue;
         }else{out.error=CueError::malformed_line;out.line=line_no;return out;}
     }
