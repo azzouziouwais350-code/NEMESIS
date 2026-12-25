@@ -1816,51 +1816,51 @@ auto test_psx_exe_loader() -> bool {
     // Exercise the real host disc-to-RAM path with an EXE whose payload
     // spans three sectors and ends with a partial word. The ISO file itself
     // therefore spans four sectors including the 0x800-byte EXE header.
-    auto multi_sector_executable = make_executable();
-    multi_sector_executable.resize(
+    auto long_payload_executable = make_executable();
+    long_payload_executable.resize(
         nemesis::psx_exe_header_size + 0x17FFU);
-    write_u32(multi_sector_executable, 0x1CU, 0x17FFU);
-    write_u32(multi_sector_executable, 0x28U, 0x80012000U);
-    write_u32(multi_sector_executable, 0x2CU, 6U);
+    write_u32(long_payload_executable, 0x1CU, 0x17FFU);
+    write_u32(long_payload_executable, 0x28U, 0x80012000U);
+    write_u32(long_payload_executable, 0x2CU, 6U);
     for (std::size_t offset = 0x800U; offset < 0x17FCU; ++offset)
-        multi_sector_executable[nemesis::psx_exe_header_size + offset] =
+        long_payload_executable[nemesis::psx_exe_header_size + offset] =
             static_cast<std::byte>((offset * 37U + 11U) & 0xFFU);
-    multi_sector_executable[nemesis::psx_exe_header_size + 0x17FCU] =
+    long_payload_executable[nemesis::psx_exe_header_size + 0x17FCU] =
         std::byte{0xA1U};
-    multi_sector_executable[nemesis::psx_exe_header_size + 0x17FDU] =
+    long_payload_executable[nemesis::psx_exe_header_size + 0x17FDU] =
         std::byte{0xB2U};
-    multi_sector_executable[nemesis::psx_exe_header_size + 0x17FEU] =
+    long_payload_executable[nemesis::psx_exe_header_size + 0x17FEU] =
         std::byte{0xC3U};
-    SyntheticBootDisc multi_sector_executable_disc{};
+    SyntheticBootDisc long_payload_executable_disc{};
     if (!populate_synthetic_boot_disc(
-            multi_sector_executable_disc, multi_sector_executable))
+            long_payload_executable_disc, long_payload_executable))
         return false;
-    nemesis::mips::PsxBus multi_sector_executable_bus{};
-    CpuState multi_sector_executable_state{};
-    const auto multi_sector_executable_result =
+    nemesis::mips::PsxBus long_payload_executable_bus{};
+    CpuState long_payload_executable_state{};
+    const auto long_payload_executable_result =
         nemesis::mips::load_psx_exe_from_disc(
-            multi_sector_executable_disc, 1U,
-            multi_sector_executable_state, multi_sector_executable_bus,
+            long_payload_executable_disc, 1U,
+            long_payload_executable_state, long_payload_executable_bus,
             boot_directory_scratch, boot_config_scratch,
             boot_executable_buffer);
-    if (!multi_sector_executable_result ||
-        multi_sector_executable_result.executable_size !=
-            multi_sector_executable.size() ||
-        multi_sector_executable_state.pc() != 0x80010000U)
+    if (!long_payload_executable_result ||
+        long_payload_executable_result.executable_size !=
+            long_payload_executable.size() ||
+        long_payload_executable_state.pc() != 0x80010000U)
         return false;
     for (std::size_t offset : {0x17FCU, 0x17FDU, 0x17FEU}) {
         std::uint8_t actual = 0U;
         const auto expected = std::to_integer<std::uint8_t>(
-            multi_sector_executable[
+            long_payload_executable[
                 nemesis::psx_exe_header_size + offset]);
-        if (multi_sector_executable_bus.memory().read8(
+        if (long_payload_executable_bus.memory().read8(
                 0x80010000U + static_cast<std::uint32_t>(offset), actual) !=
                 nemesis::mips::MemoryAccess::success ||
             actual != expected)
             return false;
     }
     std::uint32_t multi_sector_bss = 0xFFFFFFFFU;
-    if (multi_sector_executable_bus.read32(
+    if (long_payload_executable_bus.read32(
             0x80012000U, multi_sector_bss) !=
             nemesis::mips::MemoryAccess::success ||
         multi_sector_bss != 0U)
