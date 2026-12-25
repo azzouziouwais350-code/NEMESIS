@@ -777,7 +777,12 @@ auto check_cue_disc_boot_handoff() -> bool {
     }
     for (std::size_t instruction = 0U;
          instruction < bios_executable_program.size(); ++instruction) {
-        if (machine.step() != nemesis::mips::StepResult::executed) return false;
+        const auto result = machine.step();
+        if (result != nemesis::mips::StepResult::executed) {
+            std::fprintf(stderr, "[BOOT] EXE request guest step %zu result=%u pc=%08X\\n",
+                instruction, static_cast<unsigned>(result), machine.cpu().pc());
+            return false;
+        }
     }
     for (std::size_t response = 0U; response < 2U; ++response) {
         if (machine.bus().read8(cdrom_base + 1U, cdrom_response) !=
@@ -806,7 +811,12 @@ auto check_cue_disc_boot_handoff() -> bool {
     // 0x800. The host only advances device time; the guest programs DMA3.
     for (std::size_t instruction = 0U;
          instruction < bios_executable_payload_program.size(); ++instruction) {
-        if (machine.step() != nemesis::mips::StepResult::executed) return false;
+        const auto result = machine.step();
+        if (result != nemesis::mips::StepResult::executed) {
+            std::fprintf(stderr, "[BOOT] EXE payload guest step %zu result=%u pc=%08X\\n",
+                instruction, static_cast<unsigned>(result), machine.cpu().pc());
+            return false;
+        }
     }
     for (std::size_t response = 0U; response < 2U; ++response) {
         if (machine.bus().read8(cdrom_base + 1U, cdrom_response) !=
