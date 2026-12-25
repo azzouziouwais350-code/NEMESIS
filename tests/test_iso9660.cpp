@@ -233,6 +233,18 @@ auto test_iso9660() -> bool {
         boot_file.extent_lba != 40U || boot_file.data_length != 64U)
         return fail(21);
 
+    // The default-version fallback is intentionally limited to the final
+    // file component; it must not rewrite a missing directory component.
+    constexpr std::array<char, 14U> unavailable_directory_version{
+        'D','I','R',';','1','/','G','A','M','E','.','E','X','E'};
+    boot_file.extent_lba = 0x87654321U;
+    if (resolve_iso9660_path(
+            descriptor, unavailable_directory_version, directory_scratch,
+            iso_sector_reader, boot_file) !=
+            Iso9660Error::directory_entry_not_found ||
+        boot_file.extent_lba != 0x87654321U)
+        return fail(29);
+
     // Some SYSTEM.CNF files omit the ISO 9660 ;1 version suffix. The
     // resolver should still find the conventional versioned directory entry.
     constexpr std::array<char, 12U> boot_path_without_version{
