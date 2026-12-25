@@ -242,12 +242,15 @@ auto check_cue_disc_boot_handoff() -> bool {
 
     SyntheticBootDisc fixture{};
     auto executable = make_executable();
-    executable.resize(nemesis::psx_exe_header_size + 0x1800U);
-    write_u32(executable, 0x1CU, 0x1800U);
+    executable.resize(nemesis::psx_exe_header_size + 0x17FFU);
+    write_u32(executable, 0x1CU, 0x17FFU);
     write_u32(executable, 0x28U, 0x80012000U);
     write_u32(executable, 0x2CU, 6U);
-    write_u32(executable, nemesis::psx_exe_header_size + 0x17FCU,
+    write_u32(executable, nemesis::psx_exe_header_size + 0x17F8U,
               0xC0DEC0DEU);
+    executable[nemesis::psx_exe_header_size + 0x17FCU] = std::byte{0xA1U};
+    executable[nemesis::psx_exe_header_size + 0x17FDU] = std::byte{0xB2U};
+    executable[nemesis::psx_exe_header_size + 0x17FEU] = std::byte{0xC3U};
     // Keep the guest-visible root extent away from the previous fixture LBA:
     // the BIOS guest must consume the PVD extent instead of relying on 4580.
     if (!populate_synthetic_boot_disc(
@@ -801,7 +804,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // sector; the payload sectors are staged contiguously at 0x7800 and
     // 0x8000 by the guest's preceding CD-ROM/DMA3 requests. Copy the complete
     // header-declared payload instead of a fixture-sized handful of words.
-    constexpr std::array<std::uint32_t, 46U> bios_executable_handoff_program{
+    constexpr std::array<std::uint32_t, 59U> bios_executable_handoff_program{
         0x3C068000U, // lui   r6, 0x8000 (cached alias of EXE header buffer)
         0x34C67000U, // ori   r6, r6, 0x7000
         0x8CDC0014U, // lw    r28, 0x14(r6) (GP)
@@ -841,6 +844,20 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x258C0004U, // addiu r12, r12, 4
         0x25CEFFFFU, // addiu r14, r14, -1
         0x15C0FFF9U, // bne   r14, r0, payload copy loop
+        0x00000000U, // nop (branch delay slot)
+        // Copy the 0-3 trailing payload bytes that do not form a full word.
+        0x8CCF001CU, // lw    r15, 0x1C(r6) (payload byte length)
+        0x00000000U, // nop (load delay)
+        0x31EF0003U, // andi  r15, r15, 3 (remaining bytes)
+        0x11E00009U, // beq   r15, r0, write-buffer drain
+        0x00000000U, // nop (branch delay slot)
+        0x91A70000U, // lbu   r7, 0(r13)
+        0x00000000U, // nop (load delay)
+        0xA1870000U, // sb    r7, 0(r12)
+        0x25AD0001U, // addiu r13, r13, 1
+        0x258C0001U, // addiu r12, r12, 1
+        0x25EFFFFFU, // addiu r15, r15, -1
+        0x15E0FFF9U, // bne   r15, r0, trailing-byte loop
         0x00000000U, // nop (branch delay slot)
         // Let the final queued CPU store retire before jumping to the payload.
         0x00000000U, // nop (write-buffer drain window)
@@ -1315,7 +1332,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     }
 
     std::uint32_t guest_tail_marker = 0U;
-    if (machine.bus().read32(0x00008FFCU, guest_tail_marker) !=
+    if (machine.bus().read32(0x00008FF8U, guest_tail_marker) !=
             nemesis::mips::MemoryAccess::success ||
         guest_tail_marker != 0xC0DEC0DEU)
         return fail(__LINE__);
@@ -1371,11 +1388,11 @@ auto check_cue_disc_boot_handoff() -> bool {
     std::array<nemesis::mips::StepResult, 6U> entry_results{};
     for (auto& result : entry_results) result = machine.step();
     std::uint32_t loaded_payload_tail_marker = 0U;
-    if (machine.bus().read32(0x000117FCU, loaded_payload_tail_marker) !=
+    if (machine.bus().read32(0x000117F8U, loaded_payload_tail_marker) !=
             nemesis::mips::MemoryAccess::success ||
         loaded_payload_tail_marker != 0xC0DEC0DEU) {
         std::uint32_t staged_payload_tail = 0U;
-        (void)machine.bus().read32(0x00008FFCU, staged_payload_tail);
+        (void)machine.bus().read32(0x00008FF8U, staged_payload_tail);
         std::fprintf(stderr,
             "[BOOT] full guest payload copy marker=%08X staged=%08X pc=%08X src=%08X dst=%08X count=%08X last=%08X\\n",
             loaded_payload_tail_marker, staged_payload_tail, machine.cpu().pc(),
@@ -1466,7 +1483,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     if (!(result && result.executable_size == executable.size() &&
         state.pc() == 0x80010000U &&
         state.read_gpr(28U) == 0x12345678U &&
-        bus.read32(0x800117FCU, final_payload_word) ==
+        bus.read32(0x800117F8U, final_payload_word) ==
             nemesis::mips::MemoryAccess::success &&
         final_payload_word == 0xC0DEC0DEU &&
         nemesis::mips::step_instruction(state, bus) ==
