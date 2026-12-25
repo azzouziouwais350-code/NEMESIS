@@ -114,7 +114,7 @@ auto make_iso_record(
 
 auto populate_synthetic_boot_disc(
     SyntheticBootDisc& disc, std::span<const std::byte> executable,
-    bool config_spans_sectors = false) -> bool {
+    bool config_spans_sectors = false, bool nested_executable = false) -> bool {
     auto pvd = std::span<std::uint8_t>(disc.sectors[16U]);
     pvd[0U] = 1U;
     pvd[1U] = 'C'; pvd[2U] = 'D'; pvd[3U] = '0';
@@ -130,21 +130,43 @@ auto populate_synthetic_boot_disc(
         'S','Y','S','T','E','M','.','C','N','F',';','1'};
     constexpr std::array<std::uint8_t, 10U> executable_id{
         'G','A','M','E','.','E','X','E',';','1'};
-    constexpr char config[] = "BOOT = cdrom:\\GAME.EXE;1\r\n";
+    constexpr std::array<std::uint8_t, 9U> directory_id{
+        'S','U','B','D','I','R',';','1'};
+    constexpr char flat_config[] = "BOOT = cdrom:\\GAME.EXE;1\r\n";
+    constexpr char nested_config[] = "BOOT = cdrom:\\SUBDIR\\GAME.EXE;1\r\n";
+    const auto* config = nested_executable ? nested_config : flat_config;
+    const auto config_size = nested_executable
+        ? sizeof(nested_config) - 1U : sizeof(flat_config) - 1U;
     std::vector<std::uint8_t> config_bytes(
-        config_spans_sectors ? 2100U : sizeof(config) - 1U, ' ');
+        config_spans_sectors ? 2100U : config_size, ' ');
     const auto config_offset = config_spans_sectors ? 2040U : 0U;
     std::copy_n(reinterpret_cast<const std::uint8_t*>(config),
-                sizeof(config) - 1U, config_bytes.begin() +
+                config_size, config_bytes.begin() +
                     static_cast<std::ptrdiff_t>(config_offset));
-    const auto executable_lba = config_spans_sectors ? 23U : 22U;
+    const auto executable_lba = nested_executable ? 25U :
+        (config_spans_sectors ? 23U : 22U);
     auto root = std::span<std::uint8_t>(disc.sectors[20U]);
     const auto first_length = make_iso_record(
         root, 21U, static_cast<std::uint32_t>(config_bytes.size()),
         0U, config_id);
-    make_iso_record(root.subspan(first_length), executable_lba,
-                    static_cast<std::uint32_t>(executable.size()),
-                    0U, executable_id);
+    const auto second_length = make_iso_record(
+        root.subspan(first_length),
+        nested_executable ? 24U : executable_lba,
+        nested_executable ? 2048U :
+            static_cast<std::uint32_t>(executable.size()),
+        nested_executable ? 0x02U : 0U,
+        nested_executable
+            ? std::span<const std::uint8_t>(directory_id)
+            : std::span<const std::uint8_t>(executable_id));
+    if (nested_executable) {
+        make_iso_record(root.subspan(first_length + second_length),
+                        executable_lba,
+                        static_cast<std::uint32_t>(executable.size()),
+                        0U, executable_id);
+        make_iso_record(std::span<std::uint8_t>(disc.sectors[24U]),
+                        executable_lba, static_cast<std::uint32_t>(
+                            executable.size()), 0U, executable_id);
+    }
     for (std::size_t offset = 0U; offset < config_bytes.size(); ++offset) {
         const auto sector = 21U + offset / 2048U;
         const auto lane = offset % 2048U;
@@ -1004,7 +1026,7 @@ auto test_psx_exe_loader() -> bool {
         nemesis::psx_exe_header_size + 0xFFCU, 0xC0DEC0DEU);
     SyntheticBootDisc multi_sector_disc{};
     if (!populate_synthetic_boot_disc(
-            multi_sector_disc, multi_sector_executable, true))
+            multi_sector_disc, multi_sector_executable, true, true))
         return false;
     nemesis::mips::PsxBus multi_sector_bus{};
     CpuState multi_sector_state{};
