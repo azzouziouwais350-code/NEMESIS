@@ -118,6 +118,12 @@ auto test_cdrom_controller() -> bool {
     constexpr std::uint32_t irq = 1U << 2U;
     std::uint8_t value = 0U;
 
+    const auto acknowledge_cdrom_irq = [base](PsxBus& target, std::uint8_t mask) {
+        return target.write8(base, 1U) == MemoryAccess::success &&
+            target.write8(base + 3U, mask) == MemoryAccess::success &&
+            target.write8(base, 0U) == MemoryAccess::success;
+    };
+
     if (bus.write8(base, 0x01U) != MemoryAccess::success ||
         bus.write8(base + 2U, 0x04U) != MemoryAccess::success ||
         bus.write8(base, 0x00U) != MemoryAccess::success ||
@@ -183,6 +189,47 @@ auto test_cdrom_controller() -> bool {
         bus.read8(base + 3U, value) != MemoryAccess::success || value != 0x10U)
         return false;
 
+    // ReadS produces INT3 for command acknowledgement before the sector's
+    // INT1 data-ready event. If the sector arrives before INT3 is acknowledged,
+    // the controller must retain INT1 and expose it immediately after INT3 clear.
+    PsxBus irq_order_bus{};
+    TestCdromSectorSource irq_order_source{};
+    irq_order_bus.set_cdrom_sector_source(&irq_order_source);
+    const auto irq_order_write = [&irq_order_bus](std::uint32_t offset,
+                                                   std::uint8_t data) {
+        return irq_order_bus.write8(CdromController::base_address + offset, data) ==
+            MemoryAccess::success;
+    };
+    if (!irq_order_write(0U, 1U) || !irq_order_write(2U, 0x1FU) ||
+        !irq_order_write(0U, 0U) ||
+        !irq_order_write(2U, 0x00U) || !irq_order_write(2U, 0x02U) ||
+        !irq_order_write(2U, 0x00U) ||
+        !irq_order_write(1U, CdromController::command_setloc) ||
+        irq_order_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        irq_order_bus.cdrom().interrupt_flags() != 0x04U ||
+        !acknowledge_cdrom_irq(irq_order_bus, 0x04U) ||
+        irq_order_bus.cdrom().interrupt_flags() != 0U ||
+        !irq_order_write(1U, CdromController::command_read_s) ||
+        irq_order_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        irq_order_bus.cdrom().interrupt_flags() != 0x04U)
+        return false;
+    irq_order_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
+    if (irq_order_source.sectors_read != 1U ||
+        irq_order_bus.cdrom().interrupt_flags() != 0x04U ||
+        !irq_order_write(3U, 0x80U) ||
+        irq_order_bus.cdrom().dma_data_available() != 2048U ||
+        !acknowledge_cdrom_irq(irq_order_bus, 0x04U) ||
+        irq_order_bus.cdrom().interrupt_flags() != 0x01U ||
+        (irq_order_bus.interrupts().status() & irq) == 0U ||
+        !acknowledge_cdrom_irq(irq_order_bus, 0x01U) ||
+        irq_order_bus.cdrom().interrupt_flags() != 0U ||
+        (irq_order_bus.interrupts().status() & irq) != 0U)
+        return false;
+    std::uint32_t irq_order_word = 0U;
+    if (!irq_order_bus.cdrom().read_dma_word(irq_order_word) ||
+        irq_order_word != 0x96969696U)
+        return false;
+
     // Decoder-clock regression: arrivals continue while INT1/BFRD service is delayed.
     // The two-entry unrequested queue keeps the newest sectors; a BFRD-promoted
     // sector remains immutable while later sectors arrive.
@@ -200,6 +247,7 @@ auto test_cdrom_controller() -> bool {
         buffered_bus.read8(base + 1U, value) != MemoryAccess::success ||
         !write_cd(1U, CdromController::command_read_n))
         return false;
+    if (!acknowledge_cdrom_irq(buffered_bus, 0x04U)) return false;
     buffered_bus.advance_cpu_cycles(sector_period * 3U);
     if (buffered_source.sectors_read != 3U ||
         !write_cd(0U, 1U) ||
@@ -364,7 +412,8 @@ auto test_cdrom_controller() -> bool {
         location_bus.write8(base + 1U, CdromController::command_setloc) != MemoryAccess::success ||
         location_bus.read8(base + 1U, value) != MemoryAccess::success ||
         location_bus.write8(base + 1U, CdromController::command_read_s) != MemoryAccess::success ||
-        location_bus.read8(base + 1U, value) != MemoryAccess::success)
+        location_bus.read8(base + 1U, value) != MemoryAccess::success ||
+        !acknowledge_cdrom_irq(location_bus, 0x04U))
         return false;
     location_bus.advance_cpu_cycles(CdromController::normal_sector_period_cycles);
     // Acknowledge the sector-ready INT1 before requesting the INT3 GetlocL response.
