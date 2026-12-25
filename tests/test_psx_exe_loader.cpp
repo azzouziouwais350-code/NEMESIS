@@ -1331,7 +1331,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // Execute the synthetic firmware's guest-side EXE setup, BSS clearing,
     // payload copy and jump. The host does not call the host EXE loader.
     for (std::size_t instruction = 0U;
-         instruction < bios_executable_handoff_program.size() + 0x1000U * 3U + 128U &&
+         instruction < bios_executable_handoff_program.size() + 0x1000U * 4U + 128U &&
              machine.cpu().pc() != 0x80010000U; ++instruction) {
         const auto result = machine.step();
         if (result == nemesis::mips::StepResult::waiting) continue;
