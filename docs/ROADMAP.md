@@ -170,4 +170,5 @@ A milestone is complete only when acceptance criteria, test evidence and known l
 
 - [x] Verify failed PS-X EXE loading is transactional: a malformed executable discovered through a valid ISO returns `invalid_executable` without changing the CPU entry state or overwriting a pre-existing RAM marker. Workflow `51793050774` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
 - [x] Verify ISO boot discovery preserves caller-owned output state on preflight failures: undersized `SYSTEM.CNF` and executable buffers leave the output metadata and destination bytes unchanged. Workflow `51793580001` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
-
+- [x] Add a `SYSTEM.CNF` BOOT-path overflow regression: a path longer than the bounded 255-character destination returns `boot_path_too_long` and leaves the caller's prior `Iso9660BootConfig` unchanged. Workflow `51794091249` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
+- [x] Document the latest ISO boot-discovery preflight guarantees: undersized caller-owned config/executable buffers and oversized BOOT paths fail without partially publishing output state. Workflow `51793995666` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
