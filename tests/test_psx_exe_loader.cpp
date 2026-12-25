@@ -437,7 +437,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // 0xBFC00180. The handler occupies instruction slots 96-106; the target
     // program starts at slot 114 (0xBFC001C8).
     constexpr std::array<std::uint32_t, 2U> bios_executable_jump_stub{
-        0x0BF00072U, // j 0xBFC001C8 (guest EXE request program)
+        0x0BF0009DU, // j 0xBFC00274 (guest EXE request program)
         0x00000000U  // nop (jump delay slot)
     };
     constexpr std::size_t bios_executable_jump_offset = bios_program.size() + bios_root_directory_program.size() + bios_system_cnf_program.size();
