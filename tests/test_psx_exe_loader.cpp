@@ -179,13 +179,17 @@ auto populate_synthetic_boot_disc(
 
 
 auto check_cue_disc_boot_handoff() -> bool {
+    const auto fail = [](int line) noexcept {
+        std::fprintf(stderr, "[BOOT] failure at line %d\\n", line);
+        return fail(__LINE__);
+    };
     const auto unique = std::to_string(
         std::chrono::steady_clock::now().time_since_epoch().count());
     const auto root = std::filesystem::temp_directory_path() /
         ("nemesis-psx-boot-" + unique);
     std::error_code ec;
     std::filesystem::create_directories(root, ec);
-    if (ec) return false;
+    if (ec) return fail(__LINE__);
     struct Cleanup final {
         std::filesystem::path path;
         ~Cleanup() {
@@ -201,25 +205,25 @@ auto check_cue_disc_boot_handoff() -> bool {
     write_u32(executable, 0x28U, 0x80011000U);
     write_u32(executable, nemesis::psx_exe_header_size + 0xFFCU,
               0xC0DEC0DEU);
-    if (!populate_synthetic_boot_disc(fixture, executable)) return false;
+    if (!populate_synthetic_boot_disc(fixture, executable)) return fail(__LINE__);
     const auto bin_path = root / "boot.bin";
     const auto cue_path = root / "boot.cue";
     {
         std::ofstream bin(bin_path, std::ios::binary);
-        if (!bin) return false;
+        if (!bin) return fail(__LINE__);
         for (const auto& sector : fixture.sectors) {
             bin.write(reinterpret_cast<const char*>(sector.data()),
                       static_cast<std::streamsize>(sector.size()));
         }
-        if (!bin) return false;
+        if (!bin) return fail(__LINE__);
     }
     {
         std::ofstream cue(cue_path, std::ios::binary);
-        if (!cue) return false;
+        if (!cue) return fail(__LINE__);
         cue << "FILE \"boot.bin\" BINARY\n"
                "TRACK 01 MODE1/2048\n"
                "INDEX 01 00:00:00\n";
-        if (!cue) return false;
+        if (!cue) return fail(__LINE__);
     }
 
     // The boot-machine owner keeps the bus, BIOS, DiscImage and its
@@ -229,7 +233,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     nemesis::mips::PsxBootMachine machine{};
     if (machine.reset_for_bios_boot() !=
             nemesis::mips::PsxBootMachineMediaError::bios_not_loaded)
-        return false;
+        return fail(__LINE__);
     std::vector<std::byte> bios(nemesis::mips::PsxBus::bios_rom_size);
     // Guest lookup table: ISO LBAs 0-74 map to the BCD CD-ROM frame field
     // because this fixture's root extent remains in the first 75 data blocks.
@@ -570,7 +574,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         machine.reset_for_bios_boot() !=
             nemesis::mips::PsxBootMachineMediaError::none ||
         machine.cpu().pc() != nemesis::mips::CpuState::psx_bios_entry_address)
-        return false;
+        return fail(__LINE__);
     // Execute only the setup portion before device time advances. The
     // completion/IRQ-observation instructions must run after DMA3 finishes.
     constexpr std::size_t bios_setup_instruction_count = 33U;
@@ -578,7 +582,7 @@ auto check_cue_disc_boot_handoff() -> bool {
          instruction < bios_setup_instruction_count; ++instruction) {
         const auto step = machine.step();
         if (step != nemesis::mips::StepResult::executed) {
-            return false;
+            return fail(__LINE__);
         }
     }
     std::uint8_t cdrom_response = 0xFFU;
@@ -586,7 +590,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     for (std::size_t response = 0U; response < 2U; ++response) {
         if (machine.bus().read8(cdrom_base + 1U, cdrom_response) !=
             nemesis::mips::MemoryAccess::success)
-            return false;
+            return fail(__LINE__);
     }
     machine.bus().advance_cpu_cycles(
         nemesis::mips::CdromController::normal_sector_period_cycles +
@@ -595,7 +599,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // reads DMA3 completion state and acknowledges only IRQ3 through I_STAT.
     for (std::size_t instruction = 33U; instruction < 48U; ++instruction) {
         const auto step = machine.step();
-        if (step != nemesis::mips::StepResult::executed) return false;
+        if (step != nemesis::mips::StepResult::executed) return fail(__LINE__);
     }
     // Enable CPU delivery only after DMA3 has latched its interrupt. The
     // guest BIOS handler must observe Cause.IP2 and acknowledge I_STAT itself.
@@ -605,21 +609,21 @@ auto check_cue_disc_boot_handoff() -> bool {
         machine.cpu().read_cop0(nemesis::mips::cop0_epc) != 0xBFC000C0U ||
         (machine.cpu().read_cop0(nemesis::mips::cop0_cause) & (1U << 10U)) == 0U ||
         machine.cpu().pc() != 0xBFC00180U)
-        return false;
+        return fail(__LINE__);
     for (std::size_t instruction = 0U;
          instruction < bios_irq_handler.size(); ++instruction) {
-        if (machine.step() != nemesis::mips::StepResult::executed) return false;
+        if (machine.step() != nemesis::mips::StepResult::executed) return fail(__LINE__);
     }
-    if (machine.cpu().pc() != 0xBFC000C0U) return false;
+    if (machine.cpu().pc() != 0xBFC000C0U) return fail(__LINE__);
     for (std::size_t instruction = 48U;
          instruction < bios_program.size(); ++instruction) {
-        if (machine.step() != nemesis::mips::StepResult::executed) return false;
+        if (machine.step() != nemesis::mips::StepResult::executed) return fail(__LINE__);
     }
     std::uint32_t guest_root_directory_lba = 0U;
     if (machine.bus().read32(0x00005018U, guest_root_directory_lba) !=
             nemesis::mips::MemoryAccess::success ||
         guest_root_directory_lba != 20U)
-        return false;
+        return fail(__LINE__);
     for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
         std::uint32_t actual = 0U;
         const auto offset = word_index * 4U;
@@ -632,7 +636,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         if (machine.bus().read32(
                 0x00004000U + static_cast<std::uint32_t>(offset), actual) !=
                 nemesis::mips::MemoryAccess::success || actual != expected_word) {
-            return false;
+            return fail(__LINE__);
         }
     }
     std::uint32_t dma_control = 0U;
@@ -645,7 +649,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         (dma_interrupt & ((1U << 27U) | (1U << 31U))) !=
             ((1U << 27U) | (1U << 31U)) ||
         (machine.bus().interrupts().status() & (1U << 3U)) != 0U) {
-        return false;
+        return fail(__LINE__);
     }
     std::uint32_t guest_chcr = 0U;
     std::uint32_t guest_dicr = 0U;
@@ -670,7 +674,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         (guest_cause & (1U << 10U)) == 0U ||
         (guest_cause & 0x7CU) != 0U ||
         (machine.bus().interrupts().status() & (1U << 3U)) != 0U) {
-        return false;
+        return fail(__LINE__);
     }
     // Execute the second guest-side sector request. The host only drains
     // command responses and advances device time; all Setloc, ReadS and DMA3
@@ -681,14 +685,14 @@ auto check_cue_disc_boot_handoff() -> bool {
         if (result != nemesis::mips::StepResult::executed) {
             std::fprintf(stderr, "[BOOT] root guest step %zu result=%u pc=%08X\\n",
                 instruction, static_cast<unsigned>(result), machine.cpu().pc());
-            return false;
+            return fail(__LINE__);
         }
     }
     for (std::size_t response = 0U; response < 2U; ++response) {
         if (machine.bus().read8(cdrom_base + 1U, cdrom_response) !=
             nemesis::mips::MemoryAccess::success) {
             std::fprintf(stderr, "[BOOT] root response read %zu failed\\n", response);
-            return false;
+            return fail(__LINE__);
         }
     }
     machine.bus().advance_cpu_cycles(
@@ -708,7 +712,7 @@ auto check_cue_disc_boot_handoff() -> bool {
                 nemesis::mips::MemoryAccess::success || actual != expected_word) {
             std::fprintf(stderr, "[BOOT] root DMA mismatch word=%zu actual=%08X expected=%08X\\n",
                 word_index, actual, expected_word);
-            return false;
+            return fail(__LINE__);
         }
     }
 
@@ -721,7 +725,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         if (result != nemesis::mips::StepResult::executed) {
             std::fprintf(stderr, "[BOOT] SYSTEM.CNF guest step %zu result=%u pc=%08X\\n",
                 instruction, static_cast<unsigned>(result), machine.cpu().pc());
-            return false;
+            return fail(__LINE__);
         }
     }
     std::uint32_t guest_system_cnf_lba = 0U;
@@ -730,13 +734,13 @@ auto check_cue_disc_boot_handoff() -> bool {
         guest_system_cnf_lba != 21U) {
         std::fprintf(stderr, "[BOOT] guest SYSTEM.CNF LBA=%u\\n",
             guest_system_cnf_lba);
-        return false;
+        return fail(__LINE__);
     }
     for (std::size_t response = 0U; response < 2U; ++response) {
         if (machine.bus().read8(cdrom_base + 1U, cdrom_response) !=
             nemesis::mips::MemoryAccess::success) {
             std::fprintf(stderr, "[BOOT] SYSTEM.CNF response read %zu failed\\n", response);
-            return false;
+            return fail(__LINE__);
         }
     }
     machine.bus().advance_cpu_cycles(
@@ -756,7 +760,7 @@ auto check_cue_disc_boot_handoff() -> bool {
                 nemesis::mips::MemoryAccess::success || actual != expected_word) {
             std::fprintf(stderr, "[BOOT] SYSTEM.CNF DMA mismatch word=%zu actual=%08X expected=%08X\\n",
                 word_index, actual, expected_word);
-            return false;
+            return fail(__LINE__);
         }
     }
 
@@ -767,13 +771,13 @@ auto check_cue_disc_boot_handoff() -> bool {
         if (result != nemesis::mips::StepResult::executed) {
             std::fprintf(stderr, "[BOOT] jump stub step %zu result=%u pc=%08X\\n",
                 instruction, static_cast<unsigned>(result), machine.cpu().pc());
-            return false;
+            return fail(__LINE__);
         }
     }
     if (machine.cpu().pc() != 0xBFC00240U) {
         std::fprintf(stderr, "[BOOT] jump target pc=%08X expected=BFC00240\\n",
             machine.cpu().pc());
-        return false;
+        return fail(__LINE__);
     }
     for (std::size_t instruction = 0U;
          instruction < bios_executable_program.size(); ++instruction) {
@@ -781,14 +785,14 @@ auto check_cue_disc_boot_handoff() -> bool {
         if (result != nemesis::mips::StepResult::executed) {
             std::fprintf(stderr, "[BOOT] EXE request guest step %zu result=%u pc=%08X\\n",
                 instruction, static_cast<unsigned>(result), machine.cpu().pc());
-            return false;
+            return fail(__LINE__);
         }
     }
     for (std::size_t response = 0U; response < 2U; ++response) {
         if (machine.bus().read8(cdrom_base + 1U, cdrom_response) !=
             nemesis::mips::MemoryAccess::success) {
             std::fprintf(stderr, "[BOOT] EXE request response read %zu failed\\n", response);
-            return false;
+            return fail(__LINE__);
         }
     }
     machine.bus().advance_cpu_cycles(
@@ -808,7 +812,7 @@ auto check_cue_disc_boot_handoff() -> bool {
                 nemesis::mips::MemoryAccess::success || actual != expected_word) {
             std::fprintf(stderr, "[BOOT] EXE DMA mismatch word=%zu actual=%08X expected=%08X\\n",
                 word_index, actual, expected_word);
-            return false;
+            return fail(__LINE__);
         }
     }
 
@@ -820,14 +824,14 @@ auto check_cue_disc_boot_handoff() -> bool {
         if (result != nemesis::mips::StepResult::executed) {
             std::fprintf(stderr, "[BOOT] EXE payload guest step %zu result=%u pc=%08X\\n",
                 instruction, static_cast<unsigned>(result), machine.cpu().pc());
-            return false;
+            return fail(__LINE__);
         }
     }
     for (std::size_t response = 0U; response < 2U; ++response) {
         if (machine.bus().read8(cdrom_base + 1U, cdrom_response) !=
             nemesis::mips::MemoryAccess::success) {
             std::fprintf(stderr, "[BOOT] EXE payload response read %zu failed\\n", response);
-            return false;
+            return fail(__LINE__);
         }
     }
     machine.bus().advance_cpu_cycles(
@@ -847,7 +851,7 @@ auto check_cue_disc_boot_handoff() -> bool {
                 nemesis::mips::MemoryAccess::success || actual != expected_word) {
             std::fprintf(stderr, "[BOOT] EXE payload DMA mismatch word=%zu actual=%08X expected=%08X\\n",
                 word_index, actual, expected_word);
-            return false;
+            return fail(__LINE__);
         }
     }
 
@@ -860,7 +864,7 @@ auto check_cue_disc_boot_handoff() -> bool {
             std::fprintf(stderr,
                 "EXE guest handoff failed at instruction %zu: result=%u pc=%08X\\n",
                 instruction, static_cast<unsigned>(result), machine.cpu().pc());
-            return false;
+            return fail(__LINE__);
         }
     }
     if (machine.cpu().pc() != 0x80010000U ||
@@ -874,7 +878,7 @@ auto check_cue_disc_boot_handoff() -> bool {
             machine.cpu().pc(), machine.cpu().read_gpr(28U),
             machine.cpu().read_gpr(29U), machine.cpu().read_gpr(30U),
             machine.cpu().read_gpr(11U), stack_offset_word);
-        return false;
+        return fail(__LINE__);
     }
     std::uint32_t loaded_payload_first = 0U;
     std::uint32_t loaded_payload_second = 0U;
@@ -886,7 +890,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         loaded_payload_second != 0x25090001U) {
         std::fprintf(stderr, "EXE guest payload: first=%08X second=%08X\\n",
             loaded_payload_first, loaded_payload_second);
-        return false;
+        return fail(__LINE__);
     }
     std::array<std::uint32_t, 3U> extra_payload_words{};
     for (std::size_t word = 0U; word < extra_payload_words.size(); ++word) {
@@ -894,14 +898,14 @@ auto check_cue_disc_boot_handoff() -> bool {
                 static_cast<std::uint32_t>(word * 4U), extra_payload_words[word]) !=
                 nemesis::mips::MemoryAccess::success) {
             std::fprintf(stderr, "[BOOT] extra payload read failed word=%zu\\n", word);
-            return false;
+            return fail(__LINE__);
         }
     }
     if (extra_payload_words != std::array<std::uint32_t, 3U>{
             0x3C0AA002U, 0x240B5A5AU, 0xAD4B0000U}) {
         std::fprintf(stderr, "[BOOT] extra payload mismatch=%08X,%08X,%08X\\n",
             extra_payload_words[0], extra_payload_words[1], extra_payload_words[2]);
-        return false;
+        return fail(__LINE__);
     }
     std::array<nemesis::mips::StepResult, 6U> entry_results{};
     for (auto& result : entry_results) result = machine.step();
@@ -922,7 +926,7 @@ auto check_cue_disc_boot_handoff() -> bool {
             static_cast<unsigned>(entry_results[4]),
             static_cast<unsigned>(entry_results[5]), machine.cpu().read_gpr(8U),
             machine.cpu().read_gpr(9U), machine.cpu().pc(), completion_marker);
-        return false;
+        return fail(__LINE__);
     }
 
     machine.eject_disc();
@@ -930,16 +934,16 @@ auto check_cue_disc_boot_handoff() -> bool {
         machine.reset_for_bios_boot() !=
             nemesis::mips::PsxBootMachineMediaError::none) {
         std::fprintf(stderr, "[BOOT] eject/reset transaction failed\\n");
-        return false;
+        return fail(__LINE__);
     }
     machine.unload_bios_rom();
     if (machine.bios_loaded() ||
         machine.reset_for_bios_boot() !=
             nemesis::mips::PsxBootMachineMediaError::bios_not_loaded)
-        return false;
+        return fail(__LINE__);
 
     auto opened = nemesis::disc::DiscImage::open(cue_path);
-    if (!opened) return false;
+    if (!opened) return fail(__LINE__);
     nemesis::disc::DiscImageTrackSource source(opened.image);
     nemesis::mips::PsxBus bus{};
     nemesis::mips::CpuState state{};
@@ -959,7 +963,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         nemesis::mips::step_instruction(state, bus) ==
             nemesis::mips::StepResult::executed &&
         state.read_gpr(8U) == 42U))
-        return false;
+        return fail(__LINE__);
 
     // Exercise the real CUE/BIN adapter with both a multi-sector SYSTEM.CNF
     // and a nested BOOT executable. Unlike the synthetic sector-source test,
@@ -974,27 +978,27 @@ auto check_cue_disc_boot_handoff() -> bool {
     SyntheticBootDisc nested_fixture{};
     if (!populate_synthetic_boot_disc(
             nested_fixture, nested_executable, true, true))
-        return false;
+        return fail(__LINE__);
     const auto nested_bin_path = root / "nested.bin";
     const auto nested_cue_path = root / "nested.cue";
     {
         std::ofstream bin(nested_bin_path, std::ios::binary);
-        if (!bin) return false;
+        if (!bin) return fail(__LINE__);
         for (const auto& sector : nested_fixture.sectors)
             bin.write(reinterpret_cast<const char*>(sector.data()),
                       static_cast<std::streamsize>(sector.size()));
-        if (!bin) return false;
+        if (!bin) return fail(__LINE__);
     }
     {
         std::ofstream cue(nested_cue_path, std::ios::binary);
-        if (!cue) return false;
+        if (!cue) return fail(__LINE__);
         cue << "FILE \"nested.bin\" BINARY\n"
                "TRACK 01 MODE1/2048\n"
                "INDEX 01 00:00:00\n";
-        if (!cue) return false;
+        if (!cue) return fail(__LINE__);
     }
     auto nested_opened = nemesis::disc::DiscImage::open(nested_cue_path);
-    if (!nested_opened) return false;
+    if (!nested_opened) return fail(__LINE__);
     nemesis::disc::DiscImageTrackSource nested_source(nested_opened.image);
     nemesis::mips::PsxBus nested_bus{};
     nemesis::mips::CpuState nested_state{};
@@ -1015,7 +1019,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         nemesis::mips::step_instruction(nested_state, nested_bus) !=
             nemesis::mips::StepResult::executed ||
         nested_state.read_gpr(8U) != 42U)
-        return false;
+        return fail(__LINE__);
     return true;
 }
 
