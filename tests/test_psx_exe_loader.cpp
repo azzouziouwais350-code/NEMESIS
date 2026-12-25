@@ -399,7 +399,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x00000000U, // nop
         0x00031E00U, // sll   r3, r3, 24
         0x00E33825U, // or    r7, r7, r3
-        0x3C09A000U, // lui   r9, 0xA000
+        0x3C09A001U, // lui   r9, 0xA001 (uncached base for 0xA0009000)
         0xAD279000U  // sw    r7, 0x9000(r9) (preserve root LBA outside DMA buffer)
     };
     for (std::size_t instruction = 0U;
@@ -436,7 +436,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // root extent extracted by the first guest program from the PVD. It
     // reuses the guest's CD-ROM and DMA register pointers.
     constexpr std::array<std::uint32_t, 20U> bios_root_directory_program{
-        0x3C09A000U, // lui   r9, 0xA000
+        0x3C09A001U, // lui   r9, 0xA001
         0x8D229000U, // lw    r2, 0x9000(r9) (discovered root LBA)
         0x00000000U, // nop (R3000A load delay)
         0x0FF00800U, // jal   0xBFC02000 (full LBA-to-MSF helper)
@@ -488,7 +488,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // 2048-byte sector before searching for SYSTEM.CNF.
     constexpr std::size_t bios_root_second_block_program_offset = 108U;
     constexpr std::array<std::uint32_t, 21U> bios_root_second_block_program{
-        0x3C09A000U, // lui   r9, 0xA000
+        0x3C09A001U, // lui   r9, 0xA001
         0x8D229000U, // lw    r2, 0x9000(r9) (root extent LBA)
         0x00000000U, // nop (R3000A load delay)
         0x24420001U, // addiu r2, r2, 1 (second directory block)
