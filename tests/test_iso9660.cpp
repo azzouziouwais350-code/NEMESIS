@@ -180,6 +180,7 @@ auto test_iso9660() -> bool {
         std::string_view(boot_config.boot_path.data(),
                          boot_config.boot_path_length) != "DIR/GAME.EXE;1")
         return fail(18);
+    const auto nested_boot_config = boot_config;
 
     // Accept common SYSTEM.CNF formatting variations: tabs around the
     // assignment, mixed-case tokens, CR-only separators and no final newline.
@@ -193,7 +194,7 @@ auto test_iso9660() -> bool {
         std::string_view(boot_config.boot_path.data(),
                          boot_config.boot_path_length) != "GAME.EXE;1")
         return fail(750);
-
+    boot_config = nested_boot_config;
 
     constexpr std::array<std::uint8_t, 3U> dir_name{'D','I','R'};
     constexpr std::array<std::uint8_t, 10U> game_name{
