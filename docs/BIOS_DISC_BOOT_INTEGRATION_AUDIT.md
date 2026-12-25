@@ -299,3 +299,16 @@ The synthetic BIOS guest no longer assumes that SYSTEM.CNF is the first root-dir
 The synthetic guest fixture now uses the 13-byte ISO identifier `SLUS_009.23;1` consistently in the root directory record and the SYSTEM.CNF BOOT assignment. The guest-side identifier comparison was extended to all 13 bytes, replacing the earlier ten-byte placeholder. Workflow `51830219863` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests and tests-disabled production builds.
 
 **Scope boundary:** this is a representative PS-X-style identifier-length fixture, not evidence that the chosen identifier is the retail Resident Evil 3 executable name. The guest still reads a single root-directory sector, parses BOOT text at a fixed fixture offset, compares a fixed 13-byte identifier, and does not yet support general path parsing, nested guest traversal, arbitrary multi-sector executable loading or PS-X EXE header handoff.
+
+## Current synthetic guest boot scope correction — 2026-12-25
+
+The earlier checkpoints above describe intermediate states; several limitations recorded there have since been superseded. On the current branch, the synthetic BIOS guest does more than transfer the first EXE sector:
+
+- It reads the PVD, derives the root-directory LBA, and searches the already-loaded root sector by identifier for `SYSTEM.CNF;1`.
+- It searches that same root-sector buffer for the configured 13-byte executable identifier. The fixture's BOOT text is still read from a fixed offset; the guest does not yet parse arbitrary SYSTEM.CNF formatting or nested path components.
+- It requests the EXE header sector and the following payload sector through guest-issued CD-ROM ReadS and DMA3 programming.
+- Guest code reads GP, stack, BSS and entry-point fields from the header, clears the tested BSS range, copies the fixture payload, and jumps to the guest entry point. The regression executes the payload and checks its RAM completion marker.
+
+The executable fixture uses `SLUS_009.23;1` as a representative 13-byte PS-X-style identifier; it is not asserted to be the retail Resident Evil 3 executable name. The guest path remains deliberately bounded: PVD is fixed at ISO LBA 16, the root scan covers one 2048-byte sector, BOOT parsing uses a fixed offset and identifier length, and only one payload sector is transferred/copied. General volume-descriptor scanning, multi-sector guest root traversal, nested guest path resolution, arbitrary-length EXE loading, retail BIOS compatibility and Resident Evil 3 boot compatibility remain open. The host-side ISO loader supports broader discovery and remains separate from this synthetic firmware test.
+
+The identifier-length increment passed workflow `51830219863` on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC. This scope correction is documentation-only; its validation is tracked by the documentation commit and its CI workflow.
