@@ -1171,30 +1171,36 @@ static auto execute_instruction_impl(
             schedule_load = true;
             break;
         case Operation::sb: {
-            const auto suspended = suspend_store_if_full();
-            if (suspended != StepResult::executed) return suspended;
-            if (!discard_cpu_stores)
+            if (!discard_cpu_stores) {
+                const auto suspended = suspend_store_if_full();
+                if (suspended != StepResult::executed) return suspended;
                 access = write_byte(address, static_cast<std::uint8_t>(rt_value));
+            }
             break;
         }
         case Operation::sh: {
             if ((address & 1U) != 0U) return StepResult::address_error;
-            const auto suspended = suspend_store_if_full();
-            if (suspended != StepResult::executed) return suspended;
-            if (!discard_cpu_stores)
+            if (!discard_cpu_stores) {
+                const auto suspended = suspend_store_if_full();
+                if (suspended != StepResult::executed) return suspended;
                 access = write_half(address, static_cast<std::uint16_t>(rt_value));
+            }
             break;
         }
         case Operation::sw: {
             if ((address & 3U) != 0U) return StepResult::address_error;
-            const auto suspended = suspend_store_if_full();
-            if (suspended != StepResult::executed) return suspended;
-            if (!discard_cpu_stores) access = write_word(address, rt_value);
+            if (!discard_cpu_stores) {
+                const auto suspended = suspend_store_if_full();
+                if (suspended != StepResult::executed) return suspended;
+                access = write_word(address, rt_value);
+            }
             break;
         }
         case Operation::swl: {
-            const auto suspended = suspend_store_if_full();
-            if (suspended != StepResult::executed) return suspended;
+            if (!discard_cpu_stores) {
+                const auto suspended = suspend_store_if_full();
+                if (suspended != StepResult::executed) return suspended;
+            }
             std::uint8_t byte_enable = 0U;
             if (offset == 0U) { word_value = rt_value >> 24U; byte_enable = 0x01U; }
             else if (offset == 1U) { word_value = rt_value >> 16U; byte_enable = 0x03U; }
@@ -1205,8 +1211,10 @@ static auto execute_instruction_impl(
             break;
         }
         case Operation::swr: {
-            const auto suspended = suspend_store_if_full();
-            if (suspended != StepResult::executed) return suspended;
+            if (!discard_cpu_stores) {
+                const auto suspended = suspend_store_if_full();
+                if (suspended != StepResult::executed) return suspended;
+            }
             std::uint8_t byte_enable = 0U;
             if (offset == 0U) { word_value = rt_value; byte_enable = 0x0FU; }
             else if (offset == 1U) { word_value = rt_value << 8U; byte_enable = 0x0EU; }
