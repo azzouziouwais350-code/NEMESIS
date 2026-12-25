@@ -258,3 +258,11 @@ A milestone is complete only when acceptance criteria, test evidence and known l
 - [x] Extend the synthetic BIOS guest root-directory fixture from two to three logical blocks (6144 bytes). The guest issues a third explicit Setloc/ReadS + DMA3 request for root LBA + 2; SYSTEM.CNF and the executable directory record exist only in the third block. The test verifies the full third-sector transfer before the guest identifier scanner discovers SYSTEM.CNF and proceeds through the existing EXE handoff path. Commit `7b90dfed077a03636b43e00c91bd40c7a1801eb2` passed workflow `51852677941` on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
 
 **Scope boundary:** this is a three-block integration regression, not an arbitrary extent loop. The guest still explicitly fetches each of the three blocks into the same 2048-byte buffer, and the SYSTEM.CNF parser, nested path resolution, descriptor discovery and arbitrary-length CD-ROM EXE streaming remain open.
+
+
+## Host ISO root-directory scan with partial final block — 2026-12-25
+
+- [x] Verify the host-side `load_psx_exe_from_disc()` path can discover `SYSTEM.CNF;1` and the executable when the PVD root extent is 5000 bytes: three logical sectors with only 904 bytes valid in the final sector. The fixture keeps the directory scratch at one logical sector and places the boot records in the third block.
+- [x] Preserve the expected executable size, entry PC, GP value and execution marker after boot discovery and loading.
+- [x] Workflow `51853634400` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
+- [ ] This validates the host ISO scanner and loader only. It does not turn the synthetic guest BIOS's three explicit root-sector requests into an extent-size-driven loop, and it does not validate retail BIOS or Resident Evil 3 boot compatibility.
