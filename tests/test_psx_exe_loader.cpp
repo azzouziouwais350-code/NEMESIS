@@ -534,13 +534,23 @@ auto check_cue_disc_boot_handoff() -> bool {
 
     // The EXE payload starts at file offset 0x800, i.e. the next sector.
     // Read that sector through a second guest Setloc/ReadS + DMA3 transaction.
-    constexpr std::array<std::uint32_t, 18U> bios_executable_payload_program{
+    constexpr std::array<std::uint32_t, 26U> bios_executable_payload_program{
         0x24020000U, // minute
         0xA0220002U,
-        0x24020002U, // second
+        0x24020002U, // second; executable extent is in the first 75 blocks
         0xA0220002U,
-        0x24020023U, // GAME.EXE payload sector (LBA 23)
-        0xA0220002U,
+        // The PS-X EXE payload begins in the sector immediately after its
+        // header sector. Derive that sector from the guest-discovered extent.
+        0x3C09A000U, // lui   r9, 0xA000
+        0x8D225020U, // lw    r2, 0x5020(r9) (GAME.EXE extent)
+        0x00000000U, // nop (R3000A load delay)
+        0x24420001U, // addiu r2, r2, 1 (payload sector)
+        0x3C06BFC0U, // lui   r6, 0xBFC0 (BIOS BCD table)
+        0x34C61000U, // ori   r6, r6, 0x1000
+        0x00C23021U, // addu  r6, r6, r2
+        0x90C20000U, // lbu   r2, 0(r6)
+        0x00000000U, // nop (R3000A load delay)
+        0xA0220002U, // sb    r2, 2(r1)
         0x24020002U, // Setloc
         0xA0220001U,
         0x2402001BU, // ReadS
