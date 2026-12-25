@@ -190,6 +190,17 @@ struct CpuStoreContinuationState final {
     return true;
 }
 
+// Compatibility overload for callers that do not model branch-delay target state.
+[[nodiscard]] constexpr auto capture_cpu_store_architectural_guard(
+    std::uint32_t pc, std::uint32_t next_pc, bool in_delay_slot,
+    bool pending_load_valid, std::uint8_t pending_load_register,
+    std::uint32_t pending_load_value,
+    CpuStoreContinuationState& state) noexcept -> bool {
+    return capture_cpu_store_architectural_guard(
+        pc, next_pc, in_delay_slot, false, 0U, pending_load_valid,
+        pending_load_register, pending_load_value, state);
+}
+
 // Validate the full architectural snapshot before a suspended store resumes.
 // The caller supplies live source-register and delayed-load values; this pure
 // guard performs no CPU reads and cannot accidentally refetch the instruction.
@@ -218,6 +229,19 @@ struct CpuStoreContinuationState final {
         pending_load_valid == guard.pending_load_valid &&
         pending_load_register == guard.pending_load_register &&
         pending_load_value == guard.pending_load_value;
+}
+
+// Compatibility overload for tests and external callers that only model
+// the original PC/next-PC/delay-slot boolean guard.
+[[nodiscard]] constexpr auto cpu_store_architectural_guard_matches(
+    const CpuStoreContinuationState& state,
+    std::uint32_t pc, std::uint32_t next_pc, bool in_delay_slot,
+    std::uint32_t rs_value, std::uint32_t rt_value,
+    bool pending_load_valid, std::uint8_t pending_load_register,
+    std::uint32_t pending_load_value) noexcept -> bool {
+    return cpu_store_architectural_guard_matches(
+        state, pc, next_pc, in_delay_slot, false, 0U, rs_value, rt_value,
+        pending_load_valid, pending_load_register, pending_load_value);
 }
 
 // Publish the staged payload to the architectural four-entry W-buffer
