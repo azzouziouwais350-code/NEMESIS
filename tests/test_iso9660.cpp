@@ -585,7 +585,7 @@ auto test_iso9660() -> bool {
     put_both32(multi_block_root_pvd, 156U + 10U, 4096U);
     std::array<std::uint8_t, 2048U> multi_block_root_second{};
     make_directory_record_name(
-        multi_block_root_second, 30U, 2048U, 0x02U, dir_name);
+        multi_block_root_second, 30U, 4096U, 0x02U, dir_name);
     make_directory_record_name(
         std::span<std::uint8_t>(multi_block_root_second).subspan(38U, 48U),
         50U, sizeof(system_cnf_contents) - 1U, 0U, system_cnf_name);
