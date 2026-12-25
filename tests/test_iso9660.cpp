@@ -367,6 +367,47 @@ auto test_iso9660() -> bool {
         large_boot_info.executable_size != boot_executable_bytes.size())
         return fail(27);
 
+    // The root directory itself may span multiple logical blocks. Keep
+    // SYSTEM.CNF and its sibling directory in the second block so discovery
+    // must read the complete directory extent before matching either entry.
+    auto multi_block_root_descriptor = descriptor;
+    multi_block_root_descriptor.root_directory.data_length = 4096U;
+    std::array<std::uint8_t, 2048U> multi_block_root_second{};
+    make_directory_record_name(
+        multi_block_root_second, 30U, 2048U, 0x02U, dir_name);
+    make_directory_record_name(
+        std::span<std::uint8_t>(multi_block_root_second).subspan(36U, 48U),
+        50U, sizeof(system_cnf_contents) - 1U, 0U, system_cnf_name);
+    const auto multi_block_root_reader = [&](
+        std::uint32_t lba, std::span<std::uint8_t, 2048U> bytes) {
+        if (lba == 20U) {
+            std::fill(bytes.begin(), bytes.end(), 0U);
+            return true;
+        }
+        if (lba == 21U) {
+            std::copy(multi_block_root_second.begin(),
+                      multi_block_root_second.end(), bytes.begin());
+            return true;
+        }
+        return iso_sector_reader(lba, bytes);
+    };
+    std::array<std::uint8_t, 4096U> multi_block_directory_scratch{};
+    std::array<std::uint8_t, 64U> multi_block_config_scratch{};
+    std::array<std::uint8_t, 64U> multi_block_executable_output{};
+    Iso9660BootExecutableInfo multi_block_boot_info{};
+    if (read_iso9660_boot_executable(
+            multi_block_root_reader, multi_block_directory_scratch,
+            multi_block_config_scratch, multi_block_executable_output,
+            multi_block_boot_info, multi_block_root_descriptor) !=
+            Iso9660Error::none ||
+        multi_block_boot_info.system_cnf_file.extent_lba != 50U ||
+        multi_block_boot_info.executable_file.extent_lba != 40U ||
+        multi_block_boot_info.executable_size !=
+            multi_block_executable_output.size() ||
+        multi_block_executable_output.front() != 0xA5U ||
+        multi_block_executable_output.back() != 0xA5U)
+        return fail(28);
+
     auto malformed = sector;
     malformed[1U] = 'X';
     if (parse_iso9660_primary_volume_descriptor(malformed, descriptor) !=
