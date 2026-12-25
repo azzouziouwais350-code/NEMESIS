@@ -1033,8 +1033,13 @@ auto test_psx_exe_loader() -> bool {
         multi_sector_disc, 1U, multi_sector_state, multi_sector_bus,
         multi_sector_directory, multi_sector_config, multi_sector_buffer);
     std::uint32_t final_payload_word = 0U;
-    if (!multi_sector_result ||
-        multi_sector_result.executable_size != multi_sector_executable.size() ||
+    if (!multi_sector_result) {
+        std::printf("nested ISO boot discovery failed: boot=%u iso=%u\\n",
+            static_cast<unsigned>(multi_sector_result.error),
+            static_cast<unsigned>(multi_sector_result.iso_error));
+        return false;
+    }
+    if (multi_sector_result.executable_size != multi_sector_executable.size() ||
         multi_sector_state.pc() != 0x80010000U ||
         multi_sector_bus.read32(0x80010FFCU, final_payload_word) !=
             nemesis::mips::MemoryAccess::success ||
