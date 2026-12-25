@@ -1305,12 +1305,17 @@ auto check_cue_disc_boot_handoff() -> bool {
         machine.cpu().read_gpr(29U) != 0x801F1000U ||
         machine.cpu().read_gpr(30U) != 0x801F1000U) {
         std::uint32_t stack_offset_word = 0U;
+        std::uint32_t bss_first_debug = 0U;
+        std::uint32_t bss_tail_debug = 0U;
         (void)machine.bus().read32(0x00007034U, stack_offset_word);
+        (void)machine.bus().read32(0x80011000U, bss_first_debug);
+        (void)machine.bus().read32(0x80011004U, bss_tail_debug);
         std::fprintf(stderr,
-            "EXE guest header state: pc=%08X gp=%08X sp=%08X fp=%08X r11=%08X header_sp_offset=%08X\\n",
+            "EXE guest header state: pc=%08X gp=%08X sp=%08X fp=%08X r11=%08X header_sp_offset=%08X bss0=%08X bss1=%08X\\n",
             machine.cpu().pc(), machine.cpu().read_gpr(28U),
             machine.cpu().read_gpr(29U), machine.cpu().read_gpr(30U),
-            machine.cpu().read_gpr(11U), stack_offset_word);
+            machine.cpu().read_gpr(11U), stack_offset_word,
+            bss_first_debug, bss_tail_debug);
         return fail(__LINE__);
     }
     std::uint32_t loaded_payload_tail_marker = 0U;
