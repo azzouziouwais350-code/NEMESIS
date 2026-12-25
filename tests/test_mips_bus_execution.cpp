@@ -3470,6 +3470,69 @@ auto test_mips_bus_execution() -> bool {
         if (!queue.empty()) return fail(__LINE__);
     }
 
+    // A suspended delay-slot store must retain the branch outcome and target.
+    // Mutating either while the W-buffer is full would otherwise redirect the
+    // architectural successor after the store is published.
+    {
+        constexpr std::uint32_t code = 0x800D4400U;
+        constexpr std::uint32_t uncached_code = 0xA00D4400U;
+        constexpr std::uint32_t data = 0x00003440U;
+        constexpr std::uint32_t otc_destination = 0x00007C40U;
+        constexpr std::uint32_t otc_madr = DmaController::channel_base + 0x60U;
+        constexpr std::uint32_t otc_bcr = DmaController::channel_base + 0x64U;
+        constexpr std::uint32_t otc_chcr = DmaController::channel_base + 0x68U;
+        auto bus_storage = std::make_unique<PsxBus>();
+        PsxBus& bus = *bus_storage;
+        CpuState cpu{};
+
+        if (bus.write32(uncached_code, i_type(0x2BU, 1U, 2U, 0U)) !=
+                MemoryAccess::success)
+            return fail(__LINE__);
+        cpu.set_pc(code);
+        cpu.set_next_pc(code + 4U);
+        cpu.set_in_delay_slot(true);
+        cpu.set_delay_slot_branch(true, code + 0x100U);
+        cpu.write_gpr(1U, data);
+        cpu.write_gpr(2U, 0xA1B2C3D4U);
+        for (std::uint32_t entry = 0U; entry < CpuWriteQueue::capacity; ++entry) {
+            if (!cpu.write_queue().enqueue(
+                    0x00004800U + entry * 4U, 0xB6000000U + entry))
+                return fail(__LINE__);
+        }
+        if (bus.write32(otc_madr, otc_destination) != MemoryAccess::success ||
+            bus.write32(otc_bcr, 16U) != MemoryAccess::success ||
+            bus.write32(otc_chcr, 0x11000000U) != MemoryAccess::success ||
+            bus.write32(DmaController::dpcr_address, 0x08000000U) !=
+                MemoryAccess::success || bus.cpu_bus_available())
+            return fail(__LINE__);
+
+        if (step_instruction(cpu, bus) != StepResult::waiting ||
+            !cpu.in_delay_slot() || !cpu.delay_slot_branch_taken() ||
+            cpu.delay_slot_target_address() != code + 0x100U ||
+            cpu.cpu_store_continuation().phase !=
+                CpuStoreContinuationPhase::payload_staged)
+            return fail(__LINE__);
+
+        cpu.set_delay_slot_branch(true, code + 0x200U);
+        if (step_instruction(cpu, bus) != StepResult::continuation_conflict ||
+            !cpu.in_delay_slot() || !cpu.delay_slot_branch_taken() ||
+            cpu.delay_slot_target_address() != code + 0x200U ||
+            cpu.pc() != code || cpu.next_pc() != code + 4U ||
+            cpu.write_queue().size() != CpuWriteQueue::capacity ||
+            cpu.cpu_store_continuation().phase !=
+                CpuStoreContinuationPhase::payload_staged)
+            return fail(__LINE__);
+
+        auto queue = cpu.write_queue();
+        CpuWriteQueueEntry entry{};
+        for (std::uint32_t index = 0U; index < CpuWriteQueue::capacity; ++index) {
+            if (!queue.pop(entry) || entry.address != 0x00004800U + index * 4U ||
+                entry.value != 0xB6000000U + index)
+                return fail(__LINE__);
+        }
+        if (!queue.empty()) return fail(__LINE__);
+    }
+
     // An uncached KSEG1 instruction fetch is an external-bus access and
     // must wait while OTC DMA6 owns the bus. Unlike a cached KSEG0 hit, it
     // cannot execute from the instruction cache during DMA ownership.
