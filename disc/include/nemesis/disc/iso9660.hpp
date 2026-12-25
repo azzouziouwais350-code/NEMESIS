@@ -488,11 +488,10 @@ template <typename ReadSector>
             if (path[i] == '\\' || path[i] < 0x21 || path[i] > 0x7E)
                 return Iso9660Error::invalid_iso_path;
 
-        const auto read_error = read_iso9660_directory(
-            volume, current_directory, directory_scratch, read_sector);
-        if (read_error != Iso9660Error::none) return read_error;
-        const auto directory_bytes = std::span<const std::uint8_t>(
-            directory_scratch.data(), current_directory.data_length);
+        // Search the directory extent one logical block at a time. The
+        // legacy scratch parameter remains in the API for source compatibility,
+        // but path traversal no longer needs a caller-sized directory buffer.
+        (void)directory_scratch;
         if (component_length > 255U)
             return Iso9660Error::invalid_iso_path;
         std::array<std::uint8_t, 255U> normalized_component{};
@@ -503,8 +502,8 @@ template <typename ReadSector>
         const auto component_bytes = std::span<const std::uint8_t>(
             normalized_component.data(), component_length);
         Iso9660DirectoryRecord found{};
-        auto find_error = find_iso9660_directory_entry(
-            directory_bytes, component_bytes, found);
+        auto find_error = find_iso9660_directory_entry_in_extent(
+            volume, current_directory, component_bytes, read_sector, found);
         // ISO 9660 identifiers normally carry a ;1 version suffix. Some
         // SYSTEM.CNF BOOT paths may omit it on files or directories, so
         // retry the conventional version for any component without one.
@@ -521,12 +520,12 @@ template <typename ReadSector>
                           versioned_component.begin());
                 versioned_component[component_length] = ';';
                 versioned_component[component_length + 1U] = '1';
-                find_error = find_iso9660_directory_entry(
-                    directory_bytes,
+                find_error = find_iso9660_directory_entry_in_extent(
+                    volume, current_directory,
                     std::span<const std::uint8_t>(
                         versioned_component.data(),
                         component_length + version_suffix_size),
-                    found);
+                    read_sector, found);
             }
         }
         if (find_error != Iso9660Error::none) return find_error;
@@ -598,22 +597,20 @@ template <typename ReadSector>
         read_iso9660_primary_volume_descriptor(read_sector, volume);
     if (volume_error != Iso9660Error::none) return volume_error;
 
-    const auto root_error = read_iso9660_directory(
-        volume, volume.root_directory, directory_scratch, read_sector);
-    if (root_error != Iso9660Error::none) return root_error;
-    const auto root_bytes = std::span<const std::uint8_t>(
-        directory_scratch.data(), volume.root_directory.data_length);
-
+    // Locate SYSTEM.CNF without materializing the entire root directory.
+    // This keeps boot discovery bounded even when the root spans many sectors.
     constexpr std::array<std::uint8_t, 12U> system_cnf_versioned{
         'S','Y','S','T','E','M','.','C','N','F',';','1'};
     constexpr std::array<std::uint8_t, 10U> system_cnf_unversioned{
         'S','Y','S','T','E','M','.','C','N','F'};
     Iso9660DirectoryRecord system_cnf{};
-    auto system_error = find_iso9660_directory_entry(
-        root_bytes, system_cnf_versioned, system_cnf);
+    auto system_error = find_iso9660_directory_entry_in_extent(
+        volume, volume.root_directory, system_cnf_versioned,
+        read_sector, system_cnf);
     if (system_error == Iso9660Error::directory_entry_not_found) {
-        system_error = find_iso9660_directory_entry(
-            root_bytes, system_cnf_unversioned, system_cnf);
+        system_error = find_iso9660_directory_entry_in_extent(
+            volume, volume.root_directory, system_cnf_unversioned,
+            read_sector, system_cnf);
     }
     if (system_error != Iso9660Error::none) return system_error;
     if (system_cnf.data_length > system_cnf_scratch.size())
