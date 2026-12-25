@@ -303,6 +303,18 @@ auto test_iso9660() -> bool {
         executable_prefix.back() != 0xA5U)
         return fail(22);
 
+    // SYSTEM.CNF paths are commonly uppercase, but accept ASCII
+    // lowercase spelling while matching ISO's uppercase directory records.
+    constexpr char lowercase_boot_path[] = "dir/game.exe;1";
+    if (resolve_iso9660_path(
+            descriptor,
+            std::span<const char>(lowercase_boot_path,
+                                  sizeof(lowercase_boot_path) - 1U),
+            directory_scratch, iso_sector_reader, boot_file) !=
+            Iso9660Error::none ||
+        boot_file.extent_lba != 40U || boot_file.data_length != 64U)
+        return fail(30);
+
     constexpr char repeated_separator[] = "DIR//GAME.EXE;1";
     if (resolve_iso9660_path(
             descriptor,

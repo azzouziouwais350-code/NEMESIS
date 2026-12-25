@@ -292,6 +292,15 @@ struct Iso9660BootConfig final {
         ? static_cast<char>(value - 'A' + 'a') : value;
 }
 
+[[nodiscard]] constexpr auto iso_ascii_upper(std::uint8_t value) noexcept
+    -> std::uint8_t {
+    return value >= static_cast<std::uint8_t>('a') &&
+           value <= static_cast<std::uint8_t>('z')
+        ? static_cast<std::uint8_t>(value - static_cast<std::uint8_t>('a') +
+                                    static_cast<std::uint8_t>('A'))
+        : value;
+}
+
 // Extracts the BOOT=cdrom:\... entry from a user-data SYSTEM.CNF file.
 // The returned path is relative to the ISO root and uses '/' separators.
 [[nodiscard]] constexpr auto parse_iso9660_system_cnf(
@@ -404,9 +413,15 @@ template <typename ReadSector>
         if (read_error != Iso9660Error::none) return read_error;
         const auto directory_bytes = std::span<const std::uint8_t>(
             directory_scratch.data(), current_directory.data_length);
+        if (component_length > 255U)
+            return Iso9660Error::invalid_iso_path;
+        std::array<std::uint8_t, 255U> normalized_component{};
+        for (std::size_t i = 0U; i < component_length; ++i) {
+            normalized_component[i] = iso_ascii_upper(
+                static_cast<std::uint8_t>(path[component_start + i]));
+        }
         const auto component_bytes = std::span<const std::uint8_t>(
-            reinterpret_cast<const std::uint8_t*>(path.data() + component_start),
-            component_length);
+            normalized_component.data(), component_length);
         Iso9660DirectoryRecord found{};
         const auto find_error = find_iso9660_directory_entry(
             directory_bytes, component_bytes, found);
