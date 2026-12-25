@@ -281,6 +281,19 @@ auto check_cue_disc_boot_handoff() -> bool {
                     return false;
                 }
             }
+            std::uint8_t root_length = 0U;
+            std::uint8_t root_identifier_length = 0U;
+            std::uint8_t boot_first = 0U;
+            std::uint8_t boot_last = 0U;
+            (void)machine.bus().read8(0x00005000U, root_length);
+            (void)machine.bus().read8(0x00005020U, root_identifier_length);
+            (void)machine.bus().read8(0x0000600EU, boot_first);
+            (void)machine.bus().read8(0x00006017U, boot_last);
+            std::fprintf(stderr,
+                "[BOOT] guest routine step limit pc=%08X target=%08X r6=%08X r7=%08X r9=%08X root_len=%u root_idlen=%u boot=%02X..%02X\\n",
+                machine.cpu().pc(), stop_pc, machine.cpu().read_gpr(6U),
+                machine.cpu().read_gpr(7U), machine.cpu().read_gpr(9U),
+                root_length, root_identifier_length, boot_first, boot_last);
             return machine.cpu().pc() == stop_pc;
         };
     if (machine.reset_for_bios_boot() !=
