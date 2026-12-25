@@ -48,6 +48,7 @@ if(NEMESIS_BUILD_TESTS)
         # Deterministic bus fault injection is available only in test builds.
         target_compile_definitions(nemesis_core PUBLIC NEMESIS_ENABLE_TEST_HOOKS=1)
         add_subdirectory(tests)
+        add_test(NAME nemesis_boot_help COMMAND nemesis_boot --help)
     endif()
 endif()
 message(STATUS "NEMESIS ${PROJECT_VERSION}")
