@@ -293,12 +293,12 @@ auto test_iso9660() -> bool {
     // Exercise the complete boot-discovery path when SYSTEM.CNF crosses
     // a 2048-byte sector boundary. The BOOT entry deliberately begins in
     // the second sector so the parser cannot pass by reading only the first.
-    constexpr char large_boot_line[] = "BOOT = cdrom:\\GAME.EXE;1\\r\\n";
+    constexpr char large_boot_line[] = "BOOT = cdrom:\\GAME.EXE;1\r\n";
     std::array<std::uint8_t, 2075U> large_system_cnf{};
     std::fill(large_system_cnf.begin(), large_system_cnf.end(),
               static_cast<std::uint8_t>('X'));
-    large_system_cnf[2046U] = '\\r';
-    large_system_cnf[2047U] = '\\n';
+    large_system_cnf[2046U] = '\r';
+    large_system_cnf[2047U] = '\n';
     std::copy_n(reinterpret_cast<const std::uint8_t*>(large_boot_line),
                 sizeof(large_boot_line) - 1U,
                 large_system_cnf.begin() + 2048);
