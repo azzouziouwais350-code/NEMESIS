@@ -244,6 +244,53 @@ auto test_mips_bus_execution() -> bool {
         }
     }
 
+    // A machine reset must cancel an unpublished suspended CPU store,
+    // clear the W-buffer and discard its in-flight retirement bookkeeping.
+    {
+        PsxBus reset_bus{};
+        CpuState reset_cpu{};
+        constexpr std::uint32_t reset_store_pc = code + 0xA00U;
+        constexpr std::uint32_t reset_target = 0x00018000U;
+        if (reset_bus.write32(reset_store_pc,
+                i_type(0x2BU, 1U, 2U, 0U)) != MemoryAccess::success)
+            return fail(__LINE__);
+        reset_cpu.set_pc(reset_store_pc);
+        reset_cpu.set_next_pc(reset_store_pc + 4U);
+        reset_cpu.write_gpr(1U, reset_target);
+        reset_cpu.write_gpr(2U, 0xCAFEBABEU);
+        for (std::uint32_t entry = 0U; entry < CpuWriteQueue::capacity; ++entry) {
+            if (!reset_cpu.write_queue().enqueue(
+                    0x00002000U + entry * 4U, 0x5A000000U + entry))
+                return fail(__LINE__);
+        }
+        reset_cpu.schedule_load(7U, 0x12345678U);
+        reset_cpu.instruction_cache().invalidate(reset_store_pc);
+        if (step_instruction(reset_cpu, reset_bus) != StepResult::waiting ||
+            reset_cpu.cpu_store_continuation().phase ==
+                CpuStoreContinuationPhase::idle)
+            return fail(__LINE__);
+        reset_cpu.reset();
+        if (reset_cpu.pc() != 0U || reset_cpu.next_pc() != 0U ||
+            reset_cpu.has_pending_load() ||
+            !reset_cpu.write_queue().empty() ||
+            reset_cpu.cpu_store_continuation().phase !=
+                CpuStoreContinuationPhase::idle ||
+            reset_cpu.cpu_write_flush_progress().state() !=
+                CpuWriteFlushProgressState::idle)
+            return fail(__LINE__);
+        // The same instruction can be fetched cleanly after reset; no stale
+        // continuation may replay the pre-reset store.
+        reset_cpu.set_pc(reset_store_pc);
+        reset_cpu.set_next_pc(reset_store_pc + 4U);
+        reset_cpu.write_gpr(1U, reset_target);
+        reset_cpu.write_gpr(2U, 0xCAFEBABEU);
+        reset_cpu.instruction_cache().invalidate(reset_store_pc);
+        if (step_instruction(reset_cpu, reset_bus) != StepResult::executed ||
+            reset_cpu.cpu_store_continuation().phase !=
+                CpuStoreContinuationPhase::idle)
+            return fail(__LINE__);
+    }
+
     // Differential scheduler/device clock oracle: compare every cycle,
     // including the exact boundary where Timer 0 asserts its IRQ. The callback
     // mirrors the live interrupt-controller level into COP0 Cause.IP2.
