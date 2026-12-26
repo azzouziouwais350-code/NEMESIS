@@ -944,6 +944,20 @@ auto test_iso9660() -> bool {
         boot_file.data_length != 64U)
         return fail(39);
 
+    std::uint32_t failed_nested_reads = 0U;
+    const auto failed_nested_reader = [&](std::uint32_t lba,
+        std::span<std::uint8_t, 2048U> bytes) {
+        ++failed_nested_reads;
+        if (lba == 71U) return false;
+        return nested_stream_reader(lba, bytes);
+    };
+    boot_file.extent_lba = 0xE5E5E5E5U;
+    if (resolve_iso9660_path(
+            descriptor, deep_boot_path_iso, directory_scratch,
+            failed_nested_reader, boot_file) != Iso9660Error::sector_read_failed ||
+        failed_nested_reads != 5U || boot_file.extent_lba != 0xE5E5E5E5U)
+        return fail(40);
+
     std::array<std::uint8_t, 4096U> crossing{};
     for (std::size_t i = 0U; i < 60U; ++i)
         make_directory_record(
