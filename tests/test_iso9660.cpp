@@ -364,7 +364,7 @@ auto test_iso9660() -> bool {
     }
 
     // End-to-end boot discovery through two nested directory levels.
-    constexpr std::array<std::uint8_t, 5U> subdirectory_name{
+    constexpr std::array<std::uint8_t, 5U> deep_pipeline_subdirectory_name{
         'S','U','B',';','1'};
     constexpr char deep_system_cnf_contents[] =
         "TITLE = NEMESIS\\r\\nBOOT = cdrom:\\\\DIR\\\\SUB\\\\GAME.EXE;1\\r\\n";
@@ -377,7 +377,7 @@ auto test_iso9660() -> bool {
         std::span<std::uint8_t>(deep_root_directory).subspan(38U),
         70U, sizeof(deep_system_cnf_contents) - 1U, 0U, system_cnf_name);
     make_directory_record_name(
-        deep_first_directory, 61U, 2048U, 0x02U, subdirectory_name);
+        deep_first_directory, 61U, 2048U, 0x02U, deep_pipeline_subdirectory_name);
     make_directory_record_name(
         deep_second_directory, 40U, 64U, 0U, game_name);
     const auto deep_boot_reader = [&](
