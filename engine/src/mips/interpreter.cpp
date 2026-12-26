@@ -947,14 +947,12 @@ static auto execute_instruction_impl(
             return StepResult::coprocessor_unusable_2;
         const auto shift = (instruction.raw & (1U << 19U)) != 0U ? 12U : 0U;
         const bool limit_mode = (instruction.raw & (1U << 10U)) != 0U;
-        const auto ir0 = static_cast<std::int16_t>(
+        const auto ir0 = static_cast<std::int32_t>(
             state.read_gte_data(8U) & 0xFFFFU);
         constexpr std::array<std::uint8_t, 3U> ir_registers{9U, 10U, 11U};
         constexpr std::array<std::uint8_t, 3U> mac_registers{25U, 26U, 27U};
         constexpr std::array<std::uint8_t, 3U> saturation_bits{24U, 23U, 22U};
-        constexpr std::array<std::uint8_t, 3U> color_saturation_bits{21U, 20U, 19U};
         std::uint32_t flag = 0U;
-        std::uint32_t rgb = state.read_gte_data(6U) & 0xFF000000U;
         for (std::size_t index = 0U; index < ir_registers.size(); ++index) {
             const auto ir = static_cast<std::int16_t>(
                 state.read_gte_data(ir_registers[index]) & 0xFFFFU);
@@ -969,19 +967,7 @@ static auto execute_instruction_impl(
                 static_cast<std::uint32_t>(scaled));
             state.write_gte_data(ir_registers[index],
                 static_cast<std::uint32_t>(clamped) & 0xFFFFU);
-
-            const auto color_component = scaled >> 4U;
-            const auto saturated_color = color_component < 0 ? 0LL
-                : color_component > 255LL ? 255LL : color_component;
-            if (color_component < 0 || color_component > 255LL)
-                flag |= 1U << color_saturation_bits[index];
-            rgb |= static_cast<std::uint32_t>(saturated_color) <<
-                (index * 8U);
         }
-        // GPF pushes one packed RGB result into the three-entry color FIFO.
-        state.write_gte_data(20U, state.read_gte_data(21U));
-        state.write_gte_data(21U, state.read_gte_data(22U));
-        state.write_gte_data(22U, rgb);
         if (flag != 0U) flag |= 1U << 31U;
         state.write_gte_control(31U, flag);
         break;
