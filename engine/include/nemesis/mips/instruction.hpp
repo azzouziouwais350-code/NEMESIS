@@ -17,7 +17,7 @@ enum class Operation : std::uint8_t {
     sb, sh, swl, sw, swr,
     lwc0, swc0,
     cop0_nop, mfc0, mtc0, rfe,
-    mfc2, cfc2, mtc2, ctc2, gte_nclip, gte_avsz3, gte_avsz4, gte_sqr, gte_op, gte_gpf, gte_gpl
+    mfc2, cfc2, mtc2, ctc2, gte_nclip, gte_avsz3, gte_avsz4, gte_sqr, gte_op, gte_gpf, gte_gpl, gte_mvmva
 };
 
 struct DecodedInstruction final {
@@ -314,6 +314,7 @@ struct DecodedInstruction final {
             case 0x0C: result.operation = Operation::gte_op; break;
             case 0x3D: result.operation = Operation::gte_gpf; break;
             case 0x3E: result.operation = Operation::gte_gpl; break;
+            case 0x12: result.operation = Operation::gte_mvmva; break;
             case 0x28: result.operation = Operation::gte_sqr; break;
             case 0x2D: result.operation = Operation::gte_avsz3; break;
             case 0x2E: result.operation = Operation::gte_avsz4; break;
