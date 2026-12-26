@@ -238,6 +238,27 @@ auto test_mips_interpreter() -> bool {
                 "MVMVA transforms V0 with rotation matrix and translation"))
             return false;
 
+        // The fourth MVMVA vector selector reads IR1/IR2/IR3 as
+        // three independent sign-extended registers, not packed VXY data.
+        CpuState mvmva_ir_cpu{};
+        mvmva_ir_cpu.write_cop0(12U, 1U << 30U);
+        mvmva_ir_cpu.write_gte_data(9U, 5U);
+        mvmva_ir_cpu.write_gte_data(10U, 0xFFFFFFFAU);
+        mvmva_ir_cpu.write_gte_data(11U, 7U);
+        mvmva_ir_cpu.write_gte_control(0U, 0x00001000U);
+        mvmva_ir_cpu.write_gte_control(2U, 0x00001000U);
+        mvmva_ir_cpu.write_gte_control(4U, 0x00001000U);
+        if (!require(execute_instruction(mvmva_ir_cpu, decode(0x4A09E012U)) ==
+                StepResult::executed &&
+                mvmva_ir_cpu.read_gte_data(25U) == 0x00005000U &&
+                mvmva_ir_cpu.read_gte_data(26U) == 0xFFFFA000U &&
+                mvmva_ir_cpu.read_gte_data(27U) == 0x00007000U &&
+                mvmva_ir_cpu.read_gte_data(9U) == 5U &&
+                mvmva_ir_cpu.read_gte_data(10U) == 0xFFFAU &&
+                mvmva_ir_cpu.read_gte_data(11U) == 7U,
+                "MVMVA selects the separate IR vector registers"))
+            return false;
+
         // OP computes the IR vector cross product with the diagonal
         // elements of the rotation matrix.
         CpuState op_cpu{};
