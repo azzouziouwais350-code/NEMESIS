@@ -16,7 +16,8 @@ enum class Operation : std::uint8_t {
     lb, lh, lwl, lw, lbu, lhu, lwr,
     sb, sh, swl, sw, swr,
     lwc0, swc0,
-    cop0_nop, mfc0, mtc0, rfe
+    cop0_nop, mfc0, mtc0, rfe,
+    mfc2, cfc2, mtc2, ctc2
 };
 
 struct DecodedInstruction final {
@@ -135,7 +136,9 @@ struct DecodedInstruction final {
     case Operation::swr:
         return rs_bit | rt_bit;
     case Operation::mtc0:
-        return instruction.coprocessor_register < 16U ? rt_bit : 0U;
+    case Operation::mtc2:
+    case Operation::ctc2:
+        return rt_bit;
     default:
         return 0U;
     }
@@ -189,7 +192,9 @@ struct DecodedInstruction final {
     case Operation::lwr:
         return rt_bit;
     case Operation::mfc0:
-        return instruction.coprocessor_register < 16U ? rt_bit : 0U;
+    case Operation::mfc2:
+    case Operation::cfc2:
+        return rt_bit;
     default:
         return 0U;
     }
@@ -291,6 +296,17 @@ struct DecodedInstruction final {
     case 0x0F:
         result.operation = Operation::lui;
         result.immediate = static_cast<std::int32_t>(word & 0xFFFFU);
+        break;
+    case 0x12:
+        if ((word & (1U << 25U)) == 0U) {
+            switch (result.rs) {
+            case 0x00: result.operation = Operation::mfc2; break;
+            case 0x02: result.operation = Operation::cfc2; break;
+            case 0x04: result.operation = Operation::mtc2; break;
+            case 0x06: result.operation = Operation::ctc2; break;
+            default: break; // GTE command encodings are implemented separately.
+            }
+        }
         break;
     case 0x10:
         if ((word & (1U << 25U)) != 0U) {
@@ -405,6 +421,10 @@ struct DecodedInstruction final {
         break;
     case Operation::mfc0:
     case Operation::mtc0:
+    case Operation::mfc2:
+    case Operation::cfc2:
+    case Operation::mtc2:
+    case Operation::ctc2:
         valid = (word & 0x7FFU) == 0U;
         break;
     case Operation::bc0f:
