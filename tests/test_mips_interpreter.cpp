@@ -474,7 +474,7 @@ auto test_mips_interpreter() -> bool {
         rtps_unr_cpu.write_gte_control(4U, 0x00001000U);
         rtps_unr_cpu.write_gte_control(26U, 1000U);
         rtps_unr_cpu.write_gte_control(27U, 4096U);
-        rtps_unr_cpu.write_gte_control(28U, 0xE08C0000U);
+        rtps_unr_cpu.write_gte_control(28U, 0xE08D5000U);
         if (!require(execute_instruction(rtps_unr_cpu, decode(0x4A080001U)) ==
                 StepResult::executed &&
                 rtps_unr_cpu.read_gte_data(19U) == 501U &&
