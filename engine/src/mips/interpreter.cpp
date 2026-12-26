@@ -1048,8 +1048,6 @@ static auto execute_instruction_impl(
         const auto shift = (instruction.raw & (1U << 19U)) != 0U ? 12U : 0U;
         const bool limit_mode = (instruction.raw & (1U << 10U)) != 0U;
 
-        constexpr std::array<std::uint8_t, 5U> matrix_registers{
-            0U, 1U, 2U, 3U, 4U};
         std::array<std::int64_t, 9U> matrix{};
         for (std::size_t row = 0U; row < 3U; ++row) {
             for (std::size_t column = 0U; column < 3U; ++column) {
@@ -1075,15 +1073,23 @@ static auto execute_instruction_impl(
                 rt22, rt22, rt22};
         }
 
-        constexpr std::array<std::uint8_t, 4U> vector_registers{0U, 2U, 4U, 9U};
-        const auto vector_base = vector_registers[vector_selector];
-        const std::array<std::int64_t, 3U> vector{
-            static_cast<std::int16_t>(
-                state.read_gte_data(vector_base) & 0xFFFFU),
-            static_cast<std::int16_t>(
-                state.read_gte_data(vector_base) >> 16U),
-            static_cast<std::int16_t>(
-                state.read_gte_data(vector_base + 1U) & 0xFFFFU)};
+        std::array<std::int64_t, 3U> vector{};
+        if (vector_selector == 3U) {
+            for (std::size_t index = 0U; index < vector.size(); ++index)
+                vector[index] = static_cast<std::int16_t>(
+                    state.read_gte_data(9U + index) & 0xFFFFU);
+        } else {
+            constexpr std::array<std::uint8_t, 3U> vector_registers{
+                0U, 2U, 4U};
+            const auto vector_base = vector_registers[vector_selector];
+            vector = {
+                static_cast<std::int16_t>(
+                    state.read_gte_data(vector_base) & 0xFFFFU),
+                static_cast<std::int16_t>(
+                    state.read_gte_data(vector_base) >> 16U),
+                static_cast<std::int16_t>(
+                    state.read_gte_data(vector_base + 1U) & 0xFFFFU)};
+        }
         constexpr std::array<std::uint8_t, 3U> translation_registers{
             5U, 13U, 21U};
         std::array<std::int64_t, 3U> translation{};
