@@ -71,9 +71,10 @@ struct GteDivisionResult final {
     const auto numerator = static_cast<std::uint32_t>(h) << normalization;
     auto denominator = static_cast<std::uint32_t>(sz3) << normalization;
     const auto table_index = (denominator - 0x7FC0U) >> 7U;
-    const auto reciprocal = std::max(
-        0U, ((0x40000U / (table_index + 0x100U) + 1U) / 2U) - 0x101U) +
-        0x101U;
+    const auto table_value =
+        (0x40000U / (table_index + 0x100U) + 1U) / 2U;
+    const auto reciprocal = (table_value > 0x101U
+        ? table_value - 0x101U : 0U) + 0x101U;
     denominator = (0x2000080U - denominator * reciprocal) >> 8U;
     denominator = (0x80U + denominator * reciprocal) >> 8U;
     const auto refined = (static_cast<std::uint64_t>(numerator) *
