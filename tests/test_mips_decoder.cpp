@@ -27,6 +27,17 @@ auto test_mips_decoder() -> bool {
     if (load.operation != Operation::lw || load.rs != 29U ||
         load.rt != 8U || load.immediate != 16) return false;
 
+    const auto mfc2 = decode(0x48082800U); // MFC2 r8, data register 5
+    const auto cfc2 = decode(0x48482800U); // CFC2 r8, control register 5
+    const auto mtc2 = decode(0x48882800U); // MTC2 data register 5, r8
+    const auto ctc2 = decode(0x48C82800U); // CTC2 control register 5, r8
+    if (mfc2.operation != Operation::mfc2 || mfc2.rt != 8U ||
+        mfc2.coprocessor_register != 5U ||
+        cfc2.operation != Operation::cfc2 || cfc2.coprocessor_register != 5U ||
+        mtc2.operation != Operation::mtc2 || mtc2.coprocessor_register != 5U ||
+        ctc2.operation != Operation::ctc2 || ctc2.coprocessor_register != 5U)
+        return false;
+
     const auto mfc0 = decode(0x40086000U);
     if (mfc0.operation != Operation::mfc0 || mfc0.rt != 8U ||
         mfc0.coprocessor_register != 12U) return false;
