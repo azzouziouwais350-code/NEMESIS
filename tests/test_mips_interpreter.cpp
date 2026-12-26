@@ -584,8 +584,15 @@ auto test_mips_interpreter() -> bool {
         rtpt_flag_cpu.write_gte_control(2U, 0x00001000U);
         rtpt_flag_cpu.write_gte_control(4U, 0x00001000U);
         rtpt_flag_cpu.write_gte_control(26U, 1000U);
-        if (!require(execute_instruction(
-                rtpt_flag_cpu, decode(0x4A000030U)) == StepResult::executed &&
+        const auto rtpt_flag_result = execute_instruction(
+            rtpt_flag_cpu, decode(0x4A000030U));
+        std::cerr << "[INFO] RTPT aggregate FLAG="
+                  << std::hex << rtpt_flag_cpu.read_gte_control(31U)
+                  << " SXY0=" << rtpt_flag_cpu.read_gte_data(12U)
+                  << " SXY1=" << rtpt_flag_cpu.read_gte_data(13U)
+                  << " SXY2=" << rtpt_flag_cpu.read_gte_data(14U)
+                  << std::dec << std::endl;
+        if (!require(rtpt_flag_result == StepResult::executed &&
                 rtpt_flag_cpu.read_gte_data(12U) == 0x00000000U &&
                 rtpt_flag_cpu.read_gte_data(13U) == 0x00000000U &&
                 rtpt_flag_cpu.read_gte_data(14U) == 0x00000000U &&
