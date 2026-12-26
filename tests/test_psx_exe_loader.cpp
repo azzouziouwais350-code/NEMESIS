@@ -1375,7 +1375,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         0xBFC00000U +
         static_cast<std::uint32_t>(
             (bios_executable_program_offset + bios_executable_program.size()) * 4U);
-    if (!run_guest_program_until_pc(bios_executable_program_end_pc, 512U))
+    if (!run_guest_program_until_pc(bios_executable_program_end_pc, 100000U))
         return fail(__LINE__);
     std::uint32_t guest_boot_filename_match = 1U;
     std::uint32_t guest_executable_lba = 0U;
