@@ -552,7 +552,7 @@ auto test_mips_interpreter() -> bool {
         rtpt_cpu.write_gte_control(2U, 0x00001000U);
         rtpt_cpu.write_gte_control(4U, 0x00001000U);
         rtpt_cpu.write_gte_control(26U, 1000U);
-        if (!require(decode(0x4A080030U).operation == Operation::gte_rtpt &&
+        if (!require(decode(0x4A080030U).operation == nemesis::mips::Operation::gte_rtpt &&
                 execute_instruction(rtpt_cpu, decode(0x4A080030U)) ==
                     StepResult::executed &&
                 rtpt_cpu.read_gte_data(12U) == 0x00C80064U &&
