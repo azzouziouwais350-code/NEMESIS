@@ -28,7 +28,8 @@ auto test_mips_interpreter() -> bool {
     {
         // COP2 register moves use the architectural GTE banks and preserve
         // the R3000A delayed-load behavior of MFC2/CFC2.
-        CpuState cpu{};
+        static CpuState cpu{};
+        cpu = CpuState{};
         const auto mfc2 = decode(0x48082800U);
         const auto cfc2 = decode(0x48482800U);
         const auto mtc2 = decode(0x48882800U);
@@ -67,7 +68,8 @@ auto test_mips_interpreter() -> bool {
 
     {
         // NCLIP computes the signed screen-space triangle area into MAC0.
-        CpuState gte_cpu{};
+        static CpuState gte_cpu{};
+        gte_cpu = CpuState{};
         gte_cpu.write_cop0(12U, 1U << 30U);
         gte_cpu.write_gte_data(12U, 0U);             // SXY0 = (0, 0)
         gte_cpu.write_gte_data(13U, 10U);            // SXY1 = (10, 0)
@@ -80,7 +82,8 @@ auto test_mips_interpreter() -> bool {
 
         // SQR squares each signed IR component. SF selects the 12-bit
         // fixed-point shift and LM selects non-negative IR saturation.
-        CpuState square_cpu{};
+        static CpuState square_cpu{};
+        square_cpu = CpuState{};
         square_cpu.write_cop0(12U, 1U << 30U);
         square_cpu.write_gte_data(9U, 0xFFFFU);
         square_cpu.write_gte_data(10U, 12U);
@@ -99,7 +102,8 @@ auto test_mips_interpreter() -> bool {
             return false;
 
         // GPF multiplies signed IR1-IR3 by unsigned IR0.
-        CpuState gpf_cpu{};
+        static CpuState gpf_cpu{};
+        gpf_cpu = CpuState{};
         gpf_cpu.write_cop0(12U, 1U << 30U);
         gpf_cpu.write_gte_data(8U, 2U); // IR0 = 2
         gpf_cpu.write_gte_data(9U, 3U);
@@ -119,7 +123,8 @@ auto test_mips_interpreter() -> bool {
 
         // GPF also converts the scaled MAC values into RGB components,
         // saturates them to 8 bits, and pushes one entry into the color FIFO.
-        CpuState gpf_fifo_cpu{};
+        static CpuState gpf_fifo_cpu{};
+        gpf_fifo_cpu = CpuState{};
         gpf_fifo_cpu.write_cop0(12U, 1U << 30U);
         gpf_fifo_cpu.write_gte_data(8U, 0x1000U); // IR0 = 1.0
         gpf_fifo_cpu.write_gte_data(9U, 1U);
@@ -145,7 +150,8 @@ auto test_mips_interpreter() -> bool {
         // GPL accumulates IR*IR0 onto the previous MAC values. SF
         // selects whether the prior MAC is restored to the 12-bit fixed
         // point domain before accumulation.
-        CpuState gpl_cpu{};
+        static CpuState gpl_cpu{};
+        gpl_cpu = CpuState{};
         gpl_cpu.write_cop0(12U, 1U << 30U);
         gpl_cpu.write_gte_data(8U, 2U);
         gpl_cpu.write_gte_data(9U, 3U);
@@ -173,7 +179,9 @@ auto test_mips_interpreter() -> bool {
                 "GPL accumulates MAC, saturates RGB and advances the color FIFO"))
             return false;
 
-        CpuState gpl_scaled_cpu{};
+        static CpuState gpl_scaled_cpu{};
+
+        gpl_scaled_cpu = CpuState{};
         gpl_scaled_cpu.write_cop0(12U, 1U << 30U);
         gpl_scaled_cpu.write_gte_data(8U, 2U);
         gpl_scaled_cpu.write_gte_data(9U, 3U);
@@ -196,7 +204,8 @@ auto test_mips_interpreter() -> bool {
 
         // GPL's 44-bit accumulator overflow must set the positive MAC1
         // overflow flag before the shifted result is clamped into IR1.
-        CpuState gpl_overflow_cpu{};
+        static CpuState gpl_overflow_cpu{};
+        gpl_overflow_cpu = CpuState{};
         gpl_overflow_cpu.write_cop0(12U, 1U << 30U);
         gpl_overflow_cpu.write_gte_data(8U, 0x1000U);
         gpl_overflow_cpu.write_gte_data(9U, 1U);
@@ -214,7 +223,8 @@ auto test_mips_interpreter() -> bool {
 
         // MVMVA with the rotation identity matrix, V0 and TR applies
         // translation in 12-bit fixed-point space before SF scaling.
-        CpuState mvmva_cpu{};
+        static CpuState mvmva_cpu{};
+        mvmva_cpu = CpuState{};
         mvmva_cpu.write_cop0(12U, 1U << 30U);
         mvmva_cpu.write_gte_data(0U, 0x00030002U); // V0 = (2,3,4)
         mvmva_cpu.write_gte_data(1U, 4U);
@@ -382,7 +392,8 @@ auto test_mips_interpreter() -> bool {
 
         // OP computes the IR vector cross product with the diagonal
         // elements of the rotation matrix.
-        CpuState op_cpu{};
+        static CpuState op_cpu{};
+        op_cpu = CpuState{};
         op_cpu.write_cop0(12U, 1U << 30U);
         op_cpu.write_gte_data(9U, 1U);
         op_cpu.write_gte_data(10U, 2U);
@@ -404,7 +415,8 @@ auto test_mips_interpreter() -> bool {
 
         // AVSZ3/4 multiply the depth sum by their signed Z scale and
         // write the clamped 12-bit-shifted result to OTZ.
-        CpuState depth_cpu{};
+        static CpuState depth_cpu{};
+        depth_cpu = CpuState{};
         depth_cpu.write_cop0(12U, 1U << 30U);
         depth_cpu.write_gte_data(17U, 100U);
         depth_cpu.write_gte_data(18U, 200U);
@@ -426,7 +438,8 @@ auto test_mips_interpreter() -> bool {
 
         // User-mode COP2 access without Status.CU2 raises CpU with CE=2.
         GuestMemory memory{};
-        CpuState cpu{};
+        static CpuState cpu{};
+        cpu = CpuState{};
         constexpr std::uint32_t pc = 0x80001200U;
         constexpr std::uint32_t mfc2_r8_data5 = 0x48082800U;
         if (!require(memory.write32(0x00001200U, mfc2_r8_data5) ==
@@ -447,7 +460,8 @@ auto test_mips_interpreter() -> bool {
         // The shadow observer must capture the one real fetch/decode without
         // issuing a second read or changing architectural execution.
         GuestMemory memory{};
-        CpuState cpu{};
+        static CpuState cpu{};
+        cpu = CpuState{};
         constexpr std::uint32_t instruction_pc = 0x80001000U;
         constexpr std::uint32_t instruction_word = 0x00221821U; // ADDU r3,r1,r2
         if (!require(memory.write32(0x00001000U, instruction_word) ==
@@ -501,7 +515,8 @@ auto test_mips_interpreter() -> bool {
         // Adjacent completed instructions expose a RAW edge without
         // modeling forwarding, stalls, or an overlapping pipeline.
         GuestMemory memory{};
-        CpuState cpu{};
+        static CpuState cpu{};
+        cpu = CpuState{};
         constexpr std::uint32_t pc = 0x80001100U;
         constexpr std::uint32_t producer = 0x00221821U; // ADDU r3,r1,r2
         constexpr std::uint32_t consumer = 0x00622021U; // ADDU r4,r3,r2
@@ -551,7 +566,8 @@ auto test_mips_interpreter() -> bool {
         // A load result is observed as pending writeback, not as an already
         // committed GPR value. The observer must not retire it early.
         GuestMemory memory{};
-        CpuState cpu{};
+        static CpuState cpu{};
+        cpu = CpuState{};
         constexpr std::uint32_t instruction_pc = 0x80002000U;
         constexpr std::uint32_t instruction_word = 0x8C220000U; // LW r2,0(r1)
         constexpr std::uint32_t loaded_value = 0x12345678U;
@@ -598,7 +614,8 @@ auto test_mips_interpreter() -> bool {
     {
         // Writes to r0 do not create a producer edge because r0 is immutable.
         GuestMemory memory{};
-        CpuState cpu{};
+        static CpuState cpu{};
+        cpu = CpuState{};
         constexpr std::uint32_t pc = 0x80002100U;
         if (!require(
                 memory.write32(0x00002100U, 0x20200001U) ==
@@ -627,7 +644,8 @@ auto test_mips_interpreter() -> bool {
         // Branch outcome is observed after the interpreter resolves it; the
         // shadow path does not independently evaluate or redirect the branch.
         GuestMemory memory{};
-        CpuState cpu{};
+        static CpuState cpu{};
+        cpu = CpuState{};
         constexpr std::uint32_t instruction_pc = 0x80004000U;
         constexpr std::uint32_t instruction_word = 0x10220001U; // BEQ r1,r2,+1
         if (!require(memory.write32(0x00004000U, instruction_word) ==
@@ -655,7 +673,8 @@ auto test_mips_interpreter() -> bool {
         // JAL writes $ra, the delay-slot consumer reads it, and execution
         // then continues at the resolved jump target rather than PC+8.
         GuestMemory memory{};
-        CpuState cpu{};
+        static CpuState cpu{};
+        cpu = CpuState{};
         constexpr std::uint32_t instruction_pc = 0x80005000U;
         constexpr std::uint32_t delay_slot_pc = instruction_pc + 4U;
         constexpr std::uint32_t target_pc = instruction_pc + 0x10U;
@@ -710,7 +729,8 @@ auto test_mips_interpreter() -> bool {
         // used by the adjacent RAW observer after the delay slot.
         for (const bool taken : std::array<bool, 2>{true, false}) {
             GuestMemory memory{};
-            CpuState cpu{};
+            static CpuState cpu{};
+            cpu = CpuState{};
             const std::uint32_t base = taken ? 0x80006000U : 0x80006100U;
             const std::uint32_t successor = taken ? base + 16U : base + 8U;
             const std::uint32_t branch = 0x10220003U; // BEQ r1,r2,+3
@@ -762,7 +782,8 @@ auto test_mips_interpreter() -> bool {
         // predicting the target or fetching it speculatively.
         {
             GuestMemory memory{};
-            CpuState cpu{};
+            static CpuState cpu{};
+            cpu = CpuState{};
             constexpr std::uint32_t base = 0x80007000U;
             constexpr std::uint32_t target = base + 0x20U;
             constexpr std::uint32_t jalr = 0x00A0F809U; // JALR r31,r5
@@ -812,7 +833,8 @@ auto test_mips_interpreter() -> bool {
 
         {
             GuestMemory memory{};
-            CpuState cpu{};
+            static CpuState cpu{};
+            cpu = CpuState{};
             constexpr std::uint32_t base = 0x80007100U;
             constexpr std::uint32_t target = base + 0x20U;
             constexpr std::uint32_t jr = 0x00A00008U; // JR r5
@@ -863,7 +885,8 @@ auto test_mips_interpreter() -> bool {
                 std::uint32_t base, bool expected_taken,
                 std::uint32_t expected_successor) {
             GuestMemory memory{};
-            CpuState cpu{};
+            static CpuState cpu{};
+            cpu = CpuState{};
             constexpr std::uint32_t delay_producer = 0x00C71821U; // ADDU r3,r6,r7
             constexpr std::uint32_t successor_consumer = 0x00602021U; // ADDU r4,r3,r0
             if (memory.write32(base & 0x1FFFFFFFU, branch_word) !=
@@ -907,7 +930,8 @@ auto test_mips_interpreter() -> bool {
     }
 
     {
-        CpuState exception_state{};
+        static CpuState exception_state{};
+        exception_state = CpuState{};
         exception_state.set_pc(0x80012004U);
         exception_state.set_next_pc(0x80012008U);
         exception_state.set_in_delay_slot(true);
@@ -979,7 +1003,8 @@ auto test_mips_interpreter() -> bool {
         // A reserved opcode is fetched and observed before exception
         // publication; exception entry must invalidate that exact record.
         GuestMemory memory{};
-        CpuState cpu{};
+        static CpuState cpu{};
+        cpu = CpuState{};
         constexpr std::uint32_t pc = 0x80001500U;
         constexpr std::uint32_t reserved_word = 0xFFFFFFFFU;
         if (!require(memory.write32(pc & 0x1FFFFFFFU, reserved_word) ==
@@ -1003,7 +1028,8 @@ auto test_mips_interpreter() -> bool {
         // A trapping PC breakpoint occurs after the authoritative fetch and
         // RD snapshot, then debug exception entry must flush both records.
         GuestMemory memory{};
-        CpuState cpu{};
+        static CpuState cpu{};
+        cpu = CpuState{};
         constexpr std::uint32_t pc = 0x80001600U;
         constexpr std::uint32_t instruction = 0x24020001U; // ADDIU v0,r0,1
         if (!require(memory.write32(pc & 0x1FFFFFFFU, instruction) ==
@@ -1032,7 +1058,8 @@ auto test_mips_interpreter() -> bool {
         // A failed authoritative fetch must not publish a decode observation
         // or retain a stale adjacent-instruction relationship.
         GuestMemory missing_instruction_memory{};
-        CpuState fetch_fault_state{};
+        static CpuState fetch_fault_state{};
+        fetch_fault_state = CpuState{};
         constexpr std::uint32_t missing_pc = 0x80800000U;
         fetch_fault_state.set_pc(missing_pc);
         fetch_fault_state.set_next_pc(missing_pc + 4U);
@@ -1068,7 +1095,8 @@ auto test_mips_interpreter() -> bool {
 
     {
         auto interrupt_bus = std::make_unique<PsxBus>();
-        CpuState interrupt_state{};
+        static CpuState interrupt_state{};
+        interrupt_state = CpuState{};
         constexpr std::uint32_t interrupt_pc = 0x80014000U;
         if (!require(interrupt_bus->write32(interrupt_pc, 0x00C72821U) ==
                 nemesis::mips::MemoryAccess::success,
@@ -1113,7 +1141,8 @@ auto test_mips_interpreter() -> bool {
         // A data-bus fault in a real bus-backed branch delay slot must retain
         // the branch PC in EPC and set Cause.BD while entering the exception.
         auto bus = std::make_unique<PsxBus>();
-        CpuState bus_exception_state{};
+        static CpuState bus_exception_state{};
+        bus_exception_state = CpuState{};
         constexpr std::uint32_t branch_pc = 0x80010000U;
         constexpr std::uint32_t delay_slot_pc = branch_pc + 4U;
         if (!require(
@@ -1151,7 +1180,8 @@ auto test_mips_interpreter() -> bool {
         // A misaligned SW in a real branch delay slot must report the
         // effective virtual address and preserve branch-delay exception state.
         GuestMemory alignment_memory{};
-        CpuState alignment_cpu{};
+        static CpuState alignment_cpu{};
+        alignment_cpu = CpuState{};
         constexpr std::uint32_t branch_pc = 0x80018000U;
         constexpr std::uint32_t delay_pc = branch_pc + 4U;
         constexpr std::uint32_t base_address = 0x00001000U;
@@ -1218,7 +1248,8 @@ auto test_mips_interpreter() -> bool {
         constexpr std::uint32_t sentinel = 0x5AA55AA5U;
         for (const auto& test : cases) {
             GuestMemory memory{};
-            CpuState cpu{};
+            static CpuState cpu{};
+            cpu = CpuState{};
             if (!require(memory.write32(physical_code, test.instruction) ==
                     nemesis::mips::MemoryAccess::success &&
                     memory.write32(base_address, sentinel) ==
@@ -1251,7 +1282,9 @@ auto test_mips_interpreter() -> bool {
         }
     }
 
-    CpuState state{};
+    static CpuState state{};
+
+    state = CpuState{};
     state.set_pc(0x80010000U);
     state.set_next_pc(0x80010004U);
 
@@ -1264,7 +1297,8 @@ auto test_mips_interpreter() -> bool {
 
     // Keep the shift matrix isolated from the preceding arithmetic
     // sequence so each assertion starts from a known pipeline state.
-    CpuState shift_state{};
+    static CpuState shift_state{};
+    shift_state = CpuState{};
     shift_state.set_pc(0x80011000U);
     shift_state.set_next_pc(0x80011004U);
     shift_state.write_gpr(8U, 0x80000001U);
@@ -1301,7 +1335,8 @@ auto test_mips_interpreter() -> bool {
     // Logical and comparison operations: exercise all R-format bitwise
     // operations, zero-extended logical immediates, and signed/unsigned
     // comparisons at the negative-value boundary.
-    CpuState logical_state{};
+    static CpuState logical_state{};
+    logical_state = CpuState{};
     logical_state.set_pc(0x80011500U);
     logical_state.set_next_pc(0x80011504U);
     logical_state.write_gpr(8U, 0xFFFFFFFFU);
@@ -1373,7 +1408,8 @@ auto test_mips_interpreter() -> bool {
         }};
         constexpr std::uint32_t branch_pc = 0x80011600U;
         for (const auto& test : cases) {
-            CpuState branch_state{};
+            static CpuState branch_state{};
+            branch_state = CpuState{};
             branch_state.set_pc(branch_pc);
             branch_state.set_next_pc(branch_pc + 4U);
             branch_state.write_gpr(8U, test.rs_value);
@@ -1406,7 +1442,8 @@ auto test_mips_interpreter() -> bool {
         constexpr std::uint32_t data = 0x00002300U;
         constexpr std::uint32_t loaded_value = 1U;
         const auto verify_load_branch_dependency = [&](auto& memory) {
-            CpuState cpu{};
+            static CpuState cpu{};
+            cpu = CpuState{};
             if (memory.write32(code, 0x8C220000U) !=
                     nemesis::mips::MemoryAccess::success || // LW r2, 0(r1)
                 memory.write32(code + 4U, 0x10400002U) !=
@@ -1443,7 +1480,8 @@ auto test_mips_interpreter() -> bool {
 
     // MFC0 uses the architectural load-delay slot just like memory loads.
     {
-        CpuState cop0_load_state{};
+        static CpuState cop0_load_state{};
+        cop0_load_state = CpuState{};
         constexpr std::uint32_t cop0_value = 0x12345678U;
         cop0_load_state.set_pc(0x80018400U);
         cop0_load_state.set_next_pc(0x80018404U);
@@ -1471,7 +1509,8 @@ auto test_mips_interpreter() -> bool {
 
     // MTC0 commits directly to COP0; RFE restores the low status stack.
     {
-        CpuState cop0_write_state{};
+        static CpuState cop0_write_state{};
+        cop0_write_state = CpuState{};
         constexpr std::uint32_t status_value = 0x0000002CU;
         cop0_write_state.set_pc(0x80018420U);
         cop0_write_state.set_next_pc(0x80018424U);
@@ -1491,7 +1530,9 @@ auto test_mips_interpreter() -> bool {
                 "RFE restores the previous four-level Status stack"))
             return false;
 
-        CpuState cause_write_state{};
+        static CpuState cause_write_state{};
+
+        cause_write_state = CpuState{};
         cause_write_state.write_cop0(nemesis::mips::cop0_cause, 0x0000A500U);
         cause_write_state.write_gpr(10U, 0x00000300U);
         if (!require(execute_instruction(cause_write_state, decode(0x408A6800U)) ==
@@ -1500,7 +1541,9 @@ auto test_mips_interpreter() -> bool {
                 "MTC0 Cause changes only software interrupt pending bits"))
             return false;
 
-        CpuState read_only_cop0_state{};
+        static CpuState read_only_cop0_state{};
+
+        read_only_cop0_state = CpuState{};
         read_only_cop0_state.write_gpr(10U, 0xFFFFFFFFU);
         if (!require(execute_instruction(read_only_cop0_state, decode(0x408A4000U)) ==
                 StepResult::executed &&
@@ -1511,7 +1554,9 @@ auto test_mips_interpreter() -> bool {
                 "MTC0 ignores writes to read-only BadVaddr and PRId registers"))
             return false;
 
-        CpuState user_mode_state{};
+        static CpuState user_mode_state{};
+
+        user_mode_state = CpuState{};
         user_mode_state.write_cop0(
             nemesis::mips::cop0_status, nemesis::mips::cop0_status_ku_current);
         user_mode_state.write_gpr(10U, 0xFFFFFFFFU);
@@ -1888,7 +1933,8 @@ auto test_mips_interpreter() -> bool {
 
     // Timed execution models the multiply/divide unit running in parallel
     // with ordinary instructions. MFHI/MFLO interlock until the result is ready.
-    CpuState timed_state{};
+    static CpuState timed_state{};
+    timed_state = CpuState{};
     nemesis::mips::GuestMemory timed_memory{};
     constexpr std::uint32_t timed_code = 0xA0020000U; // KSEG1, uncached fetch
     const auto put_instruction = [&timed_memory](std::uint32_t offset,
@@ -2198,7 +2244,8 @@ auto test_mips_interpreter() -> bool {
     if (!require(scratchpad_memory.write32(0x1F800000U, 0x00000000U) ==
             nemesis::mips::MemoryAccess::success,
             "scratchpad instruction test setup")) return false;
-    CpuState scratchpad_cpu{};
+    static CpuState scratchpad_cpu{};
+    scratchpad_cpu = CpuState{};
     scratchpad_cpu.set_pc(0x1F800000U);
     scratchpad_cpu.set_next_pc(0x1F800004U);
     if (!require(nemesis::mips::step_instruction(
@@ -2216,7 +2263,8 @@ auto test_mips_interpreter() -> bool {
 
     // step_instruction uses the CPU-owned I-cache. Writes to backing RAM
     // do not snoop/invalidate it; an explicit invalidation exposes new code.
-    CpuState cached_state{};
+    static CpuState cached_state{};
+    cached_state = CpuState{};
     nemesis::mips::GuestMemory cached_memory{};
     if (!require(cached_memory.write32(0x00010000U, 0x24080001U) ==
             nemesis::mips::MemoryAccess::success &&
@@ -2285,7 +2333,8 @@ auto test_mips_interpreter() -> bool {
 
     // The CPU fetch path consumes live BCC state from the PS1 bus.
     nemesis::mips::PsxBus bcc_bus{};
-    CpuState bcc_cpu{};
+    static CpuState bcc_cpu{};
+    bcc_cpu = CpuState{};
     if (!require(bcc_bus.memory().write32(0x00020000U, 0x24080001U) ==
             nemesis::mips::MemoryAccess::success,
             "BCC integration memory setup")) return false;
@@ -2320,7 +2369,8 @@ auto test_mips_interpreter() -> bool {
     // shared scheduler. A cache-miss refill precedes MULT and must not age
     // the newly-started operation; subsequent cached instructions do.
     nemesis::mips::PsxBus timed_bus{};
-    CpuState timed_bus_cpu{};
+    static CpuState timed_bus_cpu{};
+    timed_bus_cpu = CpuState{};
     std::uint32_t timed_bus_bcc = 0U;
     if (!require(
             timed_bus.read32(0xFFFE0130U, timed_bus_bcc) ==
@@ -2373,7 +2423,8 @@ auto test_mips_interpreter() -> bool {
     // owns RAM, then resumes without refetching or committing the load early.
     {
         nemesis::mips::PsxBus deferred_bus{};
-        CpuState deferred_cpu{};
+        static CpuState deferred_cpu{};
+        deferred_cpu = CpuState{};
         constexpr std::uint32_t code = 0x80040000U;
         constexpr std::uint32_t ram_address = 0x80000180U;
         constexpr std::uint32_t expected = 0xD00DFEEDU;
@@ -2493,7 +2544,8 @@ auto test_mips_interpreter() -> bool {
         constexpr std::uint32_t otc_destination = 0x00003400U;
         for (const auto& test_case : cases) {
             nemesis::mips::PsxBus dma_bus{};
-            CpuState dma_cpu{};
+            static CpuState dma_cpu{};
+            dma_cpu = CpuState{};
             if (!require(
                     dma_bus.memory().write32(code, 0x24080001U) ==
                         nemesis::mips::MemoryAccess::success &&
@@ -2585,7 +2637,8 @@ auto test_mips_interpreter() -> bool {
 
         for (const auto& test_case : cases) {
             nemesis::mips::PsxBus dma_bus{};
-            CpuState dma_cpu{};
+            static CpuState dma_cpu{};
+            dma_cpu = CpuState{};
             if (!require(
                     dma_bus.memory().write32(code, 0x24080001U) ==
                         nemesis::mips::MemoryAccess::success &&
@@ -2669,7 +2722,8 @@ auto test_mips_interpreter() -> bool {
     // from intervening regions, while leaving later unrelated stores queued.
     {
         nemesis::mips::PsxBus ordered_bus{};
-        CpuState ordered_cpu{};
+        static CpuState ordered_cpu{};
+        ordered_cpu = CpuState{};
         constexpr std::uint32_t code = 0x80041000U;
         constexpr std::uint32_t target = 0x80000180U;
         constexpr std::uint32_t queued_value = 0xD00DFEEDU;
@@ -2730,7 +2784,8 @@ auto test_mips_interpreter() -> bool {
     // retire the complete four-entry CPU W-buffer before the RAM sample.
     {
         nemesis::mips::PsxBus uncached_bus{};
-        CpuState uncached_cpu{};
+        static CpuState uncached_cpu{};
+        uncached_cpu = CpuState{};
         constexpr std::uint32_t code = 0x80041100U;
         constexpr std::uint32_t target = 0xA0000180U;
         constexpr std::uint32_t expected = 0x76543210U;
@@ -2809,8 +2864,10 @@ auto test_mips_interpreter() -> bool {
                 const auto base = bases[base_index];
                 nemesis::mips::PsxBus scheduled_bus{};
                 nemesis::mips::PsxBus reference_bus{};
-                CpuState scheduled_cpu{};
-                CpuState reference_cpu{};
+                static CpuState scheduled_cpu{};
+                scheduled_cpu = CpuState{};
+                static CpuState reference_cpu{};
+                reference_cpu = CpuState{};
                 const auto address = base + test_case.expected_offset;
                 const auto next_pc = test_case.delay_slot ? 0x8000A000U : code + 4U;
                 if (!require(
@@ -2953,7 +3010,8 @@ auto test_mips_interpreter() -> bool {
     // DMA writes to RAM do not snoop the CPU I-cache. A BIOS-style
     // isolated TAG write is required before newly transferred code is visible.
     nemesis::mips::PsxBus dma_cache_bus{};
-    CpuState dma_cache_cpu{};
+    static CpuState dma_cache_cpu{};
+    dma_cache_cpu = CpuState{};
     if (!require(dma_cache_bus.memory().write32(0x00040000U, 0x24080001U) ==
             nemesis::mips::MemoryAccess::success &&
         dma_cache_bus.memory().write32(0x00040030U, 0xAD200000U) ==
@@ -3016,7 +3074,8 @@ auto test_mips_interpreter() -> bool {
     // Exercise the complete BIOS-style I-cache flush through real interpreted SW
     // instructions: first clear all 256 TAG entries, then clear all 1024 code words.
     nemesis::mips::PsxBus flush_bus{};
-    CpuState flush_cpu{};
+    static CpuState flush_cpu{};
+    flush_cpu = CpuState{};
     constexpr std::uint32_t flush_code = 0xA0030030U; // KSEG1: never fetched from I-cache
     if (!require(flush_bus.memory().write32(0x00030000U, 0x24080001U) ==
             nemesis::mips::MemoryAccess::success &&
@@ -3083,7 +3142,8 @@ auto test_mips_interpreter() -> bool {
 
     // User mode may execute and access data only in KUSEG. KSEG0
     // instruction fetch and KSEG2 BCC loads/stores raise address errors.
-    CpuState user_cpu{};
+    static CpuState user_cpu{};
+    user_cpu = CpuState{};
     user_cpu.write_cop0(12U, 1U << 1U);
     user_cpu.set_pc(0x80020000U);
     user_cpu.set_next_pc(0x80020004U);
@@ -3123,7 +3183,8 @@ auto test_mips_interpreter() -> bool {
     // Persistent continuation captures decoded instruction identity and
     // operand snapshots without changing the live synchronous interpreter.
     {
-        CpuState continuation_cpu{};
+        static CpuState continuation_cpu{};
+        continuation_cpu = CpuState{};
         auto& continuation = continuation_cpu.instruction_continuation();
         const auto load_instruction = decode(0x8D280004U); // LW t0, 4(t1)
         if (!require(nemesis::mips::capture_cpu_instruction_continuation(
@@ -3469,8 +3530,10 @@ auto test_mips_interpreter() -> bool {
     {
         GuestMemory reference_memory{};
         PsxBus scheduled_bus{};
-        CpuState reference_cpu{};
-        CpuState scheduled_cpu{};
+        static CpuState reference_cpu{};
+        reference_cpu = CpuState{};
+        static CpuState scheduled_cpu{};
+        scheduled_cpu = CpuState{};
         constexpr std::uint32_t reference_code = 0x00010000U;
         constexpr std::uint32_t scheduled_code = 0xA0010000U;
         constexpr std::array<std::uint32_t, 12U> program{{
@@ -3564,8 +3627,10 @@ auto test_mips_interpreter() -> bool {
     {
         GuestMemory reference_memory{};
         PsxBus scheduled_bus{};
-        CpuState reference_cpu{};
-        CpuState scheduled_cpu{};
+        static CpuState reference_cpu{};
+        reference_cpu = CpuState{};
+        static CpuState scheduled_cpu{};
+        scheduled_cpu = CpuState{};
         constexpr std::uint32_t code = 0x00022000U;
         constexpr std::array<std::uint32_t, 2U> program{{
             0x24080101U, // ADDIU r8, r0, 0x101 (unaligned word address)
@@ -3621,8 +3686,10 @@ auto test_mips_interpreter() -> bool {
     {
         GuestMemory reference_memory{};
         PsxBus scheduled_bus{};
-        CpuState reference_cpu{};
-        CpuState scheduled_cpu{};
+        static CpuState reference_cpu{};
+        reference_cpu = CpuState{};
+        static CpuState scheduled_cpu{};
+        scheduled_cpu = CpuState{};
         constexpr std::uint32_t code = 0x00023000U;
         constexpr std::array<std::uint32_t, 3U> program{{
             0x24080101U, // ADDIU r8, r0, 0x101
@@ -4026,7 +4093,8 @@ auto test_mips_interpreter() -> bool {
         }};
         for (const auto& test_case : cases) {
             GuestMemory memory{};
-            CpuState cpu{};
+            static CpuState cpu{};
+            cpu = CpuState{};
             const auto instruction = (test_case.opcode << 26U) |
                 (1U << 21U) | (2U << 16U) | test_case.offset;
             if (!require(
@@ -4072,7 +4140,8 @@ auto test_mips_interpreter() -> bool {
         constexpr std::uint32_t old_value = 0x11223344U;
         constexpr std::uint32_t loaded_value = 0xA1B2C3D4U;
         const auto verify_load_delay = [&](auto& memory) {
-            CpuState cpu{};
+            static CpuState cpu{};
+            cpu = CpuState{};
             if (memory.write32(code, 0x8C220000U) !=
                     nemesis::mips::MemoryAccess::success || // LW r2, 0(r1)
                 memory.write32(code + 4U, 0x00401821U) !=
@@ -4103,7 +4172,8 @@ auto test_mips_interpreter() -> bool {
 
             // A write by the delay-slot instruction wins over the retiring
             // load to the same destination register.
-            CpuState overwrite_cpu{};
+            static CpuState overwrite_cpu{};
+            overwrite_cpu = CpuState{};
             if (memory.write32(code, 0x8C220000U) !=
                     nemesis::mips::MemoryAccess::success ||
                 memory.write32(code + 4U, 0x24020007U) !=
@@ -4136,7 +4206,8 @@ auto test_mips_interpreter() -> bool {
         constexpr std::uint32_t old_value = 0x55667788U;
         constexpr std::uint32_t loaded_value = 0xCAFEBABEU;
         const auto verify_branch_slot_load = [&](auto& memory) {
-            CpuState cpu{};
+            static CpuState cpu{};
+            cpu = CpuState{};
             if (memory.write32(code, 0x10000002U) !=
                     nemesis::mips::MemoryAccess::success || // BEQ r0, r0, +2
                 memory.write32(code + 4U, 0x8C220000U) !=
@@ -4184,7 +4255,8 @@ auto test_mips_interpreter() -> bool {
         constexpr std::uint32_t first_value = 0x24681357U;
         constexpr std::uint32_t second_value = 0x89ABCDEFU;
         const auto verify_consecutive_loads = [&](auto& memory) {
-            CpuState cpu{};
+            static CpuState cpu{};
+            cpu = CpuState{};
             if (memory.write32(code, 0x8C220000U) !=
                     nemesis::mips::MemoryAccess::success || // LW r2, 0(r1)
                 memory.write32(code + 4U, 0x8CA20000U) !=
@@ -4228,7 +4300,8 @@ auto test_mips_interpreter() -> bool {
         };
 
         const auto verify_zero_register_load = [&](auto& memory) {
-            CpuState cpu{};
+            static CpuState cpu{};
+            cpu = CpuState{};
             if (memory.write32(code, 0x8C200000U) !=
                     nemesis::mips::MemoryAccess::success || // LW r0, 0(r1)
                 memory.write32(first_data, first_value) !=
@@ -4276,7 +4349,8 @@ auto test_mips_interpreter() -> bool {
         }};
         const auto verify_merge_shadow = [&](auto& memory,
                 const MergeShadowCase& test_case) {
-            CpuState cpu{};
+            static CpuState cpu{};
+            cpu = CpuState{};
             if (memory.write32(code, 0x8C220000U) !=
                     nemesis::mips::MemoryAccess::success || // LW r2, 0(r1)
                 memory.write32(code + 4U, test_case.instruction) !=
@@ -4357,7 +4431,8 @@ auto test_mips_interpreter() -> bool {
         }};
         const auto verify_merge_pair = [&](auto& memory,
                 const MergePairCase& test_case) {
-            CpuState cpu{};
+            static CpuState cpu{};
+            cpu = CpuState{};
             if (memory.write32(code, test_case.first) !=
                     nemesis::mips::MemoryAccess::success ||
                 memory.write32(code + 4U, test_case.second) !=
@@ -4419,7 +4494,8 @@ auto test_mips_interpreter() -> bool {
         constexpr std::uint32_t initial_merge_value = 0xAABBCCDDU;
         constexpr std::uint32_t sampled_word = 0x11223344U;
         const auto verify_distinct_destinations = [&](auto& memory) {
-            CpuState cpu{};
+            static CpuState cpu{};
+            cpu = CpuState{};
             if (memory.write32(code, 0x8CA20000U) !=
                     nemesis::mips::MemoryAccess::success || // LW r2, 0(r5)
                 memory.write32(code + 4U, 0x88A30001U) !=
@@ -4502,7 +4578,9 @@ auto test_mips_interpreter() -> bool {
                     "DCIC W-buffer regression instruction setup"))
                 return false;
 
-            CpuState discarded{};
+            static CpuState discarded{};
+
+            discarded = CpuState{};
             discarded.set_pc(instruction_address);
             discarded.set_next_pc(instruction_address + 4U);
             discarded.write_gpr(1U, data);
@@ -4524,7 +4602,9 @@ auto test_mips_interpreter() -> bool {
             }
         }
 
-        CpuState normal{};
+        static CpuState normal{};
+
+        normal = CpuState{};
         normal.set_pc(code + 0x40U);
         normal.set_next_pc(code + 0x44U);
         normal.write_gpr(1U, data);
