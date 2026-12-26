@@ -275,3 +275,12 @@ A milestone is complete only when acceptance criteria, test evidence and known l
 - [x] Verify guest RAM and the caller-owned executable buffer retain their pre-call contents after the failed load.
 - [x] Workflow `51915927636` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
 - [ ] This validates host-side transactional failure handling. It does not implement a generic guest BIOS CD-ROM/DMA3 payload loop or establish retail-game compatibility.
+
+
+## Guest SYSTEM.CNF BOOT-token scan — 2026-12-26
+
+- [x] Change the synthetic guest MIPS test program to search the loaded SYSTEM.CNF buffer for the complete `BOOT = cdrom:\\` prefix instead of assuming the BOOT assignment begins at a fixed byte offset.
+- [x] Place a `TITLE` line before the BOOT assignment in the guest fixture, so the test proves the scanner can find the token after preceding configuration text.
+- [x] Raise the guest program's bounded instruction budget to 100000 steps so the scan can traverse the full 2048-byte configuration buffer.
+- [x] Workflow `51917486817` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
+- [ ] The guest scanner still requires the exact prefix and is not a complete SYSTEM.CNF grammar parser. Root-directory reads remain three explicit guest transactions into one reused sector buffer; nested guest path traversal and size-driven arbitrary EXE CD-ROM/DMA3 streaming remain incomplete. This is synthetic firmware test coverage, not retail BIOS or Resident Evil 3 boot validation.
