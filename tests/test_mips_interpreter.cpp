@@ -462,6 +462,27 @@ auto test_mips_interpreter() -> bool {
                 "RTPS transforms V0 and projects screen/depth FIFOs"))
             return false;
 
+        // The hardware UNR reciprocal is intentionally not an exact
+        // integer divide. This vector distinguishes it: H=1000, SZ3=501
+        // produces 130811 (rather than the exact-division result 130810).
+        static CpuState rtps_unr_cpu{};
+        rtps_unr_cpu = CpuState{};
+        rtps_unr_cpu.write_cop0(12U, 1U << 30U);
+        rtps_unr_cpu.write_gte_data(1U, 501U);
+        rtps_unr_cpu.write_gte_control(0U, 0x00001000U);
+        rtps_unr_cpu.write_gte_control(2U, 0x00001000U);
+        rtps_unr_cpu.write_gte_control(4U, 0x00001000U);
+        rtps_unr_cpu.write_gte_control(26U, 1000U);
+        rtps_unr_cpu.write_gte_control(27U, 4096U);
+        rtps_unr_cpu.write_gte_control(28U, 0xE08C0000U);
+        if (!require(execute_instruction(rtps_unr_cpu, decode(0x4A080001U)) ==
+                StepResult::executed &&
+                rtps_unr_cpu.read_gte_data(19U) == 501U &&
+                rtps_unr_cpu.read_gte_data(8U) == 2000U &&
+                rtps_unr_cpu.read_gte_control(31U) == 0U,
+                "RTPS uses the hardware UNR reciprocal approximation"))
+            return false;
+
         // At SZ3 == H/2, RTPS clamps the perspective reciprocal and
         // raises the divide-overflow flag while preserving the depth FIFO.
         static CpuState rtps_near_cpu{};
