@@ -67,6 +67,17 @@ struct PsxDiscBootResult final {
 // executable through the decoded CD-ROM sector source, then hand it to the
 // existing PS-X EXE loader. This is a direct EXE handoff, not BIOS execution.
 // All working buffers are caller-owned and bounded.
+// Select the first TOC track that exposes readable user data, then perform
+// the same bounded ISO/SYSTEM.CNF/PS-X EXE discovery.
+[[nodiscard]] auto load_psx_exe_from_disc(
+    CdromSectorSource& source,
+    CpuState& state,
+    PsxBus& bus,
+    std::span<std::uint8_t> directory_scratch,
+    std::span<std::uint8_t> system_cnf_scratch,
+    std::span<std::byte> executable_buffer) noexcept -> PsxDiscBootResult;
+
+// Explicit-track overload for callers that already selected a data track.
 [[nodiscard]] auto load_psx_exe_from_disc(
     CdromSectorSource& source,
     std::uint8_t data_track_number,
