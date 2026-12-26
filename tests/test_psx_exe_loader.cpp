@@ -152,8 +152,8 @@ auto populate_synthetic_boot_disc(
         'S','L','U','S','_','0','0','9','.','2','3',';','1'};
     constexpr std::array<std::uint8_t, 6U> directory_id{
         'S','U','B','D','I','R'};
-    constexpr char flat_config[] = "BOOT = cdrom:\\SLUS_009.23;1\r\n";
-    constexpr char nested_config[] = "BOOT = cdrom:\\SUBDIR\\SLUS_009.23;1\r\n";
+    constexpr char flat_config[] = "TITLE = NEMESIS\r\nBOOT = cdrom:\\SLUS_009.23;1\r\n";
+    constexpr char nested_config[] = "TITLE = NEMESIS\r\nBOOT = cdrom:\\SUBDIR\\SLUS_009.23;1\r\n";
     const auto* config = nested_executable ? nested_config : flat_config;
     const auto config_size = nested_executable
         ? sizeof(nested_config) - 1U : sizeof(flat_config) - 1U;
@@ -746,10 +746,52 @@ auto check_cue_disc_boot_handoff() -> bool {
     };
     constexpr std::uint32_t guest_nop = 0U;
 
+    // Parse the guest-loaded SYSTEM.CNF buffer instead of assuming BOOT
+    // starts at byte 14. Search for the complete "BOOT = cdrom:\\" token,
+    // then pass the following path to the directory-record matcher.
+    emit_guest(0x3C078000U); // lui r7, 0x8000 (SYSTEM.CNF buffer)
+    emit_guest(0x34E76000U); // ori r7, r7, 0x6000
+    emit_guest(guest_addiu(8U, 0U, 0U)); // byte offset in SYSTEM.CNF
+    const auto config_scan_loop = bios_executable_program.size();
+    emit_guest(guest_addu(10U, 7U, 8U)); // current candidate
+    emit_guest(guest_lbu(2U, 10U, 0U));
+    emit_guest(guest_nop);
+    emit_guest(guest_addiu(3U, 0U, static_cast<std::uint16_t>('B')));
+    const auto config_prefix_mismatches = std::vector<std::size_t>{
+        emit_branch(guest_branch(0x14000000U, 2U, 3U))};
+    emit_guest(guest_nop);
+    constexpr std::array<std::uint8_t, 14U> boot_prefix{
+        'B','O','O','T',' ','=',' ','c','d','r','o','m',':','\\'};
+    for (std::size_t prefix_index = 1U;
+         prefix_index < boot_prefix.size(); ++prefix_index) {
+        emit_guest(guest_lbu(2U, 10U,
+            static_cast<std::uint16_t>(prefix_index)));
+        emit_guest(guest_nop);
+        emit_guest(guest_addiu(3U, 0U, boot_prefix[prefix_index]));
+        config_prefix_mismatches.push(
+            emit_branch(guest_branch(0x14000000U, 2U, 3U)));
+        emit_guest(guest_nop);
+    }
+    emit_guest(guest_addiu(7U, 10U, 14U)); // pointer to BOOT path
+    const auto config_prefix_found = emit_branch(
+        guest_branch(0x10000000U, 0U, 0U));
+    emit_guest(guest_nop);
+    const auto config_scan_advance = bios_executable_program.size();
+    emit_guest(guest_addiu(8U, 8U, 1U));
+    emit_guest(0x290207F2U); // slti r2, r8, 2034 (leave room for 14-byte token)
+    const auto config_scan_again = emit_branch(
+        guest_branch(0x14000000U, 2U, 0U));
+    emit_guest(guest_nop);
+    const auto config_scan_failed = bios_executable_program.size();
+    emit_guest(0x1000FFFFU); // no BOOT token: remain in bounded failure loop
+    emit_guest(guest_nop);
+    const auto config_scan_done = bios_executable_program.size();
     emit_guest(0x3C068000U); // lui r6, 0x8000 (root directory)
     emit_guest(0x34C65000U); // ori r6, r6, 0x5000
-    emit_guest(0x3C078000U); // lui r7, 0x8000 (BOOT filename)
-    emit_guest(0x34E7600EU); // ori r7, r7, 0x600E
+    patch_guest_branch(config_prefix_found, config_scan_done);
+    patch_guest_branch(config_scan_again, config_scan_loop);
+    for (const auto mismatch : config_prefix_mismatches)
+        patch_guest_branch(mismatch, config_scan_advance);
     const auto search_loop = bios_executable_program.size();
     emit_guest(guest_lbu(2U, 6U, 0U)); // current directory record length
     emit_guest(guest_nop);
