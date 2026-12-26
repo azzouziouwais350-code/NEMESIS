@@ -397,3 +397,12 @@ The host ISO boot-discovery regression now also covers a 5000-byte root-director
 Workflow `51853634400` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
 
 This closes a host-side ISO directory boundary case. It does not change the guest BIOS limitations above: its three-block traversal remains explicitly emitted rather than extent-size-driven, and its guest-side SYSTEM.CNF parser, nested path traversal and arbitrary-length CD-ROM/DMA3 payload loop remain incomplete.
+
+
+## Host-side transactional failure during multi-sector EXE reads — 2026-12-26
+
+The disc-loader regression now injects a sector-read failure on the final sector of a multi-sector PS-X EXE, after earlier sectors have been read. It checks the ISO error result and verifies that the CPU PC, a sentinel GPR, a guest-RAM marker and the caller-owned executable buffer all retain their pre-call values. This demonstrates that a failed host-side disc boot does not publish a partial executable handoff or partially overwrite its caller-visible destinations.
+
+Workflow `51915927636` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
+
+**Boundary:** this test covers the host direct-loader path. It does not validate the synthetic guest BIOS's currently fixture-oriented CD-ROM/DMA3 programs, and it is not evidence of retail BIOS or Resident Evil 3 compatibility.
