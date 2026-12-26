@@ -2244,6 +2244,54 @@ auto test_psx_exe_loader() -> bool {
             StepResult::executed || reordered_pvd_state.read_gpr(8U) != 42U)
         return false;
 
+    // Exercise both ends of the bounded descriptor scan: a PVD at
+    // the final accepted LBA (271) must load, while a PVD immediately beyond
+    // the 256-sector scan window (272) must not be discovered.
+    auto last_descriptor_disc = boot_disc;
+    const auto primary_descriptor = boot_disc.sectors[16U];
+    for (std::uint32_t lba = 16U; lba < 271U; ++lba) {
+        auto& descriptor = last_descriptor_disc.sectors[lba];
+        descriptor.fill(0U);
+        descriptor[0U] = 2U;
+        constexpr std::array<std::uint8_t, 5U> id{'C', 'D', '0', '0', '1'};
+        std::copy(id.begin(), id.end(), descriptor.begin() + 1);
+        descriptor[6U] = 1U;
+    }
+    last_descriptor_disc.sectors[271U] = primary_descriptor;
+    nemesis::mips::PsxBus last_descriptor_bus{};
+    CpuState last_descriptor_state{};
+    const auto last_descriptor_boot = nemesis::mips::load_psx_exe_from_disc(
+        last_descriptor_disc, 1U, last_descriptor_state, last_descriptor_bus,
+        boot_directory_scratch, boot_config_scratch, boot_executable_buffer);
+    if (!last_descriptor_boot ||
+        last_descriptor_boot.executable_size != boot_fixture.size() ||
+        last_descriptor_state.pc() != 0x80010000U ||
+        step_instruction(last_descriptor_state, last_descriptor_bus) !=
+            StepResult::executed || last_descriptor_state.read_gpr(8U) != 42U)
+        return false;
+
+    auto beyond_descriptor_disc = boot_disc;
+    for (std::uint32_t lba = 16U; lba < 272U; ++lba) {
+        auto& descriptor = beyond_descriptor_disc.sectors[lba];
+        descriptor.fill(0U);
+        descriptor[0U] = 2U;
+        constexpr std::array<std::uint8_t, 5U> id{'C', 'D', '0', '0', '1'};
+        std::copy(id.begin(), id.end(), descriptor.begin() + 1);
+        descriptor[6U] = 1U;
+    }
+    beyond_descriptor_disc.sectors[272U] = primary_descriptor;
+    nemesis::mips::PsxBus beyond_descriptor_bus{};
+    CpuState beyond_descriptor_state{};
+    const auto beyond_descriptor_boot = nemesis::mips::load_psx_exe_from_disc(
+        beyond_descriptor_disc, 1U, beyond_descriptor_state,
+        beyond_descriptor_bus, boot_directory_scratch, boot_config_scratch,
+        boot_executable_buffer);
+    if (beyond_descriptor_boot ||
+        beyond_descriptor_boot.iso_error !=
+            nemesis::disc::Iso9660Error::primary_volume_descriptor_not_found ||
+        beyond_descriptor_state.pc() != 0U)
+        return false;
+
     // The selected ISO data track need not be track 1 or start at LBA 150.
     // Rebase the same image on track 2 and verify that the loader uses the
     // selected TOC entry rather than a hard-coded first-track offset.
