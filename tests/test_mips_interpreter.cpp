@@ -26,6 +26,65 @@ auto test_mips_interpreter() -> bool {
     };
 
     {
+        // COP2 register moves use the architectural GTE banks and preserve
+        // the R3000A delayed-load behavior of MFC2/CFC2.
+        CpuState cpu{};
+        const auto mfc2 = decode(0x48082800U);
+        const auto cfc2 = decode(0x48482800U);
+        const auto mtc2 = decode(0x48882800U);
+        const auto ctc2 = decode(0x48C82800U);
+        cpu.write_gte_data(5U, 0x12345678U);
+        cpu.write_gte_control(5U, 0x89ABCDEFU);
+        if (!require(execute_instruction(cpu, mfc2) == StepResult::executed &&
+                cpu.has_pending_load() && cpu.read_gpr(8U) == 0U,
+                "MFC2 schedules a delayed GPR load"))
+            return false;
+        if (!require(execute_instruction(cpu, decode(0x25080001U)) ==
+                StepResult::executed && cpu.read_gpr(8U) == 0x12345678U,
+                "MFC2 delayed load retires at the next instruction"))
+            return false;
+        if (!require(execute_instruction(cpu, cfc2) == StepResult::executed &&
+                cpu.has_pending_load(),
+                "CFC2 schedules a delayed GPR load"))
+            return false;
+        if (!require(execute_instruction(cpu, decode(0x25080001U)) ==
+                StepResult::executed && cpu.read_gpr(8U) == 0x89ABCDEFU,
+                "CFC2 delayed load retires at the next instruction"))
+            return false;
+        cpu.write_gpr(9U, 0x0BADF00DU);
+        const auto mtc2_instruction = decode(0x48892800U);
+        const auto ctc2_instruction = decode(0x48C92800U);
+        if (!require(execute_instruction(cpu, mtc2_instruction) ==
+                StepResult::executed && cpu.read_gte_data(5U) == 0x0BADF00DU,
+                "MTC2 writes the selected GTE data register"))
+            return false;
+        if (!require(execute_instruction(cpu, ctc2_instruction) ==
+                StepResult::executed && cpu.read_gte_control(5U) == 0x0BADF00DU,
+                "CTC2 writes the selected GTE control register"))
+            return false;
+    }
+
+    {
+        // User-mode COP2 access without Status.CU2 raises CpU with CE=2.
+        GuestMemory memory{};
+        CpuState cpu{};
+        constexpr std::uint32_t pc = 0x80001200U;
+        constexpr std::uint32_t mfc2_r8_data5 = 0x48082800U;
+        if (!require(memory.write32(0x00001200U, mfc2_r8_data5) ==
+                nemesis::mips::MemoryAccess::success,
+                "COP2 unusable fixture setup"))
+            return false;
+        cpu.set_pc(pc);
+        cpu.set_next_pc(pc + 4U);
+        cpu.write_cop0(12U, 1U << 1U); // KUc=user, CU2=disabled
+        if (!require(step_instruction(cpu, memory) == StepResult::exception_taken &&
+                ((cpu.read_cop0(13U) >> 28U) & 3U) == 2U &&
+                ((cpu.read_cop0(13U) >> 2U) & 0x1FU) == 11U,
+                "COP2 unusable exception records CE=2"))
+            return false;
+    }
+
+    {
         // The shadow observer must capture the one real fetch/decode without
         // issuing a second read or changing architectural execution.
         GuestMemory memory{};
