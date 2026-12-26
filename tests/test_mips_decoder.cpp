@@ -38,6 +38,9 @@ auto test_mips_decoder() -> bool {
         ctc2.operation != Operation::ctc2 || ctc2.coprocessor_register != 5U)
         return false;
 
+    const auto nclip = decode(0x4A000006U); // NCLIP
+    if (nclip.operation != Operation::gte_nclip) return false;
+
     const auto mfc0 = decode(0x40086000U);
     if (mfc0.operation != Operation::mfc0 || mfc0.rt != 8U ||
         mfc0.coprocessor_register != 12U) return false;
