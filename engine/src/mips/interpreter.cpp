@@ -715,6 +715,10 @@ static auto execute_instruction_impl(
     bool write_cop0 = false;
     std::uint8_t cop0_destination = 0U;
     std::uint32_t cop0_value = 0U;
+    bool write_gte_data = false;
+    bool write_gte_control = false;
+    std::uint8_t gte_destination = 0U;
+    std::uint32_t gte_value = 0U;
 
     switch (operation) {
     case Operation::sll:
@@ -932,6 +936,29 @@ static auto execute_instruction_impl(
         return StepResult::syscall_exception;
     case Operation::breakpoint:
         return StepResult::breakpoint_exception;
+    case Operation::mfc2:
+    case Operation::cfc2:
+    case Operation::mtc2:
+    case Operation::ctc2: {
+        constexpr std::uint32_t cop0_status_cu2 = 1U << 30U;
+        const auto status = state.read_cop0(cop0_status);
+        if ((status & cop0_status_ku_current) != 0U &&
+            (status & cop0_status_cu2) == 0U)
+            return StepResult::coprocessor_unusable_2;
+        const auto reg = instruction.coprocessor_register;
+        if (operation == Operation::mfc2 || operation == Operation::cfc2) {
+            schedule_load = true;
+            load_value = operation == Operation::mfc2
+                ? state.read_gte_data(reg)
+                : state.read_gte_control(reg);
+        } else {
+            gte_destination = reg;
+            gte_value = rt_value;
+            write_gte_data = operation == Operation::mtc2;
+            write_gte_control = operation == Operation::ctc2;
+        }
+        break;
+    }
     case Operation::lwc0:
     case Operation::swc0:
         // The PS1 has no usable COP0 load/store data path. Both encodings
@@ -1343,6 +1370,8 @@ static auto execute_instruction_impl(
     if (write_cop0) {
         state.write_cop0(cop0_destination, cop0_value);
     }
+    if (write_gte_data) state.write_gte_data(gte_destination, gte_value);
+    if (write_gte_control) state.write_gte_control(gte_destination, gte_value);
 
     return StepResult::executed;
 }
@@ -1665,6 +1694,9 @@ static auto step_instruction_impl(
         return StepResult::exception_taken;
     case StepResult::coprocessor_unusable:
         raise_exception(state, ExceptionCode::coprocessor_unusable);
+        return StepResult::exception_taken;
+    case StepResult::coprocessor_unusable_2:
+        raise_exception(state, ExceptionCode::coprocessor_unusable, 0U, false, 2U);
         return StepResult::exception_taken;
     case StepResult::address_error: {
         const auto operation = instruction.operation;
