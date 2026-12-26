@@ -33,6 +33,7 @@ auto test_mips_interpreter() -> bool {
         const auto cfc2 = decode(0x48482800U);
         const auto mtc2 = decode(0x48882800U);
         const auto ctc2 = decode(0x48C82800U);
+        cpu.write_cop0(12U, 1U << 30U); // Status.CU2 enables the GTE.
         cpu.write_gte_data(5U, 0x12345678U);
         cpu.write_gte_control(5U, 0x89ABCDEFU);
         if (!require(execute_instruction(cpu, mfc2) == StepResult::executed &&
@@ -76,7 +77,7 @@ auto test_mips_interpreter() -> bool {
             return false;
         cpu.set_pc(pc);
         cpu.set_next_pc(pc + 4U);
-        cpu.write_cop0(12U, 1U << 1U); // KUc=user, CU2=disabled
+        cpu.write_cop0(12U, 0U); // CU2=disabled
         if (!require(step_instruction(cpu, memory) == StepResult::exception_taken &&
                 ((cpu.read_cop0(13U) >> 28U) & 3U) == 2U &&
                 ((cpu.read_cop0(13U) >> 2U) & 0x1FU) == 11U,
