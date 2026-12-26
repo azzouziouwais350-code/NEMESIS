@@ -757,7 +757,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     emit_guest(guest_lbu(2U, 10U, 0U));
     emit_guest(guest_nop);
     emit_guest(guest_addiu(3U, 0U, static_cast<std::uint16_t>('B')));
-    const auto config_prefix_mismatches = std::vector<std::size_t>{
+    std::vector<std::size_t> config_prefix_mismatches{
         emit_branch(guest_branch(0x14000000U, 2U, 3U))};
     emit_guest(guest_nop);
     constexpr std::array<std::uint8_t, 14U> boot_prefix{
@@ -782,7 +782,6 @@ auto check_cue_disc_boot_handoff() -> bool {
     const auto config_scan_again = emit_branch(
         guest_branch(0x14000000U, 2U, 0U));
     emit_guest(guest_nop);
-    const auto config_scan_failed = bios_executable_program.size();
     emit_guest(0x1000FFFFU); // no BOOT token: remain in bounded failure loop
     emit_guest(guest_nop);
     const auto config_scan_done = bios_executable_program.size();
