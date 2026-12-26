@@ -406,3 +406,12 @@ The disc-loader regression now injects a sector-read failure on the final sector
 Workflow `51915927636` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
 
 **Boundary:** this test covers the host direct-loader path. It does not validate the synthetic guest BIOS's currently fixture-oriented CD-ROM/DMA3 programs, and it is not evidence of retail BIOS or Resident Evil 3 compatibility.
+
+
+## Guest SYSTEM.CNF BOOT-token search — 2026-12-26
+
+The synthetic guest MIPS sequence no longer assumes the BOOT assignment starts at a fixture-specific byte offset. It scans the guest-loaded SYSTEM.CNF buffer for the exact `BOOT = cdrom:\\` token and passes the following path to the existing guest directory-identifier matcher. The fixture now places a `TITLE` line before `BOOT`, exercising discovery after preceding configuration text. The test allows up to 100000 guest instructions for the bounded scan.
+
+Workflow `51917486817` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
+
+**Limitations:** the guest scan recognizes only the exact prefix; it does not yet accept arbitrary whitespace/case variants or implement the full SYSTEM.CNF grammar. Root-directory access still consists of three explicitly emitted guest Setloc/ReadS/DMA3 transactions that overwrite one 2048-byte buffer. Nested guest path traversal and size-driven arbitrary-length EXE CD-ROM/DMA3 streaming remain incomplete. This validates only the generated synthetic guest sequence, not a retail BIOS or Resident Evil 3 boot.
