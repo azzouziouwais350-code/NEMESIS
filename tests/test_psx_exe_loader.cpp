@@ -340,7 +340,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // enables the CD-ROM data request, and programs DMA3 (DPCR, DICR, MADR,
     // BCR and CHCR). The host advances the shared hardware clock; it does not
     // write the DMA registers or copy sector bytes into RAM.
-    constexpr std::array<std::uint32_t, 70U> bios_program{
+    constexpr std::array<std::uint32_t, 84U> bios_program{
         0x3C011F80U, // lui   r1, 0x1F80
         0x34211800U, // ori   r1, r1, 0x1800
         0xA0200000U, // sb    r0, 0(r1)   (select CD-ROM index 0)
@@ -411,7 +411,23 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x00031E00U, // sll   r3, r3, 24
         0x00E33825U, // or    r7, r7, r3
         0x3C09A001U, // lui   r9, 0xA001 (uncached base for 0xA0009000)
-        0xAD279000U  // sw    r7, 0x9000(r9) (preserve root LBA outside DMA buffer)
+        0xAD279000U, // sw    r7, 0x9000(r9) (preserve root LBA outside DMA buffer)
+        // Extract the root directory data length from the PVD root record.
+        0x90C700A6U, // lbu r7, 0x00A6(r6) (root size byte 0)
+        0x00000000U, // nop
+        0x90C300A7U, // lbu r3, 0x00A7(r6)
+        0x00000000U, // nop
+        0x00031A00U, // sll r3, r3, 8
+        0x00E33825U, // or r7, r7, r3
+        0x90C300A8U, // lbu r3, 0x00A8(r6)
+        0x00000000U, // nop
+        0x00031C00U, // sll r3, r3, 16
+        0x00E33825U, // or r7, r7, r3
+        0x90C300A9U, // lbu r3, 0x00A9(r6)
+        0x00000000U, // nop
+        0x00031E00U, // sll r3, r3, 24
+        0x00E33825U, // or r7, r7, r3
+        0xAD279004U  // sw r7, 0x9004(r9) (preserve root byte length)
     };
     for (std::size_t instruction = 0U;
          instruction < bios_program.size(); ++instruction) {
@@ -601,7 +617,10 @@ auto check_cue_disc_boot_handoff() -> bool {
     emit_system_guest(0x34C65000U); // ori r6, r6, 0x5000
     emit_system_guest(0x3C0C8000U); // lui r12, 0x8000 (root buffer base)
     emit_system_guest(0x358C5000U); // ori r12, r12, 0x5000
-    emit_system_guest(0x258D1800U); // addiu r13, r12, 6144 (fixture extent end)
+    emit_system_guest(0x3C09A001U); // lui r9, 0xA001 (uncached PVD metadata)
+    emit_system_guest(0x8D2D9004U); // lw r13, 0x9004(r9) (PVD root byte length)
+    emit_system_guest(0U); // R3000A load delay
+    emit_system_guest(0x018D6821U); // addu r13, r12, r13 (root extent end)
     const auto system_search_loop = bios_system_cnf_program.size();
     emit_system_guest(system_lbu(2U, 6U, 0U));
     emit_system_guest(0U);
@@ -799,7 +818,10 @@ auto check_cue_disc_boot_handoff() -> bool {
     emit_guest(0x34C65000U); // ori r6, r6, 0x5000
     emit_guest(0x3C0D8000U); // lui r13, 0x8000 (root buffer base)
     emit_guest(0x35AD5000U); // ori r13, r13, 0x5000
-    emit_guest(0x25AE1800U); // addiu r14, r13, 6144 (fixture extent end)
+    emit_guest(0x3C09A001U); // lui r9, 0xA001 (uncached PVD metadata)
+    emit_guest(0x8D2E9004U); // lw r14, 0x9004(r9) (PVD root byte length)
+    emit_guest(guest_nop);
+    emit_guest(0x01AE7021U); // addu r14, r13, r14 (root extent end)
     patch_guest_branch(config_prefix_found, config_scan_done);
     patch_guest_branch(config_scan_again, config_scan_loop);
     for (const auto mismatch : config_prefix_mismatches)
@@ -1172,9 +1194,13 @@ auto check_cue_disc_boot_handoff() -> bool {
         if (machine.step() != nemesis::mips::StepResult::executed) return fail(__LINE__);
     }
     std::uint32_t guest_root_directory_lba = 0U;
+    std::uint32_t guest_root_directory_size = 0U;
     if (machine.bus().read32(0x00009000U, guest_root_directory_lba) !=
             nemesis::mips::MemoryAccess::success ||
-        guest_root_directory_lba != 4200U)
+        guest_root_directory_lba != 4200U ||
+        machine.bus().read32(0x00009004U, guest_root_directory_size) !=
+            nemesis::mips::MemoryAccess::success ||
+        guest_root_directory_size != 6144U)
         return fail(__LINE__);
     for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
         std::uint32_t actual = 0U;
