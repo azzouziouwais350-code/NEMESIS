@@ -360,3 +360,11 @@ A milestone is complete only when acceptance criteria, test evidence and known l
 - [x] The current R3000A/GTE regression batch, including the bounded MVMVA/GPL changes, passed workflow `51940069762` on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
 
 **Remaining Phase E work:** the guest BIOS test firmware still reads the PVD at fixed ISO LBA 16 and emits three explicit root-directory sector transactions. The next implementation target remains guest-side volume-descriptor scanning and a root-directory read loop driven by the PVD extent length, followed by general SYSTEM.CNF parsing, nested guest directory traversal and EXE-size-driven CD-ROM/DMA3 streaming. Host-side ISO discovery and loading must not be confused with a complete guest BIOS boot path.
+
+
+### 2026-12-26 — GTE RTPS single-vertex transform
+
+- [x] Decode the GTE RTPS command (function 0x01) with CU2 gating.
+- [x] Implement the single-vertex rotation/translation stage, signed 44-bit MAC accumulation, SF/LM IR saturation, SZ FIFO, perspective reciprocal saturation, screen XY FIFO, MAC0 and IR0 depth-cue output.
+- [x] Add an identity-matrix regression for V0=(100,200,1000), H=1000, checking MAC1–3, IR1–3, SZ3, SXY2/SXY2 alias, IR0 and FLAG.
+- [ ] The reciprocal currently uses a deterministic integer quotient approximation; the PlayStation GTE's hardware UNR reciprocal table/inaccuracy still requires dedicated bit-exact validation. RTPT and the color/lighting command families remain unimplemented. This is not full GTE support or Resident Evil 3 boot validation.
