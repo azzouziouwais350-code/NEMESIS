@@ -748,6 +748,53 @@ auto test_iso9660() -> bool {
         streaming_reads != 2U || found.extent_lba != 0x5A5A5A5AU)
         return fail(35);
 
+    // Exercise a directory extent larger than the three-block guest BIOS
+    // fixture: the host streaming lookup must read five sectors and honor
+    // the 512-byte valid tail in the final sector.
+    auto five_block_root = descriptor.root_directory;
+    five_block_root.extent_lba = 300U;
+    five_block_root.data_length = 4U * 2048U + 512U;
+    std::array<std::array<std::uint8_t, 2048U>, 5U> five_block_data{};
+    for (auto& block : five_block_data)
+        make_directory_record_name(block, 70U, 1U, 0U, decoy_name);
+    make_directory_record_name(
+        std::span<std::uint8_t>(five_block_data[4U]).first(512U),
+        95U, 333U, 0U, system_cnf);
+    std::uint32_t five_block_reads = 0U;
+    const auto five_block_reader = [&](std::uint32_t lba,
+        std::span<std::uint8_t, 2048U> bytes) {
+        if (lba < 300U || lba >= 305U) return false;
+        ++five_block_reads;
+        std::copy(five_block_data[lba - 300U].begin(),
+                  five_block_data[lba - 300U].end(), bytes.begin());
+        return true;
+    };
+    found.extent_lba = 0xC3C3C3C3U;
+    if (find_iso9660_directory_entry_in_extent(
+            descriptor, five_block_root, system_cnf, five_block_reader, found) !=
+            Iso9660Error::none || five_block_reads != 5U ||
+        found.extent_lba != 95U || found.data_length != 333U)
+        return fail(36);
+
+    // A failed read of the partial final block must not publish a result or
+    // modify the caller's previous directory-record value.
+    five_block_reads = 0U;
+    found.extent_lba = 0xD4D4D4D4U;
+    const auto five_block_failure_reader = [&](std::uint32_t lba,
+        std::span<std::uint8_t, 2048U> bytes) {
+        if (lba < 300U || lba >= 304U) return false;
+        ++five_block_reads;
+        std::copy(five_block_data[lba - 300U].begin(),
+                  five_block_data[lba - 300U].end(), bytes.begin());
+        return true;
+    };
+    if (find_iso9660_directory_entry_in_extent(
+            descriptor, five_block_root, system_cnf,
+            five_block_failure_reader, found) !=
+            Iso9660Error::sector_read_failed || five_block_reads != 5U ||
+        found.extent_lba != 0xD4D4D4D4U)
+        return fail(37);
+
     std::array<std::uint8_t, 4096U> crossing{};
     for (std::size_t i = 0U; i < 60U; ++i)
         make_directory_record(
