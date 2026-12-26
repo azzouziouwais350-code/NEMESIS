@@ -1,6 +1,7 @@
 #include <nemesis/mips/psx_exe_loader.hpp>
 #include <nemesis/mips/psx_bus.hpp>
 
+#include <array>
 #include <cstdint>
 
 namespace nemesis::mips {
@@ -120,6 +121,33 @@ auto load_psx_exe_from_disc(
                 boot_info.executable_size};
     return {PsxDiscBootError::none, nemesis::disc::Iso9660Error::none,
             load_result, boot_info.executable_size};
+}
+
+auto load_psx_exe_from_disc(
+    CdromSectorSource& source,
+    CpuState& state,
+    PsxBus& bus,
+    std::span<std::uint8_t> directory_scratch,
+    std::span<std::uint8_t> system_cnf_scratch,
+    std::span<std::byte> executable_buffer) noexcept -> PsxDiscBootResult {
+    std::uint8_t first_track = 0U;
+    std::uint8_t last_track = 0U;
+    if (!source.get_track_range(first_track, last_track) ||
+        first_track == 0U || last_track < first_track)
+        return {PsxDiscBootError::track_not_found};
+
+    std::array<std::uint8_t, 2048U> probe{};
+    for (std::uint16_t number = first_track;
+         number <= static_cast<std::uint16_t>(last_track); ++number) {
+        const auto track = static_cast<std::uint8_t>(number);
+        std::uint32_t start_lba = 0U;
+        if (!source.get_track_start_lba(track, start_lba)) continue;
+        if (!source.read_user_data_sector(start_lba, probe)) continue;
+        return load_psx_exe_from_disc(
+            source, track, state, bus, directory_scratch,
+            system_cnf_scratch, executable_buffer);
+    }
+    return {PsxDiscBootError::track_not_found};
 }
 
 } // namespace nemesis::mips
