@@ -558,9 +558,9 @@ auto test_mips_interpreter() -> bool {
                 rtpt_cpu.read_gte_data(12U) == 0x00C80064U &&
                 rtpt_cpu.read_gte_data(13U) == 0x00320064U &&
                 rtpt_cpu.read_gte_data(14U) == 0x000CFFE7U &&
-                rtpt_cpu.read_gte_data(16U) == 1000U &&
-                rtpt_cpu.read_gte_data(17U) == 2000U &&
-                rtpt_cpu.read_gte_data(18U) == 4000U &&
+                rtpt_cpu.read_gte_data(16U) == 0U &&
+                rtpt_cpu.read_gte_data(17U) == 1000U &&
+                rtpt_cpu.read_gte_data(18U) == 2000U &&
                 rtpt_cpu.read_gte_data(25U) == 0xFFFFFF9CU &&
                 rtpt_cpu.read_gte_data(26U) == 50U &&
                 rtpt_cpu.read_gte_data(27U) == 4000U &&
