@@ -649,12 +649,12 @@ auto check_cue_disc_boot_handoff() -> bool {
     emit_system_guest(0U);
     const auto system_empty_directory = emit_system_branch(0x10400000U);
     emit_system_guest(0U);
-    emit_system_guest(0x00C22021U); // addu r4, r6, r2 (record end)
-    emit_system_guest(0x01A4282BU); // sltu r5, r13, r4 (record exceeds extent)
+    emit_system_guest(0x00C25021U); // addu r10, r6, r2 (record end; preserve DMA base r4)
+    emit_system_guest(0x01AA582BU); // sltu r11, r13, r10 (record exceeds extent)
     const auto system_record_out_of_bounds =
-        emit_system_branch(0x14A00000U); // bne r5, r0, failure
+        emit_system_branch(0x15600000U); // bne r11, r0, failure
     emit_system_guest(0U);
-    emit_system_guest(0x2C45002DU); // sltiu r5, r2, 45 (12-byte SYSTEM.CNF identifier)
+    emit_system_guest(0x2C4B002DU); // sltiu r11, r2, 45 (12-byte SYSTEM.CNF identifier)
     const auto system_record_too_short =
         emit_system_branch(0x14A00000U); // bne r5, r0, failure
     emit_system_guest(0U);
@@ -871,12 +871,12 @@ auto check_cue_disc_boot_handoff() -> bool {
     const auto empty_directory = emit_branch(
         guest_branch(0x10000000U, 2U, 0U)); // beq r2, r0, skip block
     emit_guest(guest_nop);
-    emit_guest(0x00C22021U); // addu r4, r6, r2 (record end)
-    emit_guest(0x01C4282BU); // sltu r5, r14, r4 (record exceeds extent)
+    emit_guest(0x00C25021U); // addu r10, r6, r2 (record end; preserve DMA base r4)
+    emit_guest(0x01CA582BU); // sltu r11, r14, r10 (record exceeds extent)
     const auto record_out_of_bounds = emit_branch(
-        guest_branch(0x14000000U, 5U, 0U)); // bne r5, r0, failure
+        guest_branch(0x14000000U, 11U, 0U)); // bne r11, r0, failure
     emit_guest(guest_nop);
-    emit_guest(0x2C45002EU); // sltiu r5, r2, 46 (13-byte executable identifier)
+    emit_guest(0x2C4B002EU); // sltiu r11, r2, 46 (13-byte executable identifier)
     const auto record_too_short = emit_branch(
         guest_branch(0x14000000U, 5U, 0U)); // bne r5, r0, failure
     emit_guest(guest_nop);
