@@ -612,6 +612,13 @@ auto test_mips_interpreter() -> bool {
         rtpt_depth_cue_cpu.write_gte_control(26U, 1000U); // H
         rtpt_depth_cue_cpu.write_gte_control(27U, 256U); // DQA
         rtpt_depth_cue_cpu.write_gte_control(28U, 0x00100000U); // DQB
+        std::cerr << "[RTPT-CUE] IR0=" << rtpt_depth_cue_cpu.read_gte_data(8U)
+                  << " MAC0=" << rtpt_depth_cue_cpu.read_gte_data(24U)
+                  << " MAC1=" << rtpt_depth_cue_cpu.read_gte_data(25U)
+                  << " MAC2=" << rtpt_depth_cue_cpu.read_gte_data(26U)
+                  << " MAC3=" << rtpt_depth_cue_cpu.read_gte_data(27U)
+                  << " FLAG=" << rtpt_depth_cue_cpu.read_gte_control(31U)
+                  << std::endl;
         if (!require(execute_instruction(
                 rtpt_depth_cue_cpu, decode(0x4A000030U)) ==
                     StepResult::executed &&
