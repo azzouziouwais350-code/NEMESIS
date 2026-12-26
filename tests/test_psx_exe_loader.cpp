@@ -459,7 +459,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // enables the CD-ROM data request, and programs DMA3 (DPCR, DICR, MADR,
     // BCR and CHCR). The host advances the shared hardware clock; it does not
     // write the DMA registers or copy sector bytes into RAM.
-    constexpr std::array<std::uint32_t, 83U> bios_program{
+    constexpr std::array<std::uint32_t, 86U> bios_program{
         0x3C011F80U, // lui   r1, 0x1F80
         0x34211800U, // ori   r1, r1, 0x1800
         0xA0200000U, // sb    r0, 0(r1)   (select CD-ROM index 0)
@@ -530,20 +530,19 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x00000000U, // nop
         0x1000FFFFU, // descriptor missing: failure loop
         0x00000000U, // nop
-        0x01203021U, // addu  r6, r9, r0 (selected PVD pointer)
         0x3C0AA001U, // lui   r10, 0xA001
         0xAD499010U, // sw    r9, 0x9010(r10) (preserve PVD pointer)
-        0x90C7009EU, // lbu   r7, 0x009E(r6) (root extent byte 0)
+        0x9127009EU, // lbu   r7, 0x009E(r9) (root extent byte 0)
         0x00000000U, // nop
-        0x90C3009FU, // lbu   r3, 0x009F(r6)
+        0x9123009FU, // lbu   r3, 0x009F(r9)
         0x00000000U, // nop
         0x00031A00U, // sll   r3, r3, 8
         0x00E33825U, // or    r7, r7, r3
-        0x90C300A0U, // lbu   r3, 0x00A0(r6)
+        0x912300A0U, // lbu   r3, 0x00A0(r6)
         0x00000000U, // nop
         0x00031C00U, // sll   r3, r3, 16
         0x00E33825U, // or    r7, r7, r3
-        0x90C300A1U, // lbu   r3, 0x00A1(r6)
+        0x912300A1U, // lbu   r3, 0x00A1(r6)
         0x00000000U, // nop
         0x00031E00U, // sll   r3, r3, 24
         0x00E33825U, // or    r7, r7, r3
