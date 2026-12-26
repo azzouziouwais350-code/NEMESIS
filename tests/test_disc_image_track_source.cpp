@@ -459,6 +459,55 @@ auto check_cdrom_dma3_from_cue(const std::filesystem::path& root) -> bool {
 }
 
 
+
+auto check_toc_sector_mode_switch(const std::filesystem::path& root) -> bool {
+    const auto bin_path = root / "toc_mode_switch.bin";
+    const auto cue_path = root / "toc_mode_switch.cue";
+    const auto mode1 = make_raw_sector(2352U, 1U, 0x31U);
+    const auto mode2 = make_raw_sector(2352U, 2U, 0x72U);
+    {
+        std::ofstream bin(bin_path, std::ios::binary);
+        if (!bin) return false;
+        bin.write(reinterpret_cast<const char*>(mode1.data()), 2352U);
+        bin.write(reinterpret_cast<const char*>(mode2.data()), 2352U);
+    }
+    {
+        std::ofstream cue(cue_path, std::ios::binary);
+        if (!cue) return false;
+        cue << "FILE \"toc_mode_switch.bin\" BINARY\n"
+               "TRACK 01 MODE1/2352\n"
+               "INDEX 01 00:00:00\n"
+               "TRACK 02 MODE2/2352\n"
+               "INDEX 01 00:00:01\n";
+    }
+
+    const auto opened = nemesis::disc::DiscImage::open(cue_path);
+    if (!opened) return false;
+    const auto* first = opened.image.track_info(1U);
+    const auto* second = opened.image.track_info(2U);
+    if (first == nullptr || second == nullptr ||
+        first->index01_lba != 150U || second->index01_lba != 151U)
+        return false;
+
+    // BIOS-style TOC-backed source must select the track by absolute LBA,
+    // then decode according to that track's sector mode.
+    nemesis::disc::DiscImageTrackSource source(opened.image);
+    std::array<std::uint8_t, 2048U> decoded{};
+    if (!source.read_user_data_sector(150U, decoded)) return false;
+    for (std::size_t i = 0U; i < decoded.size(); ++i)
+        if (decoded[i] != static_cast<std::uint8_t>(0x31U + (i & 0x3FU)))
+            return false;
+    if (!source.read_user_data_sector(151U, decoded)) return false;
+    for (std::size_t i = 0U; i < decoded.size(); ++i)
+        if (decoded[i] != static_cast<std::uint8_t>(0x72U + (i & 0x3FU)))
+            return false;
+
+    std::array<std::uint8_t, 8U> header{};
+    return source.read_sector_header(151U, header) &&
+        header[3] == 2U && header[4] == 1U &&
+        header[5] == 2U && header[6] == 0U && header[7] == 4U;
+}
+
 auto check_cdrom_toc_from_cue(const std::filesystem::path& root) -> bool {
     const auto bin_path = root / "cdrom_toc_integration.bin";
     const auto cue_path = root / "cdrom_toc_integration.cue";
@@ -563,6 +612,10 @@ auto test_disc_image_track_source() -> bool {
     std::error_code ec;
     std::filesystem::create_directories(root, ec);
     if (ec) return false;
+    if (!check_toc_sector_mode_switch(root)) {
+        std::filesystem::remove_all(root, ec);
+        return false;
+    }
     auto valid_mode1 = make_raw_sector(2352U, 1U, 0x31U);
     auto valid_mode2 = make_raw_sector(2352U, 2U, 0x42U);
     auto valid_mode2_2336 = make_raw_sector(2336U, 2U, 0x53U);
