@@ -654,7 +654,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     const auto system_record_out_of_bounds =
         emit_system_branch(0x14A00000U); // bne r5, r0, failure
     emit_system_guest(0U);
-    emit_system_guest(0x2C450021U); // sltiu r5, r2, 33 (shorter than ISO header)
+    emit_system_guest(0x2C45002DU); // sltiu r5, r2, 45 (12-byte SYSTEM.CNF identifier)
     const auto system_record_too_short =
         emit_system_branch(0x14A00000U); // bne r5, r0, failure
     emit_system_guest(0U);
@@ -876,7 +876,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     const auto record_out_of_bounds = emit_branch(
         guest_branch(0x14000000U, 5U, 0U)); // bne r5, r0, failure
     emit_guest(guest_nop);
-    emit_guest(0x2C450021U); // sltiu r5, r2, 33 (shorter than ISO header)
+    emit_guest(0x2C45002EU); // sltiu r5, r2, 46 (13-byte executable identifier)
     const auto record_too_short = emit_branch(
         guest_branch(0x14000000U, 5U, 0U)); // bne r5, r0, failure
     emit_guest(guest_nop);
