@@ -17,6 +17,7 @@ namespace nemesis::mips {
 
 inline constexpr std::size_t gpr_count = 32;
 inline constexpr std::size_t cop0_register_count = 16;
+inline constexpr std::size_t gte_register_count = 32;
 
 // Architectural state container for the PlayStation's MIPS R3000A CPU.
 // This is a data model only; instruction, exception, and pipeline semantics
@@ -26,6 +27,8 @@ public:
     auto reset() noexcept -> void {
         gpr_.fill(0U);
         cop0_.fill(0U);
+        gte_data_.fill(0U);
+        gte_control_.fill(0U);
         hi_ = 0U;
         lo_ = 0U;
         pc_ = 0U;
@@ -81,6 +84,22 @@ public:
         if (index < cop0_register_count) {
             cop0_[index] = value;
         }
+    }
+
+    [[nodiscard]] auto read_gte_data(std::size_t index) const noexcept -> std::uint32_t {
+        return index < gte_register_count ? gte_data_[index] : 0U;
+    }
+
+    auto write_gte_data(std::size_t index, std::uint32_t value) noexcept -> void {
+        if (index < gte_register_count) gte_data_[index] = value;
+    }
+
+    [[nodiscard]] auto read_gte_control(std::size_t index) const noexcept -> std::uint32_t {
+        return index < gte_register_count ? gte_control_[index] : 0U;
+    }
+
+    auto write_gte_control(std::size_t index, std::uint32_t value) noexcept -> void {
+        if (index < gte_register_count) gte_control_[index] = value;
     }
 
     // One persistent owner contains the deferred instruction continuation,
@@ -302,6 +321,8 @@ public:
 private:
     std::array<std::uint32_t, gpr_count> gpr_{};
     std::array<std::uint32_t, cop0_register_count> cop0_{};
+    std::array<std::uint32_t, gte_register_count> gte_data_{};
+    std::array<std::uint32_t, gte_register_count> gte_control_{};
     std::uint32_t hi_{};
     std::uint32_t lo_{};
     std::uint32_t pending_hi_{};
