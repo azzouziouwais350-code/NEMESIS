@@ -1470,7 +1470,8 @@ auto test_mips_interpreter() -> bool {
         };
 
         GuestMemory reference_memory{};
-        nemesis::mips::PsxBus bus_memory{};
+        auto bus_memory_heap_1 = std::make_unique<PsxBus>();
+        auto& bus_memory = *bus_memory_heap_1;
         if (!require(verify_load_branch_dependency(reference_memory),
                 "branch reads pre-load GPR in synchronous reference interpreter") ||
             !require(verify_load_branch_dependency(bus_memory),
@@ -2332,7 +2333,8 @@ auto test_mips_interpreter() -> bool {
             "KSEG1 instruction fetch bypasses cache")) return false;
 
     // The CPU fetch path consumes live BCC state from the PS1 bus.
-    nemesis::mips::PsxBus bcc_bus{};
+    auto bcc_bus_heap_2 = std::make_unique<PsxBus>();
+    auto& bcc_bus = *bcc_bus_heap_2;
     static CpuState bcc_cpu{};
     bcc_cpu = CpuState{};
     if (!require(bcc_bus.memory().write32(0x00020000U, 0x24080001U) ==
@@ -2368,7 +2370,8 @@ auto test_mips_interpreter() -> bool {
     // The live PS1-bus path routes deferred instruction clocks through the
     // shared scheduler. A cache-miss refill precedes MULT and must not age
     // the newly-started operation; subsequent cached instructions do.
-    nemesis::mips::PsxBus timed_bus{};
+    auto timed_bus_heap_3 = std::make_unique<PsxBus>();
+    auto& timed_bus = *timed_bus_heap_3;
     static CpuState timed_bus_cpu{};
     timed_bus_cpu = CpuState{};
     std::uint32_t timed_bus_bcc = 0U;
@@ -2422,7 +2425,8 @@ auto test_mips_interpreter() -> bool {
     // Production interpreter integration: a cached LW suspends while DMA6
     // owns RAM, then resumes without refetching or committing the load early.
     {
-        nemesis::mips::PsxBus deferred_bus{};
+        auto deferred_bus_heap_4 = std::make_unique<PsxBus>();
+        auto& deferred_bus = *deferred_bus_heap_4;
         static CpuState deferred_cpu{};
         deferred_cpu = CpuState{};
         constexpr std::uint32_t code = 0x80040000U;
@@ -2543,7 +2547,8 @@ auto test_mips_interpreter() -> bool {
         constexpr std::uint32_t dma_dpcr = 0x1F8010F0U;
         constexpr std::uint32_t otc_destination = 0x00003400U;
         for (const auto& test_case : cases) {
-            nemesis::mips::PsxBus dma_bus{};
+            auto dma_bus_heap_5 = std::make_unique<PsxBus>();
+            auto& dma_bus = *dma_bus_heap_5;
             static CpuState dma_cpu{};
             dma_cpu = CpuState{};
             if (!require(
@@ -2636,7 +2641,8 @@ auto test_mips_interpreter() -> bool {
         constexpr std::uint32_t otc_destination = 0x00003600U;
 
         for (const auto& test_case : cases) {
-            nemesis::mips::PsxBus dma_bus{};
+            auto dma_bus_heap_6 = std::make_unique<PsxBus>();
+            auto& dma_bus = *dma_bus_heap_6;
             static CpuState dma_cpu{};
             dma_cpu = CpuState{};
             if (!require(
@@ -2721,7 +2727,8 @@ auto test_mips_interpreter() -> bool {
     // the newest store in the read's 64-byte region, including older stores
     // from intervening regions, while leaving later unrelated stores queued.
     {
-        nemesis::mips::PsxBus ordered_bus{};
+        auto ordered_bus_heap_7 = std::make_unique<PsxBus>();
+        auto& ordered_bus = *ordered_bus_heap_7;
         static CpuState ordered_cpu{};
         ordered_cpu = CpuState{};
         constexpr std::uint32_t code = 0x80041000U;
@@ -2783,7 +2790,8 @@ auto test_mips_interpreter() -> bool {
     // KSEG1 reads bypass the selective 64-byte ordering rule and must
     // retire the complete four-entry CPU W-buffer before the RAM sample.
     {
-        nemesis::mips::PsxBus uncached_bus{};
+        auto uncached_bus_heap_8 = std::make_unique<PsxBus>();
+        auto& uncached_bus = *uncached_bus_heap_8;
         static CpuState uncached_cpu{};
         uncached_cpu = CpuState{};
         constexpr std::uint32_t code = 0x80041100U;
@@ -2862,8 +2870,10 @@ auto test_mips_interpreter() -> bool {
                 if (base_index != 0U && bases[base_index] == bases[0U])
                     continue;
                 const auto base = bases[base_index];
-                nemesis::mips::PsxBus scheduled_bus{};
-                nemesis::mips::PsxBus reference_bus{};
+                auto scheduled_bus_heap_9 = std::make_unique<PsxBus>();
+                auto& scheduled_bus = *scheduled_bus_heap_9;
+                auto reference_bus_heap_10 = std::make_unique<PsxBus>();
+                auto& reference_bus = *reference_bus_heap_10;
                 static CpuState scheduled_cpu{};
                 scheduled_cpu = CpuState{};
                 static CpuState reference_cpu{};
@@ -3009,7 +3019,8 @@ auto test_mips_interpreter() -> bool {
 
     // DMA writes to RAM do not snoop the CPU I-cache. A BIOS-style
     // isolated TAG write is required before newly transferred code is visible.
-    nemesis::mips::PsxBus dma_cache_bus{};
+    auto dma_cache_bus_heap_11 = std::make_unique<PsxBus>();
+    auto& dma_cache_bus = *dma_cache_bus_heap_11;
     static CpuState dma_cache_cpu{};
     dma_cache_cpu = CpuState{};
     if (!require(dma_cache_bus.memory().write32(0x00040000U, 0x24080001U) ==
@@ -3073,7 +3084,8 @@ auto test_mips_interpreter() -> bool {
 
     // Exercise the complete BIOS-style I-cache flush through real interpreted SW
     // instructions: first clear all 256 TAG entries, then clear all 1024 code words.
-    nemesis::mips::PsxBus flush_bus{};
+    auto flush_bus_heap_12 = std::make_unique<PsxBus>();
+    auto& flush_bus = *flush_bus_heap_12;
     static CpuState flush_cpu{};
     flush_cpu = CpuState{};
     constexpr std::uint32_t flush_code = 0xA0030030U; // KSEG1: never fetched from I-cache
@@ -3529,7 +3541,8 @@ auto test_mips_interpreter() -> bool {
     // path. Timing may differ, but architecturally visible CPU state must not.
     {
         GuestMemory reference_memory{};
-        PsxBus scheduled_bus{};
+        auto scheduled_bus_heap_13 = std::make_unique<PsxBus>();
+        auto& scheduled_bus = *scheduled_bus_heap_13;
         static CpuState reference_cpu{};
         reference_cpu = CpuState{};
         static CpuState scheduled_cpu{};
@@ -3626,7 +3639,8 @@ auto test_mips_interpreter() -> bool {
     // identical AdEL state through GuestMemory and the live PsxBus path.
     {
         GuestMemory reference_memory{};
-        PsxBus scheduled_bus{};
+        auto scheduled_bus_heap_14 = std::make_unique<PsxBus>();
+        auto& scheduled_bus = *scheduled_bus_heap_14;
         static CpuState reference_cpu{};
         reference_cpu = CpuState{};
         static CpuState scheduled_cpu{};
@@ -3685,7 +3699,8 @@ auto test_mips_interpreter() -> bool {
     // a taken branch delay slot must preserve EPC and Cause.BD identically.
     {
         GuestMemory reference_memory{};
-        PsxBus scheduled_bus{};
+        auto scheduled_bus_heap_15 = std::make_unique<PsxBus>();
+        auto& scheduled_bus = *scheduled_bus_heap_15;
         static CpuState reference_cpu{};
         reference_cpu = CpuState{};
         static CpuState scheduled_cpu{};
@@ -4190,7 +4205,8 @@ auto test_mips_interpreter() -> bool {
         };
 
         GuestMemory reference_memory{};
-        nemesis::mips::PsxBus bus_memory{};
+        auto bus_memory_heap_16 = std::make_unique<PsxBus>();
+        auto& bus_memory = *bus_memory_heap_16;
         if (!require(verify_load_delay(reference_memory),
                 "load delay is preserved in synchronous reference interpreter") ||
             !require(verify_load_delay(bus_memory),
@@ -4236,7 +4252,8 @@ auto test_mips_interpreter() -> bool {
         };
 
         GuestMemory reference_memory{};
-        nemesis::mips::PsxBus bus_memory{};
+        auto bus_memory_heap_17 = std::make_unique<PsxBus>();
+        auto& bus_memory = *bus_memory_heap_17;
         if (!require(verify_branch_slot_load(reference_memory),
                 "branch-delay-slot load delay is correct in reference interpreter") ||
             !require(verify_branch_slot_load(bus_memory),
@@ -4315,7 +4332,8 @@ auto test_mips_interpreter() -> bool {
         };
 
         GuestMemory reference_memory{};
-        nemesis::mips::PsxBus bus_memory{};
+        auto bus_memory_heap_18 = std::make_unique<PsxBus>();
+        auto& bus_memory = *bus_memory_heap_18;
         if (!require(verify_consecutive_loads(reference_memory),
                 "consecutive same-register loads retire in order in reference interpreter") ||
             !require(verify_consecutive_loads(bus_memory),
@@ -4398,7 +4416,8 @@ auto test_mips_interpreter() -> bool {
 
         for (const auto& test_case : cases) {
             GuestMemory reference_memory{};
-            nemesis::mips::PsxBus bus_memory{};
+            auto bus_memory_heap_19 = std::make_unique<PsxBus>();
+            auto& bus_memory = *bus_memory_heap_19;
             if (!require(verify_merge_shadow(reference_memory, test_case),
                     test_case.label) ||
                 !require(verify_merge_shadow(bus_memory, test_case),
@@ -4476,7 +4495,8 @@ auto test_mips_interpreter() -> bool {
 
         for (const auto& test_case : cases) {
             GuestMemory reference_memory{};
-            nemesis::mips::PsxBus bus_memory{};
+            auto bus_memory_heap_20 = std::make_unique<PsxBus>();
+            auto& bus_memory = *bus_memory_heap_20;
             if (!require(verify_merge_pair(reference_memory, test_case),
                     test_case.label) ||
                 !require(verify_merge_pair(bus_memory, test_case),
@@ -4542,7 +4562,8 @@ auto test_mips_interpreter() -> bool {
         };
 
         GuestMemory reference_memory{};
-        nemesis::mips::PsxBus bus_memory{};
+        auto bus_memory_heap_21 = std::make_unique<PsxBus>();
+        auto& bus_memory = *bus_memory_heap_21;
         if (!require(verify_distinct_destinations(reference_memory),
                 "merge forwarding stays isolated from a different pending-load GPR") ||
             !require(verify_distinct_destinations(bus_memory),
@@ -4564,7 +4585,8 @@ auto test_mips_interpreter() -> bool {
             0xA8220001U, // SWL r2, 1(r1)
             0xB8220002U  // SWR r2, 2(r1)
         }};
-        PsxBus bus{};
+        auto bus_heap_22 = std::make_unique<PsxBus>();
+        auto& bus = *bus_heap_22;
         if (!require(bus.write32(data, initial) ==
                 nemesis::mips::MemoryAccess::success,
                 "DCIC W-buffer regression data setup"))
