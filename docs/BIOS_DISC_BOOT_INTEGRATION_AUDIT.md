@@ -426,3 +426,14 @@ Both scanners validate that the current pointer is inside the advertised extent 
 The regression advertises a 5000-byte root extent: three sectors, with 904 bytes valid in the last sector. The target records are located in that partial final block. Workflow `51921953921` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
 
 **Limitations:** the guest still performs three explicitly emitted Setloc/ReadS/DMA3 root-sector transactions rather than a loop driven by the PVD extent length. The SYSTEM.CNF parser still searches for the exact `BOOT = cdrom:\\` prefix; nested guest directory traversal and size-driven arbitrary-length EXE CD-ROM/DMA3 streaming are not complete. This is a generated synthetic guest integration test, not retail BIOS or Resident Evil 3 boot validation.
+
+
+## Five-sector ISO root scan and multi-level path resolution — 2026-12-26
+
+The host ISO directory scanner is now tested against an 8704-byte directory extent spanning five logical sectors. The matching record is placed in the final 512-byte partial sector, after decoys in the preceding blocks. A separate failure case makes the fifth read fail and verifies both the exact failed-read count and preservation of the caller's pre-existing output record.
+
+The path resolver also has a regression for two nested directory components: `DIR;1/SUB;1/GAME.EXE;1`. Each directory is read from its own extent using the same one-sector scratch buffer.
+
+Workflows for commits `16f787d4` and `dd68a4d1` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
+
+**Boundary:** this validates host-side ISO directory scanning and path traversal only. The generated guest BIOS still issues three explicit root-directory Setloc/ReadS/DMA3 transactions; arbitrary extent-size-driven guest reads, nested guest traversal, and general EXE streaming remain unfinished. This is not retail BIOS or Resident Evil 3 boot validation.
