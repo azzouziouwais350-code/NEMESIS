@@ -51,6 +51,36 @@ namespace {
     return 13U;
 }
 
+struct GteDivisionResult final {
+    std::uint32_t quotient{};
+    bool overflow{};
+};
+
+// The PS1 GTE uses a 257-entry reciprocal table followed by one
+// Newton-Raphson refinement, not an exact integer divide. The table can be
+// generated from the documented hardware formula, avoiding a copied blob.
+[[nodiscard]] constexpr auto gte_unr_divide(
+    std::uint16_t h, std::uint16_t sz3) noexcept -> GteDivisionResult {
+    if (sz3 == 0U || static_cast<std::uint32_t>(h) >=
+            static_cast<std::uint32_t>(sz3) * 2U)
+        return {0x1FFFFU, true};
+
+    const auto normalization = static_cast<std::uint32_t>(
+        std::countl_zero(static_cast<std::uint32_t>(sz3)) - 16);
+    const auto numerator = static_cast<std::uint32_t>(h) << normalization;
+    auto denominator = static_cast<std::uint32_t>(sz3) << normalization;
+    const auto table_index = (denominator - 0x7FC0U) >> 7U;
+    const auto reciprocal = std::max(
+        0U, ((0x40000U / (table_index + 0x100U) + 1U) / 2U) - 0x101U) +
+        0x101U;
+    denominator = (0x2000080U - denominator * reciprocal) >> 8U;
+    denominator = (0x80U + denominator * reciprocal) >> 8U;
+    const auto refined = (static_cast<std::uint64_t>(numerator) *
+        denominator + 0x8000U) >> 16U;
+    return {static_cast<std::uint32_t>(
+        std::min<std::uint64_t>(0x1FFFFU, refined)), false};
+}
+
 [[nodiscard]] constexpr auto is_control_transfer(Operation operation) noexcept -> bool {
     switch (operation) {
     case Operation::jr:
@@ -1113,19 +1143,9 @@ static auto execute_instruction_impl(
 
         const auto h = static_cast<std::uint16_t>(
             state.read_gte_control(26U) & 0xFFFFU);
-        std::uint32_t quotient = 0x1FFFFU;
-        if (sz3 == 0U || static_cast<std::uint64_t>(sz3) <=
-                static_cast<std::uint64_t>(h) / 2U) {
-            flag |= 1U << 17U;
-        } else {
-            const auto numerator = static_cast<std::uint64_t>(h) * 0x20000ULL;
-            const auto divided = (numerator / sz3 + 1U) / 2U;
-            if (divided > 0x1FFFFU) {
-                flag |= 1U << 17U;
-            } else {
-                quotient = static_cast<std::uint32_t>(divided);
-            }
-        }
+        const auto division = gte_unr_divide(h, static_cast<std::uint16_t>(sz3));
+        const auto quotient = division.quotient;
+        if (division.overflow) flag |= 1U << 17U;
 
         const auto project = [&](std::size_t axis, std::uint8_t offset_register,
                 std::uint8_t saturation_bit) {
