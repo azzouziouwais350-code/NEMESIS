@@ -304,3 +304,11 @@ A milestone is complete only when acceptance criteria, test evidence and known l
 - [x] Workflows for commits `16f787d4` and `dd68a4d1` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
 
 **Scope:** these are host-side ISO scanner/path resolver regressions. They do not change the synthetic guest BIOS's three explicit root-sector CD-ROM/DMA3 requests, nor establish retail BIOS or Resident Evil 3 boot compatibility.
+
+
+## Nested ISO boot-discovery integration — 2026-12-26
+
+- [x] Add an end-to-end host-side boot-discovery regression where `SYSTEM.CNF;1` is located at the root and its `BOOT` path resolves through two nested directory extents (`DIR;1/SUB;1/GAME.EXE;1`). The fixture includes CRLF configuration text with a title line before `BOOT`, ensuring the host parser does not rely on the first line or a fixed byte offset.
+- [x] Validate the final fixture correction on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC. Workflow `51924566383` passed all three jobs.
+
+**Scope:** this closes the host-side integration path for nested ISO boot discovery. It does not extend the generated guest BIOS parser or its three explicit root-sector reads; guest nested-directory traversal and arbitrary-length CD-ROM/DMA3 EXE streaming remain open.
