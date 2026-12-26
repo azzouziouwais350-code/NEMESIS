@@ -276,9 +276,9 @@ auto test_cdrom_sector_stream() -> bool {
         value != 0U)
         return fail();
 
-    // Start DMA3 before the first ReadN sector arrives. A real guest can arm
-    // the transfer while the drive is still reading; DMA must remain pending
-    // without stealing the bus, then consume the FIFO once the sector is ready.
+    // Start one 1024-word DMA3 request before the first ReadN sector arrives.
+    // The guest reasserts BFRD between sectors; DMA3 must retain its active
+    // request and continue at the next RAM address without rewriting CHCR.
     PsxBus early_dma_bus{};
     early_dma_bus.set_cdrom_sector_source(&source);
     const auto early_cd_write = [&early_dma_bus](std::uint32_t offset,
@@ -303,13 +303,13 @@ auto test_cdrom_sector_stream() -> bool {
         early_dma_bus.write32(dma_dicr, (1U << 19U) | (1U << 23U)) !=
             MemoryAccess::success ||
         early_dma_bus.write32(dma_madr, early_destination) != MemoryAccess::success ||
-        early_dma_bus.write32(dma_bcr, 0x00000200U) != MemoryAccess::success ||
+        early_dma_bus.write32(dma_bcr, 0x00000400U) != MemoryAccess::success ||
         early_dma_bus.write32(dma_chcr, 0x11000000U) != MemoryAccess::success ||
         !early_cd_write(0U, 0U) || !early_cd_write(3U, 0x80U))
         return fail();
-    if (early_dma_bus.advance_cpu_cycles(
-            CdromController::normal_sector_period_cycles - 1U);
-        early_dma_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
+    early_dma_bus.advance_cpu_cycles(
+        CdromController::normal_sector_period_cycles - 1U);
+    if (early_dma_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
         (dma_word & (1U << 24U)) == 0U ||
         early_dma_bus.read32(early_destination, dma_word) != MemoryAccess::success ||
         dma_word != 0U)
@@ -322,6 +322,28 @@ auto test_cdrom_sector_stream() -> bool {
             (static_cast<std::uint32_t>((i * 4U + 2U) & 0xFFU) << 16U) |
             (static_cast<std::uint32_t>((i * 4U + 3U) & 0xFFU) << 24U);
         if (early_dma_bus.read32(early_destination + i * 4U, dma_word) !=
+                MemoryAccess::success || dma_word != expected)
+            return fail();
+    }
+    if (early_dma_bus.read32(dma_chcr, dma_word) != MemoryAccess::success ||
+        (dma_word & (1U << 24U)) == 0U ||
+        early_dma_bus.read32(dma_dicr, dma_word) != MemoryAccess::success ||
+        (dma_word & ((1U << 27U) | (1U << 31U))) != 0U)
+        return fail();
+
+    // The first sector exhausted BFRD. Re-arm only the CD-ROM request, not
+    // DMA3, then let the second sector arrive and finish the same transfer.
+    if (!early_cd_write(0U, 0U) || !early_cd_write(3U, 0x80U))
+        return fail();
+    early_dma_bus.advance_cpu_cycles(
+        CdromController::normal_sector_period_cycles +
+        512U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
+    for (unsigned i = 0U; i < 512U; ++i) {
+        const auto expected = static_cast<std::uint32_t>((29U + i * 4U) & 0xFFU) |
+            (static_cast<std::uint32_t>((30U + i * 4U) & 0xFFU) << 8U) |
+            (static_cast<std::uint32_t>((31U + i * 4U) & 0xFFU) << 16U) |
+            (static_cast<std::uint32_t>((32U + i * 4U) & 0xFFU) << 24U);
+        if (early_dma_bus.read32(early_destination + 2048U + i * 4U, dma_word) !=
                 MemoryAccess::success || dma_word != expected)
             return fail();
     }
