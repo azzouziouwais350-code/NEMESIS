@@ -141,7 +141,18 @@ auto populate_synthetic_boot_disc(
     const auto executable_lba = nested_executable
         ? nested_directory_lba + 1U
         : config_lba + (config_spans_sectors ? 2U : 1U);
-    auto pvd = std::span<std::uint8_t>(disc.sectors[16U]);
+    const auto set_volume_descriptor = [](
+        std::array<std::uint8_t, 2048U>& sector, std::uint8_t type) {
+        sector.fill(0U);
+        sector[0U] = type;
+        constexpr std::array<std::uint8_t, 5U> identifier{'C', 'D', '0', '0', '1'};
+        std::copy(identifier.begin(), identifier.end(), sector.begin() + 1);
+        sector[6U] = 1U;
+    };
+    set_volume_descriptor(disc.sectors[16U], 0U);
+    set_volume_descriptor(disc.sectors[17U], 2U);
+    set_volume_descriptor(disc.sectors[19U], 255U);
+    auto pvd = std::span<std::uint8_t>(disc.sectors[18U]);
     pvd[0U] = 1U;
     pvd[1U] = 'C'; pvd[2U] = 'D'; pvd[3U] = '0';
     pvd[4U] = '0'; pvd[5U] = '1'; pvd[6U] = 1U;
@@ -448,7 +459,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // enables the CD-ROM data request, and programs DMA3 (DPCR, DICR, MADR,
     // BCR and CHCR). The host advances the shared hardware clock; it does not
     // write the DMA registers or copy sector bytes into RAM.
-    constexpr std::array<std::uint32_t, 70U> bios_program{
+    constexpr std::array<std::uint32_t, 83U> bios_program{
         0x3C011F80U, // lui   r1, 0x1F80
         0x34211800U, // ori   r1, r1, 0x1800
         0xA0200000U, // sb    r0, 0(r1)   (select CD-ROM index 0)
@@ -460,8 +471,8 @@ auto check_cue_disc_boot_handoff() -> bool {
         0xA0220002U, // sb    r2, 2(r1)
         0x24020002U, // addiu r2, r0, 2  (Setloc)
         0xA0220001U, // sb    r2, 1(r1)  (issue Setloc)
-        0x2402001BU, // addiu r2, r0, 0x1B (ReadS)
-        0xA0220001U, // sb    r2, 1(r1)  (issue ReadS)
+        0x24020006U, // addiu r2, r0, 0x06 (ReadN)
+        0xA0220001U, // sb    r2, 1(r1)  (issue ReadN)
         0x24020080U, // addiu r2, r0, 0x80 (enable data request)
         0xA0220003U, // sb    r2, 3(r1)
         0x3C031F80U, // lui   r3, 0x1F80
@@ -478,7 +489,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x348410B0U, // ori   r4, r4, 0x10B0 (DMA3 channel)
         0x24024000U, // addiu r2, r0, 0x4000 (destination)
         0xAC820000U, // sw    r2, 0(r4) (MADR)
-        0x24020200U, // addiu r2, r0, 512 (BCR words)
+        0x24020800U, // addiu r2, r0, 2048 (four sectors)
         0xAC820004U, // sw    r2, 4(r4) (BCR)
         0x3C021100U, // lui   r2, 0x1100 (manual, from RAM, start)
         0xAC820008U, // sw    r2, 8(r4) (CHCR)
@@ -501,25 +512,43 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x8CE90000U, // lw    r9, 0(r7) (read back I_STAT)
         0x00000000U, // nop   (R3000A load delay)
         0xAD49500CU, // sw    r9, 0x500C(r10) (save status uncached)
-        // Guest-side full 32-bit PVD root-record extent extraction.
-        0x3C068000U, // lui   r6, 0x8000 (cached PVD buffer)
+        // Scan the four DMA-loaded volume descriptors for type 1 (PVD).
+        // Boot record and SVD precede the PVD in this regression fixture.
+        0x3C068000U, // lui   r6, 0x8000 (descriptor buffer)
         0x34C64000U, // ori   r6, r6, 0x4000
-        0x90C7009EU, // lbu   r7, 0x009E(r6) (extent byte 0)
+        0x24070000U, // addiu r7, r0, 0 (descriptor index)
+        0x000741C0U, // sll   r8, r7, 11 (2048-byte offset)
+        0x00C84821U, // addu  r9, r6, r8 (candidate descriptor)
+        0x91220000U, // lbu   r2, 0(r9) (descriptor type)
         0x00000000U, // nop
-        0x90C3009FU, // lbu   r3, 0x009F(r6) (extent byte 1)
+        0x24030001U, // addiu r3, r0, 1 (PVD type)
+        0x10430007U, // beq   r2, r3, PVD found
+        0x00000000U, // nop
+        0x24E70001U, // addiu r7, r7, 1
+        0x28E20004U, // slti  r2, r7, 4 (bounded descriptor window)
+        0x1440FFF6U, // bne   r2, r0, descriptor scan loop
+        0x00000000U, // nop
+        0x1000FFFFU, // descriptor missing: failure loop
+        0x00000000U, // nop
+        0x01203021U, // addu  r6, r9, r0 (selected PVD pointer)
+        0x3C0AA001U, // lui   r10, 0xA001
+        0xAD499010U, // sw    r9, 0x9010(r10) (preserve PVD pointer)
+        0x90C7009EU, // lbu   r7, 0x009E(r6) (root extent byte 0)
+        0x00000000U, // nop
+        0x90C3009FU, // lbu   r3, 0x009F(r6)
         0x00000000U, // nop
         0x00031A00U, // sll   r3, r3, 8
         0x00E33825U, // or    r7, r7, r3
-        0x90C300A0U, // lbu   r3, 0x00A0(r6) (extent byte 2)
+        0x90C300A0U, // lbu   r3, 0x00A0(r6)
         0x00000000U, // nop
         0x00031C00U, // sll   r3, r3, 16
         0x00E33825U, // or    r7, r7, r3
-        0x90C300A1U, // lbu   r3, 0x00A1(r6) (extent byte 3)
+        0x90C300A1U, // lbu   r3, 0x00A1(r6)
         0x00000000U, // nop
         0x00031E00U, // sll   r3, r3, 24
         0x00E33825U, // or    r7, r7, r3
-        0x3C09A001U, // lui   r9, 0xA001 (uncached base for 0xA0009000)
-        0xAD279000U  // sw    r7, 0x9000(r9) (preserve root LBA outside DMA buffer)
+        0x3C09A001U, // lui   r9, 0xA001
+        0xAD279000U  // sw    r7, 0x9000(r9) (preserve root LBA)
     };
     for (std::size_t instruction = 0U;
          instruction < bios_program.size(); ++instruction) {
@@ -555,8 +584,9 @@ auto check_cue_disc_boot_handoff() -> bool {
     // routine beyond the fixed BIOS exception vector. It then jumps to the
     // second root-sector transaction.
     constexpr std::array<std::uint32_t, 20U> bios_root_metadata_program{
-        0x3C068000U, // lui r6, 0x8000 (cached PVD buffer)
-        0x34C64000U, // ori r6, r6, 0x4000
+        0x3C09A001U, // lui r9, 0xA001
+        0x8D269010U, // lw r6, 0x9010(r9) (selected PVD pointer)
+        0x00000000U, // nop (R3000A load delay)
         0x90C700A6U, // lbu r7, 0x00A6(r6) (root size byte 0)
         0x00000000U, // nop
         0x90C300A7U, // lbu r3, 0x00A7(r6)
@@ -571,7 +601,6 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x00000000U, // nop
         0x00031E00U, // sll r3, r3, 24
         0x00E33825U, // or r7, r7, r3
-        0x3C09A001U, // lui r9, 0xA001
         0xAD279004U, // sw r7, 0x9004(r9) (preserve root byte length)
         0x0BF00080U, // j 0xBFC00200 (second root-sector transaction)
         0x00000000U  // nop
@@ -1325,8 +1354,8 @@ auto check_cue_disc_boot_handoff() -> bool {
             return fail(__LINE__);
     }
     machine.bus().advance_cpu_cycles(
-        nemesis::mips::CdromController::normal_sector_period_cycles +
-        512U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
+        4U * nemesis::mips::CdromController::normal_sector_period_cycles +
+        2048U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
     // Resume guest firmware after the host advances device time. The guest
     // reads DMA3 completion state and acknowledges only IRQ3 through I_STAT.
     for (std::size_t instruction = 33U; instruction < 48U; ++instruction) {
@@ -1356,17 +1385,18 @@ auto check_cue_disc_boot_handoff() -> bool {
             nemesis::mips::MemoryAccess::success ||
         guest_root_directory_lba != 4200U)
         return fail(__LINE__);
-    for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
+    for (std::size_t word_index = 0U; word_index < 2048U; ++word_index) {
         std::uint32_t actual = 0U;
-        const auto offset = word_index * 4U;
-        const auto& expected = fixture.sectors[16U];
+        const auto sector_index = word_index / 512U;
+        const auto offset = (word_index % 512U) * 4U;
+        const auto& expected = fixture.sectors[16U + sector_index];
         const auto expected_word =
             static_cast<std::uint32_t>(expected[offset]) |
             (static_cast<std::uint32_t>(expected[offset + 1U]) << 8U) |
             (static_cast<std::uint32_t>(expected[offset + 2U]) << 16U) |
             (static_cast<std::uint32_t>(expected[offset + 3U]) << 24U);
         if (machine.bus().read32(
-                0x00004000U + static_cast<std::uint32_t>(offset), actual) !=
+                0x00004000U + static_cast<std::uint32_t>(word_index * 4U), actual) !=
                 nemesis::mips::MemoryAccess::success || actual != expected_word) {
             return fail(__LINE__);
         }
