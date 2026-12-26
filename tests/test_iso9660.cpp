@@ -363,6 +363,70 @@ auto test_iso9660() -> bool {
         return fail(24);
     }
 
+    // End-to-end boot discovery through two nested directory levels.
+    constexpr std::array<std::uint8_t, 5U> subdirectory_name{
+        'S','U','B',';','1'};
+    constexpr char deep_system_cnf_contents[] =
+        "TITLE = NEMESIS\\r\\nBOOT = cdrom:\\\\DIR\\\\SUB\\\\GAME.EXE;1\\r\\n";
+    std::array<std::uint8_t, 2048U> deep_root_directory{};
+    std::array<std::uint8_t, 2048U> deep_first_directory{};
+    std::array<std::uint8_t, 2048U> deep_second_directory{};
+    make_directory_record_name(
+        deep_root_directory, 60U, 2048U, 0x02U, dir_name);
+    make_directory_record_name(
+        std::span<std::uint8_t>(deep_root_directory).subspan(38U),
+        70U, sizeof(deep_system_cnf_contents) - 1U, 0U, system_cnf_name);
+    make_directory_record_name(
+        deep_first_directory, 61U, 2048U, 0x02U, subdirectory_name);
+    make_directory_record_name(
+        deep_second_directory, 40U, 64U, 0U, game_name);
+    const auto deep_boot_reader = [&](
+        std::uint32_t lba, std::span<std::uint8_t, 2048U> bytes) {
+        if (lba == 16U) {
+            std::copy(sector.begin(), sector.end(), bytes.begin());
+            return true;
+        }
+        if (lba == 20U) {
+            std::copy(deep_root_directory.begin(),
+                      deep_root_directory.end(), bytes.begin());
+            return true;
+        }
+        if (lba == 60U) {
+            std::copy(deep_first_directory.begin(),
+                      deep_first_directory.end(), bytes.begin());
+            return true;
+        }
+        if (lba == 61U) {
+            std::copy(deep_second_directory.begin(),
+                      deep_second_directory.end(), bytes.begin());
+            return true;
+        }
+        if (lba == 70U) {
+            std::fill(bytes.begin(), bytes.end(), 0U);
+            std::copy_n(
+                reinterpret_cast<const std::uint8_t*>(deep_system_cnf_contents),
+                sizeof(deep_system_cnf_contents) - 1U, bytes.begin());
+            return true;
+        }
+        if (lba == 40U) {
+            std::fill(bytes.begin(), bytes.end(), 0xA5U);
+            return true;
+        }
+        return false;
+    };
+    std::array<std::uint8_t, 64U> deep_system_cnf_scratch{};
+    std::array<std::uint8_t, 64U> deep_executable_output{};
+    Iso9660BootExecutableInfo deep_boot_info{};
+    if (read_iso9660_boot_executable(
+            deep_boot_reader, directory_scratch, deep_system_cnf_scratch,
+            deep_executable_output, deep_boot_info) != Iso9660Error::none ||
+        deep_boot_info.system_cnf_file.extent_lba != 70U ||
+        deep_boot_info.executable_file.extent_lba != 40U ||
+        deep_boot_info.executable_size != deep_executable_output.size() ||
+        deep_executable_output.front() != 0xA5U ||
+        deep_executable_output.back() != 0xA5U)
+        return fail(39);
+
     // Exercise descriptor scanning in the complete boot-discovery path,
     // not only in the standalone PVD reader. The PVD is deliberately moved
     // behind a boot record and supplementary descriptor.
