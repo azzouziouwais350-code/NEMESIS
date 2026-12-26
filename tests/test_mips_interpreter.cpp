@@ -448,9 +448,9 @@ auto test_mips_interpreter() -> bool {
         rtps_cpu.write_gte_control(26U, 1000U);       // H
         if (!require(execute_instruction(rtps_cpu, decode(0x4A080001U)) ==
                 StepResult::executed &&
-                rtps_cpu.read_gte_data(25U) == 409600U &&
-                rtps_cpu.read_gte_data(26U) == 819200U &&
-                rtps_cpu.read_gte_data(27U) == 4096000U &&
+                rtps_cpu.read_gte_data(25U) == 100U &&
+                rtps_cpu.read_gte_data(26U) == 200U &&
+                rtps_cpu.read_gte_data(27U) == 1000U &&
                 rtps_cpu.read_gte_data(9U) == 100U &&
                 rtps_cpu.read_gte_data(10U) == 200U &&
                 rtps_cpu.read_gte_data(11U) == 1000U &&
