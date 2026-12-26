@@ -16,6 +16,7 @@ enum class StepResult : unsigned char {
     syscall_exception,
     breakpoint_exception,
     coprocessor_unusable,
+    coprocessor_unusable_2,
     exception_taken,
     // A bus-backed RAM load or a store blocked by a full W-buffer is
     // suspended; call step_instruction again with the same CPU and bus to resume.
