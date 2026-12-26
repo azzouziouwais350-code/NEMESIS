@@ -364,6 +364,22 @@ auto test_mips_interpreter() -> bool {
                 "MVMVA applies LM lower saturation and FLAG bits"))
             return false;
 
+        // A maximum positive translation plus a positive matrix product
+        // crosses the signed 44-bit GTE accumulator boundary.
+        static CpuState mvmva_overflow_cpu{};
+        mvmva_overflow_cpu = CpuState{};
+        mvmva_overflow_cpu.write_cop0(12U, 1U << 30U);
+        mvmva_overflow_cpu.write_gte_data(0U, 0x00007FFFU);
+        mvmva_overflow_cpu.write_gte_control(0U, 0x00007FFFU);
+        mvmva_overflow_cpu.write_gte_control(5U, 0x7FFFFFFFU);
+        if (!require(execute_instruction(
+                mvmva_overflow_cpu, decode(0x4A00A012U)) == StepResult::executed &&
+                mvmva_overflow_cpu.read_gte_data(25U) == 0x3FFEF001U &&
+                mvmva_overflow_cpu.read_gte_data(9U) == 0x7FFFU &&
+                mvmva_overflow_cpu.read_gte_control(31U) == 0xC1000000U,
+                "MVMVA reports positive 44-bit accumulator overflow"))
+            return false;
+
         // OP computes the IR vector cross product with the diagonal
         // elements of the rotation matrix.
         CpuState op_cpu{};
