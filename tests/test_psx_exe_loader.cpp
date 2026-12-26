@@ -340,7 +340,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // enables the CD-ROM data request, and programs DMA3 (DPCR, DICR, MADR,
     // BCR and CHCR). The host advances the shared hardware clock; it does not
     // write the DMA registers or copy sector bytes into RAM.
-    constexpr std::array<std::uint32_t, 85U> bios_program{
+    constexpr std::array<std::uint32_t, 70U> bios_program{
         0x3C011F80U, // lui   r1, 0x1F80
         0x34211800U, // ori   r1, r1, 0x1800
         0xA0200000U, // sb    r0, 0(r1)   (select CD-ROM index 0)
@@ -411,23 +411,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x00031E00U, // sll   r3, r3, 24
         0x00E33825U, // or    r7, r7, r3
         0x3C09A001U, // lui   r9, 0xA001 (uncached base for 0xA0009000)
-        0xAD279000U, // sw    r7, 0x9000(r9) (preserve root LBA outside DMA buffer)
-        // Extract the root directory data length from the PVD root record.
-        0x90C700A6U, // lbu r7, 0x00A6(r6) (root size byte 0)
-        0x00000000U, // nop
-        0x90C300A7U, // lbu r3, 0x00A7(r6)
-        0x00000000U, // nop
-        0x00031A00U, // sll r3, r3, 8
-        0x00E33825U, // or r7, r7, r3
-        0x90C300A8U, // lbu r3, 0x00A8(r6)
-        0x00000000U, // nop
-        0x00031C00U, // sll r3, r3, 16
-        0x00E33825U, // or r7, r7, r3
-        0x90C300A9U, // lbu r3, 0x00A9(r6)
-        0x00000000U, // nop
-        0x00031E00U, // sll r3, r3, 24
-        0x00E33825U, // or r7, r7, r3
-        0xAD279004U  // sw r7, 0x9004(r9) (preserve root byte length)
+        0xAD279000U  // sw    r7, 0x9000(r9) (preserve root LBA outside DMA buffer)
     };
     for (std::size_t instruction = 0U;
          instruction < bios_program.size(); ++instruction) {
@@ -459,9 +443,43 @@ auto check_cue_disc_boot_handoff() -> bool {
                 bios_irq_handler[instruction] >> (lane * 8U));
         }
     }
-    // Second guest program reads the ISO root-directory sector using the
-    // root extent extracted by the first guest program from the PVD. It
-    // reuses the guest's CD-ROM and DMA register pointers.
+    // The PVD root directory data length is decoded in a separate guest
+    // routine beyond the fixed BIOS exception vector. It then jumps to the
+    // second root-sector transaction.
+    constexpr std::array<std::uint32_t, 20U> bios_root_metadata_program{
+        0x3C068000U, // lui r6, 0x8000 (cached PVD buffer)
+        0x34C64000U, // ori r6, r6, 0x4000
+        0x90C700A6U, // lbu r7, 0x00A6(r6) (root size byte 0)
+        0x00000000U, // nop
+        0x90C300A7U, // lbu r3, 0x00A7(r6)
+        0x00000000U, // nop
+        0x00031A00U, // sll r3, r3, 8
+        0x00E33825U, // or r7, r7, r3
+        0x90C300A8U, // lbu r3, 0x00A8(r6)
+        0x00000000U, // nop
+        0x00031C00U, // sll r3, r3, 16
+        0x00E33825U, // or r7, r7, r3
+        0x90C300A9U, // lbu r3, 0x00A9(r6)
+        0x00000000U, // nop
+        0x00031E00U, // sll r3, r3, 24
+        0x00E33825U, // or r7, r7, r3
+        0x3C09A001U, // lui r9, 0xA001
+        0xAD279004U, // sw r7, 0x9004(r9) (preserve root byte length)
+        0x0BF00080U, // j 0xBFC00200 (second root-sector transaction)
+        0x00000000U  // nop
+    };
+    constexpr std::size_t bios_root_metadata_program_offset = 108U;
+    for (std::size_t instruction = 0U;
+         instruction < bios_root_metadata_program.size(); ++instruction) {
+        for (std::size_t lane = 0U; lane < 4U; ++lane) {
+            bios[(bios_root_metadata_program_offset + instruction) * 4U + lane] =
+                static_cast<std::byte>(
+                    bios_root_metadata_program[instruction] >> (lane * 8U));
+        }
+    }
+
+    // Guest program reads the next ISO root-directory sector using the root
+    // extent extracted by the first BIOS program from the PVD.
     constexpr std::array<std::uint32_t, 20U> bios_root_directory_program{
         0x3C09A001U, // lui   r9, 0xA001
         0x8D229000U, // lw    r2, 0x9000(r9) (discovered root LBA)
@@ -513,7 +531,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // bounded guest buffer. The fixture places its directory records in this
     // second block, so the guest must follow the PVD extent beyond its first
     // 2048-byte sector before searching for SYSTEM.CNF.
-    constexpr std::size_t bios_root_second_block_program_offset = 108U;
+    constexpr std::size_t bios_root_second_block_program_offset = 128U;
     constexpr std::array<std::uint32_t, 21U> bios_root_second_block_program{
         0x3C09A001U, // lui   r9, 0xA001
         0x8D229000U, // lw    r2, 0x9000(r9) (root extent LBA)
@@ -1194,22 +1212,10 @@ auto check_cue_disc_boot_handoff() -> bool {
         if (machine.step() != nemesis::mips::StepResult::executed) return fail(__LINE__);
     }
     std::uint32_t guest_root_directory_lba = 0U;
-    std::uint32_t guest_root_directory_size = 0U;
-    const auto root_lba_read = machine.bus().read32(
-        0x00009000U, guest_root_directory_lba);
-    const auto root_size_read = machine.bus().read32(
-        0x00009004U, guest_root_directory_size);
-    if (root_lba_read != nemesis::mips::MemoryAccess::success ||
-        guest_root_directory_lba != 4200U ||
-        root_size_read != nemesis::mips::MemoryAccess::success ||
-        guest_root_directory_size != 6144U) {
-        std::fprintf(stderr,
-            "[BOOT] PVD root metadata LBA=%u size=%u read=%u/%u\\n",
-            guest_root_directory_lba, guest_root_directory_size,
-            static_cast<unsigned>(root_lba_read),
-            static_cast<unsigned>(root_size_read));
+    if (machine.bus().read32(0x00009000U, guest_root_directory_lba) !=
+            nemesis::mips::MemoryAccess::success ||
+        guest_root_directory_lba != 4200U)
         return fail(__LINE__);
-    }
     for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
         std::uint32_t actual = 0U;
         const auto offset = word_index * 4U;
@@ -1314,7 +1320,12 @@ auto check_cue_disc_boot_handoff() -> bool {
         0xBFC00000U + static_cast<std::uint32_t>(
             (bios_root_second_block_program_offset +
              bios_root_second_block_program.size()) * 4U);
-    if (!run_guest_program_until_pc(bios_root_second_block_end_pc, 512U))
+    if (!run_guest_program_until_pc(bios_root_second_block_end_pc, 1000U))
+        return fail(__LINE__);
+    std::uint32_t guest_root_directory_size = 0U;
+    if (machine.bus().read32(0x00009004U, guest_root_directory_size) !=
+            nemesis::mips::MemoryAccess::success ||
+        guest_root_directory_size != 6144U)
         return fail(__LINE__);
     for (std::size_t response = 0U; response < 2U; ++response) {
         if (machine.bus().read8(cdrom_base + 1U, cdrom_response) !=
