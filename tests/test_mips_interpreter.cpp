@@ -98,6 +98,28 @@ auto test_mips_interpreter() -> bool {
                 "SQR applies SF scaling, IR saturation and FLAG bits"))
             return false;
 
+        // OP computes the IR vector cross product with the diagonal
+        // elements of the rotation matrix.
+        CpuState op_cpu{};
+        op_cpu.write_cop0(12U, 1U << 30U);
+        op_cpu.write_gte_data(9U, 1U);
+        op_cpu.write_gte_data(10U, 2U);
+        op_cpu.write_gte_data(11U, 3U);
+        op_cpu.write_gte_control(0U, 4U); // R11
+        op_cpu.write_gte_control(2U, 5U); // R22
+        op_cpu.write_gte_control(4U, 6U); // R33
+        if (!require(execute_instruction(op_cpu, decode(0x4A00000CU)) ==
+                StepResult::executed &&
+                op_cpu.read_gte_data(25U) == 3U &&
+                op_cpu.read_gte_data(26U) == 0xFFFFFFFAU &&
+                op_cpu.read_gte_data(27U) == 3U &&
+                op_cpu.read_gte_data(9U) == 3U &&
+                op_cpu.read_gte_data(10U) == 0xFFFAU &&
+                op_cpu.read_gte_data(11U) == 3U &&
+                op_cpu.read_gte_control(31U) == 0U,
+                "OP computes diagonal-matrix IR cross product"))
+            return false;
+
         // AVSZ3/4 multiply the depth sum by their signed Z scale and
         // write the clamped 12-bit-shifted result to OTZ.
         CpuState depth_cpu{};
