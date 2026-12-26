@@ -895,6 +895,55 @@ auto test_iso9660() -> bool {
         boot_file.extent_lba != 40U || boot_file.data_length != 64U)
         return fail(38);
 
+    // Each nested directory may itself span multiple logical blocks.
+    // Put the next component only in the second block at both directory levels
+    // to prove path traversal streams every extent independently.
+    std::array<std::uint8_t, 4096U> deep_level_one_multi{};
+    std::array<std::uint8_t, 4096U> deep_level_two_multi{};
+    make_directory_record_name(
+        deep_level_one_multi, 80U, 1U, 0U, decoy_name);
+    make_directory_record_name(
+        std::span<std::uint8_t>(deep_level_one_multi).subspan(2048U),
+        70U, 4096U, 0x02U, subdirectory_name);
+    make_directory_record_name(
+        deep_level_two_multi, 81U, 1U, 0U, decoy_name);
+    make_directory_record_name(
+        std::span<std::uint8_t>(deep_level_two_multi).subspan(2048U),
+        40U, 64U, 0U, game_name);
+    std::uint32_t nested_stream_reads = 0U;
+    const auto nested_stream_reader = [&](std::uint32_t lba,
+        std::span<std::uint8_t, 2048U> bytes) {
+        ++nested_stream_reads;
+        if (lba == 20U) {
+            std::copy(deep_root.begin(), deep_root.end(), bytes.begin());
+            return true;
+        }
+        if (lba == 60U || lba == 61U) {
+            const auto offset = static_cast<std::size_t>(lba - 60U) * 2048U;
+            std::copy_n(deep_level_one_multi.begin() +
+                            static_cast<std::ptrdiff_t>(offset),
+                        2048U, bytes.begin());
+            return true;
+        }
+        if (lba == 70U || lba == 71U) {
+            const auto offset = static_cast<std::size_t>(lba - 70U) * 2048U;
+            std::copy_n(deep_level_two_multi.begin() +
+                            static_cast<std::ptrdiff_t>(offset),
+                        2048U, bytes.begin());
+            return true;
+        }
+        return false;
+    };
+    deep_root.fill(0U);
+    make_directory_record_name(deep_root, 60U, 4096U, 0x02U, dir_name);
+    nested_stream_reads = 0U;
+    if (resolve_iso9660_path(
+            descriptor, deep_boot_path_iso, directory_scratch,
+            nested_stream_reader, boot_file) != Iso9660Error::none ||
+        nested_stream_reads != 5U || boot_file.extent_lba != 40U ||
+        boot_file.data_length != 64U)
+        return fail(39);
+
     std::array<std::uint8_t, 4096U> crossing{};
     for (std::size_t i = 0U; i < 60U; ++i)
         make_directory_record(
