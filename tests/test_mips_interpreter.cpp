@@ -594,6 +594,35 @@ auto test_mips_interpreter() -> bool {
                 rtpt_matrix_cpu.read_gte_control(31U) == 0U,
                 "RTPT applies non-identity rotation matrix to all vertices"))
             return false;
+        // RTPT applies DQA/DQB depth cueing after the third vertex only.
+        // The final MAC0 must contain the depth-cue expression, and IR0 the
+        // saturated 12-bit interpolation factor derived from that result.
+        static CpuState rtpt_depth_cue_cpu{};
+        rtpt_depth_cue_cpu = CpuState{};
+        rtpt_depth_cue_cpu.write_cop0(12U, 1U << 30U);
+        rtpt_depth_cue_cpu.write_gte_data(0U, 100U);
+        rtpt_depth_cue_cpu.write_gte_data(1U, 1000U);
+        rtpt_depth_cue_cpu.write_gte_data(2U, 200U);
+        rtpt_depth_cue_cpu.write_gte_data(3U, 2000U);
+        rtpt_depth_cue_cpu.write_gte_data(4U, 300U);
+        rtpt_depth_cue_cpu.write_gte_data(5U, 4000U);
+        rtpt_depth_cue_cpu.write_gte_control(0U, 0x00001000U);
+        rtpt_depth_cue_cpu.write_gte_control(2U, 0x00001000U);
+        rtpt_depth_cue_cpu.write_gte_control(4U, 0x00001000U);
+        rtpt_depth_cue_cpu.write_gte_control(26U, 1000U); // H
+        rtpt_depth_cue_cpu.write_gte_control(27U, 256U); // DQA
+        rtpt_depth_cue_cpu.write_gte_control(28U, 0x00100000U); // DQB
+        if (!require(execute_instruction(
+                rtpt_depth_cue_cpu, decode(0x4A000030U)) ==
+                    StepResult::executed &&
+                rtpt_depth_cue_cpu.read_gte_data(8U) == 320U &&
+                rtpt_depth_cue_cpu.read_gte_data(24U) == 1310720U &&
+                rtpt_depth_cue_cpu.read_gte_data(25U) == 300U &&
+                rtpt_depth_cue_cpu.read_gte_data(26U) == 200U &&
+                rtpt_depth_cue_cpu.read_gte_data(27U) == 4000U,
+                "RTPT applies depth cueing using the final vertex")) 
+            return false;
+
         // RTPT accumulates FLAG conditions across all three vertices.
         // V0 exceeds the positive screen-X limit while V1/V2 remain centered;
         // the earlier saturation must survive the later successful transforms.
