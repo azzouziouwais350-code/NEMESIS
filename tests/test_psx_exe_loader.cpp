@@ -672,7 +672,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     emit_system_guest(0U);
     const auto system_skip_empty_block = bios_system_cnf_program.size();
     emit_system_guest(0x00CC1023U); // subu r2, r6, r12 (extent-relative pointer)
-    emit_system_guest(system_addiu(2U, 2U, 2047U));
+    emit_system_guest(system_addiu(2U, 2U, 2048U));
     emit_system_guest(0x00021082U); // srl r2, r2, 11 (round to next block)
     emit_system_guest(0x000210C0U); // sll r2, r2, 11
     emit_system_guest(0x01823021U); // addu r6, r12, r2
@@ -887,7 +887,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x08000000U | ((search_address >> 2U) & 0x03FFFFFFU);
     const auto skip_empty_directory_block = bios_executable_program.size();
     emit_guest(0x00CD1023U); // subu r2, r6, r13 (extent-relative pointer)
-    emit_guest(guest_addiu(2U, 2U, 2047U));
+    emit_guest(guest_addiu(2U, 2U, 2048U));
     emit_guest(0x00021082U); // srl r2, r2, 11
     emit_guest(0x000210C0U); // sll r2, r2, 11
     emit_guest(0x01A23021U); // addu r6, r13, r2
