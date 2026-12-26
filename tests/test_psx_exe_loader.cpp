@@ -299,6 +299,24 @@ auto check_cue_disc_boot_handoff() -> bool {
         if (!cue) return fail(__LINE__);
     }
 
+    // Exercise TOC-based automatic track selection through a real
+    // CUE/BIN DiscImageTrackSource, not only the synthetic sector-source API.
+    nemesis::mips::PsxBootMachine automatic_track_machine{};
+    if (automatic_track_machine.insert_disc(cue_path) !=
+            nemesis::mips::PsxBootMachineMediaError::none)
+        return fail(__LINE__);
+    std::array<std::uint8_t, 2048U> automatic_directory{};
+    std::array<std::uint8_t, 128U> automatic_config{};
+    std::array<std::byte, 0x5000U> automatic_executable{};
+    const auto automatic_boot = automatic_track_machine.load_disc_executable(
+        automatic_directory, automatic_config, automatic_executable);
+    if (!automatic_boot ||
+        automatic_boot.executable_size != executable.size() ||
+        automatic_track_machine.cpu().pc() != 0x80010000U ||
+        automatic_track_machine.step() != nemesis::mips::StepResult::executed ||
+        automatic_track_machine.cpu().read_gpr(8U) != 42U)
+        return fail(__LINE__);
+
     // Build a second CUE/BIN image with two leading sectors on track 01
     // and the ISO volume on track 02. The second track's INDEX 01 position
     // must be added to every ISO-relative sector read.
