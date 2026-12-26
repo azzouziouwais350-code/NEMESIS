@@ -993,7 +993,8 @@ static auto execute_instruction_impl(
                 state.read_gte_data(ir_registers[index]) & 0xFFFFU);
             const auto previous_mac = static_cast<std::int32_t>(
                 state.read_gte_data(mac_registers[index]));
-            const auto accumulator = (static_cast<std::int64_t>(previous_mac) << shift) +
+            const auto accumulator = static_cast<std::int64_t>(previous_mac) *
+                (std::int64_t{1} << shift) +
                 static_cast<std::int64_t>(ir) * ir0;
             if (accumulator > accumulator_max)
                 flag |= 1U << positive_overflow_bits[index];
