@@ -1093,7 +1093,7 @@ static auto execute_instruction_impl(
         constexpr std::array<std::uint8_t, 3U> translation_registers{
             5U, 13U, 21U};
         std::array<std::int64_t, 3U> translation{};
-        if (translation_selector != 3U && translation_selector != 2U) {
+        if (translation_selector != 3U) {
             const auto base = translation_registers[translation_selector];
             for (std::size_t index = 0U; index < translation.size(); ++index)
                 translation[index] = signed_value(state.read_gte_control(base + index));
@@ -1108,8 +1108,23 @@ static auto execute_instruction_impl(
         constexpr auto accumulator_min = -(std::int64_t{1} << 43U);
         std::uint32_t flag = 0U;
         for (std::size_t row = 0U; row < 3U; ++row) {
-            auto accumulator = translation[row] * 4096;
-            for (std::size_t column = 0U; column < 3U; ++column)
+            if (translation_selector == 2U) {
+                // MVMVA's FC selection is a hardware quirk: the translation
+                // plus first matrix column is evaluated only for the IR
+                // saturation flags (always with LM=0). MAC/IR output is
+                // restarted from zero and uses columns two and three only.
+                const auto discarded = translation[row] * 4096 +
+                    matrix[row * 3U] * vector[0U];
+                const auto discarded_scaled = discarded >> shift;
+                if (discarded_scaled < -32768LL ||
+                    discarded_scaled > 32767LL)
+                    flag |= 1U << saturation_bits[row];
+            }
+
+            auto accumulator = translation_selector == 2U
+                ? std::int64_t{0} : translation[row] * 4096;
+            const auto first_column = translation_selector == 2U ? 1U : 0U;
+            for (std::size_t column = first_column; column < 3U; ++column)
                 accumulator += matrix[row * 3U + column] * vector[column];
             if (accumulator > accumulator_max)
                 flag |= 1U << positive_overflow_bits[row];
