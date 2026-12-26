@@ -514,7 +514,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         0xA0220001U,
         0x24020080U, // enable data request
         0xA0220003U,
-        0x24025000U, // DMA3 destination (replace first root block)
+        0x24025800U, // DMA3 destination (append second root block)
         0xAC820000U,
         0x24020200U, // 512 words
         0xAC820004U,
@@ -551,7 +551,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         0xA0220001U,
         0x24020080U, // enable data request
         0xA0220003U,
-        0x24025000U, // DMA3 destination (replace directory buffer)
+        0x24026000U, // DMA3 destination (append third root block)
         0xAC820000U,
         0x24020200U, // 512 words
         0xAC820004U,
@@ -567,9 +567,8 @@ auto check_cue_disc_boot_handoff() -> bool {
         }
     }
 
-    // Third guest program scans root-directory records for SYSTEM.CNF;1.
-    // It uses guest loads and branches rather than assuming the first record
-    // is the configuration file.
+    // Guest firmware scans the three contiguous root-directory blocks for
+    // SYSTEM.CNF;1, skipping zero padding at each logical-block boundary.
     constexpr std::size_t bios_system_cnf_program_offset =
         bios_root_third_block_program_offset + bios_root_third_block_program.size();
     std::vector<std::uint32_t> bios_system_cnf_program;
@@ -600,6 +599,9 @@ auto check_cue_disc_boot_handoff() -> bool {
         'S','Y','S','T','E','M','.','C','N','F',';','1'};
     emit_system_guest(0x3C068000U); // lui r6, 0x8000 (root directory)
     emit_system_guest(0x34C65000U); // ori r6, r6, 0x5000
+    emit_system_guest(0x3C0C8000U); // lui r12, 0x8000 (root buffer base)
+    emit_system_guest(0x358C5000U); // ori r12, r12, 0x5000
+    emit_system_guest(0x258D1800U); // addiu r13, r12, 6144 (fixture extent end)
     const auto system_search_loop = bios_system_cnf_program.size();
     emit_system_guest(system_lbu(2U, 6U, 0U));
     emit_system_guest(0U);
@@ -668,11 +670,21 @@ auto check_cue_disc_boot_handoff() -> bool {
     emit_system_guest(0x08000000U |
         ((system_search_address >> 2U) & 0x03FFFFFFU));
     emit_system_guest(0U);
+    const auto system_skip_empty_block = bios_system_cnf_program.size();
+    emit_system_guest(0x00CC1023U); // subu r2, r6, r12 (extent-relative pointer)
+    emit_system_guest(system_addiu(2U, 2U, 2047U));
+    emit_system_guest(0x00021082U); // srl r2, r2, 11 (round to next block)
+    emit_system_guest(0x000210C0U); // sll r2, r2, 11
+    emit_system_guest(0x01823021U); // addu r6, r12, r2
+    emit_system_guest(0x00CD102BU); // sltu r2, r6, r13 (within root extent?)
+    const auto system_more_blocks = emit_system_branch(0x14400000U);
+    emit_system_guest(0U);
     const auto system_failure_loop = bios_system_cnf_program.size();
     emit_system_guest(0x1000FFFFU); // beq r0, r0, failure
     emit_system_guest(0U);
 
-    patch_system_branch(system_empty_directory, system_failure_loop);
+    patch_system_branch(system_empty_directory, system_skip_empty_block);
+    patch_system_branch(system_more_blocks, system_search_loop);
     patch_system_branch(system_wrong_identifier_length, system_advance_record);
     for (const auto branch : system_name_mismatches)
         patch_system_branch(branch, system_advance_record);
@@ -708,10 +720,8 @@ auto check_cue_disc_boot_handoff() -> bool {
         }
     }
 
-    // Fourth guest program searches root-directory records for the exact
-    // thirteen-byte filename from SYSTEM.CNF, instead of assuming a fixed
-    // short executable name or root-record position. The scan is bounded by the one-sector guest
-    // directory buffer used by this synthetic firmware fixture.
+    // Guest firmware searches all three contiguous root-directory blocks for
+    // the exact thirteen-byte filename parsed from SYSTEM.CNF.
     std::vector<std::uint32_t> bios_executable_program;
     const auto emit_guest = [&](std::uint32_t instruction) {
         bios_executable_program.push_back(instruction);
@@ -787,6 +797,9 @@ auto check_cue_disc_boot_handoff() -> bool {
     const auto config_scan_done = bios_executable_program.size();
     emit_guest(0x3C068000U); // lui r6, 0x8000 (root directory)
     emit_guest(0x34C65000U); // ori r6, r6, 0x5000
+    emit_guest(0x3C0D8000U); // lui r13, 0x8000 (root buffer base)
+    emit_guest(0x35AD5000U); // ori r13, r13, 0x5000
+    emit_guest(0x25AE1800U); // addiu r14, r13, 6144 (fixture extent end)
     patch_guest_branch(config_prefix_found, config_scan_done);
     patch_guest_branch(config_scan_again, config_scan_loop);
     for (const auto mismatch : config_prefix_mismatches)
@@ -872,11 +885,22 @@ auto check_cue_disc_boot_handoff() -> bool {
             (bios_executable_program_offset + search_loop) * 4U);
     bios_executable_program[restart_search] =
         0x08000000U | ((search_address >> 2U) & 0x03FFFFFFU);
+    const auto skip_empty_directory_block = bios_executable_program.size();
+    emit_guest(0x00CD1023U); // subu r2, r6, r13 (extent-relative pointer)
+    emit_guest(guest_addiu(2U, 2U, 2047U));
+    emit_guest(0x00021082U); // srl r2, r2, 11
+    emit_guest(0x000210C0U); // sll r2, r2, 11
+    emit_guest(0x01A23021U); // addu r6, r13, r2
+    emit_guest(0x00CE102BU); // sltu r2, r6, r14
+    const auto has_more_directory_blocks = emit_branch(
+        guest_branch(0x14000000U, 2U, 0U)); // bne r2, r0, search
+    emit_guest(guest_nop);
     const auto failure_loop = bios_executable_program.size();
     emit_guest(0x1000FFFFU); // beq r0, r0, failure
     emit_guest(guest_nop);
 
-    patch_guest_branch(empty_directory, failure_loop);
+    patch_guest_branch(empty_directory, skip_empty_directory_block);
+    patch_guest_branch(has_more_directory_blocks, search_loop);
     patch_guest_branch(wrong_identifier_length, advance_record);
     patch_guest_branch(different_name, advance_record);
     patch_guest_branch(compare_again, compare_loop);
@@ -1276,7 +1300,7 @@ auto check_cue_disc_boot_handoff() -> bool {
             (static_cast<std::uint32_t>(expected[offset + 2U]) << 16U) |
             (static_cast<std::uint32_t>(expected[offset + 3U]) << 24U);
         if (machine.bus().read32(
-                0x00005000U + static_cast<std::uint32_t>(offset), actual) !=
+                0x00005800U + static_cast<std::uint32_t>(offset), actual) !=
                 nemesis::mips::MemoryAccess::success || actual != expected_word)
             return fail(__LINE__);
     }
@@ -1307,7 +1331,7 @@ auto check_cue_disc_boot_handoff() -> bool {
             (static_cast<std::uint32_t>(expected[offset + 2U]) << 16U) |
             (static_cast<std::uint32_t>(expected[offset + 3U]) << 24U);
         if (machine.bus().read32(
-                0x00005000U + static_cast<std::uint32_t>(offset), actual) !=
+                0x00006000U + static_cast<std::uint32_t>(offset), actual) !=
                 nemesis::mips::MemoryAccess::success || actual != expected_word)
             return fail(__LINE__);
     }
@@ -1318,7 +1342,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         0xBFC00000U +
         static_cast<std::uint32_t>(
             (bios_system_cnf_program_offset + bios_system_cnf_program.size()) * 4U);
-    if (!run_guest_program_until_pc(bios_system_cnf_program_end_pc, 512U))
+    if (!run_guest_program_until_pc(bios_system_cnf_program_end_pc, 100000U))
         return fail(__LINE__);
     std::uint32_t guest_system_cnf_lba = 0U;
     if (machine.bus().read32(0x0000501CU, guest_system_cnf_lba) !=
