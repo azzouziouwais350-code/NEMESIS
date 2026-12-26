@@ -117,6 +117,27 @@ auto test_mips_interpreter() -> bool {
                 "GPF multiplies IR vector by signed IR0"))
             return false;
 
+        // GPF also pushes a saturated RGB result and CODE into the color FIFO.
+        CpuState gpf_fifo_cpu{};
+        gpf_fifo_cpu.write_cop0(12U, 1U << 30U);
+        gpf_fifo_cpu.write_gte_data(6U, 0xAB000000U); // RGBC.CODE
+        gpf_fifo_cpu.write_gte_data(8U, 0x1000U); // IR0 = 1.0
+        gpf_fifo_cpu.write_gte_data(9U, 1U);
+        gpf_fifo_cpu.write_gte_data(10U, 0xFFFFU);
+        gpf_fifo_cpu.write_gte_data(11U, 1U);
+        gpf_fifo_cpu.write_gte_data(20U, 0x11111111U);
+        gpf_fifo_cpu.write_gte_data(21U, 0x22222222U);
+        gpf_fifo_cpu.write_gte_data(22U, 0x33333333U);
+        if (!require(execute_instruction(gpf_fifo_cpu, decode(0x4A00003DU)) ==
+                StepResult::executed &&
+                gpf_fifo_cpu.read_gte_data(20U) == 0x22222222U &&
+                gpf_fifo_cpu.read_gte_data(21U) == 0x33333333U &&
+                gpf_fifo_cpu.read_gte_data(22U) == 0xABFF00FFU &&
+                gpf_fifo_cpu.read_gte_control(31U) ==
+                    ((1U << 31U) | (1U << 21U) | (1U << 20U) | (1U << 19U)),
+                "GPF shifts the color FIFO and saturates RGB with RGBC.CODE"))
+            return false;
+
         // OP computes the IR vector cross product with the diagonal
         // elements of the rotation matrix.
         CpuState op_cpu{};
