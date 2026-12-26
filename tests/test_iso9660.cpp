@@ -367,7 +367,7 @@ auto test_iso9660() -> bool {
     constexpr std::array<std::uint8_t, 5U> deep_pipeline_subdirectory_name{
         'S','U','B',';','1'};
     constexpr char deep_system_cnf_contents[] =
-        "TITLE = NEMESIS\\r\\nBOOT = cdrom:\\\\DIR\\\\SUB\\\\GAME.EXE;1\\r\\n";
+        "TITLE = NEMESIS\r\nBOOT = cdrom:\\DIR\\SUB\\GAME.EXE;1\r\n";
     std::array<std::uint8_t, 2048U> deep_root_directory{};
     std::array<std::uint8_t, 2048U> deep_first_directory{};
     std::array<std::uint8_t, 2048U> deep_second_directory{};
