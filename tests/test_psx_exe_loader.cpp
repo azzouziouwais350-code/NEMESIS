@@ -1367,11 +1367,9 @@ auto check_cue_disc_boot_handoff() -> bool {
             nemesis::mips::CdromController::normal_sector_period_cycles +
             512U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
         if (sector + 1U < 4U &&
-            (machine.bus().write8(cdrom_base, 1U) !=
+            (machine.bus().write8(cdrom_base, 0U) !=
                 nemesis::mips::MemoryAccess::success ||
-             machine.bus().write8(cdrom_base + 3U, 0x01U) !=
-                nemesis::mips::MemoryAccess::success ||
-             machine.bus().write8(cdrom_base, 0U) !=
+             machine.bus().write8(cdrom_base + 3U, 0x80U) !=
                 nemesis::mips::MemoryAccess::success))
             return fail(__LINE__);
     }
