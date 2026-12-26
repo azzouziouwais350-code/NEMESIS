@@ -17,7 +17,7 @@ enum class Operation : std::uint8_t {
     sb, sh, swl, sw, swr,
     lwc0, swc0,
     cop0_nop, mfc0, mtc0, rfe,
-    mfc2, cfc2, mtc2, ctc2
+    mfc2, cfc2, mtc2, ctc2, gte_nclip
 };
 
 struct DecodedInstruction final {
@@ -306,8 +306,10 @@ struct DecodedInstruction final {
             case 0x02: result.operation = Operation::cfc2; break;
             case 0x04: result.operation = Operation::mtc2; break;
             case 0x06: result.operation = Operation::ctc2; break;
-            default: break; // GTE command encodings are implemented separately.
+            default: break;
             }
+        } else if ((word & 0x3FU) == 0x06U) {
+            result.operation = Operation::gte_nclip;
         }
         break;
     case 0x10:
