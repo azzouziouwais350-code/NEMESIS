@@ -284,3 +284,13 @@ A milestone is complete only when acceptance criteria, test evidence and known l
 - [x] Raise the guest program's bounded instruction budget to 100000 steps so the scan can traverse the full 2048-byte configuration buffer.
 - [x] Workflow `51917486817` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
 - [ ] The guest scanner still requires the exact prefix and is not a complete SYSTEM.CNF grammar parser. Root-directory reads remain three explicit guest transactions into one reused sector buffer; nested guest path traversal and size-driven arbitrary EXE CD-ROM/DMA3 streaming remain incomplete. This is synthetic firmware test coverage, not retail BIOS or Resident Evil 3 boot validation.
+
+
+## Guest BIOS PVD-bounded root-directory scanning — 2026-12-26
+
+- [x] Extract the 32-bit little-endian root-directory data length from the PVD root directory record (byte offsets 166–169 / 0xA6–0xA9) in a separate synthetic guest MIPS routine, keeping the routine outside the BIOS exception-vector area.
+- [x] Publish the parsed extent length to guest RAM at physical address 0x9004. The SYSTEM.CNF and executable directory scanners calculate the root extent end from this value rather than assuming a fixed 6144-byte directory.
+- [x] Bound each scanner: the current record pointer must remain below the extent end, and each record end must not exceed the advertised extent end. Validate the minimum record size only after the identifier length matches the target, so unrelated shorter valid records are skipped rather than rejected.
+- [x] Exercise a 5000-byte root extent (three sectors, with 904 valid bytes in the last sector), with target records in the final partial block. Workflow `51921953921` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
+
+**Limitations:** the synthetic guest still issues three explicitly generated root-sector reads; it does not yet loop over an arbitrary number of sectors from the PVD length. The guest SYSTEM.CNF scanner still recognizes the exact `BOOT = cdrom:\\` prefix, and nested guest directory traversal plus size-driven arbitrary EXE CD-ROM/DMA3 streaming remain incomplete. This is generated guest test firmware, not retail BIOS or Resident Evil 3 boot validation.
