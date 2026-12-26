@@ -302,13 +302,13 @@ auto test_mips_interpreter() -> bool {
         mvmva_garbage_cpu.write_gte_control(1U, 6U); // RT13
         mvmva_garbage_cpu.write_gte_control(2U, 7U); // RT22
         if (!require(execute_instruction(
-                mvmva_garbage_cpu, decode(0x4A0E6012U)) == StepResult::executed &&
+                mvmva_garbage_cpu, decode(0x4A066012U)) == StepResult::executed &&
                 mvmva_garbage_cpu.read_gte_data(25U) == 52U &&
                 mvmva_garbage_cpu.read_gte_data(26U) == 54U &&
                 mvmva_garbage_cpu.read_gte_data(27U) == 63U &&
-                mvmva_garbage_cpu.read_gte_data(9U) == 13U &&
-                mvmva_garbage_cpu.read_gte_data(10U) == 13U &&
-                mvmva_garbage_cpu.read_gte_data(11U) == 15U &&
+                mvmva_garbage_cpu.read_gte_data(9U) == 52U &&
+                mvmva_garbage_cpu.read_gte_data(10U) == 54U &&
+                mvmva_garbage_cpu.read_gte_data(11U) == 63U &&
                 mvmva_garbage_cpu.read_gte_control(31U) == 0U,
                 "MVMVA selects the hardware garbage matrix"))
             return false;
