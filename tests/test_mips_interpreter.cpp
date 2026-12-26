@@ -316,6 +316,32 @@ auto test_mips_interpreter() -> bool {
                 "MVMVA selects the hardware garbage matrix"))
             return false;
 
+        // Translation selector 2 is the documented far-color (FC) path.
+        // The R3000A GTE's MVMVA quirk suppresses this translation vector;
+        // the matrix-vector product must therefore remain unchanged.
+        static CpuState mvmva_fc_cpu{};
+        mvmva_fc_cpu = CpuState{};
+        mvmva_fc_cpu.write_cop0(12U, 1U << 30U);
+        mvmva_fc_cpu.write_gte_data(0U, 0x00030002U); // V0 = (2,3,4)
+        mvmva_fc_cpu.write_gte_data(1U, 4U);
+        mvmva_fc_cpu.write_gte_control(0U, 0x00001000U);
+        mvmva_fc_cpu.write_gte_control(2U, 0x00001000U);
+        mvmva_fc_cpu.write_gte_control(4U, 0x00001000U);
+        mvmva_fc_cpu.write_gte_control(21U, 0x00050000U);
+        mvmva_fc_cpu.write_gte_control(22U, 0x00060000U);
+        mvmva_fc_cpu.write_gte_control(23U, 0x00070000U);
+        if (!require(execute_instruction(
+                mvmva_fc_cpu, decode(0x4A004012U)) == StepResult::executed &&
+                mvmva_fc_cpu.read_gte_data(25U) == 2U &&
+                mvmva_fc_cpu.read_gte_data(26U) == 3U &&
+                mvmva_fc_cpu.read_gte_data(27U) == 4U &&
+                mvmva_fc_cpu.read_gte_data(9U) == 2U &&
+                mvmva_fc_cpu.read_gte_data(10U) == 3U &&
+                mvmva_fc_cpu.read_gte_data(11U) == 4U &&
+                mvmva_fc_cpu.read_gte_control(31U) == 0U,
+                "MVMVA preserves the FC translation hardware quirk"))
+            return false;
+
         // OP computes the IR vector cross product with the diagonal
         // elements of the rotation matrix.
         CpuState op_cpu{};
