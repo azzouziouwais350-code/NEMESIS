@@ -7,6 +7,7 @@
 #include <nemesis/mips/cpu_shared_clock_scheduler.hpp>
 #include <nemesis/mips/cpu_write_buffer.hpp>
 
+#include <algorithm>
 #include <bit>
 #include <cstdint>
 #include <limits>
