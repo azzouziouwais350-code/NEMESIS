@@ -194,6 +194,24 @@ auto test_mips_interpreter() -> bool {
                 "GPL applies SF scaling to prior MAC and IR output"))
             return false;
 
+        // GPL's 44-bit accumulator overflow must set the positive MAC1
+        // overflow flag before the shifted result is clamped into IR1.
+        CpuState gpl_overflow_cpu{};
+        gpl_overflow_cpu.write_cop0(12U, 1U << 30U);
+        gpl_overflow_cpu.write_gte_data(8U, 1U);
+        gpl_overflow_cpu.write_gte_data(9U, 1U);
+        gpl_overflow_cpu.write_gte_data(10U, 0U);
+        gpl_overflow_cpu.write_gte_data(11U, 0U);
+        gpl_overflow_cpu.write_gte_data(25U, 0x7FFFFFFFU);
+        if (!require(execute_instruction(gpl_overflow_cpu, decode(0x4A08003EU)) ==
+                StepResult::executed &&
+                gpl_overflow_cpu.read_gte_data(25U) == 0x00001001U &&
+                gpl_overflow_cpu.read_gte_data(9U) == 32767U &&
+                gpl_overflow_cpu.read_gte_control(31U) ==
+                    ((1U << 31U) | (1U << 30U) | (1U << 24U) | (1U << 21U)),
+                "GPL reports 44-bit MAC1 overflow and IR/RGB saturation"))
+            return false;
+
         // OP computes the IR vector cross product with the diagonal
         // elements of the rotation matrix.
         CpuState op_cpu{};
