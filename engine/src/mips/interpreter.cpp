@@ -1122,7 +1122,10 @@ static auto execute_instruction_impl(
             const auto minimum = limit_mode ? 0LL : -32768LL;
             const auto clamped = scaled < minimum ? minimum
                 : scaled > 32767LL ? 32767LL : scaled;
-            if (scaled < minimum || scaled > 32767LL)
+            // RTPS/RTPT always evaluate IR3's saturation flag with LM=0,
+            // even though the stored IR3 value still obeys the command's LM.
+            const auto flag_minimum = row == 2U ? -32768LL : minimum;
+            if (scaled < flag_minimum || scaled > 32767LL)
                 flag |= 1U << ir_saturation_bits[row];
             state.write_gte_data(mac_registers[row],
                 static_cast<std::uint32_t>(scaled));
