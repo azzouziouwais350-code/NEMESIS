@@ -324,11 +324,11 @@ auto check_cue_disc_boot_handoff() -> bool {
     {
         std::ofstream bin(second_track_bin_path, std::ios::binary);
         if (!bin) return fail(__LINE__);
-        const std::array<std::uint8_t, 2048U> pregap{};
-        bin.write(reinterpret_cast<const char*>(pregap.data()),
-                  static_cast<std::streamsize>(pregap.size()));
-        bin.write(reinterpret_cast<const char*>(pregap.data()),
-                  static_cast<std::streamsize>(pregap.size()));
+        const std::array<std::uint8_t, 2352U> audio_pregap{};
+        bin.write(reinterpret_cast<const char*>(audio_pregap.data()),
+                  static_cast<std::streamsize>(audio_pregap.size()));
+        bin.write(reinterpret_cast<const char*>(audio_pregap.data()),
+                  static_cast<std::streamsize>(audio_pregap.size()));
         for (const auto& sector : fixture.sectors) {
             bin.write(reinterpret_cast<const char*>(sector.data()),
                       static_cast<std::streamsize>(sector.size()));
@@ -340,7 +340,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         std::ofstream cue(second_track_cue_path, std::ios::binary);
         if (!cue) return fail(__LINE__);
         cue << "FILE \"boot-track2.bin\" BINARY\n"
-               "TRACK 01 MODE1/2048\n"
+               "TRACK 01 AUDIO\n"
                "INDEX 01 00:00:00\n"
                "TRACK 02 MODE1/2048\n"
                "INDEX 01 00:00:02\n";
@@ -361,6 +361,20 @@ auto check_cue_disc_boot_handoff() -> bool {
         second_track_machine.cpu().pc() != 0x80010000U ||
         second_track_machine.step() != nemesis::mips::StepResult::executed ||
         second_track_machine.cpu().read_gpr(8U) != 42U)
+        return fail(__LINE__);
+
+    nemesis::mips::PsxBootMachine automatic_second_track_machine{};
+    if (automatic_second_track_machine.insert_disc(second_track_cue_path) !=
+            nemesis::mips::PsxBootMachineMediaError::none)
+        return fail(__LINE__);
+    const auto automatic_second_track_boot =
+        automatic_second_track_machine.load_disc_executable(
+            automatic_directory, automatic_config, automatic_executable);
+    if (!automatic_second_track_boot ||
+        automatic_second_track_boot.executable_size != executable.size() ||
+        automatic_second_track_machine.cpu().pc() != 0x80010000U ||
+        automatic_second_track_machine.step() != nemesis::mips::StepResult::executed ||
+        automatic_second_track_machine.cpu().read_gpr(8U) != 42U)
         return fail(__LINE__);
 
     // The boot-machine owner keeps the bus, BIOS, DiscImage and its
