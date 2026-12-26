@@ -390,6 +390,24 @@ auto test_mips_interpreter() -> bool {
                 "MVMVA reports positive 44-bit accumulator overflow"))
             return false;
 
+        // A later negative product wraps an already-overflowed positive
+        // partial sum back to the original positive range. Hardware retains
+        // both overflow flags and the signed 44-bit wrap result.
+        static CpuState mvmva_cancel_overflow_cpu{};
+        mvmva_cancel_overflow_cpu = CpuState{};
+        mvmva_cancel_overflow_cpu.write_cop0(12U, 1U << 30U);
+        mvmva_cancel_overflow_cpu.write_gte_data(0U, 0x7FFF7FFFU);
+        mvmva_cancel_overflow_cpu.write_gte_control(0U, 0x80017FFFU);
+        mvmva_cancel_overflow_cpu.write_gte_control(5U, 0x7FFFFFFFU);
+        if (!require(execute_instruction(
+                mvmva_cancel_overflow_cpu, decode(0x4A080012U)) ==
+                    StepResult::executed &&
+                mvmva_cancel_overflow_cpu.read_gte_data(25U) == 0xFFFFF000U &&
+                mvmva_cancel_overflow_cpu.read_gte_data(9U) == 0x7FFFU &&
+                mvmva_cancel_overflow_cpu.read_gte_control(31U) == 0xC9000000U,
+                "MVMVA preserves intermediate positive and negative overflow flags"))
+            return false;
+
         // OP computes the IR vector cross product with the diagonal
         // elements of the rotation matrix.
         static CpuState op_cpu{};
