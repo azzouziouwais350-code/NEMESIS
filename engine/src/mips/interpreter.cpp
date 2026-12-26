@@ -1124,12 +1124,24 @@ static auto execute_instruction_impl(
             auto accumulator = translation_selector == 2U
                 ? std::int64_t{0} : translation[row] * 4096;
             const auto first_column = translation_selector == 2U ? 1U : 0U;
-            for (std::size_t column = first_column; column < 3U; ++column)
+            constexpr auto accumulator_mask = (std::uint64_t{1} << 44U) - 1U;
+            constexpr auto accumulator_sign = std::uint64_t{1} << 43U;
+            for (std::size_t column = first_column; column < 3U; ++column) {
                 accumulator += matrix[row * 3U + column] * vector[column];
-            if (accumulator > accumulator_max)
-                flag |= 1U << positive_overflow_bits[row];
-            if (accumulator < accumulator_min)
-                flag |= 1U << negative_overflow_bits[row];
+                if (accumulator > accumulator_max)
+                    flag |= 1U << positive_overflow_bits[row];
+                if (accumulator < accumulator_min)
+                    flag |= 1U << negative_overflow_bits[row];
+                // The GTE wraps the internal accumulator to signed 44-bit
+                // after each addition; a later term cannot erase an earlier
+                // overflow flag.
+                const auto wrapped = static_cast<std::uint64_t>(accumulator) &
+                    accumulator_mask;
+                accumulator = (wrapped & accumulator_sign) != 0U
+                    ? static_cast<std::int64_t>(wrapped) -
+                        (std::int64_t{1} << 44U)
+                    : static_cast<std::int64_t>(wrapped);
+            }
             const auto scaled = accumulator >> shift;
             const auto minimum = limit_mode ? 0LL : -32768LL;
             const auto clamped = scaled < minimum ? minimum
