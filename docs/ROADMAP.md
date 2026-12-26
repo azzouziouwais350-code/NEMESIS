@@ -294,3 +294,13 @@ A milestone is complete only when acceptance criteria, test evidence and known l
 - [x] Exercise a 5000-byte root extent (three sectors, with 904 valid bytes in the last sector), with target records in the final partial block. Workflow `51921953921` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
 
 **Limitations:** the synthetic guest still issues three explicitly generated root-sector reads; it does not yet loop over an arbitrary number of sectors from the PVD length. The guest SYSTEM.CNF scanner still recognizes the exact `BOOT = cdrom:\\` prefix, and nested guest directory traversal plus size-driven arbitrary EXE CD-ROM/DMA3 streaming remain incomplete. This is generated guest test firmware, not retail BIOS or Resident Evil 3 boot validation.
+
+
+## Host ISO directory streaming and nested path regressions — 2026-12-26
+
+- [x] Extend the host-side directory-entry streaming test to a 8704-byte root extent: five logical sectors, with only 512 bytes valid in the final sector. The target record exists only in that partial final block; the test verifies all five reads and the discovered record metadata.
+- [x] Inject failure on the fifth sector read and verify the scanner reports `sector_read_failed`, counts the failed attempt, and preserves the caller's previous output record.
+- [x] Add path-resolution coverage for two nested directory components (`DIR;1/SUB;1/GAME.EXE;1`), using independent extents and a one-sector scratch buffer.
+- [x] Workflows for commits `16f787d4` and `dd68a4d1` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
+
+**Scope:** these are host-side ISO scanner/path resolver regressions. They do not change the synthetic guest BIOS's three explicit root-sector CD-ROM/DMA3 requests, nor establish retail BIOS or Resident Evil 3 boot compatibility.
