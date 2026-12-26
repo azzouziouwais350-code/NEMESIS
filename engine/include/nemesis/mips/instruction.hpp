@@ -136,6 +136,7 @@ struct DecodedInstruction final {
     case Operation::swr:
         return rs_bit | rt_bit;
     case Operation::mtc0:
+        return instruction.coprocessor_register < 16U ? rt_bit : 0U;
     case Operation::mtc2:
     case Operation::ctc2:
         return rt_bit;
@@ -192,6 +193,7 @@ struct DecodedInstruction final {
     case Operation::lwr:
         return rt_bit;
     case Operation::mfc0:
+        return instruction.coprocessor_register < 16U ? rt_bit : 0U;
     case Operation::mfc2:
     case Operation::cfc2:
         return rt_bit;
