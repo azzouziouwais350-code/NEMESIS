@@ -291,14 +291,29 @@ auto check_cue_disc_boot_handoff() -> bool {
         if (!cue) return fail(__LINE__);
     }
 
-    // Build a second CUE view of the same BIN with the ISO volume on
-    // track 02. The production DiscImageTrackSource must use that track's
-    // INDEX 01 LBA when resolving ISO-relative sectors.
+    // Build a second CUE/BIN image with two leading sectors on track 01
+    // and the ISO volume on track 02. The second track's INDEX 01 position
+    // must be added to every ISO-relative sector read.
+    const auto second_track_bin_path = root / "boot-track2.bin";
+    {
+        std::ofstream bin(second_track_bin_path, std::ios::binary);
+        if (!bin) return fail(__LINE__);
+        const std::array<std::uint8_t, 2048U> pregap{};
+        bin.write(reinterpret_cast<const char*>(pregap.data()),
+                  static_cast<std::streamsize>(pregap.size()));
+        bin.write(reinterpret_cast<const char*>(pregap.data()),
+                  static_cast<std::streamsize>(pregap.size()));
+        for (const auto& sector : fixture.sectors) {
+            bin.write(reinterpret_cast<const char*>(sector.data()),
+                      static_cast<std::streamsize>(sector.size()));
+        }
+        if (!bin) return fail(__LINE__);
+    }
     const auto second_track_cue_path = root / "boot-track2.cue";
     {
         std::ofstream cue(second_track_cue_path, std::ios::binary);
         if (!cue) return fail(__LINE__);
-        cue << "FILE \"boot.bin\" BINARY\n"
+        cue << "FILE \"boot-track2.bin\" BINARY\n"
                "TRACK 01 MODE1/2048\n"
                "INDEX 01 00:00:00\n"
                "TRACK 02 MODE1/2048\n"
