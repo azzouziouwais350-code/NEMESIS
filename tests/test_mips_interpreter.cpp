@@ -218,6 +218,9 @@ auto test_mips_interpreter() -> bool {
         mvmva_cpu.write_cop0(12U, 1U << 30U);
         mvmva_cpu.write_gte_data(0U, 0x00030002U); // V0 = (2,3,4)
         mvmva_cpu.write_gte_data(1U, 4U);
+        mvmva_cpu.write_gte_data(20U, 0x11223344U);
+        mvmva_cpu.write_gte_data(21U, 0x55667788U);
+        mvmva_cpu.write_gte_data(22U, 0x99AABBCCU);
         mvmva_cpu.write_gte_control(0U, 0x00001000U); // RT11=1, RT12=0
         mvmva_cpu.write_gte_control(1U, 0U);
         mvmva_cpu.write_gte_control(2U, 0x00001000U); // RT22=1, RT23=0
@@ -234,6 +237,9 @@ auto test_mips_interpreter() -> bool {
                 mvmva_cpu.read_gte_data(9U) == 12U &&
                 mvmva_cpu.read_gte_data(10U) == 23U &&
                 mvmva_cpu.read_gte_data(11U) == 34U &&
+                mvmva_cpu.read_gte_data(20U) == 0x11223344U &&
+                mvmva_cpu.read_gte_data(21U) == 0x55667788U &&
+                mvmva_cpu.read_gte_data(22U) == 0x99AABBCCU &&
                 mvmva_cpu.read_gte_control(31U) == 0U,
                 "MVMVA transforms V0 with rotation matrix and translation"))
             return false;
