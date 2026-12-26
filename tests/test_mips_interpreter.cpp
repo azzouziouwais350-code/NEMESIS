@@ -537,6 +537,22 @@ auto test_mips_interpreter() -> bool {
                 "RTPS LM clamps negative IR component and sets saturation flag"))
             return false;
 
+        // RTPS stores IR3 using LM, but its IR3 saturation flag is
+        // evaluated as if LM were clear. A negative in-range IR3 therefore
+        // clamps to zero without setting FLAG.22.
+        static CpuState rtps_ir3_lm_cpu{};
+        rtps_ir3_lm_cpu = CpuState{};
+        rtps_ir3_lm_cpu.write_cop0(12U, 1U << 30U);
+        rtps_ir3_lm_cpu.write_gte_data(1U, 0xFFFFFFF6U);
+        rtps_ir3_lm_cpu.write_gte_control(4U, 0x00001000U);
+        if (!require(execute_instruction(
+                rtps_ir3_lm_cpu, decode(0x4A080401U)) == StepResult::executed &&
+                rtps_ir3_lm_cpu.read_gte_data(11U) == 0U &&
+                rtps_ir3_lm_cpu.read_gte_data(19U) == 0U &&
+                rtps_ir3_lm_cpu.read_gte_control(31U) == 0x80060000U,
+                "RTPS IR3 saturation flag ignores LM lower clamp"))
+            return false;
+
         // OP computes the IR vector cross product with the diagonal
         // elements of the rotation matrix.
         static CpuState op_cpu{};
