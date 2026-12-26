@@ -1195,13 +1195,21 @@ auto check_cue_disc_boot_handoff() -> bool {
     }
     std::uint32_t guest_root_directory_lba = 0U;
     std::uint32_t guest_root_directory_size = 0U;
-    if (machine.bus().read32(0x00009000U, guest_root_directory_lba) !=
-            nemesis::mips::MemoryAccess::success ||
+    const auto root_lba_read = machine.bus().read32(
+        0x00009000U, guest_root_directory_lba);
+    const auto root_size_read = machine.bus().read32(
+        0x00009004U, guest_root_directory_size);
+    if (root_lba_read != nemesis::mips::MemoryAccess::success ||
         guest_root_directory_lba != 4200U ||
-        machine.bus().read32(0x00009004U, guest_root_directory_size) !=
-            nemesis::mips::MemoryAccess::success ||
-        guest_root_directory_size != 6144U)
+        root_size_read != nemesis::mips::MemoryAccess::success ||
+        guest_root_directory_size != 6144U) {
+        std::fprintf(stderr,
+            "[BOOT] PVD root metadata LBA=%u size=%u read=%u/%u\\n",
+            guest_root_directory_lba, guest_root_directory_size,
+            static_cast<unsigned>(root_lba_read),
+            static_cast<unsigned>(root_size_read));
         return fail(__LINE__);
+    }
     for (std::size_t word_index = 0U; word_index < 512U; ++word_index) {
         std::uint32_t actual = 0U;
         const auto offset = word_index * 4U;
