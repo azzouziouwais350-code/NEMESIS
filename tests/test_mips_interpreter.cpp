@@ -474,6 +474,27 @@ auto test_mips_interpreter() -> bool {
                 "RTPS clamps reciprocal at the near-plane boundary"))
             return false;
 
+        // RTPS clamps both signed screen axes at their asymmetric limits.
+        static CpuState rtps_screen_limit_cpu{};
+        rtps_screen_limit_cpu = CpuState{};
+        rtps_screen_limit_cpu.write_cop0(12U, 1U << 30U);
+        rtps_screen_limit_cpu.write_gte_data(0U, 0x80007FFFU);
+        rtps_screen_limit_cpu.write_gte_data(1U, 1000U);
+        rtps_screen_limit_cpu.write_gte_control(0U, 0x00001000U);
+        rtps_screen_limit_cpu.write_gte_control(2U, 0x00001000U);
+        rtps_screen_limit_cpu.write_gte_control(4U, 0x00001000U);
+        rtps_screen_limit_cpu.write_gte_control(26U, 1000U);
+        if (!require(execute_instruction(
+                rtps_screen_limit_cpu, decode(0x4A080001U)) ==
+                    StepResult::executed &&
+                rtps_screen_limit_cpu.read_gte_data(25U) == 32767U &&
+                rtps_screen_limit_cpu.read_gte_data(26U) == 0xFFFF8000U &&
+                rtps_screen_limit_cpu.read_gte_data(27U) == 1000U &&
+                rtps_screen_limit_cpu.read_gte_data(14U) == 0xFC0003FFU &&
+                rtps_screen_limit_cpu.read_gte_control(31U) == 0x80006000U,
+                "RTPS clamps positive and negative screen coordinate limits"))
+            return false;
+
         // OP computes the IR vector cross product with the diagonal
         // elements of the rotation matrix.
         static CpuState op_cpu{};
