@@ -822,18 +822,9 @@ auto test_iso9660() -> bool {
         }
         return false;
     };
-    constexpr std::array<char, 18U> deep_boot_path{
-        'D','I','R',';','1','/','S','U','B',';','1','/','G','A','M','E','.','E'};
     // Include the explicit ISO version suffix on the final file component.
-    constexpr std::array<char, 19U> deep_boot_path_versioned{
-        'D','I','R',';','1','/','S','U','B',';','1','/','G','A','M','E','.','E','X'};
-    constexpr std::array<char, 20U> deep_boot_path_complete{
-        'D','I','R',';','1','/','S','U','B',';','1','/','G','A','M','E','.','E','X','E'};
     constexpr std::array<char, 22U> deep_boot_path_iso{
         'D','I','R',';','1','/','S','U','B',';','1','/','G','A','M','E','.','E','X','E',';','1'};
-    (void)deep_boot_path;
-    (void)deep_boot_path_versioned;
-    (void)deep_boot_path_complete;
     if (resolve_iso9660_path(
             descriptor, deep_boot_path_iso, directory_scratch,
             deep_path_reader, boot_file) != Iso9660Error::none ||
