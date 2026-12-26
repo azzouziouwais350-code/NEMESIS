@@ -412,6 +412,16 @@ auto test_cdrom_controller() -> bool {
             value != expected_value) return cdrom_test_fail(__LINE__);
     }
 
+    // A valid BCD track number absent from the TOC must return INT5 rather
+    // than a fabricated MSF position.
+    if (toc_bus.write8(base + 2U, 0x03U) != MemoryAccess::success ||
+        toc_bus.write8(base + 1U, CdromController::command_gettd) !=
+            MemoryAccess::success ||
+        toc_bus.cdrom().interrupt_flags() != 0x10U ||
+        toc_bus.read8(base + 1U, value) != MemoryAccess::success || value != 0x01U ||
+        toc_bus.read8(base + 1U, value) != MemoryAccess::success || value != 0x20U)
+        return cdrom_test_fail(__LINE__);
+
     // GetlocL reports error 80h when no sector header is available yet.
     PsxBus empty_location_bus{};
     if (empty_location_bus.write8(base, 0U) != MemoryAccess::success ||
