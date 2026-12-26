@@ -462,6 +462,18 @@ auto test_mips_interpreter() -> bool {
                 "RTPS transforms V0 and projects screen/depth FIFOs"))
             return false;
 
+        // At SZ3 == H/2, RTPS clamps the perspective reciprocal and
+        // raises the divide-overflow flag while preserving the depth FIFO.
+        static CpuState rtps_near_cpu{};
+        rtps_near_cpu = rtps_cpu;
+        rtps_near_cpu.write_gte_data(1U, 500U);
+        if (!require(execute_instruction(rtps_near_cpu, decode(0x4A080001U)) ==
+                StepResult::executed &&
+                rtps_near_cpu.read_gte_data(19U) == 500U &&
+                rtps_near_cpu.read_gte_control(31U) == 0x80020000U,
+                "RTPS clamps reciprocal at the near-plane boundary"))
+            return false;
+
         // OP computes the IR vector cross product with the diagonal
         // elements of the rotation matrix.
         static CpuState op_cpu{};
