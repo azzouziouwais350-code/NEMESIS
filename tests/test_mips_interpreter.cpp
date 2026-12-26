@@ -140,6 +140,51 @@ auto test_mips_interpreter() -> bool {
                 "GPF updates MAC/IR without changing the RGB FIFO"))
             return false;
 
+        // GPL accumulates IR*IR0 onto the previous MAC values. SF
+        // selects whether the prior MAC is restored to the 12-bit fixed
+        // point domain before accumulation.
+        CpuState gpl_cpu{};
+        gpl_cpu.write_cop0(12U, 1U << 30U);
+        gpl_cpu.write_gte_data(8U, 2U);
+        gpl_cpu.write_gte_data(9U, 3U);
+        gpl_cpu.write_gte_data(10U, 0xFFFCU);
+        gpl_cpu.write_gte_data(11U, 5U);
+        gpl_cpu.write_gte_data(25U, 10U);
+        gpl_cpu.write_gte_data(26U, 0xFFFFFFECU);
+        gpl_cpu.write_gte_data(27U, 30U);
+        if (!require(execute_instruction(gpl_cpu, decode(0x4A00003EU)) ==
+                StepResult::executed &&
+                gpl_cpu.read_gte_data(25U) == 16U &&
+                gpl_cpu.read_gte_data(26U) == 0xFFFFFFE4U &&
+                gpl_cpu.read_gte_data(27U) == 40U &&
+                gpl_cpu.read_gte_data(9U) == 16U &&
+                gpl_cpu.read_gte_data(10U) == 0xFFE4U &&
+                gpl_cpu.read_gte_data(11U) == 40U &&
+                gpl_cpu.read_gte_control(31U) == 0U,
+                "GPL accumulates products onto previous MAC values"))
+            return false;
+
+        CpuState gpl_scaled_cpu{};
+        gpl_scaled_cpu.write_cop0(12U, 1U << 30U);
+        gpl_scaled_cpu.write_gte_data(8U, 2U);
+        gpl_scaled_cpu.write_gte_data(9U, 3U);
+        gpl_scaled_cpu.write_gte_data(10U, 0xFFFCU);
+        gpl_scaled_cpu.write_gte_data(11U, 5U);
+        gpl_scaled_cpu.write_gte_data(25U, 1U);
+        gpl_scaled_cpu.write_gte_data(26U, 0xFFFFFFFEU);
+        gpl_scaled_cpu.write_gte_data(27U, 3U);
+        if (!require(execute_instruction(gpl_scaled_cpu, decode(0x4A08003EU)) ==
+                StepResult::executed &&
+                gpl_scaled_cpu.read_gte_data(25U) == 4102U &&
+                gpl_scaled_cpu.read_gte_data(26U) == 0xFFFFDFF8U &&
+                gpl_scaled_cpu.read_gte_data(27U) == 12298U &&
+                gpl_scaled_cpu.read_gte_data(9U) == 1U &&
+                gpl_scaled_cpu.read_gte_data(10U) == 0xFFFDU &&
+                gpl_scaled_cpu.read_gte_data(11U) == 3U &&
+                gpl_scaled_cpu.read_gte_control(31U) == 0U,
+                "GPL applies SF scaling to prior MAC and IR output"))
+            return false;
+
         // OP computes the IR vector cross product with the diagonal
         // elements of the rotation matrix.
         CpuState op_cpu{};
