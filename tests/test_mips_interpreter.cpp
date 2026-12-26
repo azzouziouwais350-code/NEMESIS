@@ -285,6 +285,28 @@ auto test_mips_interpreter() -> bool {
                 "MVMVA selects light matrix with BK translation"))
             return false;
 
+        // Matrix selector 3 exercises the documented MVMVA garbage
+        // matrix assembled from RGBC red, IR0, RT13 and RT22.
+        CpuState mvmva_garbage_cpu{};
+        mvmva_garbage_cpu.write_cop0(12U, 1U << 30U);
+        mvmva_garbage_cpu.write_gte_data(0U, 0x00030002U); // V0 = (2,3,4)
+        mvmva_garbage_cpu.write_gte_data(1U, 4U);
+        mvmva_garbage_cpu.write_gte_data(6U, 2U); // RGBC red
+        mvmva_garbage_cpu.write_gte_data(8U, 5U); // IR0
+        mvmva_garbage_cpu.write_gte_control(1U, 6U); // RT13
+        mvmva_garbage_cpu.write_gte_control(2U, 7U); // RT22
+        if (!require(execute_instruction(
+                mvmva_garbage_cpu, decode(0x4A0E6012U)) == StepResult::executed &&
+                mvmva_garbage_cpu.read_gte_data(25U) == 52U &&
+                mvmva_garbage_cpu.read_gte_data(26U) == 54U &&
+                mvmva_garbage_cpu.read_gte_data(27U) == 63U &&
+                mvmva_garbage_cpu.read_gte_data(9U) == 13U &&
+                mvmva_garbage_cpu.read_gte_data(10U) == 13U &&
+                mvmva_garbage_cpu.read_gte_data(11U) == 15U &&
+                mvmva_garbage_cpu.read_gte_control(31U) == 0U,
+                "MVMVA selects the hardware garbage matrix"))
+            return false;
+
         // OP computes the IR vector cross product with the diagonal
         // elements of the rotation matrix.
         CpuState op_cpu{};
