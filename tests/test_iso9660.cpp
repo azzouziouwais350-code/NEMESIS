@@ -795,6 +795,51 @@ auto test_iso9660() -> bool {
         found.extent_lba != 0xD4D4D4D4U)
         return fail(37);
 
+    // Resolve a path with more than one nested directory component.
+    // Each directory is fetched independently through the one-sector scratch.
+    constexpr std::array<std::uint8_t, 5U> subdirectory_name{
+        'S','U','B',';','1'};
+    std::array<std::uint8_t, 2048U> deep_root{};
+    std::array<std::uint8_t, 2048U> deep_level_one{};
+    std::array<std::uint8_t, 2048U> deep_level_two{};
+    make_directory_record_name(deep_root, 60U, 2048U, 0x02U, dir_name);
+    make_directory_record_name(deep_level_one, 61U, 2048U, 0x02U,
+                               subdirectory_name);
+    make_directory_record_name(deep_level_two, 40U, 64U, 0U, game_name);
+    const auto deep_path_reader = [&](std::uint32_t lba,
+        std::span<std::uint8_t, 2048U> bytes) {
+        if (lba == 20U) {
+            std::copy(deep_root.begin(), deep_root.end(), bytes.begin());
+            return true;
+        }
+        if (lba == 60U) {
+            std::copy(deep_level_one.begin(), deep_level_one.end(), bytes.begin());
+            return true;
+        }
+        if (lba == 61U) {
+            std::copy(deep_level_two.begin(), deep_level_two.end(), bytes.begin());
+            return true;
+        }
+        return false;
+    };
+    constexpr std::array<char, 18U> deep_boot_path{
+        'D','I','R',';','1','/','S','U','B',';','1','/','G','A','M','E','.','E'};
+    // Include the explicit ISO version suffix on the final file component.
+    constexpr std::array<char, 19U> deep_boot_path_versioned{
+        'D','I','R',';','1','/','S','U','B',';','1','/','G','A','M','E','.','E','X'};
+    constexpr std::array<char, 20U> deep_boot_path_complete{
+        'D','I','R',';','1','/','S','U','B',';','1','/','G','A','M','E','.','E','X','E'};
+    constexpr std::array<char, 22U> deep_boot_path_iso{
+        'D','I','R',';','1','/','S','U','B',';','1','/','G','A','M','E','.','E','X','E',';','1'};
+    (void)deep_boot_path;
+    (void)deep_boot_path_versioned;
+    (void)deep_boot_path_complete;
+    if (resolve_iso9660_path(
+            descriptor, deep_boot_path_iso, directory_scratch,
+            deep_path_reader, boot_file) != Iso9660Error::none ||
+        boot_file.extent_lba != 40U || boot_file.data_length != 64U)
+        return fail(38);
+
     std::array<std::uint8_t, 4096U> crossing{};
     for (std::size_t i = 0U; i < 60U; ++i)
         make_directory_record(
