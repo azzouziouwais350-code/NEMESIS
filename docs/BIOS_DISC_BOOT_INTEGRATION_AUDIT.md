@@ -455,3 +455,13 @@ The DMA3 streaming regression now covers one manually armed 1024-word request ac
 A separate CUE/BIN regression validates track-aware sector decoding through the default TOC-selected `DiscImageTrackSource`: consecutive absolute LBAs belong to MODE1/2352 and MODE2/2352 tracks, and each user-data read is decoded using the corresponding track format. The second track's header and subheader metadata are also checked. Workflow `51929217368` passed GCC, Clang and MSVC.
 
 **Boundary:** this improves evidence for multi-sector DMA and mixed-mode disc images; it does not prove complete CD-ROM hardware behavior. Guest firmware still emits fixed root-directory sector transactions and staged payload reads rather than using a general PVD-length-driven CD-ROM/DMA3 loop. Nested guest path traversal and arbitrary-length guest EXE streaming remain unfinished.
+
+
+## Latest TOC boundary regressions — 2026-12-26
+
+The current branch adds two focused `GetTD` checks to `tests/test_cdrom_controller.cpp`:
+
+- Querying the first track returns its start position in BCD MSF form; the synthetic track begins at 00:02:00.
+- Querying a valid BCD track number that is not present in the two-track TOC returns the controller's INT5 error response, rather than fabricating a track position.
+
+The follow-up GitHub Actions workflow `51930201215` completed successfully on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC. This validates the tested command cases only; it is not evidence of full CD-ROM fidelity or BIOS/game boot compatibility.
