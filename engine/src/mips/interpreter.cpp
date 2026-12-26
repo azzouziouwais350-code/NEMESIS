@@ -1037,6 +1037,93 @@ static auto execute_instruction_impl(
         state.write_gte_control(31U, flag);
         break;
     }
+    case Operation::gte_mvmva: {
+        constexpr std::uint32_t cop0_status_cu2 = 1U << 30U;
+        if ((state.read_cop0(cop0_status) & cop0_status_cu2) == 0U)
+            return StepResult::coprocessor_unusable_2;
+
+        const auto matrix_selector = (instruction.raw >> 17U) & 3U;
+        const auto vector_selector = (instruction.raw >> 15U) & 3U;
+        const auto translation_selector = (instruction.raw >> 13U) & 3U;
+        const auto shift = (instruction.raw & (1U << 19U)) != 0U ? 12U : 0U;
+        const bool limit_mode = (instruction.raw & (1U << 10U)) != 0U;
+
+        constexpr std::array<std::uint8_t, 5U> matrix_registers{
+            0U, 1U, 2U, 3U, 4U};
+        std::array<std::int64_t, 9U> matrix{};
+        for (std::size_t row = 0U; row < 3U; ++row) {
+            for (std::size_t column = 0U; column < 3U; ++column) {
+                const auto element = row * 3U + column;
+                const auto packed = state.read_gte_control(
+                    (matrix_selector == 0U ? 0U :
+                     matrix_selector == 1U ? 8U : 16U) + element / 2U);
+                const auto half = static_cast<std::uint16_t>(
+                    packed >> ((element & 1U) * 16U));
+                matrix[element] = static_cast<std::int16_t>(half);
+            }
+        }
+        if (matrix_selector == 3U) {
+            const auto red = static_cast<std::int64_t>(
+                state.read_gte_data(6U) & 0xFFU) * 16;
+            const auto ir0 = static_cast<std::int16_t>(
+                state.read_gte_data(8U) & 0xFFFFU);
+            const auto rt13 = static_cast<std::int16_t>(
+                state.read_gte_control(1U) & 0xFFFFU);
+            const auto rt22 = static_cast<std::int16_t>(
+                state.read_gte_control(2U) & 0xFFFFU);
+            matrix = {-red, red, ir0, rt13, rt13, rt13,
+                rt22, rt22, rt22};
+        }
+
+        constexpr std::array<std::uint8_t, 4U> vector_registers{0U, 2U, 4U, 9U};
+        const auto vector_base = vector_registers[vector_selector];
+        const std::array<std::int64_t, 3U> vector{
+            static_cast<std::int16_t>(
+                state.read_gte_data(vector_base) & 0xFFFFU),
+            static_cast<std::int16_t>(
+                state.read_gte_data(vector_base) >> 16U),
+            static_cast<std::int16_t>(
+                state.read_gte_data(vector_base + 1U) & 0xFFFFU)};
+        constexpr std::array<std::uint8_t, 3U> translation_registers{
+            5U, 13U, 21U};
+        std::array<std::int64_t, 3U> translation{};
+        if (translation_selector != 3U && translation_selector != 2U) {
+            const auto base = translation_registers[translation_selector];
+            for (std::size_t index = 0U; index < translation.size(); ++index)
+                translation[index] = signed_value(state.read_gte_control(base + index));
+        }
+
+        constexpr std::array<std::uint8_t, 3U> ir_registers{9U, 10U, 11U};
+        constexpr std::array<std::uint8_t, 3U> mac_registers{25U, 26U, 27U};
+        constexpr std::array<std::uint8_t, 3U> positive_overflow_bits{30U, 29U, 28U};
+        constexpr std::array<std::uint8_t, 3U> negative_overflow_bits{27U, 26U, 25U};
+        constexpr std::array<std::uint8_t, 3U> saturation_bits{24U, 23U, 22U};
+        constexpr auto accumulator_max = (std::int64_t{1} << 43U) - 1;
+        constexpr auto accumulator_min = -(std::int64_t{1} << 43U);
+        std::uint32_t flag = 0U;
+        for (std::size_t row = 0U; row < 3U; ++row) {
+            auto accumulator = translation[row] * 4096;
+            for (std::size_t column = 0U; column < 3U; ++column)
+                accumulator += matrix[row * 3U + column] * vector[column];
+            if (accumulator > accumulator_max)
+                flag |= 1U << positive_overflow_bits[row];
+            if (accumulator < accumulator_min)
+                flag |= 1U << negative_overflow_bits[row];
+            const auto scaled = accumulator >> shift;
+            const auto minimum = limit_mode ? 0LL : -32768LL;
+            const auto clamped = scaled < minimum ? minimum
+                : scaled > 32767LL ? 32767LL : scaled;
+            if (scaled < minimum || scaled > 32767LL)
+                flag |= 1U << saturation_bits[row];
+            state.write_gte_data(mac_registers[row],
+                static_cast<std::uint32_t>(accumulator));
+            state.write_gte_data(ir_registers[row],
+                static_cast<std::uint32_t>(clamped) & 0xFFFFU);
+        }
+        if (flag != 0U) flag |= 1U << 31U;
+        state.write_gte_control(31U, flag);
+        break;
+    }
     case Operation::gte_op: {
         constexpr std::uint32_t cop0_status_cu2 = 1U << 30U;
         if ((state.read_cop0(cop0_status) & cop0_status_cu2) == 0U)
