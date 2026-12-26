@@ -768,7 +768,7 @@ auto check_cue_disc_boot_handoff() -> bool {
             static_cast<std::uint16_t>(prefix_index)));
         emit_guest(guest_nop);
         emit_guest(guest_addiu(3U, 0U, boot_prefix[prefix_index]));
-        config_prefix_mismatches.push(
+        config_prefix_mismatches.push_back(
             emit_branch(guest_branch(0x14000000U, 2U, 3U)));
         emit_guest(guest_nop);
     }
