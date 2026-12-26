@@ -56,14 +56,17 @@ public:
     std::vector<std::array<std::uint8_t, 2048U>> sectors =
         std::vector<std::array<std::uint8_t, 2048U>>(4600U);
     std::uint32_t failing_absolute_lba{0xFFFFFFFFU};
+    std::uint8_t data_track_number{1U};
+    std::uint32_t data_track_start_lba{150U};
 
     auto read_user_data_sector(
         std::uint32_t absolute_lba,
         std::span<std::uint8_t> destination) noexcept -> bool override {
         if (absolute_lba == failing_absolute_lba ||
-            absolute_lba < 150U || destination.size() != 2048U)
+            absolute_lba < data_track_start_lba ||
+            destination.size() != 2048U)
             return false;
-        const auto iso_lba = absolute_lba - 150U;
+        const auto iso_lba = absolute_lba - data_track_start_lba;
         if (iso_lba >= sectors.size()) return false;
         std::copy(sectors[iso_lba].begin(), sectors[iso_lba].end(),
                   destination.begin());
@@ -73,8 +76,8 @@ public:
     auto get_track_start_lba(
         std::uint8_t track, std::uint32_t& absolute_lba) const noexcept
         -> bool override {
-        if (track != 1U) return false;
-        absolute_lba = 150U;
+        if (track != data_track_number) return false;
+        absolute_lba = data_track_start_lba;
         return true;
     }
 };
@@ -2110,6 +2113,26 @@ auto test_psx_exe_loader() -> bool {
         boot_state.read_gpr(28U) != 0x12345678U ||
         step_instruction(boot_state, boot_bus) != StepResult::executed ||
         boot_state.read_gpr(8U) != 42U)
+        return false;
+
+    // The selected ISO data track need not be track 1 or start at LBA 150.
+    // Rebase the same image on track 2 and verify that the loader uses the
+    // selected TOC entry rather than a hard-coded first-track offset.
+    auto second_data_track_disc = boot_disc;
+    second_data_track_disc.data_track_number = 2U;
+    second_data_track_disc.data_track_start_lba = 300U;
+    nemesis::mips::PsxBus second_data_track_bus{};
+    CpuState second_data_track_state{};
+    const auto second_data_track_result =
+        nemesis::mips::load_psx_exe_from_disc(
+            second_data_track_disc, 2U, second_data_track_state,
+            second_data_track_bus, boot_directory_scratch,
+            boot_config_scratch, boot_executable_buffer);
+    if (!second_data_track_result ||
+        second_data_track_result.executable_size != boot_fixture.size() ||
+        second_data_track_state.pc() != 0x80010000U ||
+        step_instruction(second_data_track_state, second_data_track_bus) !=
+            StepResult::executed || second_data_track_state.read_gpr(8U) != 42U)
         return false;
 
     // Exercise the real host disc-to-RAM path with an EXE whose payload
