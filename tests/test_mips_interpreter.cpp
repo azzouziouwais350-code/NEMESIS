@@ -342,6 +342,28 @@ auto test_mips_interpreter() -> bool {
                 "MVMVA preserves the FC translation hardware quirk"))
             return false;
 
+        // LM=1 clamps negative MVMVA results to zero while retaining the
+        // signed MAC accumulators and reporting IR1/IR3 saturation.
+        static CpuState mvmva_limit_cpu{};
+        mvmva_limit_cpu = CpuState{};
+        mvmva_limit_cpu.write_cop0(12U, 1U << 30U);
+        mvmva_limit_cpu.write_gte_data(0U, 0x0003FFFEU); // V0 = (-2,3,-4)
+        mvmva_limit_cpu.write_gte_data(1U, 0x0000FFFCU);
+        mvmva_limit_cpu.write_gte_control(0U, 0x00001000U);
+        mvmva_limit_cpu.write_gte_control(2U, 0x00001000U);
+        mvmva_limit_cpu.write_gte_control(4U, 0x00001000U);
+        if (!require(execute_instruction(
+                mvmva_limit_cpu, decode(0x4A000412U)) == StepResult::executed &&
+                mvmva_limit_cpu.read_gte_data(25U) == 0xFFFFFFFEU &&
+                mvmva_limit_cpu.read_gte_data(26U) == 3U &&
+                mvmva_limit_cpu.read_gte_data(27U) == 0xFFFFFFFCU &&
+                mvmva_limit_cpu.read_gte_data(9U) == 0U &&
+                mvmva_limit_cpu.read_gte_data(10U) == 3U &&
+                mvmva_limit_cpu.read_gte_data(11U) == 0U &&
+                mvmva_limit_cpu.read_gte_control(31U) == 0x81400000U,
+                "MVMVA applies LM lower saturation and FLAG bits"))
+            return false;
+
         // OP computes the IR vector cross product with the diagonal
         // elements of the rotation matrix.
         CpuState op_cpu{};
