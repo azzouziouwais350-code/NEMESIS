@@ -952,6 +952,8 @@ static auto execute_instruction_impl(
         constexpr std::array<std::uint8_t, 3U> ir_registers{9U, 10U, 11U};
         constexpr std::array<std::uint8_t, 3U> mac_registers{25U, 26U, 27U};
         constexpr std::array<std::uint8_t, 3U> saturation_bits{24U, 23U, 22U};
+        constexpr std::array<std::uint8_t, 3U> color_saturation_bits{21U, 20U, 19U};
+        std::uint32_t rgb = state.read_gte_data(6U) & 0xFF000000U;
         std::uint32_t flag = 0U;
         for (std::size_t index = 0U; index < ir_registers.size(); ++index) {
             const auto ir = static_cast<std::int16_t>(
@@ -967,7 +969,16 @@ static auto execute_instruction_impl(
                 static_cast<std::uint32_t>(scaled));
             state.write_gte_data(ir_registers[index],
                 static_cast<std::uint32_t>(clamped) & 0xFFFFU);
+            const auto color_component = scaled >> 4U;
+            const auto saturated_color = color_component < 0 ? 0LL
+                : color_component > 255LL ? 255LL : color_component;
+            if (color_component < 0 || color_component > 255LL)
+                flag |= 1U << color_saturation_bits[index];
+            rgb |= static_cast<std::uint32_t>(saturated_color) << (index * 8U);
         }
+        state.write_gte_data(20U, state.read_gte_data(21U));
+        state.write_gte_data(21U, state.read_gte_data(22U));
+        state.write_gte_data(22U, rgb);
         if (flag != 0U) flag |= 1U << 31U;
         state.write_gte_control(31U, flag);
         break;
@@ -985,6 +996,8 @@ static auto execute_instruction_impl(
         constexpr std::array<std::uint8_t, 3U> positive_overflow_bits{30U, 29U, 28U};
         constexpr std::array<std::uint8_t, 3U> negative_overflow_bits{27U, 26U, 25U};
         constexpr std::array<std::uint8_t, 3U> saturation_bits{24U, 23U, 22U};
+        constexpr std::array<std::uint8_t, 3U> color_saturation_bits{21U, 20U, 19U};
+        std::uint32_t rgb = state.read_gte_data(6U) & 0xFF000000U;
         constexpr auto accumulator_max = (std::int64_t{1} << 43U) - 1;
         constexpr auto accumulator_min = -(std::int64_t{1} << 43U);
         std::uint32_t flag = 0U;
@@ -1010,7 +1023,16 @@ static auto execute_instruction_impl(
                 static_cast<std::uint32_t>(accumulator));
             state.write_gte_data(ir_registers[index],
                 static_cast<std::uint32_t>(clamped) & 0xFFFFU);
+            const auto color_component = scaled >> 4U;
+            const auto saturated_color = color_component < 0 ? 0LL
+                : color_component > 255LL ? 255LL : color_component;
+            if (color_component < 0 || color_component > 255LL)
+                flag |= 1U << color_saturation_bits[index];
+            rgb |= static_cast<std::uint32_t>(saturated_color) << (index * 8U);
         }
+        state.write_gte_data(20U, state.read_gte_data(21U));
+        state.write_gte_data(21U, state.read_gte_data(22U));
+        state.write_gte_data(22U, rgb);
         if (flag != 0U) flag |= 1U << 31U;
         state.write_gte_control(31U, flag);
         break;
