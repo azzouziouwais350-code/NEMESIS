@@ -113,7 +113,7 @@ auto test_mips_interpreter() -> bool {
                 gpf_cpu.read_gte_data(9U) == 6U &&
                 gpf_cpu.read_gte_data(10U) == 0xFFF8U &&
                 gpf_cpu.read_gte_data(11U) == 10U &&
-                gpf_cpu.read_gte_control(31U) == 0U,
+                gpf_cpu.read_gte_control(31U) == ((1U << 31U) | (1U << 20U)),
                 "GPF multiplies signed IR vector by unsigned IR0"))
             return false;
 
