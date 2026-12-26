@@ -636,7 +636,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     emit_system_guest(0x34C65000U); // ori r6, r6, 0x5000
     emit_system_guest(0x3C0C8000U); // lui r12, 0x8000 (root buffer base)
     emit_system_guest(0x358C5000U); // ori r12, r12, 0x5000
-    emit_system_guest(0x3C09A000U); // lui r9, 0xA000 (uncached RAM metadata)
+    emit_system_guest(0x3C09A001U); // lui r9, 0xA001 (compensate signed 0x9004 offset)
     emit_system_guest(0x8D2D9004U); // lw r13, 0x9004(r9) (PVD root byte length)
     emit_system_guest(0U); // R3000A load delay
     emit_system_guest(0x018D6821U); // addu r13, r12, r13 (root extent end)
@@ -853,7 +853,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     emit_guest(0x34C65000U); // ori r6, r6, 0x5000
     emit_guest(0x3C0D8000U); // lui r13, 0x8000 (root buffer base)
     emit_guest(0x35AD5000U); // ori r13, r13, 0x5000
-    emit_guest(0x3C09A000U); // lui r9, 0xA000 (uncached RAM metadata)
+    emit_guest(0x3C09A001U); // lui r9, 0xA001 (compensate signed 0x9004 offset)
     emit_guest(0x8D2E9004U); // lw r14, 0x9004(r9) (PVD root byte length)
     emit_guest(guest_nop);
     emit_guest(0x01AE7021U); // addu r14, r13, r14 (root extent end)
