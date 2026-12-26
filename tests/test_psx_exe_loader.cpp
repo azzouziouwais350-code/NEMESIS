@@ -262,10 +262,11 @@ auto check_cue_disc_boot_handoff() -> bool {
     executable[nemesis::psx_exe_header_size + 0x17FCU] = std::byte{0xA1U};
     executable[nemesis::psx_exe_header_size + 0x17FDU] = std::byte{0xB2U};
     executable[nemesis::psx_exe_header_size + 0x17FEU] = std::byte{0xC3U};
-    // Keep the guest-visible root extent away from the previous fixture LBA:
-    // the BIOS guest must consume the PVD extent instead of relying on 4580.
+    // Keep the guest-visible root extent away from the previous fixture LBA,
+    // and make its final logical block partial (5000 bytes total). The guest
+    // must use the PVD-advertised byte length rather than a fixed 6144-byte bound.
     if (!populate_synthetic_boot_disc(
-            fixture, executable, false, false, 4200U, true, true, true, true))
+            fixture, executable, false, false, 4200U, true, true, true, true, 5000U))
         return fail(__LINE__);
     const auto bin_path = root / "boot.bin";
     const auto cue_path = root / "boot.cue";
@@ -1325,7 +1326,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     std::uint32_t guest_root_directory_size = 0U;
     if (machine.bus().read32(0x00009004U, guest_root_directory_size) !=
             nemesis::mips::MemoryAccess::success ||
-        guest_root_directory_size != 6144U)
+        guest_root_directory_size != 5000U)
         return fail(__LINE__);
     for (std::size_t response = 0U; response < 2U; ++response) {
         if (machine.bus().read8(cdrom_base + 1U, cdrom_response) !=
