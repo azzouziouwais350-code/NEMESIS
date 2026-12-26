@@ -1086,15 +1086,15 @@ static auto execute_instruction_impl(
                     ? static_cast<std::int64_t>(wrapped) - (std::int64_t{1} << 44U)
                     : static_cast<std::int64_t>(wrapped);
             }
-            translated[row] = accumulator;
             const auto scaled = accumulator >> shift;
+            translated[row] = scaled;
             const auto minimum = limit_mode ? 0LL : -32768LL;
             const auto clamped = scaled < minimum ? minimum
                 : scaled > 32767LL ? 32767LL : scaled;
             if (scaled < minimum || scaled > 32767LL)
                 flag |= 1U << ir_saturation_bits[row];
             state.write_gte_data(mac_registers[row],
-                static_cast<std::uint32_t>(accumulator));
+                static_cast<std::uint32_t>(scaled));
             state.write_gte_data(ir_registers[row],
                 static_cast<std::uint32_t>(clamped) & 0xFFFFU);
         }
@@ -1128,11 +1128,11 @@ static auto execute_instruction_impl(
         }
 
         const auto project = [&](std::size_t axis, std::uint8_t offset_register,
-                std::uint8_t fifo_register, std::uint8_t saturation_bit) {
+                std::uint8_t saturation_bit) {
             const auto offset = signed_value(state.read_gte_control(offset_register));
-            const auto mac0 = static_cast<std::int64_t>(quotient) *
-                static_cast<std::int64_t>(state.read_gte_data(ir_registers[axis]) &
-                    0xFFFFU) + offset;
+            const auto ir = static_cast<std::int16_t>(
+                state.read_gte_data(ir_registers[axis]) & 0xFFFFU);
+            const auto mac0 = static_cast<std::int64_t>(quotient) * ir + offset;
             if (mac0 > std::numeric_limits<std::int32_t>::max())
                 flag |= 1U << 16U;
             if (mac0 < std::numeric_limits<std::int32_t>::min())
@@ -1146,8 +1146,8 @@ static auto execute_instruction_impl(
             return static_cast<std::uint16_t>(clamped);
         };
 
-        const auto sx = project(0U, 24U, 14U, 14U);
-        const auto sy = project(1U, 25U, 14U, 13U);
+        const auto sx = project(0U, 24U, 14U);
+        const auto sy = project(1U, 25U, 13U);
         const auto screen_xy = static_cast<std::uint32_t>(sx) |
             (static_cast<std::uint32_t>(sy) << 16U);
 
