@@ -782,8 +782,8 @@ auto test_iso9660() -> bool {
     found.extent_lba = 0xD4D4D4D4U;
     const auto five_block_failure_reader = [&](std::uint32_t lba,
         std::span<std::uint8_t, 2048U> bytes) {
-        if (lba < 300U || lba >= 304U) return false;
         ++five_block_reads;
+        if (lba < 300U || lba >= 304U) return false;
         std::copy(five_block_data[lba - 300U].begin(),
                   five_block_data[lba - 300U].end(), bytes.begin());
         return true;
