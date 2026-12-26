@@ -2247,8 +2247,11 @@ auto test_psx_exe_loader() -> bool {
     // Exercise both ends of the bounded descriptor scan: a PVD at
     // the final accepted LBA (271) must load, while a PVD immediately beyond
     // the 256-sector scan window (272) must not be discovered.
-    auto last_descriptor_disc = boot_disc;
-    const auto primary_descriptor = boot_disc.sectors[16U];
+    SyntheticBootDisc last_descriptor_disc{};
+    if (!populate_synthetic_boot_disc(
+            last_descriptor_disc, boot_fixture, false, false, 300U))
+        return false;
+    const auto primary_descriptor = last_descriptor_disc.sectors[16U];
     for (std::uint32_t lba = 16U; lba < 271U; ++lba) {
         auto& descriptor = last_descriptor_disc.sectors[lba];
         descriptor.fill(0U);
@@ -2270,7 +2273,10 @@ auto test_psx_exe_loader() -> bool {
             StepResult::executed || last_descriptor_state.read_gpr(8U) != 42U)
         return false;
 
-    auto beyond_descriptor_disc = boot_disc;
+    SyntheticBootDisc beyond_descriptor_disc{};
+    if (!populate_synthetic_boot_disc(
+            beyond_descriptor_disc, boot_fixture, false, false, 300U))
+        return false;
     for (std::uint32_t lba = 16U; lba < 272U; ++lba) {
         auto& descriptor = beyond_descriptor_disc.sectors[lba];
         descriptor.fill(0U);
