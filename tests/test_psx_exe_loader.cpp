@@ -311,19 +311,27 @@ auto check_cue_disc_boot_handoff() -> bool {
                     return false;
                 }
             }
-            std::uint8_t root_length = 0U;
-            std::uint8_t root_identifier_length = 0U;
-            std::uint8_t boot_first = 0U;
-            std::uint8_t boot_last = 0U;
-            (void)machine.bus().read8(0x00005000U, root_length);
-            (void)machine.bus().read8(0x00005020U, root_identifier_length);
-            (void)machine.bus().read8(0x0000600EU, boot_first);
-            (void)machine.bus().read8(0x00006017U, boot_last);
+            std::uint32_t pvd_root_size = 0U;
+            std::uint8_t root_first_record_length = 0U;
+            std::uint8_t root_first_identifier_length = 0U;
+            std::array<std::uint8_t, 13U> root_first_identifier{};
+            (void)machine.bus().read32(0x00009004U, pvd_root_size);
+            (void)machine.bus().read8(0x00006000U, root_first_record_length);
+            (void)machine.bus().read8(0x00006020U, root_first_identifier_length);
+            for (std::size_t i = 0U; i < root_first_identifier.size(); ++i)
+                (void)machine.bus().read8(0x00006021U + static_cast<std::uint32_t>(i),
+                    root_first_identifier[i]);
             std::fprintf(stderr,
-                "[BOOT] guest routine step limit pc=%08X target=%08X r6=%08X r7=%08X r9=%08X root_len=%u root_idlen=%u boot=%02X..%02X\\n",
-                machine.cpu().pc(), stop_pc, machine.cpu().read_gpr(6U),
+                "[BOOT] guest routine step limit pc=%08X target=%08X r2=%08X r3=%08X r6=%08X r7=%08X r9=%08X r10=%08X r11=%08X r13=%08X r14=%08X root_size=%u record_len=%u id_len=%u id=%.*s\\n",
+                machine.cpu().pc(), stop_pc, machine.cpu().read_gpr(2U),
+                machine.cpu().read_gpr(3U), machine.cpu().read_gpr(6U),
                 machine.cpu().read_gpr(7U), machine.cpu().read_gpr(9U),
-                root_length, root_identifier_length, boot_first, boot_last);
+                machine.cpu().read_gpr(10U), machine.cpu().read_gpr(11U),
+                machine.cpu().read_gpr(13U), machine.cpu().read_gpr(14U),
+                pvd_root_size, root_first_record_length,
+                root_first_identifier_length,
+                static_cast<int>(root_first_identifier.size()),
+                reinterpret_cast<const char*>(root_first_identifier.data()));
             return machine.cpu().pc() == stop_pc;
         };
     if (machine.reset_for_bios_boot() !=
