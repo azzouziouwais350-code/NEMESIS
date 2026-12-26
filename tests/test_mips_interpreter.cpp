@@ -117,14 +117,15 @@ auto test_mips_interpreter() -> bool {
                 "GPF multiplies signed IR vector by unsigned IR0"))
             return false;
 
-        // GPF is an IR interpolation command: it updates MAC/IR and FLAG,
-        // but must not modify the RGB color FIFO.
+        // GPF also converts the scaled MAC values into RGB components,
+        // saturates them to 8 bits, and pushes one entry into the color FIFO.
         CpuState gpf_fifo_cpu{};
         gpf_fifo_cpu.write_cop0(12U, 1U << 30U);
         gpf_fifo_cpu.write_gte_data(8U, 0x1000U); // IR0 = 1.0
         gpf_fifo_cpu.write_gte_data(9U, 1U);
         gpf_fifo_cpu.write_gte_data(10U, 0xFFFFU);
         gpf_fifo_cpu.write_gte_data(11U, 1U);
+        gpf_fifo_cpu.write_gte_data(6U, 0xAB112233U); // RGBC.CODE = 0xAB
         gpf_fifo_cpu.write_gte_data(20U, 0x11111111U);
         gpf_fifo_cpu.write_gte_data(21U, 0x22222222U);
         gpf_fifo_cpu.write_gte_data(22U, 0x33333333U);
@@ -133,11 +134,12 @@ auto test_mips_interpreter() -> bool {
                 gpf_fifo_cpu.read_gte_data(25U) == 0x00001000U &&
                 gpf_fifo_cpu.read_gte_data(26U) == 0xFFFFF000U &&
                 gpf_fifo_cpu.read_gte_data(27U) == 0x00001000U &&
-                gpf_fifo_cpu.read_gte_data(20U) == 0x11111111U &&
-                gpf_fifo_cpu.read_gte_data(21U) == 0x22222222U &&
-                gpf_fifo_cpu.read_gte_data(22U) == 0x33333333U &&
-                gpf_fifo_cpu.read_gte_control(31U) == 0U,
-                "GPF updates MAC/IR without changing the RGB FIFO"))
+                gpf_fifo_cpu.read_gte_data(20U) == 0x22222222U &&
+                gpf_fifo_cpu.read_gte_data(21U) == 0x33333333U &&
+                gpf_fifo_cpu.read_gte_data(22U) == 0xABFF00FFU &&
+                gpf_fifo_cpu.read_gte_control(31U) ==
+                    ((1U << 31U) | (1U << 21U) | (1U << 20U) | (1U << 19U)),
+                "GPF saturates RGB and advances the color FIFO"))
             return false;
 
         // GPL accumulates IR*IR0 onto the previous MAC values. SF
