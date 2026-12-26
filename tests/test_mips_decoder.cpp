@@ -92,6 +92,13 @@ auto test_mips_decoder() -> bool {
     if (decode(0x01090818U).supported()) return false; // MULT with rd != 0
     if (decode(0x0109081AU).supported()) return false; // DIV with rd != 0
     if (decode(0x01094060U).supported()) return false; // ADD with shamt != 0
+    if (decode(0x00200003U).supported()) return false; // SRA with rs != 0
+    if (decode(0x00221847U).supported()) return false; // SRAV with shamt != 0
+    if (decode(0x00200012U).supported()) return false; // MFLO with rs != 0
+    if (decode(0x01000813U).supported()) return false; // MTLO with rd != 0
+    if (decode(0x01090819U).supported()) return false; // MULTU with rd != 0
+    if (decode(0x0109081BU).supported()) return false; // DIVU with rd != 0
+    if (decode(0x0120F849U).supported()) return false; // JALR with shamt != 0
 
     // Reserved-field validation for immediate and coprocessor encodings.
     if (decode(0x18080001U).supported()) return false; // BLEZ with rt != 0
@@ -147,6 +154,13 @@ auto test_mips_decoder() -> bool {
         nemesis::mips::writes_gpr(mfc0_absent_dependencies, 8U) ||
         nemesis::mips::gpr_read_mask(mtc0_absent_dependencies) != 0U ||
         nemesis::mips::reads_gpr(mtc0_absent_dependencies, 8U)) return false;
+
+    const auto bc0f_dependencies = decode(0x41000003U);
+    const auto bc0t_dependencies = decode(0x41010003U);
+    if (nemesis::mips::gpr_read_mask(bc0f_dependencies) != 0U ||
+        nemesis::mips::gpr_write_mask(bc0f_dependencies) != 0U ||
+        nemesis::mips::gpr_read_mask(bc0t_dependencies) != 0U ||
+        nemesis::mips::gpr_write_mask(bc0t_dependencies) != 0U) return false;
 
     const auto jal_dependencies = decode(0x0C123456U);
     const auto jalr_dependencies = decode(0x0120F809U); // jalr $ra, $t1

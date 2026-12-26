@@ -50,7 +50,7 @@ auto print_usage() -> void {
     std::cout
         << "NEMESIS boot diagnostic\n"
         << "  nemesis_boot --disc game.cue --bios bios.bin [--steps N]\n"
-        << "  nemesis_boot --disc game.cue --direct-exe [--steps N]\n"
+        << "  nemesis_boot --disc game.cue --direct-exe [--track N] [--steps N]\n"
         << "\n"
         << "BIOS mode executes the user-supplied 512 KiB PS1 BIOS.\n"
         << "Direct-EXE mode uses the development ISO/SYSTEM.CNF loader and\n"
@@ -83,6 +83,8 @@ auto main(int argc, char** argv) -> int {
     std::filesystem::path disc_path;
     std::filesystem::path bios_path;
     bool direct_exe = false;
+    bool track_was_specified = false;
+    std::uint8_t data_track_number = 1U;
     std::uint64_t instruction_limit = 100000U;
 
     for (int i = 1; i < argc; ++i) {
@@ -96,7 +98,7 @@ auto main(int argc, char** argv) -> int {
             continue;
         }
         if ((argument == "--disc" || argument == "--bios" ||
-             argument == "--steps") && i + 1 < argc) {
+             argument == "--steps" || argument == "--track") && i + 1 < argc) {
             const std::string_view value{argv[++i]};
             if (argument == "--disc") disc_path = value;
             else if (argument == "--bios") bios_path = value;
@@ -111,7 +113,8 @@ auto main(int argc, char** argv) -> int {
         return 2;
     }
 
-    if (disc_path.empty() || (direct_exe != bios_path.empty())) {
+    if (disc_path.empty() || (direct_exe != bios_path.empty()) ||
+        (track_was_specified && !direct_exe)) {
         print_usage();
         return 2;
     }
@@ -128,7 +131,8 @@ auto main(int argc, char** argv) -> int {
         std::vector<std::uint8_t> system_cnf_scratch(64U * 1024U);
         std::vector<std::byte> executable_buffer(guest_ram_size);
         const auto loaded = machine.load_disc_executable(
-            1U, directory_scratch, system_cnf_scratch, executable_buffer);
+            data_track_number, directory_scratch, system_cnf_scratch,
+            executable_buffer);
         if (!loaded) {
             std::cerr << "Direct PS-X EXE load failed (error="
                       << static_cast<unsigned>(loaded.error)

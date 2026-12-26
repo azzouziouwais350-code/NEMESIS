@@ -84,10 +84,10 @@ Run the user-supplied BIOS path:
 Or exercise the development ISO 9660 / SYSTEM.CNF / PS-X EXE direct-handoff path without BIOS execution:
 
 ```sh
-./build/nemesis_boot --direct-exe --disc /path/to/game.cue --steps 100000
+./build/nemesis_boot --direct-exe --disc /path/to/game.cue --track 1 --steps 100000
 ```
 
-The BIOS must be exactly 512 KiB. The direct-EXE mode deliberately bypasses BIOS execution; it is a development diagnostic, not equivalent to a retail boot. The launcher reports the guest PC and stops on unsupported execution results. No BIOS, disc image, executable or copyrighted game asset is bundled.
+The BIOS must be exactly 512 KiB. Direct-EXE mode defaults to data track 1; pass `--track N` to select another data track when a CUE image has a different track layout. This option is only used by direct-EXE mode. The direct-EXE mode deliberately bypasses BIOS execution; it is a development diagnostic, not equivalent to a retail boot. The launcher reports the guest PC and stops on unsupported execution results. No BIOS, disc image, executable or copyrighted game asset is bundled.
 
 ## Licensing
 
