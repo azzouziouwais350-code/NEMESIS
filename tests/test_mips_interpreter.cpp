@@ -78,6 +78,28 @@ auto test_mips_interpreter() -> bool {
                 "NCLIP writes triangle area to MAC0"))
             return false;
 
+        // AVSZ3/4 multiply the depth sum by their signed Z scale and
+        // write the clamped 12-bit-shifted result to OTZ.
+        CpuState depth_cpu{};
+        depth_cpu.write_cop0(12U, 1U << 30U);
+        depth_cpu.write_gte_data(17U, 100U);
+        depth_cpu.write_gte_data(18U, 200U);
+        depth_cpu.write_gte_data(19U, 300U);
+        depth_cpu.write_gte_control(29U, 0x1000U); // ZSF3 = 1.0
+        if (!require(execute_instruction(depth_cpu, decode(0x4A00002DU)) ==
+                StepResult::executed &&
+                depth_cpu.read_gte_data(7U) == 600U &&
+                depth_cpu.read_gte_data(24U) == 600U,
+                "AVSZ3 computes OTZ and MAC0"))
+            return false;
+        depth_cpu.write_gte_data(16U, 400U);
+        depth_cpu.write_gte_control(30U, 0x1000U); // ZSF4 = 1.0
+        if (!require(execute_instruction(depth_cpu, decode(0x4A00002EU)) ==
+                StepResult::executed &&
+                depth_cpu.read_gte_data(7U) == 1000U,
+                "AVSZ4 computes OTZ from four depths"))
+            return false;
+
         // User-mode COP2 access without Status.CU2 raises CpU with CE=2.
         GuestMemory memory{};
         CpuState cpu{};
