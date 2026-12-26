@@ -2212,16 +2212,22 @@ auto test_psx_exe_loader() -> bool {
         return false;
 
     // Exercise the complete host disc-to-EXE wrapper with a descriptor
-    // sequence whose PVD follows a boot record at LBA 16.
+    // sequence containing a boot record and supplementary descriptor
+    // before the PVD, so discovery must continue until type 1 is found.
     auto reordered_pvd_disc = boot_disc;
-    reordered_pvd_disc.sectors[17U] = reordered_pvd_disc.sectors[16U];
+    reordered_pvd_disc.sectors[18U] = reordered_pvd_disc.sectors[16U];
     auto& boot_record = reordered_pvd_disc.sectors[16U];
     boot_record.fill(0U);
     boot_record[0U] = 0U;
     constexpr std::array<std::uint8_t, 5U> volume_id{'C', 'D', '0', '0', '1'};
     std::copy(volume_id.begin(), volume_id.end(), boot_record.begin() + 1);
     boot_record[6U] = 1U;
-    auto& volume_terminator = reordered_pvd_disc.sectors[18U];
+    auto& supplementary_descriptor = reordered_pvd_disc.sectors[17U];
+    supplementary_descriptor.fill(0U);
+    supplementary_descriptor[0U] = 2U;
+    std::copy(volume_id.begin(), volume_id.end(), supplementary_descriptor.begin() + 1);
+    supplementary_descriptor[6U] = 1U;
+    auto& volume_terminator = reordered_pvd_disc.sectors[19U];
     volume_terminator.fill(0U);
     volume_terminator[0U] = 255U;
     std::copy(volume_id.begin(), volume_id.end(), volume_terminator.begin() + 1);
