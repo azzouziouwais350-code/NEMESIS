@@ -332,3 +332,12 @@ A milestone is complete only when acceptance criteria, test evidence and known l
 - [x] Workflow `51929217368` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
 
 **Scope:** these tests validate bounded DMA3 continuation and track-aware sector decoding. They do not establish full CD-ROM controller accuracy or retail-game boot compatibility. The generated guest BIOS still has explicitly emitted root-directory sector requests and fixed-size payload read stages; arbitrary-length, PVD-driven guest directory streaming and nested guest path traversal remain open.
+
+
+## CD-ROM TOC first-track position and invalid-track handling — 2026-12-26
+
+- [x] Verify `GetTD` reports the first track's start position as BCD MSF (00:02:00 for the synthetic first-track fixture).
+- [x] Verify a syntactically valid but absent track number is rejected with INT5 and the documented error response rather than being treated as a valid TOC entry.
+- [x] Workflow `51930156830` (first-track position) passed Ubuntu/GCC and Ubuntu/Clang; the follow-up workflow `51930201215` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
+
+**Scope:** these are deterministic TOC command regressions. They do not establish full CD-ROM command timing, complete TOC/session behavior, BIOS-mediated retail-disc boot, or game compatibility.
