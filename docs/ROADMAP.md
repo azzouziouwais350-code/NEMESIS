@@ -368,3 +368,6 @@ A milestone is complete only when acceptance criteria, test evidence and known l
 - [x] Implement the single-vertex rotation/translation stage, signed 44-bit MAC accumulation, SF/LM IR saturation, SZ FIFO, perspective reciprocal saturation, screen XY FIFO, MAC0 and IR0 depth-cue output.
 - [x] Add an identity-matrix regression for V0=(100,200,1000), H=1000, checking MAC1–3, IR1–3, SZ3, SXY2/SXY2 alias, IR0 and FLAG.
 - [ ] The reciprocal currently uses a deterministic integer quotient approximation; the PlayStation GTE's hardware UNR reciprocal table/inaccuracy still requires dedicated bit-exact validation. RTPT and the color/lighting command families remain unimplemented. This is not full GTE support or Resident Evil 3 boot validation.
+
+
+- [x] Add an RTPS near-plane boundary regression: with H=1000 and SZ3=500, the reciprocal is saturated and FLAG bit 17 plus the summary bit are asserted.
