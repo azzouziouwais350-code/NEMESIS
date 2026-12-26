@@ -246,7 +246,8 @@ auto test_mips_interpreter() -> bool {
 
         // The fourth MVMVA vector selector reads IR1/IR2/IR3 as
         // three independent sign-extended registers, not packed VXY data.
-        CpuState mvmva_ir_cpu{};
+        static CpuState mvmva_ir_cpu{};
+        mvmva_ir_cpu = CpuState{};
         mvmva_ir_cpu.write_cop0(12U, 1U << 30U);
         mvmva_ir_cpu.write_gte_data(9U, 5U);
         mvmva_ir_cpu.write_gte_data(10U, 0xFFFFFFFAU);
@@ -269,7 +270,8 @@ auto test_mips_interpreter() -> bool {
         // selector 1 uses the BK vector. This checks that the packed matrix
         // register layout and background-color translation are independent
         // of the rotation/TR path above.
-        CpuState mvmva_light_cpu{};
+        static CpuState mvmva_light_cpu{};
+        mvmva_light_cpu = CpuState{};
         mvmva_light_cpu.write_cop0(12U, 1U << 30U);
         mvmva_light_cpu.write_gte_data(0U, 0x00030002U); // V0 = (2,3,4)
         mvmva_light_cpu.write_gte_data(1U, 4U);
@@ -293,7 +295,8 @@ auto test_mips_interpreter() -> bool {
 
         // Matrix selector 3 exercises the documented MVMVA garbage
         // matrix assembled from RGBC red, IR0, RT13 and RT22.
-        CpuState mvmva_garbage_cpu{};
+        static CpuState mvmva_garbage_cpu{};
+        mvmva_garbage_cpu = CpuState{};
         mvmva_garbage_cpu.write_cop0(12U, 1U << 30U);
         mvmva_garbage_cpu.write_gte_data(0U, 0x00030002U); // V0 = (2,3,4)
         mvmva_garbage_cpu.write_gte_data(1U, 4U);
