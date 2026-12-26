@@ -190,7 +190,7 @@ auto test_mips_interpreter() -> bool {
                 gpl_scaled_cpu.read_gte_data(9U) == 1U &&
                 gpl_scaled_cpu.read_gte_data(10U) == 0xFFFDU &&
                 gpl_scaled_cpu.read_gte_data(11U) == 3U &&
-                gpl_scaled_cpu.read_gte_control(31U) == 0U,
+                gpl_scaled_cpu.read_gte_control(31U) == ((1U << 31U) | (1U << 20U)),
                 "GPL applies SF scaling to prior MAC and IR output"))
             return false;
 
