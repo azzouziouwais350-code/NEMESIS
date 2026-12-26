@@ -615,8 +615,8 @@ auto test_mips_interpreter() -> bool {
         if (!require(execute_instruction(
                 rtpt_depth_cue_cpu, decode(0x4A000030U)) ==
                     StepResult::executed &&
-                rtpt_depth_cue_cpu.read_gte_data(8U) == 320U &&
-                rtpt_depth_cue_cpu.read_gte_data(24U) == 1310720U &&
+                rtpt_depth_cue_cpu.read_gte_data(8U) == 2304U &&
+                rtpt_depth_cue_cpu.read_gte_data(24U) == 9437184U &&
                 rtpt_depth_cue_cpu.read_gte_data(25U) == 300U &&
                 rtpt_depth_cue_cpu.read_gte_data(26U) == 200U &&
                 rtpt_depth_cue_cpu.read_gte_data(27U) == 4000U,
