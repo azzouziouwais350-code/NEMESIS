@@ -351,6 +351,32 @@ auto test_mips_interpreter() -> bool {
                 "MVMVA FC suppresses first-column output but preserves its IR saturation flags"))
             return false;
 
+        // The discarded FC intermediate is always checked with LM=0,
+        // even when the command requests LM=1. Use negative FC translation
+        // values so the special path must preserve lower-limit saturation.
+        static CpuState mvmva_fc_limit_cpu{};
+        mvmva_fc_limit_cpu = CpuState{};
+        mvmva_fc_limit_cpu.write_cop0(12U, 1U << 30U);
+        mvmva_fc_limit_cpu.write_gte_data(0U, 0x00030002U);
+        mvmva_fc_limit_cpu.write_gte_data(1U, 4U);
+        mvmva_fc_limit_cpu.write_gte_control(0U, 0x00001000U);
+        mvmva_fc_limit_cpu.write_gte_control(2U, 0x00001000U);
+        mvmva_fc_limit_cpu.write_gte_control(4U, 0x00001000U);
+        mvmva_fc_limit_cpu.write_gte_control(21U, 0xFFFF0000U);
+        mvmva_fc_limit_cpu.write_gte_control(22U, 0xFFFF0000U);
+        mvmva_fc_limit_cpu.write_gte_control(23U, 0xFFFF0000U);
+        if (!require(execute_instruction(
+                mvmva_fc_limit_cpu, decode(0x4A084412U)) == StepResult::executed &&
+                mvmva_fc_limit_cpu.read_gte_data(25U) == 0U &&
+                mvmva_fc_limit_cpu.read_gte_data(26U) == 0x00003000U &&
+                mvmva_fc_limit_cpu.read_gte_data(27U) == 0x00004000U &&
+                mvmva_fc_limit_cpu.read_gte_data(9U) == 0U &&
+                mvmva_fc_limit_cpu.read_gte_data(10U) == 3U &&
+                mvmva_fc_limit_cpu.read_gte_data(11U) == 4U &&
+                mvmva_fc_limit_cpu.read_gte_control(31U) == 0x81C00000U,
+                "MVMVA FC uses LM=0 for discarded negative intermediate saturation"))
+            return false;
+
         // LM=1 clamps negative MVMVA results to zero while retaining the
         // signed MAC accumulators and reporting IR1/IR3 saturation.
         static CpuState mvmva_limit_cpu{};
