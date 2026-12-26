@@ -1402,10 +1402,10 @@ auto check_cue_disc_boot_handoff() -> bool {
         if (machine.step() != nemesis::mips::StepResult::executed) return fail(__LINE__);
     }
     if (machine.cpu().pc() != 0xBFC000C0U) return fail(__LINE__);
-    for (std::size_t instruction = 48U;
-         instruction < bios_program.size(); ++instruction) {
-        if (machine.step() != nemesis::mips::StepResult::executed) return fail(__LINE__);
-    }
+    const auto bios_pvd_scan_end_pc = 0xBFC00000U +
+        static_cast<std::uint32_t>(bios_program.size() * 4U);
+    if (!run_guest_program_until_pc(bios_pvd_scan_end_pc, 256U))
+        return fail(__LINE__);
     std::uint32_t guest_root_directory_lba = 0U;
     if (machine.bus().read32(0x00009000U, guest_root_directory_lba) !=
             nemesis::mips::MemoryAccess::success ||
