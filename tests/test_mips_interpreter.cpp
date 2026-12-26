@@ -48,7 +48,7 @@ auto test_mips_interpreter() -> bool {
                 cpu.has_pending_load(),
                 "CFC2 schedules a delayed GPR load"))
             return false;
-        if (!require(execute_instruction(cpu, decode(0x25080001U)) ==
+        if (!require(execute_instruction(cpu, decode(0x24090001U)) ==
                 StepResult::executed && cpu.read_gpr(8U) == 0x89ABCDEFU,
                 "CFC2 delayed load retires at the next instruction"))
             return false;
