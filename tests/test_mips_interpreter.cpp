@@ -568,6 +568,31 @@ auto test_mips_interpreter() -> bool {
                 "RTPT transforms three vertices and fills SXY/SZ FIFOs"))
             return false;
 
+        // A non-identity rotation matrix swaps X/Y for every RTPT vertex.
+        static CpuState rtpt_matrix_cpu{};
+        rtpt_matrix_cpu = CpuState{};
+        rtpt_matrix_cpu.write_cop0(12U, 1U << 30U);
+        rtpt_matrix_cpu.write_gte_data(0U, 0x00C80064U);
+        rtpt_matrix_cpu.write_gte_data(1U, 1000U);
+        rtpt_matrix_cpu.write_gte_data(2U, 0x006400C8U);
+        rtpt_matrix_cpu.write_gte_data(3U, 2000U);
+        rtpt_matrix_cpu.write_gte_data(4U, 0x0032FF9CU);
+        rtpt_matrix_cpu.write_gte_data(5U, 4000U);
+        rtpt_matrix_cpu.write_gte_control(0U, 0x10000000U); // R12=1
+        rtpt_matrix_cpu.write_gte_control(1U, 0x10000000U); // R21=1
+        rtpt_matrix_cpu.write_gte_control(4U, 0x00001000U); // R33=1
+        rtpt_matrix_cpu.write_gte_control(26U, 1000U);
+        if (!require(execute_instruction(
+                rtpt_matrix_cpu, decode(0x4A080030U)) == StepResult::executed &&
+                rtpt_matrix_cpu.read_gte_data(12U) == 0x006400C8U &&
+                rtpt_matrix_cpu.read_gte_data(13U) == 0x00C80064U &&
+                rtpt_matrix_cpu.read_gte_data(14U) == 0xFF9C0050U &&
+                rtpt_matrix_cpu.read_gte_data(25U) == 50U &&
+                rtpt_matrix_cpu.read_gte_data(26U) == 0xFFFFFF9CU &&
+                rtpt_matrix_cpu.read_gte_data(27U) == 4000U &&
+                rtpt_matrix_cpu.read_gte_control(31U) == 0U,
+                "RTPT applies non-identity rotation matrix to all vertices"))
+            return false;
         // RTPT accumulates FLAG conditions across all three vertices.
         // V0 exceeds the positive screen-X limit while V1/V2 remain centered;
         // the earlier saturation must survive the later successful transforms.
