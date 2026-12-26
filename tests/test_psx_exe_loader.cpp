@@ -1401,7 +1401,20 @@ auto check_cue_disc_boot_handoff() -> bool {
          instruction < bios_irq_handler.size(); ++instruction) {
         if (machine.step() != nemesis::mips::StepResult::executed) return fail(__LINE__);
     }
-    if (machine.cpu().pc() != 0xBFC000C0U) return fail(__LINE__);
+    if (machine.cpu().pc() != 0xBFC000C0U) {
+        std::uint32_t chcr = 0U, dicr = 0U, istat = 0U;
+        (void)machine.bus().read32(0x1F8010B8U, chcr);
+        (void)machine.bus().read32(0x1F8010F4U, dicr);
+        (void)machine.bus().read32(0x1F801070U, istat);
+        std::fprintf(stderr,
+            "[BOOT] ReadN IRQ return pc=%08X cause=%08X epc=%08X status=%08X cdrom=%02X chcr=%08X dicr=%08X istat=%08X\\n",
+            machine.cpu().pc(),
+            machine.cpu().read_cop0(nemesis::mips::cop0_cause),
+            machine.cpu().read_cop0(nemesis::mips::cop0_epc),
+            machine.cpu().read_cop0(nemesis::mips::cop0_status),
+            machine.bus().cdrom().interrupt_flags(), chcr, dicr, istat);
+        return fail(__LINE__);
+    }
     const auto bios_pvd_scan_end_pc = 0xBFC00000U +
         static_cast<std::uint32_t>(bios_program.size() * 4U);
     if (!run_guest_program_until_pc(bios_pvd_scan_end_pc, 256U))
