@@ -1373,6 +1373,15 @@ auto check_cue_disc_boot_handoff() -> bool {
                 nemesis::mips::MemoryAccess::success))
             return fail(__LINE__);
     }
+    // Leave only the DMA3 IRQ pending for the guest exception-handler
+    // regression; the CD-ROM's final sector-ready INT1 is acknowledged here.
+    if (machine.bus().write8(cdrom_base, 1U) !=
+            nemesis::mips::MemoryAccess::success ||
+        machine.bus().write8(cdrom_base + 3U, 0x01U) !=
+            nemesis::mips::MemoryAccess::success ||
+        machine.bus().write8(cdrom_base, 0U) !=
+            nemesis::mips::MemoryAccess::success)
+        return fail(__LINE__);
     // Resume guest firmware after the host advances device time. The guest
     // reads DMA3 completion state and acknowledges only IRQ3 through I_STAT.
     for (std::size_t instruction = 33U; instruction < 48U; ++instruction) {
