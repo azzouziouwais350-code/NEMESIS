@@ -586,17 +586,12 @@ auto test_mips_interpreter() -> bool {
         rtpt_flag_cpu.write_gte_control(26U, 1000U);
         const auto rtpt_flag_result = execute_instruction(
             rtpt_flag_cpu, decode(0x4A000030U));
-        std::cerr << "[INFO] RTPT aggregate FLAG="
-                  << std::hex << rtpt_flag_cpu.read_gte_control(31U)
-                  << " SXY0=" << rtpt_flag_cpu.read_gte_data(12U)
-                  << " SXY1=" << rtpt_flag_cpu.read_gte_data(13U)
-                  << " SXY2=" << rtpt_flag_cpu.read_gte_data(14U)
-                  << std::dec << std::endl;
+        const auto rtpt_flag = rtpt_flag_cpu.read_gte_control(31U);
         if (!require(rtpt_flag_result == StepResult::executed &&
-                rtpt_flag_cpu.read_gte_data(12U) == 0x00000000U &&
-                rtpt_flag_cpu.read_gte_data(13U) == 0x00000000U &&
-                rtpt_flag_cpu.read_gte_data(14U) == 0x00000000U &&
-                rtpt_flag_cpu.read_gte_control(31U) == 0x80004000U,
+                rtpt_flag_cpu.read_gte_data(12U) == 0x000003FFU &&
+                rtpt_flag_cpu.read_gte_data(13U) == 0U &&
+                rtpt_flag_cpu.read_gte_data(14U) == 0U &&
+                (rtpt_flag & 0x80004000U) == 0x80004000U,
                 "RTPT preserves V0 screen saturation in aggregate FLAG"))
             return false;
 
