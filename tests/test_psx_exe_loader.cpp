@@ -641,9 +641,22 @@ auto check_cue_disc_boot_handoff() -> bool {
     emit_system_guest(0U); // R3000A load delay
     emit_system_guest(0x018D6821U); // addu r13, r12, r13 (root extent end)
     const auto system_search_loop = bios_system_cnf_program.size();
+    emit_system_guest(0x00CD102BU); // sltu r2, r6, r13 (record pointer < extent end)
+    const auto system_pointer_out_of_bounds =
+        emit_system_branch(0x10400000U); // beq r2, r0, failure
+    emit_system_guest(0U);
     emit_system_guest(system_lbu(2U, 6U, 0U));
     emit_system_guest(0U);
     const auto system_empty_directory = emit_system_branch(0x10400000U);
+    emit_system_guest(0U);
+    emit_system_guest(0x00C22021U); // addu r4, r6, r2 (record end)
+    emit_system_guest(0x01A4282BU); // sltu r5, r13, r4 (record exceeds extent)
+    const auto system_record_out_of_bounds =
+        emit_system_branch(0x14A00000U); // bne r5, r0, failure
+    emit_system_guest(0U);
+    emit_system_guest(0x2C450021U); // sltiu r5, r2, 33 (shorter than ISO header)
+    const auto system_record_too_short =
+        emit_system_branch(0x14A00000U); // bne r5, r0, failure
     emit_system_guest(0U);
     emit_system_guest(system_lbu(3U, 6U, 32U));
     emit_system_guest(0U);
@@ -722,6 +735,9 @@ auto check_cue_disc_boot_handoff() -> bool {
     emit_system_guest(0U);
 
     patch_system_branch(system_empty_directory, system_skip_empty_block);
+    patch_system_branch(system_pointer_out_of_bounds, system_failure_loop);
+    patch_system_branch(system_record_out_of_bounds, system_failure_loop);
+    patch_system_branch(system_record_too_short, system_failure_loop);
     patch_system_branch(system_more_blocks, system_search_loop);
     patch_system_branch(system_wrong_identifier_length, system_advance_record);
     for (const auto branch : system_name_mismatches)
@@ -846,10 +862,23 @@ auto check_cue_disc_boot_handoff() -> bool {
     for (const auto mismatch : config_prefix_mismatches)
         patch_guest_branch(mismatch, config_scan_advance);
     const auto search_loop = bios_executable_program.size();
+    emit_guest(0x00CE102BU); // sltu r2, r6, r14 (record pointer < extent end)
+    const auto pointer_out_of_bounds = emit_branch(
+        guest_branch(0x10000000U, 2U, 0U)); // beq r2, r0, failure
+    emit_guest(guest_nop);
     emit_guest(guest_lbu(2U, 6U, 0U)); // current directory record length
     emit_guest(guest_nop);
     const auto empty_directory = emit_branch(
-        guest_branch(0x10000000U, 2U, 0U)); // beq r2, r0, failure
+        guest_branch(0x10000000U, 2U, 0U)); // beq r2, r0, skip block
+    emit_guest(guest_nop);
+    emit_guest(0x00C22021U); // addu r4, r6, r2 (record end)
+    emit_guest(0x01C4282BU); // sltu r5, r14, r4 (record exceeds extent)
+    const auto record_out_of_bounds = emit_branch(
+        guest_branch(0x14000000U, 5U, 0U)); // bne r5, r0, failure
+    emit_guest(guest_nop);
+    emit_guest(0x2C450021U); // sltiu r5, r2, 33 (shorter than ISO header)
+    const auto record_too_short = emit_branch(
+        guest_branch(0x14000000U, 5U, 0U)); // bne r5, r0, failure
     emit_guest(guest_nop);
     emit_guest(guest_lbu(3U, 6U, 32U)); // identifier length
     emit_guest(guest_nop);
@@ -937,6 +966,9 @@ auto check_cue_disc_boot_handoff() -> bool {
         guest_branch(0x14000000U, 2U, 0U)); // bne r2, r0, search
     emit_guest(guest_nop);
     const auto failure_loop = bios_executable_program.size();
+    patch_guest_branch(pointer_out_of_bounds, failure_loop);
+    patch_guest_branch(record_out_of_bounds, failure_loop);
+    patch_guest_branch(record_too_short, failure_loop);
     emit_guest(0x1000FFFFU); // beq r0, r0, failure
     emit_guest(guest_nop);
 
