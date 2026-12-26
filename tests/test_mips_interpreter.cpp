@@ -374,7 +374,8 @@ auto test_mips_interpreter() -> bool {
             return false;
 
         // A maximum positive translation plus a positive matrix product
-        // crosses the signed 44-bit GTE accumulator boundary.
+        // crosses the signed 44-bit boundary, wraps the accumulator, and
+        // therefore saturates IR1 at the negative limit.
         static CpuState mvmva_overflow_cpu{};
         mvmva_overflow_cpu = CpuState{};
         mvmva_overflow_cpu.write_cop0(12U, 1U << 30U);
@@ -384,7 +385,7 @@ auto test_mips_interpreter() -> bool {
         if (!require(execute_instruction(
                 mvmva_overflow_cpu, decode(0x4A000012U)) == StepResult::executed &&
                 mvmva_overflow_cpu.read_gte_data(25U) == 0x3FFEF001U &&
-                mvmva_overflow_cpu.read_gte_data(9U) == 0x7FFFU &&
+                mvmva_overflow_cpu.read_gte_data(9U) == 0x8000U &&
                 mvmva_overflow_cpu.read_gte_control(31U) == 0xC1000000U,
                 "MVMVA reports positive 44-bit accumulator overflow"))
             return false;
