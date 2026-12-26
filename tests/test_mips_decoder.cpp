@@ -40,7 +40,8 @@ auto test_mips_decoder() -> bool {
 
     const auto nclip = decode(0x4A000006U); // NCLIP
     if (nclip.operation != Operation::gte_nclip) return false;
-    if (decode(0x4A00002DU).operation != Operation::gte_avsz3 ||
+    if (decode(0x4A000028U).operation != Operation::gte_sqr ||
+        decode(0x4A00002DU).operation != Operation::gte_avsz3 ||
         decode(0x4A00002EU).operation != Operation::gte_avsz4)
         return false;
     if (decode(0x4A200006U).supported()) return false; // Invalid COP2 command rs.
