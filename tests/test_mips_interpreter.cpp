@@ -568,6 +568,31 @@ auto test_mips_interpreter() -> bool {
                 "RTPT transforms three vertices and fills SXY/SZ FIFOs"))
             return false;
 
+        // RTPT accumulates FLAG conditions across all three vertices.
+        // V0 exceeds the positive screen-X limit while V1/V2 remain centered;
+        // the earlier saturation must survive the later successful transforms.
+        static CpuState rtpt_flag_cpu{};
+        rtpt_flag_cpu = CpuState{};
+        rtpt_flag_cpu.write_cop0(12U, 1U << 30U);
+        rtpt_flag_cpu.write_gte_data(0U, 2000U);
+        rtpt_flag_cpu.write_gte_data(1U, 1000U);
+        rtpt_flag_cpu.write_gte_data(2U, 0U);
+        rtpt_flag_cpu.write_gte_data(3U, 1000U);
+        rtpt_flag_cpu.write_gte_data(4U, 0U);
+        rtpt_flag_cpu.write_gte_data(5U, 1000U);
+        rtpt_flag_cpu.write_gte_control(0U, 0x00001000U);
+        rtpt_flag_cpu.write_gte_control(2U, 0x00001000U);
+        rtpt_flag_cpu.write_gte_control(4U, 0x00001000U);
+        rtpt_flag_cpu.write_gte_control(26U, 1000U);
+        if (!require(execute_instruction(
+                rtpt_flag_cpu, decode(0x4A000030U)) == StepResult::executed &&
+                rtpt_flag_cpu.read_gte_data(12U) == 0x00000000U &&
+                rtpt_flag_cpu.read_gte_data(13U) == 0x00000000U &&
+                rtpt_flag_cpu.read_gte_data(14U) == 0x00000000U &&
+                rtpt_flag_cpu.read_gte_control(31U) == 0x80004000U,
+                "RTPT preserves V0 screen saturation in aggregate FLAG"))
+            return false;
+
         // RTPS stores IR3 using LM, but its IR3 saturation flag is
         // evaluated as if LM were clear. A negative in-range IR3 therefore
         // clamps to zero without setting FLAG.22.
