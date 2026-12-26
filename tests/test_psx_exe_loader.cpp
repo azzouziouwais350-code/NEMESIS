@@ -662,15 +662,15 @@ auto check_cue_disc_boot_handoff() -> bool {
     const auto system_record_out_of_bounds =
         emit_system_branch(0x15600000U); // bne r11, r0, failure
     emit_system_guest(0U);
-    emit_system_guest(0x2C4B002DU); // sltiu r11, r2, 45 (12-byte SYSTEM.CNF identifier)
-    const auto system_record_too_short =
-        emit_system_branch(0x15600000U); // bne r11, r0, failure
-    emit_system_guest(0U);
     emit_system_guest(system_lbu(3U, 6U, 32U));
     emit_system_guest(0U);
     emit_system_guest(system_addiu(8U, 0U, 12U));
     const auto system_wrong_identifier_length =
         emit_system_branch(0x14680000U); // bne r3, r8, advance
+    emit_system_guest(0U);
+    emit_system_guest(0x2C4B002DU); // matching identifier needs >=45 bytes
+    const auto system_record_too_short =
+        emit_system_branch(0x15600000U); // bne r11, r0, failure
     emit_system_guest(0U);
     std::vector<std::size_t> system_name_mismatches;
     for (std::size_t i = 0U; i < system_cnf_identifier.size(); ++i) {
@@ -884,15 +884,15 @@ auto check_cue_disc_boot_handoff() -> bool {
     const auto record_out_of_bounds = emit_branch(
         guest_branch(0x14000000U, 11U, 0U)); // bne r11, r0, failure
     emit_guest(guest_nop);
-    emit_guest(0x2C4B002EU); // sltiu r11, r2, 46 (13-byte executable identifier)
-    const auto record_too_short = emit_branch(
-        guest_branch(0x14000000U, 11U, 0U)); // bne r11, r0, failure
-    emit_guest(guest_nop);
     emit_guest(guest_lbu(3U, 6U, 32U)); // identifier length
     emit_guest(guest_nop);
     emit_guest(guest_addiu(12U, 0U, 13U));
     const auto wrong_identifier_length = emit_branch(
         guest_branch(0x14000000U, 3U, 12U)); // bne r3, r12, advance
+    emit_guest(guest_nop);
+    emit_guest(0x2C4B002EU); // matching identifier needs >=46 bytes
+    const auto record_too_short = emit_branch(
+        guest_branch(0x14000000U, 11U, 0U)); // bne r11, r0, failure
     emit_guest(guest_nop);
     emit_guest(guest_addiu(9U, 0U, 0U)); // comparison index
     const auto compare_loop = bios_executable_program.size();
