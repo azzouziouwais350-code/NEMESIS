@@ -650,7 +650,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     emit_system_guest(0xA0220001U);
     emit_system_guest(system_addiu(2U, 0U, 0x80U));
     emit_system_guest(0xA0220003U);
-    emit_system_guest(system_addiu(2U, 0U, 0x6000U));
+    emit_system_guest(system_addiu(2U, 0U, 0x6800U));
     emit_system_guest(0xAC820000U);
     emit_system_guest(system_addiu(2U, 0U, 512U));
     emit_system_guest(0xAC820004U);
@@ -760,7 +760,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // starts at byte 14. Search for the complete "BOOT = cdrom:\\" token,
     // then pass the following path to the directory-record matcher.
     emit_guest(0x3C078000U); // lui r7, 0x8000 (SYSTEM.CNF buffer)
-    emit_guest(0x34E76000U); // ori r7, r7, 0x6000
+    emit_guest(0x34E76800U); // ori r7, r7, 0x6800
     emit_guest(guest_addiu(8U, 0U, 0U)); // byte offset in SYSTEM.CNF
     const auto config_scan_loop = bios_executable_program.size();
     emit_guest(guest_addu(10U, 7U, 8U)); // current candidate
@@ -1372,7 +1372,7 @@ auto check_cue_disc_boot_handoff() -> bool {
             (static_cast<std::uint32_t>(expected[offset + 2U]) << 16U) |
             (static_cast<std::uint32_t>(expected[offset + 3U]) << 24U);
         if (machine.bus().read32(
-                0x00006000U + static_cast<std::uint32_t>(offset), actual) !=
+                0x00006800U + static_cast<std::uint32_t>(offset), actual) !=
                 nemesis::mips::MemoryAccess::success || actual != expected_word) {
             std::fprintf(stderr, "[BOOT] SYSTEM.CNF DMA mismatch word=%zu actual=%08X expected=%08X\\n",
                 word_index, actual, expected_word);
