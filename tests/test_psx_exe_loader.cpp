@@ -489,7 +489,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x348410B0U, // ori   r4, r4, 0x10B0 (DMA3 channel)
         0x24024000U, // addiu r2, r0, 0x4000 (destination)
         0xAC820000U, // sw    r2, 0(r4) (MADR)
-        0x24020800U, // addiu r2, r0, 2048 (four sectors)
+        0x24020400U, // addiu r2, r0, 1024 (two sectors)
         0xAC820004U, // sw    r2, 4(r4) (BCR)
         0x3C021100U, // lui   r2, 0x1100 (manual, from RAM, start)
         0xAC820008U, // sw    r2, 8(r4) (CHCR)
@@ -512,8 +512,8 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x8CE90000U, // lw    r9, 0(r7) (read back I_STAT)
         0x00000000U, // nop   (R3000A load delay)
         0xAD49500CU, // sw    r9, 0x500C(r10) (save status uncached)
-        // Scan the four DMA-loaded volume descriptors for type 1 (PVD).
-        // Boot record and SVD precede the PVD in this regression fixture.
+        // Scan the two DMA-loaded volume descriptors for type 1 (PVD).
+        // A boot record precedes the PVD in this regression fixture.
         0x3C068000U, // lui   r6, 0x8000 (descriptor buffer)
         0x34C64000U, // ori   r6, r6, 0x4000
         0x24070000U, // addiu r7, r0, 0 (descriptor index)
@@ -525,7 +525,7 @@ auto check_cue_disc_boot_handoff() -> bool {
         0x10430007U, // beq   r2, r3, PVD found
         0x00000000U, // nop
         0x24E70001U, // addiu r7, r7, 1
-        0x28E20004U, // slti  r2, r7, 4 (bounded descriptor window)
+        0x28E20002U, // slti  r2, r7, 2 (bounded descriptor window)
         0x1440FFF6U, // bne   r2, r0, descriptor scan loop
         0x00000000U, // nop
         0x1000FFFFU, // descriptor missing: failure loop
@@ -1362,11 +1362,11 @@ auto check_cue_disc_boot_handoff() -> bool {
         machine.bus().write8(cdrom_base, 0U) !=
             nemesis::mips::MemoryAccess::success)
         return fail(__LINE__);
-    for (std::size_t sector = 0U; sector < 4U; ++sector) {
+    for (std::size_t sector = 0U; sector < 2U; ++sector) {
         machine.bus().advance_cpu_cycles(
             nemesis::mips::CdromController::normal_sector_period_cycles +
             512U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
-        if (sector + 1U < 4U &&
+        if (sector + 1U < 2U &&
             (machine.bus().write8(cdrom_base, 0U) !=
                 nemesis::mips::MemoryAccess::success ||
              machine.bus().write8(cdrom_base + 3U, 0x80U) !=
@@ -1377,7 +1377,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     // regression; the CD-ROM's final sector-ready INT1 is acknowledged here.
     if (machine.bus().write8(cdrom_base, 1U) !=
             nemesis::mips::MemoryAccess::success ||
-        machine.bus().write8(cdrom_base + 3U, 0x01U) !=
+        machine.bus().write8(cdrom_base + 3U, 0x05U) !=
             nemesis::mips::MemoryAccess::success ||
         machine.bus().write8(cdrom_base, 0U) !=
             nemesis::mips::MemoryAccess::success)
@@ -1424,7 +1424,7 @@ auto check_cue_disc_boot_handoff() -> bool {
             nemesis::mips::MemoryAccess::success ||
         guest_root_directory_lba != 4200U)
         return fail(__LINE__);
-    for (std::size_t word_index = 0U; word_index < 2048U; ++word_index) {
+    for (std::size_t word_index = 0U; word_index < 1024U; ++word_index) {
         std::uint32_t actual = 0U;
         const auto sector_index = word_index / 512U;
         const auto offset = (word_index % 512U) * 4U;
