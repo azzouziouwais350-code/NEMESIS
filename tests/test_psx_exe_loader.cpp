@@ -656,7 +656,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     emit_system_guest(0U);
     emit_system_guest(0x2C4B002DU); // sltiu r11, r2, 45 (12-byte SYSTEM.CNF identifier)
     const auto system_record_too_short =
-        emit_system_branch(0x14A00000U); // bne r5, r0, failure
+        emit_system_branch(0x15600000U); // bne r11, r0, failure
     emit_system_guest(0U);
     emit_system_guest(system_lbu(3U, 6U, 32U));
     emit_system_guest(0U);
