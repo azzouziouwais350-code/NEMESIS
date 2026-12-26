@@ -154,6 +154,10 @@ auto test_mips_interpreter() -> bool {
         gpl_cpu.write_gte_data(25U, 10U);
         gpl_cpu.write_gte_data(26U, 0xFFFFFFECU);
         gpl_cpu.write_gte_data(27U, 30U);
+        gpl_cpu.write_gte_data(6U, 0xAA112233U);
+        gpl_cpu.write_gte_data(20U, 0x11111111U);
+        gpl_cpu.write_gte_data(21U, 0x22222222U);
+        gpl_cpu.write_gte_data(22U, 0x33333333U);
         if (!require(execute_instruction(gpl_cpu, decode(0x4A00003EU)) ==
                 StepResult::executed &&
                 gpl_cpu.read_gte_data(25U) == 16U &&
@@ -162,8 +166,11 @@ auto test_mips_interpreter() -> bool {
                 gpl_cpu.read_gte_data(9U) == 16U &&
                 gpl_cpu.read_gte_data(10U) == 0xFFE4U &&
                 gpl_cpu.read_gte_data(11U) == 40U &&
-                gpl_cpu.read_gte_control(31U) == 0U,
-                "GPL accumulates products onto previous MAC values"))
+                gpl_cpu.read_gte_data(20U) == 0x22222222U &&
+                gpl_cpu.read_gte_data(21U) == 0x33333333U &&
+                gpl_cpu.read_gte_data(22U) == 0xAA020001U &&
+                gpl_cpu.read_gte_control(31U) == ((1U << 31U) | (1U << 20U)),
+                "GPL accumulates MAC, saturates RGB and advances the color FIFO"))
             return false;
 
         CpuState gpl_scaled_cpu{};
