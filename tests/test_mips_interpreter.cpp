@@ -66,6 +66,18 @@ auto test_mips_interpreter() -> bool {
     }
 
     {
+        // NCLIP computes the signed screen-space triangle area into MAC0.
+        CpuState gte_cpu{};
+        gte_cpu.write_cop0(12U, 1U << 30U);
+        gte_cpu.write_gte_data(12U, 0U);             // SXY0 = (0, 0)
+        gte_cpu.write_gte_data(13U, 10U);            // SXY1 = (10, 0)
+        gte_cpu.write_gte_data(14U, 10U << 16U);      // SXY2 = (0, 10)
+        if (!require(execute_instruction(gte_cpu, decode(0x4A000006U)) ==
+                StepResult::executed &&
+                gte_cpu.read_gte_data(24U) == 100U,
+                "NCLIP writes triangle area to MAC0"))
+            return false;
+
         // User-mode COP2 access without Status.CU2 raises CpU with CE=2.
         GuestMemory memory{};
         CpuState cpu{};
