@@ -369,7 +369,8 @@ A milestone is complete only when acceptance criteria, test evidence and known l
 - [x] Add an identity-matrix regression for V0=(100,200,1000), H=1000, checking MAC1–3, IR1–3, SZ3, SXY2/SXY2 alias, IR0 and FLAG.
 - [x] Replace exact integer division with the documented 257-entry GTE UNR reciprocal-table formula and Newton-Raphson refinement; add a regression vector (H=1000, SZ3=501) that distinguishes the hardware approximation from exact division. The generated table formula is derived from the published table equation rather than copied as a literal 257-byte array.
 - [x] Add RTPS IR3 saturation coverage: with LM=1, stored negative IR3 clamps to zero while FLAG.22 is evaluated with LM=0.
-- [ ] RTPT and the color/lighting command families remain unimplemented. This is not full GTE support or Resident Evil 3 boot validation.
+- [x] Decode and implement RTPT (function 0x30) by applying the RTPS transform to V0, V1 and V2, pushing three SXY/SZ results, retaining V2 in MAC/IR and computing depth cueing from V2. A triple-vertex FIFO regression covers the identity-matrix path.
+- [ ] The color/lighting command families remain unimplemented. This is not full GTE support or Resident Evil 3 boot validation.
 
 
 - [x] Add an RTPS near-plane boundary regression: with H=1000 and SZ3=500, the reciprocal is saturated and FLAG bit 17 plus the summary bit are asserted.
