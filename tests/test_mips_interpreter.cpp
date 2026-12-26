@@ -89,7 +89,7 @@ auto test_mips_interpreter() -> bool {
         if (!require(execute_instruction(depth_cpu, decode(0x4A00002DU)) ==
                 StepResult::executed &&
                 depth_cpu.read_gte_data(7U) == 600U &&
-                depth_cpu.read_gte_data(24U) == 600U,
+                depth_cpu.read_gte_data(24U) == 2457600U,
                 "AVSZ3 computes OTZ and MAC0"))
             return false;
         depth_cpu.write_gte_data(16U, 400U);
