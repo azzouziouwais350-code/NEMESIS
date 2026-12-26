@@ -942,8 +942,7 @@ static auto execute_instruction_impl(
     case Operation::ctc2: {
         constexpr std::uint32_t cop0_status_cu2 = 1U << 30U;
         const auto status = state.read_cop0(cop0_status);
-        if ((status & cop0_status_ku_current) != 0U &&
-            (status & cop0_status_cu2) == 0U)
+        if ((status & cop0_status_cu2) == 0U)
             return StepResult::coprocessor_unusable_2;
         const auto reg = instruction.coprocessor_register;
         if (operation == Operation::mfc2 || operation == Operation::cfc2) {
