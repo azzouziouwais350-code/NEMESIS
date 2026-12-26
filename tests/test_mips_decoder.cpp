@@ -43,6 +43,8 @@ auto test_mips_decoder() -> bool {
     if (decode(0x4A00002DU).operation != Operation::gte_avsz3 ||
         decode(0x4A00002EU).operation != Operation::gte_avsz4)
         return false;
+    if (decode(0x4A200006U).supported()) return false; // Invalid COP2 command rs.
+
 
     const auto mfc0 = decode(0x40086000U);
     if (mfc0.operation != Operation::mfc0 || mfc0.rt != 8U ||
