@@ -17,7 +17,7 @@ enum class Operation : std::uint8_t {
     sb, sh, swl, sw, swr,
     lwc0, swc0,
     cop0_nop, mfc0, mtc0, rfe,
-    mfc2, cfc2, mtc2, ctc2, gte_nclip, gte_avsz3, gte_avsz4, gte_sqr
+    mfc2, cfc2, mtc2, ctc2, gte_nclip, gte_avsz3, gte_avsz4, gte_sqr, gte_op
 };
 
 struct DecodedInstruction final {
@@ -311,6 +311,7 @@ struct DecodedInstruction final {
         } else if (result.rs == 0x10U) {
             switch (word & 0x3FU) {
             case 0x06: result.operation = Operation::gte_nclip; break;
+            case 0x0C: result.operation = Operation::gte_op; break;
             case 0x28: result.operation = Operation::gte_sqr; break;
             case 0x2D: result.operation = Operation::gte_avsz3; break;
             case 0x2E: result.operation = Operation::gte_avsz4; break;
