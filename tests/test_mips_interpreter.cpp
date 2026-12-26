@@ -537,6 +537,37 @@ auto test_mips_interpreter() -> bool {
                 "RTPS LM clamps negative IR component and sets saturation flag"))
             return false;
 
+        // RTPT transforms V0, V1 and V2 in order, filling all three
+        // SXY stages and the newest three SZ stages. MAC/IR retain V2.
+        static CpuState rtpt_cpu{};
+        rtpt_cpu = CpuState{};
+        rtpt_cpu.write_cop0(12U, 1U << 30U);
+        rtpt_cpu.write_gte_data(0U, 0x00C80064U); // V0=(100,200)
+        rtpt_cpu.write_gte_data(1U, 1000U);
+        rtpt_cpu.write_gte_data(2U, 0x006400C8U); // V1=(200,100)
+        rtpt_cpu.write_gte_data(3U, 2000U);
+        rtpt_cpu.write_gte_data(4U, 0x0032FF9CU); // V2=(-100,50)
+        rtpt_cpu.write_gte_data(5U, 4000U);
+        rtpt_cpu.write_gte_control(0U, 0x00001000U);
+        rtpt_cpu.write_gte_control(2U, 0x00001000U);
+        rtpt_cpu.write_gte_control(4U, 0x00001000U);
+        rtpt_cpu.write_gte_control(26U, 1000U);
+        if (!require(decode(0x4A080030U).operation == Operation::gte_rtpt &&
+                execute_instruction(rtpt_cpu, decode(0x4A080030U)) ==
+                    StepResult::executed &&
+                rtpt_cpu.read_gte_data(12U) == 0x00C80064U &&
+                rtpt_cpu.read_gte_data(13U) == 0x00320064U &&
+                rtpt_cpu.read_gte_data(14U) == 0x000CFFE7U &&
+                rtpt_cpu.read_gte_data(16U) == 1000U &&
+                rtpt_cpu.read_gte_data(17U) == 2000U &&
+                rtpt_cpu.read_gte_data(18U) == 4000U &&
+                rtpt_cpu.read_gte_data(25U) == 0xFFFFFF9CU &&
+                rtpt_cpu.read_gte_data(26U) == 50U &&
+                rtpt_cpu.read_gte_data(27U) == 4000U &&
+                rtpt_cpu.read_gte_control(31U) == 0U,
+                "RTPT transforms three vertices and fills SXY/SZ FIFOs"))
+            return false;
+
         // RTPS stores IR3 using LM, but its IR3 saturation flag is
         // evaluated as if LM were clear. A negative in-range IR3 therefore
         // clamps to zero without setting FLAG.22.
