@@ -266,3 +266,12 @@ A milestone is complete only when acceptance criteria, test evidence and known l
 - [x] Preserve the expected executable size, entry PC, GP value and execution marker after boot discovery and loading.
 - [x] Workflow `51853634400` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
 - [ ] This validates the host ISO scanner and loader only. It does not turn the synthetic guest BIOS's three explicit root-sector requests into an extent-size-driven loop, and it does not validate retail BIOS or Resident Evil 3 boot compatibility.
+
+
+## Transactional failure during multi-sector PS-X EXE disc loading — 2026-12-26
+
+- [x] Add a regression that fails the final sector read of a multi-sector executable after earlier sectors have been read successfully.
+- [x] Verify the disc loader reports ISO sector-read failure and does not publish a partial CPU handoff: PC and a sentinel GPR remain unchanged.
+- [x] Verify guest RAM and the caller-owned executable buffer retain their pre-call contents after the failed load.
+- [x] Workflow `51915927636` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
+- [ ] This validates host-side transactional failure handling. It does not implement a generic guest BIOS CD-ROM/DMA3 payload loop or establish retail-game compatibility.
