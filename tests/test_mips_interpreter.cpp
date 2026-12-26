@@ -259,6 +259,32 @@ auto test_mips_interpreter() -> bool {
                 "MVMVA selects the separate IR vector registers"))
             return false;
 
+        // Matrix selector 1 uses the light matrix and translation
+        // selector 1 uses the BK vector. This checks that the packed matrix
+        // register layout and background-color translation are independent
+        // of the rotation/TR path above.
+        CpuState mvmva_light_cpu{};
+        mvmva_light_cpu.write_cop0(12U, 1U << 30U);
+        mvmva_light_cpu.write_gte_data(0U, 0x00030002U); // V0 = (2,3,4)
+        mvmva_light_cpu.write_gte_data(1U, 4U);
+        mvmva_light_cpu.write_gte_control(8U, 0x00002000U); // L11=2
+        mvmva_light_cpu.write_gte_control(10U, 0x00003000U); // L22=3
+        mvmva_light_cpu.write_gte_control(12U, 0x00004000U); // L33=4
+        mvmva_light_cpu.write_gte_control(13U, 10U); // BK1
+        mvmva_light_cpu.write_gte_control(14U, 20U); // BK2
+        mvmva_light_cpu.write_gte_control(15U, 30U); // BK3
+        if (!require(execute_instruction(
+                mvmva_light_cpu, decode(0x4A0A2012U)) == StepResult::executed &&
+                mvmva_light_cpu.read_gte_data(25U) == 0x0000E000U &&
+                mvmva_light_cpu.read_gte_data(26U) == 0x0001D000U &&
+                mvmva_light_cpu.read_gte_data(27U) == 0x0002E000U &&
+                mvmva_light_cpu.read_gte_data(9U) == 14U &&
+                mvmva_light_cpu.read_gte_data(10U) == 29U &&
+                mvmva_light_cpu.read_gte_data(11U) == 46U &&
+                mvmva_light_cpu.read_gte_control(31U) == 0U,
+                "MVMVA selects light matrix with BK translation"))
+            return false;
+
         // OP computes the IR vector cross product with the diagonal
         // elements of the rotation matrix.
         CpuState op_cpu{};
