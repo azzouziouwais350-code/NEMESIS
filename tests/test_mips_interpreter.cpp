@@ -212,6 +212,32 @@ auto test_mips_interpreter() -> bool {
                 "GPL reports 44-bit MAC1 overflow and IR/RGB saturation"))
             return false;
 
+        // MVMVA with the rotation identity matrix, V0 and TR applies
+        // translation in 12-bit fixed-point space before SF scaling.
+        CpuState mvmva_cpu{};
+        mvmva_cpu.write_cop0(12U, 1U << 30U);
+        mvmva_cpu.write_gte_data(0U, 0x00030002U); // V0 = (2,3,4)
+        mvmva_cpu.write_gte_data(1U, 4U);
+        mvmva_cpu.write_gte_control(0U, 0x00001000U); // RT11=1, RT12=0
+        mvmva_cpu.write_gte_control(1U, 0U);
+        mvmva_cpu.write_gte_control(2U, 0x00001000U); // RT22=1, RT23=0
+        mvmva_cpu.write_gte_control(3U, 0U);
+        mvmva_cpu.write_gte_control(4U, 0x00001000U); // RT33=1
+        mvmva_cpu.write_gte_control(5U, 10U);
+        mvmva_cpu.write_gte_control(6U, 20U);
+        mvmva_cpu.write_gte_control(7U, 30U);
+        if (!require(execute_instruction(mvmva_cpu, decode(0x4A080012U)) ==
+                StepResult::executed &&
+                mvmva_cpu.read_gte_data(25U) == 0x0000C000U &&
+                mvmva_cpu.read_gte_data(26U) == 0x00017000U &&
+                mvmva_cpu.read_gte_data(27U) == 0x00022000U &&
+                mvmva_cpu.read_gte_data(9U) == 12U &&
+                mvmva_cpu.read_gte_data(10U) == 23U &&
+                mvmva_cpu.read_gte_data(11U) == 34U &&
+                mvmva_cpu.read_gte_control(31U) == 0U,
+                "MVMVA transforms V0 with rotation matrix and translation"))
+            return false;
+
         // OP computes the IR vector cross product with the diagonal
         // elements of the rotation matrix.
         CpuState op_cpu{};
