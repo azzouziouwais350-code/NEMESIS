@@ -347,7 +347,7 @@ auto test_mips_interpreter() -> bool {
                 mvmva_fc_cpu.read_gte_data(9U) == 0U &&
                 mvmva_fc_cpu.read_gte_data(10U) == 3U &&
                 mvmva_fc_cpu.read_gte_data(11U) == 4U &&
-                mvmva_fc_cpu.read_gte_control(31U) == 0x80E00000U,
+                mvmva_fc_cpu.read_gte_control(31U) == 0x81C00000U,
                 "MVMVA FC suppresses first-column output but preserves its IR saturation flags"))
             return false;
 
