@@ -373,7 +373,7 @@ auto test_mips_interpreter() -> bool {
         mvmva_overflow_cpu.write_gte_control(0U, 0x00007FFFU);
         mvmva_overflow_cpu.write_gte_control(5U, 0x7FFFFFFFU);
         if (!require(execute_instruction(
-                mvmva_overflow_cpu, decode(0x4A00A012U)) == StepResult::executed &&
+                mvmva_overflow_cpu, decode(0x4A000012U)) == StepResult::executed &&
                 mvmva_overflow_cpu.read_gte_data(25U) == 0x3FFEF001U &&
                 mvmva_overflow_cpu.read_gte_data(9U) == 0x7FFFU &&
                 mvmva_overflow_cpu.read_gte_control(31U) == 0xC1000000U,
