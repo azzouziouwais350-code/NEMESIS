@@ -941,6 +941,51 @@ static auto execute_instruction_impl(
         return StepResult::syscall_exception;
     case Operation::breakpoint:
         return StepResult::breakpoint_exception;
+    case Operation::gte_op: {
+        constexpr std::uint32_t cop0_status_cu2 = 1U << 30U;
+        if ((state.read_cop0(cop0_status) & cop0_status_cu2) == 0U)
+            return StepResult::coprocessor_unusable_2;
+        const auto shift = (instruction.raw & (1U << 19U)) != 0U ? 12U : 0U;
+        const auto ir1 = static_cast<std::int16_t>(
+            state.read_gte_data(9U) & 0xFFFFU);
+        const auto ir2 = static_cast<std::int16_t>(
+            state.read_gte_data(10U) & 0xFFFFU);
+        const auto ir3 = static_cast<std::int16_t>(
+            state.read_gte_data(11U) & 0xFFFFU);
+        const auto r11 = static_cast<std::int16_t>(
+            state.read_gte_control(0U) & 0xFFFFU);
+        const auto r22 = static_cast<std::int16_t>(
+            state.read_gte_control(2U) & 0xFFFFU);
+        const auto r33 = static_cast<std::int16_t>(
+            state.read_gte_control(4U) & 0xFFFFU);
+        const std::array<std::int64_t, 3U> mac{
+            static_cast<std::int64_t>(ir3) * r22 -
+                static_cast<std::int64_t>(ir2) * r33,
+            static_cast<std::int64_t>(ir1) * r33 -
+                static_cast<std::int64_t>(ir3) * r11,
+            static_cast<std::int64_t>(ir2) * r11 -
+                static_cast<std::int64_t>(ir1) * r22};
+        constexpr std::array<std::uint8_t, 3U> ir_registers{9U, 10U, 11U};
+        constexpr std::array<std::uint8_t, 3U> mac_registers{25U, 26U, 27U};
+        constexpr std::array<std::uint8_t, 3U> saturation_bits{24U, 23U, 22U};
+        const bool limit_mode = (instruction.raw & (1U << 10U)) != 0U;
+        std::uint32_t flag = 0U;
+        for (std::size_t index = 0U; index < mac.size(); ++index) {
+            const auto scaled = mac[index] >> shift;
+            const auto minimum = limit_mode ? 0LL : -32768LL;
+            const auto clamped = scaled < minimum ? minimum
+                : scaled > 32767LL ? 32767LL : scaled;
+            if (scaled < minimum || scaled > 32767LL)
+                flag |= 1U << saturation_bits[index];
+            state.write_gte_data(mac_registers[index],
+                static_cast<std::uint32_t>(mac[index]));
+            state.write_gte_data(ir_registers[index],
+                static_cast<std::uint32_t>(clamped) & 0xFFFFU);
+        }
+        if (flag != 0U) flag |= 1U << 31U;
+        state.write_gte_control(31U, flag);
+        break;
+    }
     case Operation::gte_sqr: {
         constexpr std::uint32_t cop0_status_cu2 = 1U << 30U;
         if ((state.read_cop0(cop0_status) & cop0_status_cu2) == 0U)
