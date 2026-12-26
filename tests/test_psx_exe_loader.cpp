@@ -317,64 +317,74 @@ auto check_cue_disc_boot_handoff() -> bool {
         automatic_track_machine.cpu().read_gpr(8U) != 42U)
         return fail(__LINE__);
 
-    // Build a second CUE/BIN image with two leading sectors on track 01
-    // and the ISO volume on track 02. The second track's INDEX 01 position
-    // must be added to every ISO-relative sector read.
-    const auto second_track_bin_path = root / "boot-track2.bin";
+    // Build a valid PlayStation mixed-mode CUE/BIN: data remains on
+    // track 01 and CD-DA follows on track 02. INDEX 00/01 gives track 01
+    // a two-sector pregap, so ISO LBAs must be translated from INDEX 01.
+    const auto mixed_mode_data_path = root / "boot-mixed-data.bin";
     {
-        std::ofstream bin(second_track_bin_path, std::ios::binary);
+        std::ofstream bin(mixed_mode_data_path, std::ios::binary);
         if (!bin) return fail(__LINE__);
-        const std::array<std::uint8_t, 2352U> audio_pregap{};
-        bin.write(reinterpret_cast<const char*>(audio_pregap.data()),
-                  static_cast<std::streamsize>(audio_pregap.size()));
-        bin.write(reinterpret_cast<const char*>(audio_pregap.data()),
-                  static_cast<std::streamsize>(audio_pregap.size()));
+        const std::array<std::uint8_t, 2048U> data_pregap{};
+        bin.write(reinterpret_cast<const char*>(data_pregap.data()),
+                  static_cast<std::streamsize>(data_pregap.size()));
+        bin.write(reinterpret_cast<const char*>(data_pregap.data()),
+                  static_cast<std::streamsize>(data_pregap.size()));
         for (const auto& sector : fixture.sectors) {
             bin.write(reinterpret_cast<const char*>(sector.data()),
                       static_cast<std::streamsize>(sector.size()));
         }
         if (!bin) return fail(__LINE__);
     }
-    const auto second_track_cue_path = root / "boot-track2.cue";
+    const auto mixed_mode_audio_path = root / "boot-mixed-audio.bin";
     {
-        std::ofstream cue(second_track_cue_path, std::ios::binary);
+        std::ofstream bin(mixed_mode_audio_path, std::ios::binary);
+        if (!bin) return fail(__LINE__);
+        const std::array<std::uint8_t, 2352U> audio_sector{};
+        bin.write(reinterpret_cast<const char*>(audio_sector.data()),
+                  static_cast<std::streamsize>(audio_sector.size()));
+        if (!bin) return fail(__LINE__);
+    }
+    const auto mixed_mode_cue_path = root / "boot-mixed.cue";
+    {
+        std::ofstream cue(mixed_mode_cue_path, std::ios::binary);
         if (!cue) return fail(__LINE__);
-        cue << "FILE \"boot-track2.bin\" BINARY\n"
-               "TRACK 01 AUDIO\n"
-               "INDEX 01 00:00:00\n"
-               "TRACK 02 MODE1/2048\n"
-               "INDEX 01 00:00:02\n";
+        cue << "FILE \"boot-mixed-data.bin\" BINARY\n"
+               "TRACK 01 MODE1/2048\n"
+               "INDEX 00 00:00:00\n"
+               "INDEX 01 00:00:02\n"
+               "FILE \"boot-mixed-audio.bin\" BINARY\n"
+               "TRACK 02 AUDIO\n"
+               "INDEX 01 00:00:00\n";
         if (!cue) return fail(__LINE__);
     }
-    nemesis::mips::PsxBootMachine second_track_machine{};
-    if (second_track_machine.insert_disc(second_track_cue_path) !=
+    nemesis::mips::PsxBootMachine mixed_mode_machine{};
+    if (mixed_mode_machine.insert_disc(mixed_mode_cue_path) !=
             nemesis::mips::PsxBootMachineMediaError::none)
         return fail(__LINE__);
-    std::array<std::uint8_t, 2048U> second_track_directory{};
-    std::array<std::uint8_t, 128U> second_track_config{};
-    std::array<std::byte, 0x5000U> second_track_executable{};
-    const auto second_track_boot = second_track_machine.load_disc_executable(
-        2U, second_track_directory, second_track_config,
-        second_track_executable);
-    if (!second_track_boot ||
-        second_track_boot.executable_size != executable.size() ||
-        second_track_machine.cpu().pc() != 0x80010000U ||
-        second_track_machine.step() != nemesis::mips::StepResult::executed ||
-        second_track_machine.cpu().read_gpr(8U) != 42U)
+    std::array<std::uint8_t, 2048U> mixed_mode_directory{};
+    std::array<std::uint8_t, 128U> mixed_mode_config{};
+    std::array<std::byte, 0x5000U> mixed_mode_executable{};
+    const auto mixed_mode_boot = mixed_mode_machine.load_disc_executable(
+        1U, mixed_mode_directory, mixed_mode_config, mixed_mode_executable);
+    if (!mixed_mode_boot ||
+        mixed_mode_boot.executable_size != executable.size() ||
+        mixed_mode_machine.cpu().pc() != 0x80010000U ||
+        mixed_mode_machine.step() != nemesis::mips::StepResult::executed ||
+        mixed_mode_machine.cpu().read_gpr(8U) != 42U)
         return fail(__LINE__);
 
-    nemesis::mips::PsxBootMachine automatic_second_track_machine{};
-    if (automatic_second_track_machine.insert_disc(second_track_cue_path) !=
+    nemesis::mips::PsxBootMachine automatic_mixed_mode_machine{};
+    if (automatic_mixed_mode_machine.insert_disc(mixed_mode_cue_path) !=
             nemesis::mips::PsxBootMachineMediaError::none)
         return fail(__LINE__);
-    const auto automatic_second_track_boot =
-        automatic_second_track_machine.load_disc_executable(
+    const auto automatic_mixed_mode_boot =
+        automatic_mixed_mode_machine.load_disc_executable(
             automatic_directory, automatic_config, automatic_executable);
-    if (!automatic_second_track_boot ||
-        automatic_second_track_boot.executable_size != executable.size() ||
-        automatic_second_track_machine.cpu().pc() != 0x80010000U ||
-        automatic_second_track_machine.step() != nemesis::mips::StepResult::executed ||
-        automatic_second_track_machine.cpu().read_gpr(8U) != 42U)
+    if (!automatic_mixed_mode_boot ||
+        automatic_mixed_mode_boot.executable_size != executable.size() ||
+        automatic_mixed_mode_machine.cpu().pc() != 0x80010000U ||
+        automatic_mixed_mode_machine.step() != nemesis::mips::StepResult::executed ||
+        automatic_mixed_mode_machine.cpu().read_gpr(8U) != 42U)
         return fail(__LINE__);
 
     // The boot-machine owner keeps the bus, BIOS, DiscImage and its
