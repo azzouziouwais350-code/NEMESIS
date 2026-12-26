@@ -400,6 +400,18 @@ auto test_cdrom_controller() -> bool {
             value != expected_value) return cdrom_test_fail(__LINE__);
     }
 
+    // GetTD must also report the first track's start, not only the later
+    // track and lead-out boundaries.
+    if (toc_bus.write8(base + 2U, 0x01U) != MemoryAccess::success ||
+        toc_bus.write8(base + 1U, CdromController::command_gettd) !=
+            MemoryAccess::success)
+        return cdrom_test_fail(__LINE__);
+    constexpr std::uint8_t first_track_time[] = {0U, 0x00U, 0x02U};
+    for (const auto expected_value : first_track_time) {
+        if (toc_bus.read8(base + 1U, value) != MemoryAccess::success ||
+            value != expected_value) return cdrom_test_fail(__LINE__);
+    }
+
     // GetlocL reports error 80h when no sector header is available yet.
     PsxBus empty_location_bus{};
     if (empty_location_bus.write8(base, 0U) != MemoryAccess::success ||
