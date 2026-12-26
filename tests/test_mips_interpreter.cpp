@@ -113,8 +113,9 @@ auto test_mips_interpreter() -> bool {
                 gpf_cpu.read_gte_data(9U) == 0xFFFAU &&
                 gpf_cpu.read_gte_data(10U) == 8U &&
                 gpf_cpu.read_gte_data(11U) == 0xFFF6U &&
-                gpf_cpu.read_gte_control(31U) == 0U,
-                "GPF multiplies IR vector by signed IR0"))
+                gpf_cpu.read_gte_control(31U) ==
+                    ((1U << 31U) | (1U << 21U) | (1U << 19U)),
+                "GPF multiplies IR vector and reports RGB FIFO saturation"))
             return false;
 
         // GPF also pushes a saturated RGB result and CODE into the color FIFO.
