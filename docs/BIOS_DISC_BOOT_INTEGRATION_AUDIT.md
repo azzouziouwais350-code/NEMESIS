@@ -465,3 +465,12 @@ The current branch adds two focused `GetTD` checks to `tests/test_cdrom_controll
 - Querying a valid BCD track number that is not present in the two-track TOC returns the controller's INT5 error response, rather than fabricating a track position.
 
 The follow-up GitHub Actions workflow `51930201215` completed successfully on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC. This validates the tested command cases only; it is not evidence of full CD-ROM fidelity or BIOS/game boot compatibility.
+
+
+## Follow-up: automatic data-track selection and GTE OP — 2026-12-26
+
+The host disc-loader API now has an overload that inspects the CD-ROM TOC, probes candidate track starts for readable 2048-byte user data, and delegates to the existing explicit-track loader for the first usable data track. `PsxBootMachine` exposes the same automatic-selection path while retaining the explicit track-number overload. The regression fixture places its readable data track at track 2 and verifies the no-track-number API loads the PS-X EXE and publishes its entry PC. Workflow `51934270184` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
+
+The R3000A interpreter also decodes the GTE `OP` command and computes its three diagonal-matrix cross-product terms with SF scaling, LM saturation and IR saturation flags. This extends the partial GTE command set alongside NCLIP, AVSZ3/4 and SQR. It is not full GTE coverage; RTPS, MVMVA and other commands remain unimplemented, and no retail-game compatibility claim follows from these unit tests.
+
+The guest BIOS integration remains deliberately separate from the host loader: it still has fixture-oriented PVD/root-sector transactions and does not yet derive a generic sector loop from arbitrary ISO directory extents and PS-X EXE payload lengths.
