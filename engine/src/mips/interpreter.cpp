@@ -722,6 +722,8 @@ static auto execute_instruction_impl(
     std::uint8_t gte_control_destination = 0U;
     std::uint32_t gte_control_value = 0U;
     bool write_gte_flag = false;
+    bool write_gte_otz = false;
+    std::uint32_t gte_otz_value = 0U;
 
     switch (operation) {
     case Operation::sll:
@@ -979,7 +981,8 @@ static auto execute_instruction_impl(
         gte_control_destination = 31U;
         gte_control_value = flag;
         // OTZ is an unsigned 16-bit depth result in data register 7.
-        state.write_gte_data(7U, otz);
+        write_gte_otz = true;
+        gte_otz_value = otz;
         break;
     }
     case Operation::gte_nclip: {
@@ -1458,6 +1461,7 @@ static auto execute_instruction_impl(
         state.write_gte_control(gte_destination, gte_value);
     if (write_gte_flag)
         state.write_gte_control(gte_control_destination, gte_control_value);
+    if (write_gte_otz) state.write_gte_data(7U, gte_otz_value);
 
     return StepResult::executed;
 }
