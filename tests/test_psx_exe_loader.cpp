@@ -55,11 +55,13 @@ class SyntheticBootDisc final : public nemesis::mips::CdromSectorSource {
 public:
     std::vector<std::array<std::uint8_t, 2048U>> sectors =
         std::vector<std::array<std::uint8_t, 2048U>>(4600U);
+    std::uint32_t failing_absolute_lba{0xFFFFFFFFU};
 
     auto read_user_data_sector(
         std::uint32_t absolute_lba,
         std::span<std::uint8_t> destination) noexcept -> bool override {
-        if (absolute_lba < 150U || destination.size() != 2048U)
+        if (absolute_lba == failing_absolute_lba ||
+            absolute_lba < 150U || destination.size() != 2048U)
             return false;
         const auto iso_lba = absolute_lba - 150U;
         if (iso_lba >= sectors.size()) return false;
@@ -2186,6 +2188,40 @@ auto test_psx_exe_loader() -> bool {
         multi_sector_bus.read32(0x80010FFCU, final_payload_word) !=
             nemesis::mips::MemoryAccess::success ||
         final_payload_word != 0xC0DEC0DEU)
+        return false;
+
+    // Fail the final sector of a multi-sector executable after its earlier
+    // sectors have been read. The staged ISO read must keep the caller's
+    // executable buffer untouched, and the disc loader must not publish a
+    // partial CPU or guest-RAM handoff.
+    auto interrupted_disc = multi_sector_disc;
+    interrupted_disc.failing_absolute_lba = 150U + 27U;
+    nemesis::mips::PsxBus interrupted_bus{};
+    CpuState interrupted_state{};
+    interrupted_state.set_pc(0x80001234U);
+    interrupted_state.write_gpr(8U, 0xA5A55A5AU);
+    constexpr std::uint32_t interrupted_ram_marker = 0xB16B00B5U;
+    if (interrupted_bus.write32(
+            0x80010000U, interrupted_ram_marker) !=
+        nemesis::mips::MemoryAccess::success)
+        return false;
+    std::array<std::byte, 8192U> interrupted_buffer{};
+    interrupted_buffer.fill(std::byte{0x5AU});
+    const auto interrupted_result = nemesis::mips::load_psx_exe_from_disc(
+        interrupted_disc, 1U, interrupted_state, interrupted_bus,
+        multi_sector_directory, multi_sector_config, interrupted_buffer);
+    std::uint32_t interrupted_ram_after = 0U;
+    if (interrupted_result.error !=
+            nemesis::mips::PsxDiscBootError::iso_discovery_failed ||
+        interrupted_result.iso_error !=
+            nemesis::disc::Iso9660Error::sector_read_failed ||
+        interrupted_state.pc() != 0x80001234U ||
+        interrupted_state.read_gpr(8U) != 0xA5A55A5AU ||
+        interrupted_bus.read32(0x80010000U, interrupted_ram_after) !=
+            nemesis::mips::MemoryAccess::success ||
+        interrupted_ram_after != interrupted_ram_marker ||
+        !std::all_of(interrupted_buffer.begin(), interrupted_buffer.end(),
+            [](std::byte value) { return value == std::byte{0x5AU}; }))
         return false;
 
     if (!check_cue_disc_boot_handoff()) return false;
