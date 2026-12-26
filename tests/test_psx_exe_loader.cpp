@@ -73,6 +73,14 @@ public:
         return true;
     }
 
+    auto get_track_range(
+        std::uint8_t& first, std::uint8_t& last) const noexcept
+        -> bool override {
+        first = 1U;
+        last = data_track_number;
+        return true;
+    }
+
     auto get_track_start_lba(
         std::uint8_t track, std::uint32_t& absolute_lba) const noexcept
         -> bool override {
@@ -2442,6 +2450,27 @@ auto test_psx_exe_loader() -> bool {
         interrupted_ram_after != interrupted_ram_marker ||
         !std::all_of(interrupted_buffer.begin(), interrupted_buffer.end(),
             [](std::byte value) { return value == std::byte{0x5AU}; }))
+        return false;
+
+    // The no-track overload uses TOC metadata and probes for the first
+    // readable data track instead of requiring a hard-coded track number.
+    SyntheticBootDisc auto_track_disc{};
+    if (!populate_synthetic_boot_disc(
+            auto_track_disc, multi_sector_executable, true, true, 20U, true))
+        return false;
+    auto_track_disc.data_track_number = 2U;
+    auto_track_disc.data_track_start_lba = 300U;
+    nemesis::mips::PsxBus auto_track_bus{};
+    CpuState auto_track_state{};
+    std::array<std::uint8_t, 2048U> auto_directory{};
+    std::array<std::uint8_t, 4096U> auto_config{};
+    std::array<std::byte, 8192U> auto_executable{};
+    const auto auto_track_result = nemesis::mips::load_psx_exe_from_disc(
+        auto_track_disc, auto_track_state, auto_track_bus,
+        auto_directory, auto_config, auto_executable);
+    if (!auto_track_result ||
+        auto_track_result.executable_size != multi_sector_executable.size() ||
+        auto_track_state.pc() != 0x80010000U)
         return false;
 
     if (!check_cue_disc_boot_handoff()) return false;
