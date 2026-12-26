@@ -434,6 +434,34 @@ auto test_mips_interpreter() -> bool {
                 "MVMVA preserves intermediate positive and negative overflow flags"))
             return false;
 
+        // RTPS transforms V0, projects it and advances screen/depth FIFOs.
+        static CpuState rtps_cpu{};
+        rtps_cpu = CpuState{};
+        rtps_cpu.write_cop0(12U, 1U << 30U);
+        rtps_cpu.write_gte_data(0U, 0x00C80064U); // V0 = (100, 200)
+        rtps_cpu.write_gte_data(1U, 1000U);
+        rtps_cpu.write_gte_control(0U, 0x00001000U); // R11=1.0, R12=0
+        rtps_cpu.write_gte_control(1U, 0U);           // R13=0, R21=0
+        rtps_cpu.write_gte_control(2U, 0x00001000U); // R22=1.0, R23=0
+        rtps_cpu.write_gte_control(3U, 0U);           // R31=0, R32=0
+        rtps_cpu.write_gte_control(4U, 0x00001000U); // R33=1.0
+        rtps_cpu.write_gte_control(26U, 1000U);       // H
+        if (!require(execute_instruction(rtps_cpu, decode(0x4A080001U)) ==
+                StepResult::executed &&
+                rtps_cpu.read_gte_data(25U) == 409600U &&
+                rtps_cpu.read_gte_data(26U) == 819200U &&
+                rtps_cpu.read_gte_data(27U) == 4096000U &&
+                rtps_cpu.read_gte_data(9U) == 100U &&
+                rtps_cpu.read_gte_data(10U) == 200U &&
+                rtps_cpu.read_gte_data(11U) == 1000U &&
+                rtps_cpu.read_gte_data(19U) == 1000U &&
+                rtps_cpu.read_gte_data(14U) == 0x00C80064U &&
+                rtps_cpu.read_gte_data(15U) == 0x00C80064U &&
+                rtps_cpu.read_gte_data(8U) == 0U &&
+                rtps_cpu.read_gte_control(31U) == 0U,
+                "RTPS transforms V0 and projects screen/depth FIFOs"))
+            return false;
+
         // OP computes the IR vector cross product with the diagonal
         // elements of the rotation matrix.
         static CpuState op_cpu{};
