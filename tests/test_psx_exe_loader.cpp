@@ -2211,6 +2211,33 @@ auto test_psx_exe_loader() -> bool {
         boot_state.read_gpr(8U) != 42U)
         return false;
 
+    // Exercise the complete host disc-to-EXE wrapper with a descriptor
+    // sequence whose PVD follows a boot record at LBA 16.
+    auto reordered_pvd_disc = boot_disc;
+    reordered_pvd_disc.sectors[17U] = reordered_pvd_disc.sectors[16U];
+    auto& boot_record = reordered_pvd_disc.sectors[16U];
+    boot_record.fill(0U);
+    boot_record[0U] = 0U;
+    constexpr std::array<std::uint8_t, 5U> volume_id{'C', 'D', '0', '0', '1'};
+    std::copy(volume_id.begin(), volume_id.end(), boot_record.begin() + 1);
+    boot_record[6U] = 1U;
+    auto& volume_terminator = reordered_pvd_disc.sectors[18U];
+    volume_terminator.fill(0U);
+    volume_terminator[0U] = 255U;
+    std::copy(volume_id.begin(), volume_id.end(), volume_terminator.begin() + 1);
+    volume_terminator[6U] = 1U;
+    nemesis::mips::PsxBus reordered_pvd_bus{};
+    CpuState reordered_pvd_state{};
+    const auto reordered_pvd_boot = nemesis::mips::load_psx_exe_from_disc(
+        reordered_pvd_disc, 1U, reordered_pvd_state, reordered_pvd_bus,
+        boot_directory_scratch, boot_config_scratch, boot_executable_buffer);
+    if (!reordered_pvd_boot ||
+        reordered_pvd_boot.executable_size != boot_fixture.size() ||
+        reordered_pvd_state.pc() != 0x80010000U ||
+        step_instruction(reordered_pvd_state, reordered_pvd_bus) !=
+            StepResult::executed || reordered_pvd_state.read_gpr(8U) != 42U)
+        return false;
+
     // The selected ISO data track need not be track 1 or start at LBA 150.
     // Rebase the same image on track 2 and verify that the loader uses the
     // selected TOC entry rather than a hard-coded first-track offset.
