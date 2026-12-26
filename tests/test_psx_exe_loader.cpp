@@ -878,7 +878,7 @@ auto check_cue_disc_boot_handoff() -> bool {
     emit_guest(guest_nop);
     emit_guest(0x2C4B002EU); // sltiu r11, r2, 46 (13-byte executable identifier)
     const auto record_too_short = emit_branch(
-        guest_branch(0x14000000U, 5U, 0U)); // bne r5, r0, failure
+        guest_branch(0x14000000U, 11U, 0U)); // bne r11, r0, failure
     emit_guest(guest_nop);
     emit_guest(guest_lbu(3U, 6U, 32U)); // identifier length
     emit_guest(guest_nop);
