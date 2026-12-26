@@ -939,6 +939,49 @@ static auto execute_instruction_impl(
         return StepResult::syscall_exception;
     case Operation::breakpoint:
         return StepResult::breakpoint_exception;
+    case Operation::gte_avsz3:
+    case Operation::gte_avsz4: {
+        constexpr std::uint32_t cop0_status_cu2 = 1U << 30U;
+        if ((state.read_cop0(cop0_status) & cop0_status_cu2) == 0U)
+            return StepResult::coprocessor_unusable_2;
+        const bool four_vertices = operation == Operation::gte_avsz4;
+        const auto first_register = four_vertices ? 16U : 17U;
+        const auto zsf_register = four_vertices ? 30U : 29U;
+        std::int64_t depth_sum = 0;
+        for (std::size_t index = 0U; index < (four_vertices ? 4U : 3U); ++index)
+            depth_sum += static_cast<std::uint16_t>(
+                state.read_gte_data(first_register + index) & 0xFFFFU);
+        const auto zsf = static_cast<std::int16_t>(
+            state.read_gte_control(zsf_register) & 0xFFFFU);
+        const auto mac0 = depth_sum * static_cast<std::int64_t>(zsf);
+        const auto scaled_depth = mac0 >> 12U;
+        std::uint32_t flag = 0U;
+        if (mac0 > static_cast<std::int64_t>(
+                std::numeric_limits<std::int32_t>::max()))
+            flag |= 1U << 16U;
+        if (mac0 < static_cast<std::int64_t>(
+                std::numeric_limits<std::int32_t>::min()))
+            flag |= 1U << 15U;
+        std::uint32_t otz = 0U;
+        if (scaled_depth < 0) {
+            flag |= 1U << 18U;
+        } else if (scaled_depth > 0xFFFF) {
+            flag |= 1U << 18U;
+            otz = 0xFFFFU;
+        } else {
+            otz = static_cast<std::uint32_t>(scaled_depth);
+        }
+        if (flag != 0U) flag |= 1U << 31U;
+        write_gte_data = true;
+        gte_destination = 24U; // MAC0
+        gte_value = static_cast<std::uint32_t>(mac0);
+        write_gte_flag = true;
+        gte_control_destination = 31U;
+        gte_control_value = flag;
+        // OTZ is an unsigned 16-bit depth result in data register 7.
+        state.write_gte_data(7U, otz);
+        break;
+    }
     case Operation::gte_nclip: {
         constexpr std::uint32_t cop0_status_cu2 = 1U << 30U;
         if ((state.read_cop0(cop0_status) & cop0_status_cu2) == 0U)
