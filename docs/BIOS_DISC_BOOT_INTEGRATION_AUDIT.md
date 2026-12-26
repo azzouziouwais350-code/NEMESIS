@@ -437,3 +437,12 @@ The path resolver also has a regression for two nested directory components: `DI
 Workflows for commits `16f787d4` and `dd68a4d1` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
 
 **Boundary:** this validates host-side ISO directory scanning and path traversal only. The generated guest BIOS still issues three explicit root-directory Setloc/ReadS/DMA3 transactions; arbitrary extent-size-driven guest reads, nested guest traversal, and general EXE streaming remain unfinished. This is not retail BIOS or Resident Evil 3 boot validation.
+
+
+## Nested ISO host boot-discovery integration — 2026-12-26
+
+The host boot-discovery regression now resolves a `BOOT` target through two nested directory extents: `DIR;1/SUB;1/GAME.EXE;1`. The `SYSTEM.CNF;1` fixture includes a title assignment before its CRLF-delimited `BOOT` line, exercising the real text parser and path resolver together rather than testing them only in isolation.
+
+Workflow `51924566383` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
+
+**Boundary:** this is host-side boot discovery. The synthetic guest BIOS still uses three explicitly emitted root-sector DMA transactions and does not yet resolve nested guest paths or stream an arbitrary EXE payload size.
