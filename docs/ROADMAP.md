@@ -312,3 +312,14 @@ A milestone is complete only when acceptance criteria, test evidence and known l
 - [x] Validate the final fixture correction on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC. Workflow `51924566383` passed all three jobs.
 
 **Scope:** this closes the host-side integration path for nested ISO boot discovery. It does not extend the generated guest BIOS parser or its three explicit root-sector reads; guest nested-directory traversal and arbitrary-length CD-ROM/DMA3 EXE streaming remain open.
+
+
+## CD-ROM DMA pre-armed and multi-sector continuation regressions — 2026-12-26
+
+- [x] Verify a guest can arm manual DMA3 before the first ReadN sector becomes ready: the channel remains busy without modifying destination RAM before the sector deadline, then transfers the sector when data becomes available.
+- [x] Extend the scenario to a single 1024-word DMA3 request spanning two ReadN sectors. After the first 2048-byte buffer drains, reassert BFRD without rewriting CHCR; the still-active DMA3 request resumes at the next RAM address when the second sector arrives.
+- [x] Verify the second sector's full 2048-byte payload, final CHCR completion and DICR channel/master flags.
+- [x] Workflow `51928503545` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
+- [ ] The follow-up multi-sector continuation regression is committed as `101e59c7`; its GCC and Clang jobs passed, while Windows/MSVC was still building at the time of this note.
+
+**Scope:** this exercises the existing CD-ROM FIFO and DMA3 scheduler using a real CUE/BIN-backed `DiscImageTrackSource`. It validates a bounded two-sector transfer sequence, not arbitrary-size guest BIOS boot, full CD-ROM hardware accuracy, or Resident Evil 3 compatibility.
