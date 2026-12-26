@@ -78,6 +78,26 @@ auto test_mips_interpreter() -> bool {
                 "NCLIP writes triangle area to MAC0"))
             return false;
 
+        // SQR squares each signed IR component. SF selects the 12-bit
+        // fixed-point shift and LM selects non-negative IR saturation.
+        CpuState square_cpu{};
+        square_cpu.write_cop0(12U, 1U << 30U);
+        square_cpu.write_gte_data(9U, 0xFFFFU);
+        square_cpu.write_gte_data(10U, 12U);
+        square_cpu.write_gte_data(11U, 0x8000U);
+        if (!require(execute_instruction(square_cpu, decode(0x4A080028U)) ==
+                StepResult::executed &&
+                square_cpu.read_gte_data(25U) == 1U &&
+                square_cpu.read_gte_data(26U) == 144U &&
+                square_cpu.read_gte_data(27U) == 0x40000000U &&
+                square_cpu.read_gte_data(9U) == 0U &&
+                square_cpu.read_gte_data(10U) == 0U &&
+                square_cpu.read_gte_data(11U) == 32767U &&
+                square_cpu.read_gte_control(31U) == ((1U << 31U) |
+                    (1U << 24U) | (1U << 23U) | (1U << 22U)),
+                "SQR applies SF scaling, IR saturation and FLAG bits"))
+            return false;
+
         // AVSZ3/4 multiply the depth sum by their signed Z scale and
         // write the clamped 12-bit-shifted result to OTZ.
         CpuState depth_cpu{};
