@@ -1069,18 +1069,21 @@ static auto execute_instruction_impl(
         state.write_gte_control(31U, flag);
         break;
     }
-    case Operation::gte_rtps: {
+    case Operation::gte_rtps:
+    case Operation::gte_rtpt: {
         constexpr std::uint32_t cop0_status_cu2 = 1U << 30U;
         if ((state.read_cop0(cop0_status) & cop0_status_cu2) == 0U)
             return StepResult::coprocessor_unusable_2;
 
         const auto shift = (instruction.raw & (1U << 19U)) != 0U ? 12U : 0U;
         const bool limit_mode = (instruction.raw & (1U << 10U)) != 0U;
+        const bool triple = instruction.operation == Operation::gte_rtpt;
         constexpr std::array<std::uint8_t, 3U> ir_registers{9U, 10U, 11U};
         constexpr std::array<std::uint8_t, 3U> mac_registers{25U, 26U, 27U};
         constexpr std::array<std::uint8_t, 3U> positive_overflow_bits{30U, 29U, 28U};
         constexpr std::array<std::uint8_t, 3U> negative_overflow_bits{27U, 26U, 25U};
         constexpr std::array<std::uint8_t, 3U> ir_saturation_bits{24U, 23U, 22U};
+        constexpr std::array<std::uint8_t, 3U> translation_registers{5U, 6U, 7U};
         constexpr auto accumulator_max = (std::int64_t{1} << 43U) - 1;
         constexpr auto accumulator_min = -(std::int64_t{1} << 43U);
         constexpr auto accumulator_mask = (std::uint64_t{1} << 44U) - 1U;
@@ -1096,352 +1099,129 @@ static auto execute_instruction_impl(
                         packed >> ((element & 1U) * 16U)));
             }
         }
-        const std::array<std::int64_t, 3U> vertex{
-            static_cast<std::int16_t>(state.read_gte_data(0U) & 0xFFFFU),
-            static_cast<std::int16_t>(state.read_gte_data(0U) >> 16U),
-            static_cast<std::int16_t>(state.read_gte_data(1U) & 0xFFFFU)};
-        constexpr std::array<std::uint8_t, 3U> translation_registers{5U, 6U, 7U};
-        std::array<std::int64_t, 3U> translated{};
+
         std::uint32_t flag = 0U;
-        for (std::size_t row = 0U; row < 3U; ++row) {
-            auto accumulator = static_cast<std::int64_t>(
-                signed_value(state.read_gte_control(translation_registers[row]))) * 4096;
-            for (std::size_t column = 0U; column < 3U; ++column) {
-                accumulator += rotation[row * 3U + column] * vertex[column];
-                if (accumulator > accumulator_max)
-                    flag |= 1U << positive_overflow_bits[row];
-                if (accumulator < accumulator_min)
-                    flag |= 1U << negative_overflow_bits[row];
-                const auto wrapped = static_cast<std::uint64_t>(accumulator) &
-                    accumulator_mask;
-                accumulator = (wrapped & accumulator_sign) != 0U
-                    ? static_cast<std::int64_t>(wrapped) - (std::int64_t{1} << 44U)
-                    : static_cast<std::int64_t>(wrapped);
-            }
-            const auto scaled = accumulator >> shift;
-            translated[row] = scaled;
-            const auto minimum = limit_mode ? 0LL : -32768LL;
-            const auto clamped = scaled < minimum ? minimum
-                : scaled > 32767LL ? 32767LL : scaled;
-            // RTPS/RTPT always evaluate IR3's saturation flag with LM=0,
-            // even though the stored IR3 value still obeys the command's LM.
-            const auto flag_minimum = row == 2U ? -32768LL : minimum;
-            if (scaled < flag_minimum || scaled > 32767LL)
-                flag |= 1U << ir_saturation_bits[row];
-            state.write_gte_data(mac_registers[row],
-                static_cast<std::uint32_t>(scaled));
-            state.write_gte_data(ir_registers[row],
-                static_cast<std::uint32_t>(clamped) & 0xFFFFU);
-        }
-
-        // SZ3 is the transformed Z value after the complementary SF shift.
-        const auto depth = translated[2] >> (12U - shift);
-        std::uint32_t sz3 = 0U;
-        if (depth < 0) {
-            flag |= 1U << 18U;
-        } else if (depth > 0xFFFFLL) {
-            flag |= 1U << 18U;
-            sz3 = 0xFFFFU;
-        } else {
-            sz3 = static_cast<std::uint32_t>(depth);
-        }
-
-        const auto h = static_cast<std::uint16_t>(
-            state.read_gte_control(26U) & 0xFFFFU);
-        const auto division = gte_unr_divide(h, static_cast<std::uint16_t>(sz3));
-        const auto quotient = division.quotient;
-        if (division.overflow) flag |= 1U << 17U;
-
-        const auto project = [&](std::size_t axis, std::uint8_t offset_register,
-                std::uint8_t saturation_bit) {
-            const auto offset = signed_value(state.read_gte_control(offset_register));
-            const auto ir = static_cast<std::int16_t>(
-                state.read_gte_data(ir_registers[axis]) & 0xFFFFU);
-            const auto mac0 = static_cast<std::int64_t>(quotient) * ir + offset;
-            if (mac0 > std::numeric_limits<std::int32_t>::max())
-                flag |= 1U << 16U;
-            if (mac0 < std::numeric_limits<std::int32_t>::min())
-                flag |= 1U << 15U;
-            state.write_gte_data(24U, static_cast<std::uint32_t>(mac0));
-            const auto screen = mac0 >> 16U;
-            const auto clamped = screen < -1024LL ? -1024LL
-                : screen > 1023LL ? 1023LL : screen;
-            if (screen < -1024LL || screen > 1023LL)
-                flag |= 1U << saturation_bit;
-            return static_cast<std::uint16_t>(clamped);
-        };
-
-        const auto sx = project(0U, 24U, 14U);
-        const auto sy = project(1U, 25U, 13U);
-        const auto screen_xy = static_cast<std::uint32_t>(sx) |
-            (static_cast<std::uint32_t>(sy) << 16U);
-
-        // Depth cueing uses the same reciprocal and the DQA/DQB controls.
-        const auto dqa = static_cast<std::int16_t>(
-            state.read_gte_control(27U) & 0xFFFFU);
-        const auto dqb = signed_value(state.read_gte_control(28U));
-        const auto depth_cue_mac0 = static_cast<std::int64_t>(quotient) * dqa + dqb;
-        if (depth_cue_mac0 > std::numeric_limits<std::int32_t>::max())
-            flag |= 1U << 16U;
-        if (depth_cue_mac0 < std::numeric_limits<std::int32_t>::min())
-            flag |= 1U << 15U;
-        state.write_gte_data(24U, static_cast<std::uint32_t>(depth_cue_mac0));
-        const auto depth_cue = depth_cue_mac0 >> 12U;
-        const auto ir0 = depth_cue < 0 ? 0LL
-            : depth_cue > 0x1000LL ? 0x1000LL : depth_cue;
-        if (depth_cue < 0 || depth_cue > 0x1000LL)
-            flag |= 1U << 12U;
-        state.write_gte_data(8U, static_cast<std::uint32_t>(ir0));
-
-        state.write_gte_data(16U, state.read_gte_data(17U));
-        state.write_gte_data(17U, state.read_gte_data(18U));
-        state.write_gte_data(18U, state.read_gte_data(19U));
-        state.write_gte_data(19U, sz3);
-        state.write_gte_data(12U, state.read_gte_data(13U));
-        state.write_gte_data(13U, state.read_gte_data(14U));
-        state.write_gte_data(14U, screen_xy);
-        state.write_gte_data(15U, screen_xy);
-        if (flag != 0U) flag |= 1U << 31U;
-        state.write_gte_control(31U, flag);
-        break;
-    }
-    case Operation::gte_mvmva: {
-        constexpr std::uint32_t cop0_status_cu2 = 1U << 30U;
-        if ((state.read_cop0(cop0_status) & cop0_status_cu2) == 0U)
-            return StepResult::coprocessor_unusable_2;
-
-        const auto matrix_selector = (instruction.raw >> 17U) & 3U;
-        const auto vector_selector = (instruction.raw >> 15U) & 3U;
-        const auto translation_selector = (instruction.raw >> 13U) & 3U;
-        const auto shift = (instruction.raw & (1U << 19U)) != 0U ? 12U : 0U;
-        const bool limit_mode = (instruction.raw & (1U << 10U)) != 0U;
-
-        std::array<std::int64_t, 9U> matrix{};
-        for (std::size_t row = 0U; row < 3U; ++row) {
-            for (std::size_t column = 0U; column < 3U; ++column) {
-                const auto element = row * 3U + column;
-                const auto packed = state.read_gte_control(
-                    (matrix_selector == 0U ? 0U :
-                     matrix_selector == 1U ? 8U : 16U) + element / 2U);
-                const auto half = static_cast<std::uint16_t>(
-                    packed >> ((element & 1U) * 16U));
-                matrix[element] = static_cast<std::int16_t>(half);
-            }
-        }
-        if (matrix_selector == 3U) {
-            const auto red = static_cast<std::int64_t>(
-                state.read_gte_data(6U) & 0xFFU) * 16;
-            const auto ir0 = static_cast<std::int16_t>(
-                state.read_gte_data(8U) & 0xFFFFU);
-            const auto rt13 = static_cast<std::int16_t>(
-                state.read_gte_control(1U) & 0xFFFFU);
-            const auto rt22 = static_cast<std::int16_t>(
-                state.read_gte_control(2U) & 0xFFFFU);
-            matrix = {-red, red, ir0, rt13, rt13, rt13,
-                rt22, rt22, rt22};
-        }
-
-        std::array<std::int64_t, 3U> vector{};
-        if (vector_selector == 3U) {
-            for (std::size_t index = 0U; index < vector.size(); ++index)
-                vector[index] = static_cast<std::int16_t>(
-                    state.read_gte_data(9U + index) & 0xFFFFU);
-        } else {
-            constexpr std::array<std::uint8_t, 3U> vector_registers{
-                0U, 2U, 4U};
-            const auto vector_base = vector_registers[vector_selector];
-            vector = {
+        const auto vertex_count = triple ? 3U : 1U;
+        for (std::uint32_t vertex_index = 0U;
+             vertex_index < vertex_count; ++vertex_index) {
+            const auto vertex_register = vertex_index * 2U;
+            const std::array<std::int64_t, 3U> vertex{
                 static_cast<std::int16_t>(
-                    state.read_gte_data(vector_base) & 0xFFFFU),
+                    state.read_gte_data(vertex_register) & 0xFFFFU),
                 static_cast<std::int16_t>(
-                    state.read_gte_data(vector_base) >> 16U),
+                    state.read_gte_data(vertex_register) >> 16U),
                 static_cast<std::int16_t>(
-                    state.read_gte_data(vector_base + 1U) & 0xFFFFU)};
-        }
-        constexpr std::array<std::uint8_t, 3U> translation_registers{
-            5U, 13U, 21U};
-        std::array<std::int64_t, 3U> translation{};
-        if (translation_selector != 3U) {
-            const auto base = translation_registers[translation_selector];
-            for (std::size_t index = 0U; index < translation.size(); ++index)
-                translation[index] = signed_value(state.read_gte_control(base + index));
-        }
-
-        constexpr std::array<std::uint8_t, 3U> ir_registers{9U, 10U, 11U};
-        constexpr std::array<std::uint8_t, 3U> mac_registers{25U, 26U, 27U};
-        constexpr std::array<std::uint8_t, 3U> positive_overflow_bits{30U, 29U, 28U};
-        constexpr std::array<std::uint8_t, 3U> negative_overflow_bits{27U, 26U, 25U};
-        constexpr std::array<std::uint8_t, 3U> saturation_bits{24U, 23U, 22U};
-        constexpr auto accumulator_max = (std::int64_t{1} << 43U) - 1;
-        constexpr auto accumulator_min = -(std::int64_t{1} << 43U);
-        std::uint32_t flag = 0U;
-        for (std::size_t row = 0U; row < 3U; ++row) {
-            if (translation_selector == 2U) {
-                // MVMVA's FC selection is a hardware quirk: the translation
-                // plus first matrix column is evaluated only for the IR
-                // saturation flags (always with LM=0). MAC/IR output is
-                // restarted from zero and uses columns two and three only.
-                const auto discarded = translation[row] * 4096 +
-                    matrix[row * 3U] * vector[0U];
-                const auto discarded_scaled = discarded >> shift;
-                if (discarded_scaled < -32768LL ||
-                    discarded_scaled > 32767LL)
-                    flag |= 1U << saturation_bits[row];
+                    state.read_gte_data(vertex_register + 1U) & 0xFFFFU)};
+            std::array<std::int64_t, 3U> transformed{};
+            for (std::size_t row = 0U; row < 3U; ++row) {
+                auto accumulator = static_cast<std::int64_t>(
+                    signed_value(state.read_gte_control(
+                        translation_registers[row]))) * 4096;
+                for (std::size_t column = 0U; column < 3U; ++column) {
+                    accumulator += rotation[row * 3U + column] * vertex[column];
+                    if (accumulator > accumulator_max)
+                        flag |= 1U << positive_overflow_bits[row];
+                    if (accumulator < accumulator_min)
+                        flag |= 1U << negative_overflow_bits[row];
+                    const auto wrapped =
+                        static_cast<std::uint64_t>(accumulator) & accumulator_mask;
+                    accumulator = (wrapped & accumulator_sign) != 0U
+                        ? static_cast<std::int64_t>(wrapped) -
+                            (std::int64_t{1} << 44U)
+                        : static_cast<std::int64_t>(wrapped);
+                }
+                const auto scaled = accumulator >> shift;
+                transformed[row] = scaled;
+                const auto minimum = limit_mode ? 0LL : -32768LL;
+                const auto clamped = scaled < minimum ? minimum
+                    : scaled > 32767LL ? 32767LL : scaled;
+                // The RTPS family tests IR3's lower-bound flag with LM clear.
+                const auto flag_minimum = row == 2U ? -32768LL : minimum;
+                if (scaled < flag_minimum || scaled > 32767LL)
+                    flag |= 1U << ir_saturation_bits[row];
+                state.write_gte_data(mac_registers[row],
+                    static_cast<std::uint32_t>(scaled));
+                state.write_gte_data(ir_registers[row],
+                    static_cast<std::uint32_t>(clamped) & 0xFFFFU);
             }
 
-            auto accumulator = translation_selector == 2U
-                ? std::int64_t{0} : translation[row] * 4096;
-            const auto first_column = translation_selector == 2U ? 1U : 0U;
-            constexpr auto accumulator_mask = (std::uint64_t{1} << 44U) - 1U;
-            constexpr auto accumulator_sign = std::uint64_t{1} << 43U;
-            for (std::size_t column = first_column; column < 3U; ++column) {
-                accumulator += matrix[row * 3U + column] * vector[column];
-                if (accumulator > accumulator_max)
-                    flag |= 1U << positive_overflow_bits[row];
-                if (accumulator < accumulator_min)
-                    flag |= 1U << negative_overflow_bits[row];
-                // The GTE wraps the internal accumulator to signed 44-bit
-                // after each addition; a later term cannot erase an earlier
-                // overflow flag.
-                const auto wrapped = static_cast<std::uint64_t>(accumulator) &
-                    accumulator_mask;
-                accumulator = (wrapped & accumulator_sign) != 0U
-                    ? static_cast<std::int64_t>(wrapped) -
-                        (std::int64_t{1} << 44U)
-                    : static_cast<std::int64_t>(wrapped);
+            const auto depth = transformed[2] >> (12U - shift);
+            std::uint32_t sz3 = 0U;
+            if (depth < 0) {
+                flag |= 1U << 18U;
+            } else if (depth > 0xFFFFLL) {
+                flag |= 1U << 18U;
+                sz3 = 0xFFFFU;
+            } else {
+                sz3 = static_cast<std::uint32_t>(depth);
             }
-            const auto scaled = accumulator >> shift;
-            const auto minimum = limit_mode ? 0LL : -32768LL;
-            const auto clamped = scaled < minimum ? minimum
-                : scaled > 32767LL ? 32767LL : scaled;
-            if (scaled < minimum || scaled > 32767LL)
-                flag |= 1U << saturation_bits[row];
-            state.write_gte_data(mac_registers[row],
-                static_cast<std::uint32_t>(accumulator));
-            state.write_gte_data(ir_registers[row],
-                static_cast<std::uint32_t>(clamped) & 0xFFFFU);
+
+            const auto h = static_cast<std::uint16_t>(
+                state.read_gte_control(26U) & 0xFFFFU);
+            const auto division = gte_unr_divide(
+                h, static_cast<std::uint16_t>(sz3));
+            const auto quotient = division.quotient;
+            if (division.overflow) flag |= 1U << 17U;
+
+            const auto project = [&](std::size_t axis,
+                    std::uint8_t offset_register,
+                    std::uint8_t saturation_bit) {
+                const auto offset =
+                    signed_value(state.read_gte_control(offset_register));
+                const auto ir = static_cast<std::int16_t>(
+                    state.read_gte_data(ir_registers[axis]) & 0xFFFFU);
+                const auto mac0 =
+                    static_cast<std::int64_t>(quotient) * ir + offset;
+                if (mac0 > std::numeric_limits<std::int32_t>::max())
+                    flag |= 1U << 16U;
+                if (mac0 < std::numeric_limits<std::int32_t>::min())
+                    flag |= 1U << 15U;
+                state.write_gte_data(24U, static_cast<std::uint32_t>(mac0));
+                const auto screen = mac0 >> 16U;
+                const auto clamped = screen < -1024LL ? -1024LL
+                    : screen > 1023LL ? 1023LL : screen;
+                if (screen < -1024LL || screen > 1023LL)
+                    flag |= 1U << saturation_bit;
+                return static_cast<std::uint16_t>(clamped);
+            };
+
+            const auto sx = project(0U, 24U, 14U);
+            const auto sy = project(1U, 25U, 13U);
+            const auto screen_xy = static_cast<std::uint32_t>(sx) |
+                (static_cast<std::uint32_t>(sy) << 16U);
+
+            state.write_gte_data(16U, state.read_gte_data(17U));
+            state.write_gte_data(17U, state.read_gte_data(18U));
+            state.write_gte_data(18U, state.read_gte_data(19U));
+            state.write_gte_data(19U, sz3);
+            state.write_gte_data(12U, state.read_gte_data(13U));
+            state.write_gte_data(13U, state.read_gte_data(14U));
+            state.write_gte_data(14U, screen_xy);
+            state.write_gte_data(15U, screen_xy);
+
+            // RTPT computes depth cueing only for V2; RTPS does it for V0.
+            if (vertex_index + 1U == vertex_count) {
+                const auto dqa = static_cast<std::int16_t>(
+                    state.read_gte_control(27U) & 0xFFFFU);
+                const auto dqb = signed_value(state.read_gte_control(28U));
+                const auto depth_cue_mac0 =
+                    static_cast<std::int64_t>(quotient) * dqa + dqb;
+                if (depth_cue_mac0 > std::numeric_limits<std::int32_t>::max())
+                    flag |= 1U << 16U;
+                if (depth_cue_mac0 < std::numeric_limits<std::int32_t>::min())
+                    flag |= 1U << 15U;
+                state.write_gte_data(24U,
+                    static_cast<std::uint32_t>(depth_cue_mac0));
+                const auto depth_cue = depth_cue_mac0 >> 12U;
+                const auto ir0 = depth_cue < 0 ? 0LL
+                    : depth_cue > 0x1000LL ? 0x1000LL : depth_cue;
+                if (depth_cue < 0 || depth_cue > 0x1000LL)
+                    flag |= 1U << 12U;
+                state.write_gte_data(8U, static_cast<std::uint32_t>(ir0));
+            }
         }
         if (flag != 0U) flag |= 1U << 31U;
         state.write_gte_control(31U, flag);
-        break;
-    }
-    case Operation::gte_op: {
-        constexpr std::uint32_t cop0_status_cu2 = 1U << 30U;
-        if ((state.read_cop0(cop0_status) & cop0_status_cu2) == 0U)
-            return StepResult::coprocessor_unusable_2;
-        const auto shift = (instruction.raw & (1U << 19U)) != 0U ? 12U : 0U;
-        const auto ir1 = static_cast<std::int16_t>(
-            state.read_gte_data(9U) & 0xFFFFU);
-        const auto ir2 = static_cast<std::int16_t>(
-            state.read_gte_data(10U) & 0xFFFFU);
-        const auto ir3 = static_cast<std::int16_t>(
-            state.read_gte_data(11U) & 0xFFFFU);
-        const auto r11 = static_cast<std::int16_t>(
-            state.read_gte_control(0U) & 0xFFFFU);
-        const auto r22 = static_cast<std::int16_t>(
-            state.read_gte_control(2U) & 0xFFFFU);
-        const auto r33 = static_cast<std::int16_t>(
-            state.read_gte_control(4U) & 0xFFFFU);
-        const std::array<std::int64_t, 3U> mac{
-            static_cast<std::int64_t>(ir3) * r22 -
-                static_cast<std::int64_t>(ir2) * r33,
-            static_cast<std::int64_t>(ir1) * r33 -
-                static_cast<std::int64_t>(ir3) * r11,
-            static_cast<std::int64_t>(ir2) * r11 -
-                static_cast<std::int64_t>(ir1) * r22};
-        constexpr std::array<std::uint8_t, 3U> ir_registers{9U, 10U, 11U};
-        constexpr std::array<std::uint8_t, 3U> mac_registers{25U, 26U, 27U};
-        constexpr std::array<std::uint8_t, 3U> saturation_bits{24U, 23U, 22U};
-        const bool limit_mode = (instruction.raw & (1U << 10U)) != 0U;
-        std::uint32_t flag = 0U;
-        for (std::size_t index = 0U; index < mac.size(); ++index) {
-            const auto scaled = mac[index] >> shift;
-            const auto minimum = limit_mode ? 0LL : -32768LL;
-            const auto clamped = scaled < minimum ? minimum
-                : scaled > 32767LL ? 32767LL : scaled;
-            if (scaled < minimum || scaled > 32767LL)
-                flag |= 1U << saturation_bits[index];
-            state.write_gte_data(mac_registers[index],
-                static_cast<std::uint32_t>(mac[index]));
-            state.write_gte_data(ir_registers[index],
-                static_cast<std::uint32_t>(clamped) & 0xFFFFU);
-        }
-        if (flag != 0U) flag |= 1U << 31U;
-        state.write_gte_control(31U, flag);
-        break;
-    }
-    case Operation::gte_sqr: {
-        constexpr std::uint32_t cop0_status_cu2 = 1U << 30U;
-        if ((state.read_cop0(cop0_status) & cop0_status_cu2) == 0U)
-            return StepResult::coprocessor_unusable_2;
-        const auto shift = (instruction.raw & (1U << 19U)) != 0U ? 12U : 0U;
-        const bool limit_mode = (instruction.raw & (1U << 10U)) != 0U;
-        constexpr std::array<std::uint8_t, 3U> ir_registers{9U, 10U, 11U};
-        constexpr std::array<std::uint8_t, 3U> mac_registers{25U, 26U, 27U};
-        constexpr std::array<std::uint8_t, 3U> saturation_bits{24U, 23U, 22U};
-        std::uint32_t flag = 0U;
-        for (std::size_t index = 0U; index < ir_registers.size(); ++index) {
-            const auto ir = static_cast<std::int16_t>(
-                state.read_gte_data(ir_registers[index]) & 0xFFFFU);
-            const auto mac = static_cast<std::int64_t>(ir) *
-                static_cast<std::int64_t>(ir);
-            const auto scaled = mac >> shift;
-            const auto minimum = limit_mode ? 0LL : -32768LL;
-            const auto clamped = scaled < minimum ? minimum
-                : scaled > 32767LL ? 32767LL : scaled;
-            if (scaled < minimum || scaled > 32767LL)
-                flag |= 1U << saturation_bits[index];
-            state.write_gte_data(mac_registers[index],
-                static_cast<std::uint32_t>(mac));
-            state.write_gte_data(ir_registers[index],
-                static_cast<std::uint32_t>(clamped) & 0xFFFFU);
-        }
-        if (flag != 0U) flag |= 1U << 31U;
-        state.write_gte_control(31U, flag);
-        break;
-    }
-    case Operation::gte_avsz3:
-    case Operation::gte_avsz4: {
-        constexpr std::uint32_t cop0_status_cu2 = 1U << 30U;
-        if ((state.read_cop0(cop0_status) & cop0_status_cu2) == 0U)
-            return StepResult::coprocessor_unusable_2;
-        const bool four_vertices = operation == Operation::gte_avsz4;
-        const auto first_register = four_vertices ? 16U : 17U;
-        const auto zsf_register = four_vertices ? 30U : 29U;
-        std::int64_t depth_sum = 0;
-        for (std::size_t index = 0U; index < (four_vertices ? 4U : 3U); ++index)
-            depth_sum += static_cast<std::uint16_t>(
-                state.read_gte_data(first_register + index) & 0xFFFFU);
-        const auto zsf = static_cast<std::int16_t>(
-            state.read_gte_control(zsf_register) & 0xFFFFU);
-        const auto mac0 = depth_sum * static_cast<std::int64_t>(zsf);
-        const auto scaled_depth = mac0 >> 12U;
-        std::uint32_t flag = 0U;
-        if (mac0 > static_cast<std::int64_t>(
-                std::numeric_limits<std::int32_t>::max()))
-            flag |= 1U << 16U;
-        if (mac0 < static_cast<std::int64_t>(
-                std::numeric_limits<std::int32_t>::min()))
-            flag |= 1U << 15U;
-        std::uint32_t otz = 0U;
-        if (scaled_depth < 0) {
-            flag |= 1U << 18U;
-        } else if (scaled_depth > 0xFFFF) {
-            flag |= 1U << 18U;
-            otz = 0xFFFFU;
-        } else {
-            otz = static_cast<std::uint32_t>(scaled_depth);
-        }
-        if (flag != 0U) flag |= 1U << 31U;
-        write_gte_data = true;
-        gte_destination = 24U; // MAC0
-        gte_value = static_cast<std::uint32_t>(mac0);
-        write_gte_flag = true;
-        gte_control_destination = 31U;
-        gte_control_value = flag;
-        // OTZ is an unsigned 16-bit depth result in data register 7.
-        write_gte_otz = true;
-        gte_otz_value = otz;
         break;
     }
     case Operation::gte_nclip: {
