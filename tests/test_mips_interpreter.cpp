@@ -1293,6 +1293,34 @@ auto test_mips_interpreter() -> bool {
             state.lo() == 0xFFFFFFFFU, "DIV signed negative divisor"))
         return false;
 
+    state.write_gpr(8U, 0x80000000U); // INT32_MIN
+    state.write_gpr(9U, 0xFFFFFFFFU); // -1
+    if (!require(execute_instruction(state, decode(0x0109001AU)) ==
+            StepResult::executed && state.hi() == 0U &&
+            state.lo() == 0x80000000U, "DIV signed quotient overflow boundary"))
+        return false;
+
+    state.write_gpr(8U, 0xFFFFFFF9U); // -7
+    state.write_gpr(9U, 0U);
+    if (!require(execute_instruction(state, decode(0x0109001AU)) ==
+            StepResult::executed && state.hi() == 0xFFFFFFF9U &&
+            state.lo() == 1U, "DIV negative dividend by zero"))
+        return false;
+
+    state.write_gpr(8U, 7U);
+    state.write_gpr(9U, 0U);
+    if (!require(execute_instruction(state, decode(0x0109001AU)) ==
+            StepResult::executed && state.hi() == 7U &&
+            state.lo() == 0xFFFFFFFFU, "DIV positive dividend by zero"))
+        return false;
+
+    state.write_gpr(8U, 0x87654321U);
+    state.write_gpr(9U, 0U);
+    if (!require(execute_instruction(state, decode(0x0109001BU)) ==
+            StepResult::executed && state.hi() == 0x87654321U &&
+            state.lo() == 0xFFFFFFFFU, "DIVU dividend by zero"))
+        return false;
+
     state.write_gpr(8U, 0xFFFFFFFFU);
     state.write_gpr(9U, 0xFFFFFFFFU);
     if (!require(execute_instruction(state, decode(0x01090019U)) ==
