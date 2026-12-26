@@ -98,6 +98,25 @@ auto test_mips_interpreter() -> bool {
                 "SQR applies SF scaling, IR saturation and FLAG bits"))
             return false;
 
+        // GPF multiplies IR1-IR3 by the signed IR0 component.
+        CpuState gpf_cpu{};
+        gpf_cpu.write_cop0(12U, 1U << 30U);
+        gpf_cpu.write_gte_data(8U, 0xFFFEU); // IR0 = -2
+        gpf_cpu.write_gte_data(9U, 3U);
+        gpf_cpu.write_gte_data(10U, 0xFFFCU); // IR2 = -4
+        gpf_cpu.write_gte_data(11U, 5U);
+        if (!require(execute_instruction(gpf_cpu, decode(0x4A00003DU)) ==
+                StepResult::executed &&
+                gpf_cpu.read_gte_data(25U) == 0xFFFFFFFAU &&
+                gpf_cpu.read_gte_data(26U) == 8U &&
+                gpf_cpu.read_gte_data(27U) == 0xFFFFFFF6U &&
+                gpf_cpu.read_gte_data(9U) == 0xFFFAU &&
+                gpf_cpu.read_gte_data(10U) == 8U &&
+                gpf_cpu.read_gte_data(11U) == 0xFFF6U &&
+                gpf_cpu.read_gte_control(31U) == 0U,
+                "GPF multiplies IR vector by signed IR0"))
+            return false;
+
         // OP computes the IR vector cross product with the diagonal
         // elements of the rotation matrix.
         CpuState op_cpu{};
