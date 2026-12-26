@@ -991,7 +991,7 @@ static auto execute_instruction_impl(
         for (std::size_t index = 0U; index < ir_registers.size(); ++index) {
             const auto ir = static_cast<std::int16_t>(
                 state.read_gte_data(ir_registers[index]) & 0xFFFFU);
-            const auto previous_mac = static_cast<std::int32_t>(
+            const auto previous_mac = signed_value(
                 state.read_gte_data(mac_registers[index]));
             const auto accumulator = static_cast<std::int64_t>(previous_mac) *
                 (std::int64_t{1} << shift) +
