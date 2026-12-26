@@ -721,6 +721,7 @@ static auto execute_instruction_impl(
     std::uint32_t gte_value = 0U;
     std::uint8_t gte_control_destination = 0U;
     std::uint32_t gte_control_value = 0U;
+    bool write_gte_flag = false;
 
     switch (operation) {
     case Operation::sll:
@@ -971,7 +972,7 @@ static auto execute_instruction_impl(
         write_gte_data = true;
         gte_destination = 24U; // MAC0
         gte_value = static_cast<std::uint32_t>(mac0);
-        write_gte_control = true;
+        write_gte_flag = true;
         gte_control_destination = 31U;
         gte_control_value = flag;
         break;
@@ -1410,10 +1411,9 @@ static auto execute_instruction_impl(
         state.write_cop0(cop0_destination, cop0_value);
     }
     if (write_gte_data) state.write_gte_data(gte_destination, gte_value);
-    if (write_gte_control) state.write_gte_control(
-        gte_destination, gte_value);
-    if (gte_control_value != 0U ||
-        (write_gte_control && gte_control_destination == 31U))
+    if (write_gte_control)
+        state.write_gte_control(gte_destination, gte_value);
+    if (write_gte_flag)
         state.write_gte_control(gte_control_destination, gte_control_value);
 
     return StepResult::executed;
