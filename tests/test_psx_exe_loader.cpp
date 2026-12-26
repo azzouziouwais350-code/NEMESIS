@@ -298,11 +298,11 @@ auto check_cue_disc_boot_handoff() -> bool {
     {
         std::ofstream cue(second_track_cue_path, std::ios::binary);
         if (!cue) return fail(__LINE__);
-        cue << "FILE \\"boot.bin\\" BINARY\\n"
-               "TRACK 01 MODE1/2048\\n"
-               "INDEX 01 00:00:00\\n"
-               "TRACK 02 MODE1/2048\\n"
-               "INDEX 01 00:00:02\\n";
+        cue << "FILE \"boot.bin\" BINARY\n"
+               "TRACK 01 MODE1/2048\n"
+               "INDEX 01 00:00:00\n"
+               "TRACK 02 MODE1/2048\n"
+               "INDEX 01 00:00:02\n";
         if (!cue) return fail(__LINE__);
     }
     nemesis::mips::PsxBootMachine second_track_machine{};
