@@ -234,7 +234,8 @@ inline auto raise_exception(
     CpuState& state,
     ExceptionCode code,
     std::uint32_t bad_vaddr = 0U,
-    bool update_bad_vaddr = false) noexcept -> void {
+    bool update_bad_vaddr = false,
+    std::uint8_t coprocessor_number = 0U) noexcept -> void {
     const auto old_status = state.read_cop0(cop0_status);
     const auto old_cause = state.read_cop0(cop0_cause);
     const auto was_delay_slot = state.in_delay_slot();
@@ -242,6 +243,8 @@ inline auto raise_exception(
     state.write_cop0(cop0_epc, was_delay_slot ? state.pc() - 4U : state.pc());
     auto cause = old_cause & 0x0000FF00U;
     cause |= static_cast<std::uint32_t>(code) << 2U;
+    if (code == ExceptionCode::coprocessor_unusable)
+        cause |= (static_cast<std::uint32_t>(coprocessor_number) & 3U) << 28U;
     if (was_delay_slot) cause |= cop0_cause_branch_delay;
     const bool branch_taken = state.delay_slot_branch_taken();
     if (branch_taken) {
