@@ -495,6 +495,27 @@ auto test_mips_interpreter() -> bool {
                 "RTPS clamps positive and negative screen coordinate limits"))
             return false;
 
+        // LM=1 clamps a negative transformed IR component to zero.
+        static CpuState rtps_lm_cpu{};
+        rtps_lm_cpu = CpuState{};
+        rtps_lm_cpu.write_cop0(12U, 1U << 30U);
+        rtps_lm_cpu.write_gte_data(0U, 0x0014FFF6U);
+        rtps_lm_cpu.write_gte_data(1U, 1000U);
+        rtps_lm_cpu.write_gte_control(0U, 0x00001000U);
+        rtps_lm_cpu.write_gte_control(2U, 0x00001000U);
+        rtps_lm_cpu.write_gte_control(4U, 0x00001000U);
+        rtps_lm_cpu.write_gte_control(26U, 1000U);
+        if (!require(execute_instruction(rtps_lm_cpu, decode(0x4A080401U)) ==
+                StepResult::executed &&
+                rtps_lm_cpu.read_gte_data(25U) == 0xFFFFFFF6U &&
+                rtps_lm_cpu.read_gte_data(9U) == 0U &&
+                rtps_lm_cpu.read_gte_data(10U) == 20U &&
+                rtps_lm_cpu.read_gte_data(11U) == 1000U &&
+                rtps_lm_cpu.read_gte_data(14U) == 0x00140000U &&
+                rtps_lm_cpu.read_gte_control(31U) == 0x81000000U,
+                "RTPS LM clamps negative IR component and sets saturation flag"))
+            return false;
+
         // OP computes the IR vector cross product with the diagonal
         // elements of the rotation matrix.
         static CpuState op_cpu{};
