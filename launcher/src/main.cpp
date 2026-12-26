@@ -102,9 +102,20 @@ auto main(int argc, char** argv) -> int {
             const std::string_view value{argv[++i]};
             if (argument == "--disc") disc_path = value;
             else if (argument == "--bios") bios_path = value;
-            else if (!parse_steps(value, instruction_limit)) {
-                std::cerr << "Invalid instruction limit: " << value << '\n';
-                return 2;
+            else if (argument == "--steps") {
+                if (!parse_steps(value, instruction_limit)) {
+                    std::cerr << "Invalid instruction limit: " << value << '\n';
+                    return 2;
+                }
+            } else {
+                std::uint64_t parsed_track = 0U;
+                if (!parse_steps(value, parsed_track) || parsed_track > 99U) {
+                    std::cerr << "Invalid data track number (expected 1..99): "
+                              << value << '\n';
+                    return 2;
+                }
+                data_track_number = static_cast<std::uint8_t>(parsed_track);
+                track_was_specified = true;
             }
             continue;
         }
