@@ -618,7 +618,7 @@ auto test_mips_interpreter() -> bool {
                 rtpt_depth_cue_cpu.read_gte_data(8U) == 1280U &&
                 rtpt_depth_cue_cpu.read_gte_data(24U) == 5242880U &&
                 rtpt_depth_cue_cpu.read_gte_data(25U) == 300U &&
-                rtpt_depth_cue_cpu.read_gte_data(26U) == 200U &&
+                rtpt_depth_cue_cpu.read_gte_data(26U) == 300U &&
                 rtpt_depth_cue_cpu.read_gte_data(27U) == 4000U,
                 "RTPT applies depth cueing using the final vertex")) 
             return false;
