@@ -340,7 +340,7 @@ auto test_mips_interpreter() -> bool {
         mvmva_fc_cpu.write_gte_control(22U, 0x00010000U);
         mvmva_fc_cpu.write_gte_control(23U, 0x00010000U);
         if (!require(execute_instruction(
-                mvmva_fc_cpu, decode(0x4A004812U)) == StepResult::executed &&
+                mvmva_fc_cpu, decode(0x4A084012U)) == StepResult::executed &&
                 mvmva_fc_cpu.read_gte_data(25U) == 0U &&
                 mvmva_fc_cpu.read_gte_data(26U) == 0x00003000U &&
                 mvmva_fc_cpu.read_gte_data(27U) == 0x00004000U &&
