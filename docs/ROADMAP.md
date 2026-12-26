@@ -372,3 +372,4 @@ A milestone is complete only when acceptance criteria, test evidence and known l
 
 - [x] Add an RTPS near-plane boundary regression: with H=1000 and SZ3=500, the reciprocal is saturated and FLAG bit 17 plus the summary bit are asserted.
 - [x] Add RTPS screen-coordinate saturation coverage for +32767 and -32768 projected inputs, verifying the asymmetric +1023/-1024 clamps and FLAG bits 14/13.
+- [x] Add RTPS LM=1 coverage proving a negative transformed IR component clamps to zero and sets IR1 saturation plus the FLAG summary bit.
