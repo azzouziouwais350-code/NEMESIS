@@ -308,7 +308,7 @@ struct DecodedInstruction final {
             case 0x06: result.operation = Operation::ctc2; break;
             default: break;
             }
-        } else {
+        } else if (result.rs == 0x10U) {
             switch (word & 0x3FU) {
             case 0x06: result.operation = Operation::gte_nclip; break;
             case 0x2D: result.operation = Operation::gte_avsz3; break;
