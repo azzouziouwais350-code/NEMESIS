@@ -348,3 +348,12 @@ A milestone is complete only when acceptance criteria, test evidence and known l
 - [x] Decode and execute the GTE `OP` command (`function 0x0C`) with CU2 gating. The implementation uses the diagonal rotation-matrix elements R11/R22/R33, computes the three signed IR cross-product components, applies SF scaling and LM-dependent IR saturation, writes MAC1–3/IR1–3, and updates the IR saturation FLAG bits. A deterministic interpreter regression checks positive and negative components. This is a bounded command implementation; it does not imply full GTE support or validate RTPS/MVMVA.
 - [x] Add a disc-loader overload that selects the first readable data track from the TOC and a matching `PsxBootMachine` entry point, while preserving the explicit-track API. A synthetic TOC regression selects the second track when the first candidate has no readable data sector. The final workflow `51934270184` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC for the preceding automatic-track change.
 - [ ] Continue replacing fixture-oriented guest BIOS boot sequences with dynamic PVD descriptor scanning, arbitrary root-directory extent loops, nested path traversal and EXE-size-driven CD-ROM/DMA3 streaming.
+
+
+### 2026-12-26 — Mixed-mode CUE/BIN boot-source regression
+
+- [x] Validate automatic data-track selection against a mixed-mode CUE/BIN image with a data track followed by an audio track stored in a separate BIN file. The data track has a two-sector pregap; the audio track begins in its own file. Both the explicit-track and TOC-driven automatic-track loader paths resolve the data track and load the synthetic PS-X EXE.
+- [x] Workflow `51938046331` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
+- [x] The current R3000A/GTE regression batch, including the bounded MVMVA/GPL changes, passed workflow `51940069762` on Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
+
+**Remaining Phase E work:** the guest BIOS test firmware still reads the PVD at fixed ISO LBA 16 and emits three explicit root-directory sector transactions. The next implementation target remains guest-side volume-descriptor scanning and a root-directory read loop driven by the PVD extent length, followed by general SYSTEM.CNF parsing, nested guest directory traversal and EXE-size-driven CD-ROM/DMA3 streaming. Host-side ISO discovery and loading must not be confused with a complete guest BIOS boot path.
