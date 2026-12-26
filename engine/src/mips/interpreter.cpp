@@ -719,6 +719,8 @@ static auto execute_instruction_impl(
     bool write_gte_control = false;
     std::uint8_t gte_destination = 0U;
     std::uint32_t gte_value = 0U;
+    std::uint8_t gte_control_destination = 0U;
+    std::uint32_t gte_control_value = 0U;
 
     switch (operation) {
     case Operation::sll:
@@ -936,6 +938,44 @@ static auto execute_instruction_impl(
         return StepResult::syscall_exception;
     case Operation::breakpoint:
         return StepResult::breakpoint_exception;
+    case Operation::gte_nclip: {
+        constexpr std::uint32_t cop0_status_cu2 = 1U << 30U;
+        if ((state.read_cop0(cop0_status) & cop0_status_cu2) == 0U)
+            return StepResult::coprocessor_unusable_2;
+        const auto sx0 = static_cast<std::int16_t>(
+            state.read_gte_data(12U) & 0xFFFFU);
+        const auto sy0 = static_cast<std::int16_t>(
+            state.read_gte_data(12U) >> 16U);
+        const auto sx1 = static_cast<std::int16_t>(
+            state.read_gte_data(13U) & 0xFFFFU);
+        const auto sy1 = static_cast<std::int16_t>(
+            state.read_gte_data(13U) >> 16U);
+        const auto sx2 = static_cast<std::int16_t>(
+            state.read_gte_data(14U) & 0xFFFFU);
+        const auto sy2 = static_cast<std::int16_t>(
+            state.read_gte_data(14U) >> 16U);
+        const auto mac0 = static_cast<std::int64_t>(sx0) * sy1 +
+            static_cast<std::int64_t>(sx1) * sy2 +
+            static_cast<std::int64_t>(sx2) * sy0 -
+            static_cast<std::int64_t>(sx0) * sy2 -
+            static_cast<std::int64_t>(sx1) * sy0 -
+            static_cast<std::int64_t>(sx2) * sy1;
+        constexpr auto mac0_max = static_cast<std::int64_t>(
+            std::numeric_limits<std::int32_t>::max());
+        constexpr auto mac0_min = static_cast<std::int64_t>(
+            std::numeric_limits<std::int32_t>::min());
+        std::uint32_t flag = 0U;
+        if (mac0 > mac0_max) flag |= 1U << 16U;
+        if (mac0 < mac0_min) flag |= 1U << 15U;
+        if (flag != 0U) flag |= 1U << 31U;
+        write_gte_data = true;
+        gte_destination = 24U; // MAC0
+        gte_value = static_cast<std::uint32_t>(mac0);
+        write_gte_control = true;
+        gte_control_destination = 31U;
+        gte_control_value = flag;
+        break;
+    }
     case Operation::mfc2:
     case Operation::cfc2:
     case Operation::mtc2:
@@ -1370,7 +1410,11 @@ static auto execute_instruction_impl(
         state.write_cop0(cop0_destination, cop0_value);
     }
     if (write_gte_data) state.write_gte_data(gte_destination, gte_value);
-    if (write_gte_control) state.write_gte_control(gte_destination, gte_value);
+    if (write_gte_control) state.write_gte_control(
+        gte_destination, gte_value);
+    if (gte_control_value != 0U ||
+        (write_gte_control && gte_control_destination == 31U))
+        state.write_gte_control(gte_control_destination, gte_control_value);
 
     return StepResult::executed;
 }
