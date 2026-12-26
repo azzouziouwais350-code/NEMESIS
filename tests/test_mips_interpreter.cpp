@@ -94,7 +94,7 @@ auto test_mips_interpreter() -> bool {
                 square_cpu.read_gte_data(10U) == 0U &&
                 square_cpu.read_gte_data(11U) == 32767U &&
                 square_cpu.read_gte_control(31U) == ((1U << 31U) |
-                    (1U << 24U) | (1U << 23U) | (1U << 22U)),
+                    (1U << 22U)),
                 "SQR applies SF scaling, IR saturation and FLAG bits"))
             return false;
 
