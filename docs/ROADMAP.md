@@ -341,3 +341,10 @@ A milestone is complete only when acceptance criteria, test evidence and known l
 - [x] Workflow `51930156830` (first-track position) passed Ubuntu/GCC and Ubuntu/Clang; the follow-up workflow `51930201215` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
 
 **Scope:** these are deterministic TOC command regressions. They do not establish full CD-ROM command timing, complete TOC/session behavior, BIOS-mediated retail-disc boot, or game compatibility.
+
+
+### 2026-12-26 — GTE OP and automatic disc data-track selection
+
+- [x] Decode and execute the GTE `OP` command (`function 0x0C`) with CU2 gating. The implementation uses the diagonal rotation-matrix elements R11/R22/R33, computes the three signed IR cross-product components, applies SF scaling and LM-dependent IR saturation, writes MAC1–3/IR1–3, and updates the IR saturation FLAG bits. A deterministic interpreter regression checks positive and negative components. This is a bounded command implementation; it does not imply full GTE support or validate RTPS/MVMVA.
+- [x] Add a disc-loader overload that selects the first readable data track from the TOC and a matching `PsxBootMachine` entry point, while preserving the explicit-track API. A synthetic TOC regression selects the second track when the first candidate has no readable data sector. The final workflow `51934270184` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC for the preceding automatic-track change.
+- [ ] Continue replacing fixture-oriented guest BIOS boot sequences with dynamic PVD descriptor scanning, arbitrary root-directory extent loops, nested path traversal and EXE-size-driven CD-ROM/DMA3 streaming.
