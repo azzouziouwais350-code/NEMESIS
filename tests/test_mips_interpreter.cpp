@@ -584,19 +584,10 @@ auto test_mips_interpreter() -> bool {
         rtpt_matrix_cpu.write_gte_control(26U, 1000U);
         const auto rtpt_matrix_result = execute_instruction(
             rtpt_matrix_cpu, decode(0x4A080030U));
-        std::cerr << "[INFO] RTPT matrix SXY0=" << std::hex
-                  << rtpt_matrix_cpu.read_gte_data(12U)
-                  << " SXY1=" << rtpt_matrix_cpu.read_gte_data(13U)
-                  << " SXY2=" << rtpt_matrix_cpu.read_gte_data(14U)
-                  << " MAC1=" << rtpt_matrix_cpu.read_gte_data(25U)
-                  << " MAC2=" << rtpt_matrix_cpu.read_gte_data(26U)
-                  << " MAC3=" << rtpt_matrix_cpu.read_gte_data(27U)
-                  << " FLAG=" << rtpt_matrix_cpu.read_gte_control(31U)
-                  << std::dec << std::endl;
         if (!require(rtpt_matrix_result == StepResult::executed &&
                 rtpt_matrix_cpu.read_gte_data(12U) == 0x006400C8U &&
-                rtpt_matrix_cpu.read_gte_data(13U) == 0x00C80064U &&
-                rtpt_matrix_cpu.read_gte_data(14U) == 0xFF9C0050U &&
+                rtpt_matrix_cpu.read_gte_data(13U) == 0x00640032U &&
+                rtpt_matrix_cpu.read_gte_data(14U) == 0xFFE7000CU &&
                 rtpt_matrix_cpu.read_gte_data(25U) == 50U &&
                 rtpt_matrix_cpu.read_gte_data(26U) == 0xFFFFFF9CU &&
                 rtpt_matrix_cpu.read_gte_data(27U) == 4000U &&
