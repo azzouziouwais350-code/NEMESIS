@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <initializer_list>
+#include <iostream>
 
 auto test_mips_decoder() -> bool {
     using nemesis::mips::Operation;
@@ -35,8 +36,14 @@ auto test_mips_decoder() -> bool {
         mfc2.coprocessor_register != 5U ||
         cfc2.operation != Operation::cfc2 || cfc2.coprocessor_register != 5U ||
         mtc2.operation != Operation::mtc2 || mtc2.coprocessor_register != 5U ||
-        ctc2.operation != Operation::ctc2 || ctc2.coprocessor_register != 5U)
+        ctc2.operation != Operation::ctc2 || ctc2.coprocessor_register != 5U) {
+        std::cerr << "COP2 decode: "
+            << static_cast<unsigned>(mfc2.operation) << "/" << unsigned(mfc2.rt) << "/" << unsigned(mfc2.coprocessor_register) << " "
+            << static_cast<unsigned>(cfc2.operation) << "/" << unsigned(cfc2.rt) << "/" << unsigned(cfc2.coprocessor_register) << " "
+            << static_cast<unsigned>(mtc2.operation) << "/" << unsigned(mtc2.rt) << "/" << unsigned(mtc2.coprocessor_register) << " "
+            << static_cast<unsigned>(ctc2.operation) << "/" << unsigned(ctc2.rt) << "/" << unsigned(ctc2.coprocessor_register) << std::endl;
         return false;
+    }
 
     const auto mfc0 = decode(0x40086000U);
     if (mfc0.operation != Operation::mfc0 || mfc0.rt != 8U ||
