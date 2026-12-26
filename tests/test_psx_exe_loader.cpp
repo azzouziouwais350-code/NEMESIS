@@ -291,6 +291,37 @@ auto check_cue_disc_boot_handoff() -> bool {
         if (!cue) return fail(__LINE__);
     }
 
+    // Build a second CUE view of the same BIN with the ISO volume on
+    // track 02. The production DiscImageTrackSource must use that track's
+    // INDEX 01 LBA when resolving ISO-relative sectors.
+    const auto second_track_cue_path = root / "boot-track2.cue";
+    {
+        std::ofstream cue(second_track_cue_path, std::ios::binary);
+        if (!cue) return fail(__LINE__);
+        cue << "FILE \\"boot.bin\\" BINARY\\n"
+               "TRACK 01 MODE1/2048\\n"
+               "INDEX 01 00:00:00\\n"
+               "TRACK 02 MODE1/2048\\n"
+               "INDEX 01 00:00:02\\n";
+        if (!cue) return fail(__LINE__);
+    }
+    nemesis::mips::PsxBootMachine second_track_machine{};
+    if (second_track_machine.insert_disc(second_track_cue_path) !=
+            nemesis::mips::PsxBootMachineMediaError::none)
+        return fail(__LINE__);
+    std::array<std::uint8_t, 2048U> second_track_directory{};
+    std::array<std::uint8_t, 128U> second_track_config{};
+    std::array<std::byte, 0x5000U> second_track_executable{};
+    const auto second_track_boot = second_track_machine.load_disc_executable(
+        2U, second_track_directory, second_track_config,
+        second_track_executable);
+    if (!second_track_boot ||
+        second_track_boot.executable_size != executable.size() ||
+        second_track_machine.cpu().pc() != 0x80010000U ||
+        second_track_machine.step() != nemesis::mips::StepResult::executed ||
+        second_track_machine.cpu().read_gpr(8U) != 42U)
+        return fail(__LINE__);
+
     // The boot-machine owner keeps the bus, BIOS, DiscImage and its
     // non-owning CD-ROM adapter in one stable lifetime. The synthetic BIOS
     // program below exercises guest CD-ROM commands and sector delivery; it
