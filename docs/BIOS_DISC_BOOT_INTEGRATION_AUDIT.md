@@ -415,3 +415,14 @@ The synthetic guest MIPS sequence no longer assumes the BOOT assignment starts a
 Workflow `51917486817` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC, including tests-disabled production builds.
 
 **Limitations:** the guest scan recognizes only the exact prefix; it does not yet accept arbitrary whitespace/case variants or implement the full SYSTEM.CNF grammar. Root-directory access still consists of three explicitly emitted guest Setloc/ReadS/DMA3 transactions that overwrite one 2048-byte buffer. Nested guest path traversal and size-driven arbitrary-length EXE CD-ROM/DMA3 streaming remain incomplete. This validates only the generated synthetic guest sequence, not a retail BIOS or Resident Evil 3 boot.
+
+
+## Guest PVD-bounded root-directory scan validation — 2026-12-26
+
+The generated guest MIPS test sequence now reads the root-directory data length from the PVD root record at byte offsets 166–169 (0xA6–0xA9). A dedicated routine is placed after the exception-vector region and stores the parsed length at guest physical address 0x9004. The SYSTEM.CNF and executable record scanners derive their end pointer from this PVD-provided size.
+
+Both scanners validate that the current pointer is inside the advertised extent and that the complete directory record remains within the extent before accepting it. They read the identifier length and skip records whose identifier length does not match the target before applying the target record's minimum-size check. This avoids rejecting unrelated valid records such as the shorter decoy executable entry.
+
+The regression advertises a 5000-byte root extent: three sectors, with 904 bytes valid in the last sector. The target records are located in that partial final block. Workflow `51921953921` passed Ubuntu/GCC, Ubuntu/Clang and Windows/MSVC.
+
+**Limitations:** the guest still performs three explicitly emitted Setloc/ReadS/DMA3 root-sector transactions rather than a loop driven by the PVD extent length. The SYSTEM.CNF parser still searches for the exact `BOOT = cdrom:\\` prefix; nested guest directory traversal and size-driven arbitrary-length EXE CD-ROM/DMA3 streaming are not complete. This is a generated synthetic guest integration test, not retail BIOS or Resident Evil 3 boot validation.
