@@ -1352,9 +1352,29 @@ auto check_cue_disc_boot_handoff() -> bool {
             nemesis::mips::MemoryAccess::success)
             return fail(__LINE__);
     }
-    machine.bus().advance_cpu_cycles(
-        4U * nemesis::mips::CdromController::normal_sector_period_cycles +
-        2048U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
+    // ReadN holds sector delivery behind INT3 until the guest-visible
+    // command acknowledgement is serviced. Each following INT1 must also be
+    // acknowledged before the next sector interval can deliver data.
+    if (machine.bus().write8(cdrom_base, 1U) !=
+            nemesis::mips::MemoryAccess::success ||
+        machine.bus().write8(cdrom_base + 3U, 0x04U) !=
+            nemesis::mips::MemoryAccess::success ||
+        machine.bus().write8(cdrom_base, 0U) !=
+            nemesis::mips::MemoryAccess::success)
+        return fail(__LINE__);
+    for (std::size_t sector = 0U; sector < 4U; ++sector) {
+        machine.bus().advance_cpu_cycles(
+            nemesis::mips::CdromController::normal_sector_period_cycles +
+            512U * nemesis::mips::DmaController::cdrom_dma_cycles_per_word);
+        if (sector + 1U < 4U &&
+            (machine.bus().write8(cdrom_base, 1U) !=
+                nemesis::mips::MemoryAccess::success ||
+             machine.bus().write8(cdrom_base + 3U, 0x01U) !=
+                nemesis::mips::MemoryAccess::success ||
+             machine.bus().write8(cdrom_base, 0U) !=
+                nemesis::mips::MemoryAccess::success))
+            return fail(__LINE__);
+    }
     // Resume guest firmware after the host advances device time. The guest
     // reads DMA3 completion state and acknowledges only IRQ3 through I_STAT.
     for (std::size_t instruction = 33U; instruction < 48U; ++instruction) {
