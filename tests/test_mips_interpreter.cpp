@@ -332,12 +332,12 @@ auto test_mips_interpreter() -> bool {
         mvmva_fc_cpu.write_gte_control(23U, 0x00070000U);
         if (!require(execute_instruction(
                 mvmva_fc_cpu, decode(0x4A004012U)) == StepResult::executed &&
-                mvmva_fc_cpu.read_gte_data(25U) == 2U &&
-                mvmva_fc_cpu.read_gte_data(26U) == 3U &&
-                mvmva_fc_cpu.read_gte_data(27U) == 4U &&
-                mvmva_fc_cpu.read_gte_data(9U) == 2U &&
-                mvmva_fc_cpu.read_gte_data(10U) == 3U &&
-                mvmva_fc_cpu.read_gte_data(11U) == 4U &&
+                mvmva_fc_cpu.read_gte_data(25U) == 0x00002000U &&
+                mvmva_fc_cpu.read_gte_data(26U) == 0x00003000U &&
+                mvmva_fc_cpu.read_gte_data(27U) == 0x00004000U &&
+                mvmva_fc_cpu.read_gte_data(9U) == 0x2000U &&
+                mvmva_fc_cpu.read_gte_data(10U) == 0x3000U &&
+                mvmva_fc_cpu.read_gte_data(11U) == 0x4000U &&
                 mvmva_fc_cpu.read_gte_control(31U) == 0U,
                 "MVMVA preserves the FC translation hardware quirk"))
             return false;
@@ -354,11 +354,11 @@ auto test_mips_interpreter() -> bool {
         mvmva_limit_cpu.write_gte_control(4U, 0x00001000U);
         if (!require(execute_instruction(
                 mvmva_limit_cpu, decode(0x4A000412U)) == StepResult::executed &&
-                mvmva_limit_cpu.read_gte_data(25U) == 0xFFFFFFFEU &&
-                mvmva_limit_cpu.read_gte_data(26U) == 3U &&
-                mvmva_limit_cpu.read_gte_data(27U) == 0xFFFFFFFCU &&
+                mvmva_limit_cpu.read_gte_data(25U) == 0xFFFFE000U &&
+                mvmva_limit_cpu.read_gte_data(26U) == 0x00003000U &&
+                mvmva_limit_cpu.read_gte_data(27U) == 0xFFFFC000U &&
                 mvmva_limit_cpu.read_gte_data(9U) == 0U &&
-                mvmva_limit_cpu.read_gte_data(10U) == 3U &&
+                mvmva_limit_cpu.read_gte_data(10U) == 0x3000U &&
                 mvmva_limit_cpu.read_gte_data(11U) == 0U &&
                 mvmva_limit_cpu.read_gte_control(31U) == 0x81400000U,
                 "MVMVA applies LM lower saturation and FLAG bits"))
